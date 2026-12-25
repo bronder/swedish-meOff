@@ -7,7 +7,8 @@
 #include "PluginProcessor.h"
 
 class AmpEditor : public juce::AudioProcessorEditor,
-                  private juce::ChangeListener
+                  private juce::ChangeListener,
+                  private juce::Timer
 {
 public:
     explicit AmpEditor (AmpProcessor&);
@@ -20,8 +21,11 @@ private:
     void layoutChannel (juce::Rectangle<int> area, juce::Label& title, juce::Slider& gain, juce::Slider& volume);
     void chooseIrFile();
     void showIrName();
+    void scanIrFolder();               // refills the list when files have come or gone
+    void irListChanged();
+    void timerCallback() override { scanIrFolder(); }
 
-    void changeListenerCallback (juce::ChangeBroadcaster*) override { showIrName(); }
+    void changeListenerCallback (juce::ChangeBroadcaster*) override { scanIrFolder(); }
 
     AmpProcessor& processor;
     juce::AudioProcessorValueTreeState& params;
@@ -35,7 +39,9 @@ private:
 
     juce::ToggleButton cabinet;
     juce::TextButton loadIr { "Load IR..." }, builtinIr { "Built-in" };
-    juce::Label irName;
+    juce::ComboBox irList;
+    juce::Array<juce::File> irFiles;   // what the list offers, in order; item ids are index + firstFileId
+    bool updatingIrList = false;
     std::unique_ptr<juce::FileChooser> fileChooser;
 
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> gain1Attachment, volume1Attachment,

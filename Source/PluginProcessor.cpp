@@ -301,6 +301,11 @@ void AmpProcessor::requestBuiltinCab()
         useBuiltinIr (getSampleRate());
 }
 
+juce::File AmpProcessor::irFolder()
+{
+    return juce::File::getSpecialLocation (juce::File::userDocumentsDirectory).getChildFile ("AmpSim").getChildFile ("IRs");
+}
+
 juce::String AmpProcessor::irFilePatterns()
 {
     juce::AudioFormatManager manager;

@@ -48,6 +48,10 @@ public:
     bool requestIrFile (const juce::File& file);
     void requestBuiltinCab();
 
+    // The folder whose audio files the editor lists next to the built-in cabinet:
+    // AmpSim/IRs in the user's documents. Drop a file in to add a cabinet.
+    static juce::File irFolder();
+
     // What the IR file chooser should offer: the audio formats this build can decode.
     static juce::String irFilePatterns();
 

@@ -61,9 +61,11 @@ AmpEditor::AmpEditor (AmpProcessor& p)
     loadIr.onClick = [this] { chooseIrFile(); };
     addAndMakeVisible (loadIr);
 
-    irName.setJustificationType (juce::Justification::centredLeft);
-    irName.setColour (juce::Label::textColourId, juce::Colours::lightgrey);
-    addAndMakeVisible (irName);
+    irList.setTitle ("Cabinet IR");
+    irList.setTooltip ("Audio files in " + AmpProcessor::irFolder().getFullPathName() + " are listed here");
+    irList.onChange = [this] { irListChanged(); };
+    addAndMakeVisible (irList);
+    startTimer (2000);
 
     gain1Attachment     = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (params, "gain1", gain1);
     volume1Attachment   = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (params, "volume1", volume1);
@@ -79,22 +81,107 @@ AmpEditor::AmpEditor (AmpProcessor& p)
 
     // The IR name follows the processor, which announces every change of IR on the message thread.
     processor.irBroadcaster.addChangeListener (this);
-    showIrName();
+    scanIrFolder();
 
     setSize (windowWidth, windowHeight);
 }
 
 AmpEditor::~AmpEditor()
 {
+    stopTimer();
     processor.irBroadcaster.removeChangeListener (this);
+}
+
+namespace
+{
+constexpr int builtinId = 1, firstFileId = 2;
+
+juce::String shortName (const juce::File& file)
+{
+    return file.getFileNameWithoutExtension().trimCharactersAtEnd (" ").replace (" MIX", "", true);
+}
+}
+
+// Fills the list with the built-in cabinet, every audio file in the IR folder and,
+// if the cabinet in use came from somewhere else, that file too. Called when the
+// folder's contents or the chosen IR change.
+void AmpEditor::scanIrFolder()
+{
+    auto folder = AmpProcessor::irFolder();
+    folder.createDirectory();   // so there is somewhere to drop files
+
+    juce::Array<juce::File> found;
+
+    for (const auto& entry : juce::RangedDirectoryIterator (folder, false, AmpProcessor::irFilePatterns(), juce::File::findFiles))
+        found.add (entry.getFile());
+
+    struct ByName { static int compareElements (const juce::File& a, const juce::File& b)
+                    { return a.getFileName().compareNatural (b.getFileName()); } } sorter;
+    found.sort (sorter);
+
+    const juce::File current (processor.apvts.state.getProperty (AmpProcessor::cabIrProperty, juce::var()).toString());
+    const bool hasCurrent = current != juce::File {};
+
+    if (hasCurrent && ! found.contains (current))
+        found.add (current);   // a file chosen with Load IR... from elsewhere, or one that has since gone
+
+    // Only rebuild what changed, and not under an open menu.
+    const bool listChanged = found != irFiles;
+
+    if (! listChanged || irList.isPopupActive())
+    {
+        if (! listChanged)
+            showIrName();
+        return;
+    }
+
+    irFiles = found;
+    updatingIrList = true;
+    irList.clear (juce::dontSendNotification);
+    irList.addItem ("Built-in cabinet", builtinId);
+
+    for (int i = 0; i < irFiles.size(); ++i)
+        irList.addItem (shortName (irFiles[i]) + (irFiles[i].existsAsFile() ? "" : "  (missing)"), firstFileId + i);
+
+    updatingIrList = false;
+    showIrName();
 }
 
 void AmpEditor::showIrName()
 {
-    const auto path = processor.apvts.state.getProperty (AmpProcessor::cabIrProperty, juce::var()).toString();
+    const juce::File current (processor.apvts.state.getProperty (AmpProcessor::cabIrProperty, juce::var()).toString());
+    const int index = current == juce::File {} ? -1 : irFiles.indexOf (current);
 
-    irName.setText (path.isEmpty() ? "IR: built-in cabinet" : "IR: " + juce::File (path).getFileName(),
-                    juce::dontSendNotification);
+    updatingIrList = true;
+    irList.setSelectedId (index < 0 ? builtinId : firstFileId + index, juce::dontSendNotification);
+    updatingIrList = false;
+}
+
+void AmpEditor::irListChanged()
+{
+    if (updatingIrList)
+        return;
+
+    const int id = irList.getSelectedId();
+
+    if (id == builtinId)
+    {
+        processor.requestBuiltinCab();
+        return;
+    }
+
+    const auto file = irFiles[id - firstFileId];
+
+    // A file that has gone, or can't be read, leaves the cabinet as it was.
+    if (! file.existsAsFile() || ! processor.requestIrFile (file))
+    {
+        juce::AlertWindow::showAsync (juce::MessageBoxOptions()
+                                      .withTitle ("AmpSim")
+                                      .withMessage ("Couldn't read \"" + file.getFileName() + "\" as an impulse response.")
+                                      .withButton ("OK", 0),
+                                      [] (int) {});
+        showIrName();
+    }
 }
 
 void AmpEditor::chooseIrFile()
@@ -180,5 +267,5 @@ void AmpEditor::resized()
     cabinet.setBounds (row.removeFromLeft (120));
     builtinIr.setBounds (row.removeFromRight (100));
     loadIr.setBounds (row.removeFromRight (100).withTrimmedRight (8));
-    irName.setBounds (row.withTrimmedLeft (12).withTrimmedRight (12));
+    irList.setBounds (row.withTrimmedLeft (12).withTrimmedRight (12));
 }
