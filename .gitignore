@@ -1,0 +1,7 @@
+build/
+build-*/
+demo/
+
+# JUCE lives here as a plain checkout. If this becomes a git repo, add it as a
+# submodule rather than committing it.
+third_party/JUCE/

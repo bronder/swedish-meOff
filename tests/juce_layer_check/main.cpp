@@ -1,0 +1,425 @@
+// A check for the JUCE side of AmpSim. The real processor is run the way a host
+// would run it, and its output is compared with convolutions worked out here:
+// the built-in cabinet, IR files at this and other sample rates, mono and
+// stereo, files that can't be used, and saved state. The IR files it needs are
+// written to a folder named AmpSimJuceCheck in the temporary directory.
+#include "PluginProcessor.h"
+
+#include <juce_audio_formats/juce_audio_formats.h>
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdint>
+#include <iostream>
+#include <string>
+#include <vector>
+
+namespace
+{
+int failures = 0;
+
+constexpr double rate     = 44100.0;
+constexpr int   blockSize = 256;
+constexpr size_t warmup   = 44100;   // a second, for control ramps and IR crossfades to finish
+
+using Stereo = std::array<std::vector<float>, 2>;
+
+void check (bool ok, const std::string& what)
+{
+    std::cout << (ok ? "   ok    " : "   FAIL  ") << what << '\n';
+
+    if (! ok)
+        ++failures;
+}
+
+double peakOf (const std::vector<float>& x)
+{
+    double peak = 0.0;
+
+    for (auto s : x)
+        peak = std::max (peak, (double) std::abs (s));
+
+    return peak;
+}
+
+double maxDiff (const std::vector<float>& a, const std::vector<float>& b)
+{
+    double diff = 0.0;
+
+    for (size_t i = 0; i < std::min (a.size(), b.size()); ++i)
+        diff = std::max (diff, (double) std::abs (a[i] - b[i]));
+
+    return diff;
+}
+
+// What the cabinet should do to the dry amp signal x: convolve it with the IR, then make-up gain.
+std::vector<float> throughIr (const std::vector<float>& x, const std::vector<float>& ir)
+{
+    std::vector<float> out (x.size(), 0.0f);
+
+    for (size_t n = 0; n < x.size(); ++n)
+    {
+        double sum = 0.0;
+
+        for (size_t k = 0; k < ir.size() && k <= n; ++k)
+            sum += (double) x[n - k] * (double) ir[k];
+
+        out[n] = (float) (sum * amp::cabMakeupGain);
+    }
+
+    return out;
+}
+
+std::vector<float> times (std::vector<float> v, float gain)
+{
+    for (auto& s : v)
+        s *= gain;
+
+    return v;
+}
+
+float unitEnergyGain (const std::vector<float>& ir)
+{
+    double energy = 0.0;
+
+    for (auto s : ir)
+        energy += (double) s * s;
+
+    return (float) (1.0 / std::sqrt (energy));
+}
+
+void report (const std::string& what, const std::vector<float>& actual, const std::vector<float>& expected)
+{
+    const double diff = maxDiff (actual, expected);
+    const double peak = std::max (peakOf (expected), 1e-9);
+    const bool ok     = diff < 1e-3 * peak;
+
+    std::cout << (ok ? "   ok    " : "   FAIL  ") << what << "   [error " << diff << " against a peak of " << peak << "]\n";
+
+    if (! ok)
+        ++failures;
+}
+
+double centroid (const std::vector<float>& x, int from, int to)
+{
+    double weight = 0.0, moment = 0.0;
+
+    for (int i = std::max (0, from); i < std::min ((int) x.size(), to); ++i)
+    {
+        const double w = (double) x[(size_t) i] * (double) x[(size_t) i];
+        weight += w;
+        moment += w * i;
+    }
+
+    return weight > 0.0 ? moment / weight : -1.0;
+}
+
+void prepare (AmpProcessor& p, double sampleRate = rate, int block = blockSize)
+{
+    p.setPlayConfigDetails (1, 2, sampleRate, block);
+    p.prepareToPlay (sampleRate, block);
+}
+
+// Channel 1 with no gain and its volume at 5: as close to a clean wire as the amp gets.
+void setClean (AmpProcessor& p)
+{
+    p.apvts.getParameter ("channel")->setValueNotifyingHost (0.0f);
+    p.apvts.getParameter ("gain1")->setValueNotifyingHost (0.0f);
+    p.apvts.getParameter ("volume1")->setValueNotifyingHost (0.5f);
+}
+
+void setCabinet (AmpProcessor& p, bool on)
+{
+    p.apvts.getParameter ("cab")->setValueNotifyingHost (on ? 1.0f : 0.0f);
+}
+
+juce::String rememberedIr (const AmpProcessor& p)
+{
+    return p.apvts.state.getProperty (AmpProcessor::cabIrProperty).toString();
+}
+
+// Runs `input` in blocks, after the warm-up. Outputs beyond the buffer's channel count come back empty.
+Stereo run (AmpProcessor& p, const std::vector<float>& input, int block = blockSize, int channels = 2)
+{
+    Stereo out;
+    juce::MidiBuffer midi;
+    const size_t total = warmup + input.size();
+
+    for (size_t start = 0; start < total; start += (size_t) block)
+    {
+        const int n = (int) std::min ((size_t) block, total - start);
+        juce::AudioBuffer<float> buffer (channels, n);
+
+        for (int i = 0; i < n; ++i)
+        {
+            const size_t index = start + (size_t) i;
+            buffer.setSample (0, i, index >= warmup ? input[index - warmup] : 0.0f);
+
+            for (int channel = 1; channel < channels; ++channel)
+                buffer.setSample (channel, i, 0.0f);
+        }
+
+        p.processBlock (buffer, midi);
+
+        for (int channel = 0; channel < channels; ++channel)
+            for (int i = 0; i < n; ++i)
+                if (start + (size_t) i >= warmup)
+                    out[(size_t) channel].push_back (buffer.getSample (channel, i));
+    }
+
+    return out;
+}
+
+// A click every 4096 samples over low-level noise, so quiet details get compared too.
+std::vector<float> testSignal()
+{
+    std::vector<float> signal (16384, 0.0f);
+    std::uint32_t noise = 0x9e3779b9u;
+
+    for (size_t i = 0; i < signal.size(); ++i)
+    {
+        noise = noise * 1664525u + 1013904223u;
+        signal[i] = (i % 4096 == 500 ? 0.2f : 0.0f) + 0.02f * ((float) (int) (noise >> 9) / 4194304.0f);
+    }
+
+    return signal;
+}
+
+void writeWav (const juce::File& file, const std::vector<std::vector<float>>& channels, double sampleRate,
+               int bits, bool floatingPoint = false)
+{
+    juce::AudioBuffer<float> buffer ((int) channels.size(), (int) channels.front().size());
+
+    for (size_t channel = 0; channel < channels.size(); ++channel)
+        buffer.copyFrom ((int) channel, 0, channels[channel].data(), buffer.getNumSamples());
+
+    file.deleteFile();
+    std::unique_ptr<juce::OutputStream> stream = file.createOutputStream();
+
+    auto options = juce::AudioFormatWriterOptions().withSampleRate (sampleRate)
+                      .withNumChannels (buffer.getNumChannels())
+                      .withBitsPerSample (bits);
+
+    if (floatingPoint)
+        options = options.withSampleFormat (juce::AudioFormatWriterOptions::SampleFormat::floatingPoint);
+
+    juce::WavAudioFormat format;
+    std::unique_ptr<juce::AudioFormatWriter> writer (format.createWriterFor (stream, options));
+
+    writer->writeFromAudioSampleBuffer (buffer, 0, buffer.getNumSamples());
+}
+} // namespace
+
+int main()
+{
+    juce::ScopedJuceInitialiser_GUI juceInit;
+
+    const auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("AmpSimJuceCheck");
+    dir.createDirectory();
+
+    std::cout << "IR file patterns this build can read: " << AmpProcessor::irFilePatterns() << "\n";
+
+    AmpProcessor p;
+    prepare (p);
+    setClean (p);
+
+    std::cout << "Processor: " << p.getTotalNumInputChannels() << " in, " << p.getTotalNumOutputChannels()
+              << " out, " << p.getLatencySamples() << " samples of latency\n";
+
+    const auto signal = testSignal();
+
+    //----------------------------------------------------------------------------------------------------
+    std::cout << "\nBuilt-in cabinet\n";
+
+    setCabinet (p, false);
+    const Stereo dry = run (p, signal);
+
+    setCabinet (p, true);
+    const Stereo builtin = run (p, signal);
+    const auto builtinExpected = throughIr (dry[0], amp::makeDefaultCabImpulse (rate));
+
+    report ("output is the dry amp through the built-in IR, with make-up gain", builtin[0], builtinExpected);
+    check (maxDiff (builtin[0], builtin[1]) == 0.0, "left and right outputs are identical: one guitar in, both sides out");
+    std::cout << "   levels: dry peak " << peakOf (dry[0]) << ", through the cabinet " << peakOf (builtin[0]) << "\n";
+
+    setCabinet (p, false);
+    report ("switched off again, the cabinet leaves the dry signal alone", run (p, signal)[0], dry[0]);
+
+    //----------------------------------------------------------------------------------------------------
+    std::cout << "\nIR file at the plugin's rate\n";
+
+    const std::vector<float> taps = { 0.125f, -0.25f, 0.0625f, 0.5f };
+    std::vector<float> padded (300, 0.0f);
+    std::copy (taps.begin(), taps.end(), padded.begin() + 100);
+
+    const auto monoFile = dir.getChildFile ("mono 44k 24-bit.wav");
+    writeWav (monoFile, { padded }, rate, 24);
+
+    check (p.requestIrFile (monoFile), "a 24-bit mono WAV is accepted");
+    check (rememberedIr (p) == monoFile.getFullPathName(), "the file is remembered in the state");
+
+    setCabinet (p, true);
+    const Stereo mono = run (p, signal);
+    const auto monoExpected = throughIr (dry[0], times (taps, unitEnergyGain (taps)));
+
+    report ("output is the dry amp through the file's taps, trimmed and brought to unit energy", mono[0], monoExpected);
+    check (maxDiff (mono[0], mono[1]) == 0.0, "a mono file feeds both outputs alike");
+
+    juce::MemoryBlock monoState;
+    p.getStateInformation (monoState);
+
+    prepare (p, rate, 64);
+    report ("the same in 64-sample blocks", run (p, signal, 64)[0], monoExpected);
+
+    prepare (p, rate, 1000);
+    report ("the same in 1000-sample blocks", run (p, signal, 1000)[0], monoExpected);
+
+    prepare (p);
+    report ("after a restart at the usual block size, the saved IR is what loads", run (p, signal)[0], monoExpected);
+
+    //----------------------------------------------------------------------------------------------------
+    std::cout << "\nStereo IR file\n";
+
+    const std::vector<float> left = { 1.0f, -0.5f, 0.0f }, right = { 0.25f, 0.25f, 0.25f };
+    const auto stereoFile = dir.getChildFile ("stereo 44k float.wav");
+    writeWav (stereoFile, { left, right }, rate, 32, true);
+
+    check (p.requestIrFile (stereoFile), "a 32-bit float stereo WAV is accepted");
+    const Stereo stereo = run (p, signal);
+    const auto gain = unitEnergyGain (left);   // the louder channel sets the level for both
+
+    report ("the left output follows the file's left channel", stereo[0], throughIr (dry[0], times (left, gain)));
+    report ("the right output follows the file's right channel", stereo[1], throughIr (dry[0], times (right, gain)));
+    check (maxDiff (stereo[0], stereo[1]) > 0.1 * peakOf (stereo[0]), "the two sides come out different");
+
+    //----------------------------------------------------------------------------------------------------
+    std::cout << "\nIR file at another rate\n";
+
+    // A click on the very first sample, so any delay left in by the resampler would show, and a quieter one 400 samples on.
+    std::vector<float> clicks (800, 0.0f);
+    clicks[0]   = 1.0f;
+    clicks[400] = 0.5f;
+    const auto otherRateFile = dir.getChildFile ("clicks 48k.wav");
+    writeWav (otherRateFile, { clicks }, 48000.0, 16);
+
+    check (p.requestIrFile (otherRateFile), "a WAV at 48 kHz is accepted");
+
+    std::vector<float> impulse (4096, 0.0f);
+    impulse[1000] = 0.2f;
+
+    // Where the bare amp puts that click: the cabinet's first IR sample lands there.
+    setCabinet (p, false);
+    const auto dryClick = run (p, impulse)[0];
+    setCabinet (p, true);
+
+    int firstAt = -1;
+    double loudestDry = -1.0;
+
+    for (int i = 900; i < 1300; ++i)
+        if (std::abs (dryClick[(size_t) i]) > loudestDry)
+        {
+            loudestDry = std::abs (dryClick[(size_t) i]);
+            firstAt = i;
+        }
+
+    const Stereo resampled = run (p, impulse);
+
+    const double expectedGap = 400.0 * rate / 48000.0 - 0.2;   // 400 file samples, less the rounding of the dropped delay
+
+    int loudest = -1;
+    double loudestValue = -1.0;
+
+    for (int i = firstAt - 8; i < firstAt + 8; ++i)
+        if (std::abs (resampled[0][(size_t) i]) > loudestValue)
+        {
+            loudestValue = std::abs (resampled[0][(size_t) i]);
+            loudest = i;
+        }
+
+    const auto firstClick  = centroid (resampled[0], firstAt - 12, firstAt + 12);
+    const auto secondClick = centroid (resampled[0], firstAt + (int) expectedGap - 30, firstAt + (int) expectedGap + 30);
+
+    std::cout << "   the bare amp's click peaks at " << firstAt << " (64 over the input)\n   through the IR: ";
+    for (int i = firstAt - 3; i <= firstAt + 3; ++i)
+        std::cout << resampled[0][(size_t) i] << " ";
+    std::cout << "\n   first click: loudest sample at " << loudest << " (expected " << firstAt
+              << "), energy centre " << firstClick << "; second click at " << secondClick
+              << " (gap " << secondClick - firstClick << ", expected " << expectedGap << ")\n";
+
+    check (std::abs (loudest - firstAt) <= 1, "a 48 kHz IR is resampled to the plugin's rate, starting on its first sample");
+    check (std::abs (secondClick - firstClick - expectedGap) < 1.0, "and its clicks keep their spacing");
+
+    const Stereo resampledAgain = run (p, impulse);
+
+    //----------------------------------------------------------------------------------------------------
+    std::cout << "\nFiles that can't be used\n";
+
+    const auto textFile = dir.getChildFile ("not audio.txt");
+    textFile.replaceWithText ("this is not an impulse response");
+    check (! p.requestIrFile (textFile), "a text file is refused");
+
+    check (! p.requestIrFile (dir.getChildFile ("missing.wav")), "a missing file is refused");
+
+    const auto emptyFile = dir.getChildFile ("empty.wav");
+    emptyFile.deleteFile();
+    emptyFile.create();
+    check (! p.requestIrFile (emptyFile), "an empty file is refused");
+
+    const std::vector<float> silence (2000, 0.0f);
+    const auto silentFile = dir.getChildFile ("silent.wav");
+    writeWav (silentFile, { silence }, rate, 16);
+    check (! p.requestIrFile (silentFile), "a silent file is refused");
+
+    check (rememberedIr (p) == otherRateFile.getFullPathName(), "a refused file leaves the remembered IR as it was");
+    report ("and audio carries on with that IR", run (p, impulse)[0], resampledAgain[0]);
+
+    //----------------------------------------------------------------------------------------------------
+    std::cout << "\nState\n";
+
+    p.requestBuiltinCab();
+    check (rememberedIr (p).isEmpty(), "the Built-in button forgets the file");
+    report ("and goes back to the built-in cabinet", run (p, signal)[0], builtinExpected);
+
+    p.setStateInformation (monoState.getData(), (int) monoState.getSize());
+    check (rememberedIr (p) == monoFile.getFullPathName(), "a recalled state names its file again");
+    report ("and its IR comes back", run (p, signal)[0], monoExpected);
+
+    p.apvts.state.setProperty (AmpProcessor::cabIrProperty, dir.getChildFile ("moved away.wav").getFullPathName(), nullptr);
+    juce::MemoryBlock orphanState;
+    p.getStateInformation (orphanState);
+
+    p.requestBuiltinCab();
+    p.setStateInformation (orphanState.getData(), (int) orphanState.getSize());
+    check (rememberedIr (p).isEmpty(), "a state naming a file that has moved falls back to the built-in cabinet, and says so");
+    report ("with the built-in cabinet's sound", run (p, signal)[0], builtinExpected);
+
+    AmpProcessor fresh;
+    fresh.setStateInformation (monoState.getData(), (int) monoState.getSize());
+    prepare (fresh);
+    setClean (fresh);
+    report ("a fresh processor gets its saved IR before the first block", run (fresh, signal)[0], monoExpected);
+
+    AmpProcessor atOtherRate;
+    atOtherRate.setStateInformation (monoState.getData(), (int) monoState.getSize());
+    prepare (atOtherRate, 48000.0);
+    setClean (atOtherRate);
+    const Stereo other = run (atOtherRate, signal);
+    check (peakOf (other[0]) > 0.0 && peakOf (other[0]) < 1.0, "a saved 44.1 kHz IR loads at 48 kHz without falling over");
+
+    //----------------------------------------------------------------------------------------------------
+    std::cout << "\nMono output\n";
+
+    AmpProcessor monoOut;
+    prepare (monoOut);
+    setClean (monoOut);
+    monoOut.setPlayConfigDetails (1, 1, rate, blockSize);
+    monoOut.prepareToPlay (rate, blockSize);
+
+    check (monoOut.requestIrFile (monoFile), "the IR loads with a mono output bus");
+    report ("a mono output bus gets the same signal as the left of a stereo one", run (monoOut, signal, blockSize, 1)[0], monoExpected);
+
+    std::cout << "\n" << (failures == 0 ? "All checks passed." : std::to_string (failures) + " check(s) FAILED.") << "\n";
+
+    return failures == 0 ? 0 : 1;
+}

@@ -1,0 +1,732 @@
+/*
+    dsp_tests.cpp -- checks for the plain-C++ amp model. Builds with any C++17
+    compiler, for example:
+
+        g++ -std=c++17 -O2 -I Source tests/dsp_tests.cpp Source/dsp/AmpDSP.cpp -o dsp_tests
+
+    Prints its measurements as it goes and exits non-zero if anything fails.
+*/
+#include "dsp/AmpDSP.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <random>
+#include <vector>
+
+namespace
+{
+constexpr double hostRate = 44100.0;
+
+int failures = 0;
+
+void check (bool ok, const char* what)
+{
+    if (! ok)
+    {
+        std::printf ("      FAIL: %s\n", what);
+        ++failures;
+    }
+}
+
+void checkNear (double actual, double expected, double tolerance, const char* what)
+{
+    if (! (std::abs (actual - expected) <= tolerance))
+    {
+        std::printf ("      FAIL: %s (got %.4g, expected %.4g +/- %.3g)\n", what, actual, expected, tolerance);
+        ++failures;
+    }
+}
+
+bool allFinite (const std::vector<float>& v)
+{
+    for (auto s : v)
+        if (! std::isfinite (s))
+            return false;
+
+    return true;
+}
+
+std::vector<float> sine (double frequency, float amplitude, int numSamples, double sampleRate = hostRate)
+{
+    std::vector<float> v ((size_t) numSamples);
+
+    for (int i = 0; i < numSamples; ++i)
+        v[(size_t) i] = amplitude * (float) std::sin (amp::twoPi * frequency * i / sampleRate);
+
+    return v;
+}
+
+double rms (const std::vector<float>& v, size_t from, size_t to)
+{
+    double sum = 0.0;
+
+    for (size_t i = from; i < to; ++i)
+        sum += (double) v[i] * v[i];
+
+    return to > from ? std::sqrt (sum / (double) (to - from)) : 0.0;
+}
+
+float peak (const std::vector<float>& v, size_t from = 0)
+{
+    float p = 0.0f;
+
+    for (size_t i = from; i < v.size(); ++i)
+        p = std::max (p, std::abs (v[(size_t) i]));
+
+    return p;
+}
+
+/** Amplitude of one component by DFT. Use a frequency with an integer period
+    at the sample rate, over a window holding a whole number of cycles. */
+double amplitudeAt (double frequency, const std::vector<float>& v, size_t from, size_t to, double sampleRate = hostRate)
+{
+    double re = 0.0, im = 0.0;
+
+    for (size_t i = from; i < to; ++i)
+    {
+        const double phase = amp::twoPi * frequency * (double) i / sampleRate;
+        re += v[i] * std::cos (phase);
+        im -= v[i] * std::sin (phase);
+    }
+
+    return 2.0 * std::sqrt (re * re + im * im) / (double) (to - from);
+}
+
+/** Distortion relative to the fundamental, as a fraction (0.01 = 1%). */
+double thd (const std::vector<float>& v, double fundamental, size_t from, size_t to)
+{
+    const double fundamentalRms = amplitudeAt (fundamental, v, from, to) / std::sqrt (2.0);
+    const double totalRms       = rms (v, from, to);
+
+    return std::sqrt (std::max (0.0, totalRms * totalRms - fundamentalRms * fundamentalRms)) / fundamentalRms;
+}
+
+double toDb (double amplitude) { return 20.0 * std::log10 (std::max (amplitude, 1e-12)); }
+
+std::vector<float> runMono (const std::vector<float>& input, const amp::Params& params, double sampleRate = hostRate)
+{
+    amp::Amp amp;
+    amp.prepare (sampleRate, 512);
+
+    std::vector<float> out = input;
+    float* channel[1] = { out.data() };
+    amp.process (channel, 1, (int) out.size(), params);
+    return out;
+}
+
+amp::Params unityVolume (amp::Params p = {})
+{
+    p.volume1 = p.volume2 = 1.0f;
+    return p;
+}
+
+//----------------------------------------------------------------------------------------------------------------
+void testOversampler()
+{
+    std::printf ("Oversampler\n");
+
+    for (int factor : { 2, 4 })
+    {
+        std::printf ("  %dx (internal rate %.1f kHz)\n", factor, hostRate * factor / 1000.0);
+
+        amp::detail::Oversampler os;
+        os.prepare (factor);
+
+        const double highRate = hostRate * factor;
+        const int latency = os.getLatencySamples();
+
+        check (latency * factor == 2 * amp::detail::Oversampler::delay, "latency is a whole number of host samples");
+
+        // Impulse: should arrive exactly `latency` samples later.
+        std::vector<float> out;
+        float up[amp::detail::Oversampler::maxFactor];
+
+        for (int i = 0; i < 4000; ++i)
+        {
+            os.upsample (0, i == 1000 ? 1.0f : 0.0f, up);
+
+            for (int k = 0; k < factor; ++k)
+            {
+                float s;
+
+                if (os.push (0, k, up[k], s))
+                    out.push_back (s);
+            }
+        }
+
+        const int peakIndex = (int) (std::max_element (out.begin(), out.end()) - out.begin());
+        checkNear (peakIndex, 1000 + latency, 1.0, "impulse arrives at the reported latency");
+        checkNear (out.back(), 0.0f, 1e-4f, "impulse tail settles to zero");
+
+        // Passband, through both filters. Integer periods, whole cycles in the window.
+        for (double frequency : { 1102.5, 14700.0, 17640.0 })
+        {
+            os.reset();
+            std::vector<float> pass;
+
+            for (int i = 0; i < 20000; ++i)
+            {
+                os.upsample (0, (float) std::sin (amp::twoPi * frequency * i / hostRate), up);
+
+                for (int k = 0; k < factor; ++k)
+                {
+                    float s;
+
+                    if (os.push (0, k, up[k], s))
+                        pass.push_back (s);
+                }
+            }
+
+            const double db = toDb (amplitudeAt (frequency, pass, 4000, 20000));
+            std::printf ("      %7.0f Hz  %+6.2f dB\n", frequency, db);
+
+            if (frequency < 2000.0)
+                checkNear (db, 0.0, 0.1, "midband gain is unity");
+
+            if (frequency > 17000.0)
+                check (db > -1.5, "top octave survives");
+        }
+
+        // Stopband: content above the host Nyquist, fed straight into the downsampler, must not survive.
+        for (double frequency : { 26500.0, 30000.0, 60000.0 })
+        {
+            os.reset();
+            std::vector<float> pass;
+            const double cyclesPerSample = frequency / highRate;
+
+            for (int i = 0; i < 20000 * factor; ++i)
+            {
+                float s;
+
+                if (os.push (0, i % factor, (float) std::sin (amp::twoPi * cyclesPerSample * i), s))
+                    pass.push_back (s);
+            }
+
+            const double db = toDb (rms (pass, 4000, pass.size()));
+            std::printf ("      %7.0f Hz injected above Nyquist  %6.1f dB\n", frequency, db);
+            check (db < -70.0, "above-Nyquist content is rejected");
+        }
+    }
+}
+
+//----------------------------------------------------------------------------------------------------------------
+void testFilters()
+{
+    std::printf ("Filters\n");
+
+    auto responseDb = [] (amp::detail::SVF filter, double frequency)
+    {
+        std::vector<float> out (44100, 0.0f);
+
+        for (size_t i = 0; i < out.size(); ++i)
+            out[i] = filter.process ((float) std::sin (amp::twoPi * frequency * i / hostRate));
+
+        // 17600 samples: whole cycles at every test frequency.
+        return toDb (amplitudeAt (frequency, out, 16000, 33600));
+    };
+
+    // Periods of 1600, 88 and 5 samples respectively.
+    const double lows = 27.5625, mids = 501.136, highs = 8820.0;
+
+    {
+        amp::detail::SVF svf;
+        svf.setup (amp::detail::SVF::LowShelf, hostRate, 110.0f, 0.7071f, 12.0f);
+        checkNear (responseDb (svf, lows),  12.0, 1.0, "low shelf +12 dB boosts the lows");
+        checkNear (responseDb (svf, highs),  0.0, 0.7, "low shelf leaves the highs alone");
+    }
+    {
+        amp::detail::SVF svf;
+        svf.setup (amp::detail::SVF::Bell, hostRate, 550.0f, 0.8f, 12.0f);
+        checkNear (responseDb (svf, mids),  12.0, 1.5, "bell +12 dB boosts the midrange");
+        checkNear (responseDb (svf, highs),  0.0, 1.5, "bell leaves the highs alone");
+    }
+    {
+        amp::detail::SVF svf;
+        svf.setup (amp::detail::SVF::HighShelf, hostRate, 2500.0f, 0.7071f, 12.0f);
+        checkNear (responseDb (svf, highs), 12.0, 1.0, "high shelf +12 dB boosts the highs");
+        checkNear (responseDb (svf, lows),   0.0, 0.7, "high shelf leaves the lows alone");
+    }
+    {
+        amp::detail::SVF svf;
+        svf.setup (amp::detail::SVF::Highpass, hostRate, 100.0f, 0.7071f, 0.0f);
+        checkNear (responseDb (svf, lows), -22.4, 2.5, "100 Hz highpass is about -22 dB at 27.5 Hz");
+    }
+
+    // Coupling capacitor: first-order, so -3 dB at its own cutoff and all but invisible at playing frequencies.
+    {
+        amp::detail::CouplingCap cap;
+        cap.setup (hostRate, 7.35);   // 6000-sample period
+
+        auto response = [&] (double frequency, size_t from, size_t to)
+        {
+            amp::detail::CouplingCap fresh = cap;
+            std::vector<float> out (44100, 0.0f);
+
+            for (size_t i = 0; i < out.size(); ++i)
+                out[i] = fresh.process ((float) std::sin (amp::twoPi * frequency * i / hostRate));
+
+            return toDb (amplitudeAt (frequency, out, from, to));
+        };
+
+        checkNear (response (7.35, 30000, 42000), -3.01, 0.2, "coupling cap is -3 dB at its cutoff");
+        checkNear (response (220.5, 30000, 42000), 0.0, 0.1, "coupling cap is transparent at 220 Hz");
+    }
+}
+
+//----------------------------------------------------------------------------------------------------------------
+void testGainStaging()
+{
+    std::printf ("Gain staging (220 Hz sine at a 0.3 peak, volumes at unity, tone flat)\n");
+    std::printf ("   gain |     channel 1 clean     |     channel 2 gain\n");
+    std::printf ("        | peak    rms dB   THD %%  | peak    rms dB   THD %%\n");
+
+    const auto input = sine (220.5, 0.3f, 44100);
+    double previous1 = -1.0, previous2 = -1.0;
+    double thd1At00 = 0.0, thd1At08 = 0.0, thd2At08 = 0.0;
+
+    for (int i = 0; i <= 10; ++i)
+    {
+        const float g = i / 10.0f;
+
+        auto p = unityVolume();
+        p.gain1 = g;
+        const auto c1 = runMono (input, p);
+
+        p = unityVolume();
+        p.gain2 = g;
+        p.channel = 1.0f;
+        const auto c2 = runMono (input, p);
+
+        check (allFinite (c1) && allFinite (c2), "output stays finite");
+        check (peak (c1) < 1.0f && peak (c2) < 1.0f, "output stays below full scale with flat tone controls");
+
+        const double r1 = rms (c1, 8000, 44000), r2 = rms (c2, 8000, 44000);
+        const double t1 = thd (c1, 220.5, 8000, 44000), t2 = thd (c2, 220.5, 8000, 44000);
+
+        // A harder-clipped wave can measure very slightly quieter; anything more than half a dB would feel wrong.
+        check (r1 >= previous1 * 0.95 && r2 >= previous2 * 0.95, "a louder gain setting never gets noticeably quieter");
+        previous1 = r1;
+        previous2 = r2;
+
+        if (i == 0) thd1At00 = t1;
+        if (i == 8) { thd1At08 = t1; thd2At08 = t2; }
+
+        std::printf ("   %4.1f | %5.3f  %6.1f  %6.2f  | %5.3f  %6.1f  %6.2f\n",
+                     g * 10.0, peak (c1), toDb (r1), t1 * 100.0, peak (c2), toDb (r2), t2 * 100.0);
+    }
+
+    check (thd1At00 < 0.01, "clean channel is under 1% distortion at minimum gain");
+    check (thd2At08 > thd1At08 * 1.5, "gain channel distorts more than clean at the same setting");
+}
+
+//----------------------------------------------------------------------------------------------------------------
+/** Mean level of harmonics first..last of a tone, in dB against its fundamental. */
+double harmonicBand (const std::vector<float>& v, double fundamental, int first, int last, size_t from, size_t to)
+{
+    const double root = amplitudeAt (fundamental, v, from, to);
+    double sum = 0.0;
+
+    for (int n = first; n <= last; ++n)
+        sum += std::pow (amplitudeAt ((double) n * fundamental, v, from, to) / root, 2.0);
+
+    return toDb (std::sqrt (sum / (double) (last - first + 1)));
+}
+
+/** A string as a pickup sees it: harmonic n falls as 1/n, and with a finite
+    `decay` every harmonic dies away faster than the one below it. */
+std::vector<float> pickedString (float peakLevel, double fundamental, int numSamples, double decay)
+{
+    constexpr int harmonics = 32;
+    std::vector<float> v ((size_t) numSamples);
+
+    for (int i = 0; i < numSamples; ++i)
+    {
+        const double time = (double) i / hostRate;
+        double value = 0.0;
+
+        for (int n = 1; n <= harmonics; ++n)
+            value += std::exp (-time * n / decay) * std::sin (amp::twoPi * n * fundamental * time + 0.7 * (n - 1)) / n;
+
+        v[(size_t) i] = (float) value;
+    }
+
+    const float loudest = peak (v);
+
+    for (auto& s : v)
+        s *= peakLevel / loudest;
+
+    return v;
+}
+
+//----------------------------------------------------------------------------------------------------------------
+void testDriveChannelTone()
+{
+    std::printf ("Drive channel at full gain (volume at unity, tone flat)\n");
+
+    const double f0 = hostRate / 238.0;   // F#3, a whole number of samples per period
+    const size_t from = (size_t) (238 * 100), to = (size_t) (238 * 200);
+    const int steadySamples = (int) to;
+
+    auto play = [&] (const std::vector<float>& input)
+    {
+        auto p = unityVolume();
+        p.channel = 1.0f;
+        p.gain2 = 1.0f;
+        return runMono (input, p);
+    };
+
+    const auto loud   = play (pickedString (0.25f, f0, steadySamples, 1.0e9));
+    const auto quiet  = play (pickedString (0.06f, f0, steadySamples, 1.0e9));
+    const double loudMid  = harmonicBand (loud, f0, 2, 16, from, to);
+    const double fizz     = harmonicBand (loud, f0, 21, 32, from, to);
+    // Harmonics the string supplies only weakly, so what is there was mostly made by the clippers.
+    const double loudEdge  = harmonicBand (loud, f0, 5, 16, from, to);
+    const double quietEdge = harmonicBand (quiet, f0, 5, 16, from, to);
+
+    std::printf ("   hard pick: harmonics 2-16 %5.1f dB against the fundamental, 21-32 %5.1f dB\n", loudMid, fizz);
+    std::printf ("   soft pick: harmonics 5-16 %5.1f dB against the fundamental, hard pick %5.1f dB\n", quietEdge, loudEdge);
+
+    check (loudMid > -12.0, "saturated: a hard-picked note's mids come out within 12 dB of its fundamental");
+    check (harmonicBand (loud, f0, 2, 2, from, to) > -14.0 && harmonicBand (loud, f0, 3, 3, from, to) > -14.0,
+           "even and odd harmonics are both strong");
+    check (fizz < loudMid - 12.0, "no fizz: harmonics above 3.9 kHz are well down on the mids");
+    check (quietEdge < loudEdge - 6.0, "touch: a soft pick comes out cleaner");
+
+    // Level touch needs a note that dies away: a held tone hides it, because
+    // a hard clipper's output level depends on the wave's shape, not its size.
+    // For the same reason it is only checked below full drive, where the
+    // channel still has headroom; at full drive it is a limiter.
+    const int pickedSamples = (int) (0.75 * hostRate);
+    const auto struck = pickedString (0.25f, f0, pickedSamples, 2.5);
+    const auto eased  = pickedString (0.06f, f0, pickedSamples, 2.5);
+    const size_t settled = (size_t) (0.2 * hostRate);
+
+    auto touchAt = [&] (float gain)
+    {
+        auto p = unityVolume();
+        p.channel = 1.0f;
+        p.gain2 = gain;
+        return toDb (rms (runMono (struck, p), settled, (size_t) pickedSamples) / rms (runMono (eased, p), settled, (size_t) pickedSamples));
+    };
+
+    const double touch = touchAt (0.6f), squeezed = touchAt (1.0f);
+    std::printf ("   a hard pick comes out %.1f dB louder than a soft one at gain 6, %.1f dB at gain 10 (12.5 dB louder at the string)\n",
+                 touch, squeezed);
+    check (touch > 4.0, "touch: below full drive a hard pick comes out clearly louder than a soft one");
+    check (squeezed > -2.0, "at full drive a soft pick is never louder than a hard one by more than 2 dB");
+}
+
+//----------------------------------------------------------------------------------------------------------------
+void testToneControls()
+{
+    std::printf ("Tone controls (0.05 peak input so the amp is linear; figure is knob at full vs. noon)\n");
+
+    struct Case
+    {
+        const char* name;
+        const char* label;
+        float amp::Params::* member;
+        double frequency;
+        double expectedDb;
+    };
+
+    const Case cases[] =
+    {
+        { "bass",     "110 Hz low shelf",   &amp::Params::bass,     27.5625, 12.0 },
+        { "mid",      "550 Hz bell",        &amp::Params::mid,      501.136, 12.0 },
+        { "treble",   "2.5 kHz high shelf", &amp::Params::treble,   8820.0,  10.0 },
+        { "presence", "5.2 kHz high shelf", &amp::Params::presence, 8820.0,   4.8 },
+    };
+
+    for (const auto& c : cases)
+    {
+        const auto input = sine (c.frequency, 0.05f, 44100);
+
+        amp::Params neutral = unityVolume();
+        neutral.gain1 = 0.0f;
+
+        auto boosted = neutral;
+        boosted.*(c.member) = 1.0f;
+
+        const auto a = runMono (input, neutral), b = runMono (input, boosted);
+        const double db = toDb (amplitudeAt (c.frequency, b, 8000, 43200))
+                        - toDb (amplitudeAt (c.frequency, a, 8000, 43200));
+
+        std::printf ("   %-8s %-19s  %+5.2f dB\n", c.name, c.label, db);
+        checkNear (db, c.expectedDb, 0.6, "knob at full gives the expected boost");
+    }
+}
+
+//----------------------------------------------------------------------------------------------------------------
+void testCabinet()
+{
+    std::printf ("Cabinet\n");
+
+    // The convolver itself: an impulse in should reproduce the impulse response exactly.
+    {
+        amp::detail::FirFilter fir;
+        fir.prepare ({ 0.25f, 0.5f, -0.5f, 0.25f });
+
+        std::vector<float> out (64, 0.0f);
+
+        for (size_t i = 0; i < out.size(); ++i)
+            out[i] = fir.process (i == 3 ? 1.0f : 0.0f);
+
+        checkNear (out[3],  0.25f, 1e-6, "convolver: first tap");
+        checkNear (out[4],  0.5f,  1e-6, "convolver: second tap");
+        checkNear (out[5], -0.5f,  1e-6, "convolver: third tap");
+        checkNear (out[6],  0.25f, 1e-6, "convolver: fourth tap");
+        checkNear (peak (out, 7), 0.0f, 1e-7, "convolver: nothing after the impulse response");
+    }
+
+    const auto ir = amp::makeDefaultCabImpulse (hostRate);
+
+    checkNear ((double) ir.size(), 882.0, 1.0, "built-in cabinet is 20 ms long");
+
+    double sum = 0.0, energy = 0.0;
+
+    for (auto s : ir)
+    {
+        sum    += (double) s;
+        energy += (double) s * s;
+    }
+
+    checkNear (energy, 1.0, 0.001, "built-in cabinet is energy-normalised like a loaded IR");
+    check (std::abs (sum) < 0.05, "built-in cabinet rejects DC");
+
+    // Level with the cabinet and its make-up gain, relative to the midband. Periods of 1600, 40 and 3 samples.
+    amp::detail::FirFilter cab;
+    cab.prepare (ir);
+
+    auto level = [&] (double frequency)
+    {
+        amp::detail::FirFilter fresh = cab;
+        std::vector<float> out (44100, 0.0f);
+
+        for (size_t i = 0; i < out.size(); ++i)
+            out[i] = fresh.process ((float) std::sin (amp::twoPi * frequency * i / hostRate)) * amp::cabMakeupGain;
+
+        return toDb (amplitudeAt (frequency, out, 20000, 44000));
+    };
+
+    const double low = level (27.5625), mid = level (1102.5), high = level (14700.0);
+    std::printf ("   with make-up gain:  28 Hz %+.1f dB   1.1 kHz %+.1f dB   14.7 kHz %+.1f dB\n", low, mid, high);
+
+    check (mid - low > 12.0, "cabinet cuts the lows below a closed back's range");
+    check (mid - high > 14.0, "cabinet cuts the fizz above the driver's range");
+    check (std::abs (mid) < 6.0, "cabinet leaves the midband at a sensible level");
+
+    // Amp through the cabinet: levels stay sane and nothing blows up.
+    amp::detail::FirFilter chainCab;
+    chainCab.prepare (ir);
+
+    auto params = unityVolume();
+    params.channel = 1.0f;
+    params.gain2 = 1.0f;
+    const auto driven = runMono (sine (220.5, 0.3f, 44100), params);
+
+    std::vector<float> withCab (driven.size());
+
+    for (size_t i = 0; i < withCab.size(); ++i)
+        withCab[i] = chainCab.process (driven[i]) * amp::cabMakeupGain;
+
+    std::printf ("   channel 2 at full gain: peak %.3f raw, %.3f through the cabinet\n",
+                 peak (driven, 2000), peak (withCab, 2000));
+
+    check (allFinite (withCab), "amp through cabinet stays finite");
+    check (peak (withCab, 2000) < 1.0f, "amp through cabinet stays below full scale");
+}
+
+//----------------------------------------------------------------------------------------------------------------
+void testLoadedImpulse()
+{
+    std::printf ("Loaded IR\n");
+
+    // A click buried in silence, and quieter than it should be: trimmed to the click and brought to unit energy.
+    {
+        std::vector<float> data (500, 0.0f);
+        data[120] = 0.25f;
+        float* channels[] = { data.data() };
+
+        const int length = amp::finishImpulse (channels, 1, (int) data.size(), 1000);
+
+        check (length == 1, "silence around a click is trimmed");
+        checkNear (data[0], 1.0, 1e-6, "a quiet IR is brought to unit energy");
+    }
+
+    // The cut to a maximum happens before the trim, so loud content past the cut is gone for good.
+    {
+        std::vector<float> data (2000, 0.0f);
+        std::fill (data.begin() + 100, data.begin() + 700, 0.1f);
+        std::fill (data.begin() + 1500, data.end(), 1.0f);
+        float* channels[] = { data.data() };
+
+        const int length = amp::finishImpulse (channels, 1, (int) data.size(), 1000);
+
+        check (length == 600, "an IR is cut to its maximum, then trimmed");
+        checkNear (data[0], 1.0f / std::sqrt (600.0f), 1e-6, "unit energy over the samples kept");
+    }
+
+    // Stereo: both channels are trimmed together, so the pair keeps its alignment,
+    // and only the louder channel sets the level.
+    {
+        std::vector<float> left (100, 0.0f), right (100, 0.0f);
+        std::fill (left.begin() + 20, left.begin() + 40, 0.5f);
+        std::fill (right.begin() + 10, right.begin() + 30, 0.25f);
+        float* channels[] = { left.data(), right.data() };
+
+        const int length = amp::finishImpulse (channels, 2, 100, 1000);
+        const float gain = 1.0f / std::sqrt (5.0f);   // the left channel's 20 samples of 0.5 carry the most energy
+
+        check (length == 30, "a stereo IR is trimmed to where either channel sounds");
+        checkNear (left[10],  0.5f * gain, 1e-6, "left channel starts 10 samples in, as in the file");
+        checkNear (right[0], 0.25f * gain, 1e-6, "right channel starts at the beginning, as in the file");
+        check (left[9] == 0.0f && right[20] == 0.0f, "nothing in a stereo IR moves out of place");
+    }
+
+    // Nothing usable at all.
+    {
+        std::vector<float> data (300, 1.0e-6f);
+        float* channels[] = { data.data() };
+
+        check (amp::finishImpulse (channels, 1, 300, 1000) == 0, "a silent IR is rejected");
+        check (amp::finishImpulse (channels, 0, 300, 1000) == 0, "an IR with no channels is rejected");
+    }
+}
+
+//----------------------------------------------------------------------------------------------------------------
+void testSwitchingAndRobustness()
+{
+    std::printf ("Switching, stereo and robustness\n");
+
+    // Channel switch mid-note. The hard-clipped gain channel has steep edges
+    // of its own, so what matters is whether the crossfade ever produces a
+    // step larger than the waveform it is fading towards settles at.
+    {
+        auto params = unityVolume();
+        params.gain2 = 0.8f;
+
+        const auto input = sine (220.5, 0.3f, 132300);   // three one-second segments
+        std::vector<float> out = input;
+
+        amp::Amp amp;
+        amp.prepare (hostRate, 512);
+
+        float* first[1] = { out.data() };
+        float* second[1] = { out.data() + 44100 };
+        float* third[1] = { out.data() + 88200 };
+
+        amp.process (first, 1, 44100, params);    // channel 1
+        params.channel = 1.0f;
+        amp.process (second, 1, 44100, params);   // switch to channel 2
+        params.channel = 0.0f;
+        amp.process (third, 1, 44100, params);    // switch back to channel 1
+
+        auto largestStep = [] (const std::vector<float>& v, size_t from, size_t to)
+        {
+            float step = 0.0f;
+
+            for (size_t i = from + 1; i < to; ++i)
+                step = std::max (step, std::abs (v[i] - v[i - 1]));
+
+            return step;
+        };
+
+        const float toGain   = largestStep (out, 44100, 88200);          // the whole second after switching
+        const float settled2 = largestStep (out, 88200 - 2000, 88200);   // gain channel at rest
+        const float toClean  = largestStep (out, 88200, 132300);
+        const float settled1 = largestStep (out, 132300 - 2000, 132300);
+
+        std::printf ("   largest step: to gain %.4f (settles at %.4f), back to clean %.4f (settles at %.4f)\n",
+                     toGain, settled2, toClean, settled1);
+        check (toGain < settled2 * 1.05f + 0.01f && toClean < settled2 * 1.05f + 0.01f,
+               "switching channels adds nothing beyond the waveforms being crossfaded");
+    }
+
+    // Identical input on both channels gives identical output.
+    {
+        const auto input = sine (440.0, 0.3f, 22050);
+        std::vector<float> left = input, right = input;
+
+        amp::Amp amp;
+        amp.prepare (hostRate, 512);
+        float* channels[2] = { left.data(), right.data() };
+        amp.process (channels, 2, (int) input.size(), unityVolume());
+
+        float worst = 0.0f;
+
+        for (size_t i = 0; i < input.size(); ++i)
+            worst = std::max (worst, std::abs (left[i] - right[i]));
+
+        checkNear (worst, 0.0, 1e-7, "left and right channels behave identically");
+    }
+
+    // Volume at zero is silent.
+    {
+        auto params = unityVolume();
+        params.volume1 = 0.0f;
+        const auto out = runMono (sine (220.5, 0.3f, 44100), params);
+        checkNear (peak (out, 1000), 0.0f, 1e-9, "volume at zero is silent");
+    }
+
+    // Random noise, random knob wrangling, several sample rates: nothing blows up.
+    {
+        std::mt19937 rng (1234);
+        std::uniform_real_distribution<float> noise (-1.0f, 1.0f), knob (0.0f, 1.0f);
+
+        for (double rate : { 44100.0, 48000.0, 96000.0, 192000.0 })
+        {
+            amp::Amp amp;
+            amp.prepare (rate, 512);
+
+            std::vector<float> buffer (512);
+            float* channels[1] = { buffer.data() };
+            float worstPeak = 0.0f;
+
+            for (int block = 0; block < (int) (rate * 2.0) / 512; ++block)
+            {
+                amp::Params params;
+                params.channel  = knob (rng) < 0.5f ? 0.0f : 1.0f;
+                params.gain1    = knob (rng);
+                params.gain2    = knob (rng);
+                params.volume1  = knob (rng);
+                params.volume2  = knob (rng);
+                params.bass     = knob (rng);
+                params.mid      = knob (rng);
+                params.treble   = knob (rng);
+                params.presence = knob (rng);
+
+                for (auto& s : buffer)
+                    s = noise (rng);
+
+                amp.process (channels, 1, 512, params);
+                check (allFinite (buffer), "output stays finite under random input");
+                worstPeak = std::max (worstPeak, peak (buffer));
+            }
+
+            std::printf ("   %6.0f Hz: %dx internal, latency %3d samples, worst peak %.2f\n",
+                         rate, (int) (amp.getInternalSampleRate() / rate), amp.getLatencySamples(), worstPeak);
+        }
+    }
+}
+} // namespace
+
+int main()
+{
+    testOversampler();
+    testFilters();
+    testGainStaging();
+    testDriveChannelTone();
+    testToneControls();
+    testCabinet();
+    testLoadedImpulse();
+    testSwitchingAndRobustness();
+
+    if (failures == 0)
+        std::printf ("\nAll checks passed.\n");
+    else
+        std::printf ("\n%d check(s) FAILED.\n", failures);
+
+    return failures == 0 ? 0 : 1;
+}

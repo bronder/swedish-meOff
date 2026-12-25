@@ -1,0 +1,718 @@
+/*
+    AmpDSP.h -- the amp model in plain C++.
+
+    Deliberately free of framework dependencies so it can be built and
+    unit-tested with whatever compiler is lying around. The JUCE layer in
+    Source/ is a thin wrapper around this.
+*/
+#pragma once
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdint>
+#include <cstring>
+#include <vector>
+
+namespace amp
+{
+constexpr float  pi    = 3.14159265358979f;
+constexpr double twoPi = 6.283185307179586;
+
+inline float decibelsToGain (float dB) { return std::pow (10.0f, dB * 0.05f); }
+
+/** Normalised control values. Everything is in 0..1; the tone controls are flat at 0.5. */
+struct Params
+{
+    float channel  = 0.0f;   // 0 = channel 1 (clean), 1 = channel 2 (gain)
+    float gain1    = 0.3f;
+    float volume1  = 0.75f;
+    float gain2    = 0.6f;
+    float volume2  = 0.75f;
+    float bass     = 0.5f;
+    float mid      = 0.5f;
+    float treble   = 0.5f;
+    float presence = 0.5f;
+};
+
+namespace detail
+{
+/** Linear ramp: moves a bounded distance toward the target every sample. */
+class Ramp
+{
+public:
+    void setup (double sampleRate, double seconds)
+    {
+        step = (float) (1.0 / std::max (1.0, sampleRate * seconds));
+    }
+
+    void setTarget (float newTarget) { target = newTarget; }
+    void snap()                     { current = target; }
+
+    float next()
+    {
+        if (current < target)  current = std::min (target, current + step);
+        else                   current = std::max (target, current - step);
+        return current;
+    }
+
+private:
+    float current = 0.0f, target = 0.0f, step = 1.0f;
+};
+
+/** Topology-preserving state-variable filter. Coefficients are cheap to
+    update, so a smoothed control can retune it every sample. */
+class SVF
+{
+public:
+    enum Shape { Lowpass, Highpass, LowShelf, Bell, HighShelf };
+
+    SVF() = default;
+    SVF (Shape shapeToUse, double sampleRate, float frequency, float q = 0.7071f)
+    {
+        setup (shapeToUse, sampleRate, frequency, q);
+    }
+
+    void setup (Shape shapeToUse, double sampleRate, float frequency, float q = 0.7071f, float gainDb = 0.0f)
+    {
+        shape = shapeToUse;
+        rate  = (float) sampleRate;
+        set (frequency, q, gainDb);
+    }
+
+    void set (float frequency, float q = 0.7071f, float gainDb = 0.0f)
+    {
+        const float cutoff = std::min (frequency, rate * 0.45f);
+        g    = std::tan (pi * cutoff / rate);
+        k    = 1.0f / q;
+        h    = 1.0f / (1.0f + k * g + g * g);
+        gain = decibelsToGain (gainDb);
+    }
+
+    void reset() { s1 = s2 = 0.0f; }
+
+    inline float process (float x)
+    {
+        const float high = h * (x - s1 * (g + k) - s2);   // summer output
+        const float band = high * g + s1;                 // first integrator: peaks at Q, in phase at cutoff
+        s1 = high * g + band;
+        const float low  = band * g + s2;                 // second integrator
+        s2 = band * g + low;
+
+        switch (shape)
+        {
+            case Lowpass:   return low;
+            case Highpass:  return high;
+            case LowShelf:  return x + (gain - 1.0f) * low;
+            case Bell:      return x + (gain - 1.0f) * k * band;
+            case HighShelf: return x + (gain - 1.0f) * high;
+            default:        return x;
+        }
+    }
+
+private:
+    Shape shape = Lowpass;
+    float rate = 44100.0f, g = 0.0f, k = 1.0f, h = 1.0f, gain = 1.0f;
+    float s1 = 0.0f, s2 = 0.0f;
+};
+
+/** A coupling capacitor: the first-order highpass (6 dB/oct) that sits between
+    stages in a real amp. Trapezoidal form, so it stays well behaved at the
+    oversampled rate where the cutoff is only a few Hz. */
+class CouplingCap
+{
+public:
+    void setup (double sampleRate, float frequency)
+    {
+        g = std::tan (pi * frequency / (float) sampleRate);
+        a = 1.0f / (1.0f + g);
+    }
+
+    void reset() { s = 0.0f; }
+
+    inline float process (float x)
+    {
+        const float lowpass = a * (g * x + s);
+        s = 2.0f * lowpass - s;
+        return x - lowpass;
+    }
+
+private:
+    float g = 0.0f, a = 0.5f, s = 0.0f;
+};
+
+/** Polyphase FIR oversampler.
+
+    One 257-tap Kaiser-windowed sinc lowpass is used in both directions, so
+    the pair delays by 256 high-rate samples. That is a whole number of host
+    samples at both factors, which lets the latency be reported exactly.
+*/
+class Oversampler
+{
+public:
+    static constexpr int maxChannels = 2;
+    static constexpr int maxFactor   = 4;
+    static constexpr int numTaps     = 257;
+    static constexpr int delay       = 128;   // high-rate samples per direction
+
+    void prepare (int factor)
+    {
+        L = factor;
+
+        const double beta     = 9.4;               // about 94 dB of stopband rejection
+        const double cutoff   = 0.5 / (double) L; // host-rate Nyquist, in high-rate cycles per sample
+        const double normalise = 1.0 / besselI0 (beta);
+        double sum = 0.0;
+
+        for (int i = 0; i < numTaps; ++i)
+        {
+            const double m      = (double) (i - delay);
+            const double r      = m / (double) delay;
+            const double window = besselI0 (beta * std::sqrt (1.0 - r * r)) * normalise;
+            const double sinc   = (m == 0.0) ? 2.0 * cutoff : std::sin (twoPi * cutoff * m) / (pi * m);
+            taps[(size_t) i]    = (float) (sinc * window);
+            sum                += taps[(size_t) i];
+        }
+
+        for (auto& t : taps)
+            t = (float) (t / sum);   // unity DC gain
+
+        reset();
+    }
+
+    void reset()
+    {
+        for (auto& h : history)  h.fill (0.0f);
+        for (auto& r : ring)     r.fill (0.0f);
+        historyPos = { 0, 0 };
+        ringPos    = { 0, 0 };
+    }
+
+    int getFactor()          const { return L; }
+    int getLatencySamples()  const { return (2 * delay) / L; }
+
+    /** Feeds one host-rate sample and writes getFactor() high-rate samples into out. */
+    inline void upsample (int channel, float x, float* out)
+    {
+        auto& h = history[(size_t) channel];
+        const int pos = historyPos[(size_t) channel];
+        h[(size_t) pos] = x;
+
+        for (int k = 0; k < L; ++k)
+        {
+            float sum = 0.0f;
+
+            for (int j = k; j < numTaps; j += L)
+                sum += taps[(size_t) j] * h[(size_t) ((pos + historySize - (j - k) / L) & historyMask)];
+
+            out[k] = (float) L * sum;
+        }
+
+        historyPos[(size_t) channel] = (pos + 1) & historyMask;
+    }
+
+    /** Feeds high-rate sample k (0..getFactor()-1) of the frame started by the
+        last upsample() call. Returns true, and writes the decoded host-rate
+        sample, when k == 0. */
+    inline bool push (int channel, int k, float x, float& result)
+    {
+        auto& r = ring[(size_t) channel];
+        const int pos = ringPos[(size_t) channel];
+        r[(size_t) pos] = x;
+
+        const bool ready = (k == 0);
+
+        if (ready)
+        {
+            float sum = 0.0f;
+
+            for (int j = 0; j < numTaps; ++j)
+                sum += taps[(size_t) j] * r[(size_t) ((pos + ringSize - j) & ringMask)];
+
+            result = sum;
+        }
+
+        ringPos[(size_t) channel] = (pos + 1) & ringMask;
+        return ready;
+    }
+
+private:
+    static double besselI0 (double x)
+    {
+        double sum = 1.0, term = 1.0;
+
+        for (int k = 1; k < 60; ++k)
+        {
+            term *= (x * 0.5) / (double) k;
+            sum  += term * term;
+        }
+
+        return sum;
+    }
+
+    static constexpr int historySize  = 256;
+    static constexpr int historyMask  = historySize - 1;
+    static constexpr int ringSize     = 512;
+    static constexpr int ringMask     = ringSize - 1;
+
+    std::array<float, numTaps> taps {};
+    std::array<std::array<float, historySize>, maxChannels> history {};
+    std::array<std::array<float, ringSize>,    maxChannels> ring {};
+    std::array<int, maxChannels> historyPos {}, ringPos {};
+    int L = 4;
+};
+
+struct StageDesign
+{
+    float shape;       // scale into the clipper: higher means earlier breakup
+    float bias;        // asymmetry; the sign picks which half-wave clips first
+    float couplingHz;  // coupling-capacitor highpass after the stage
+    float rolloffHz;   // high-frequency rolloff after the stage
+    float trim;        // output attenuator
+};
+
+/** A single triode-ish gain stage: drive into an asymmetric soft clipper,
+    followed by the coupling-capacitor highpass and the high-end rolloff of the
+    real thing. */
+class GainStage
+{
+public:
+    void prepare (StageDesign designToUse, double sampleRate)
+    {
+        design     = designToUse;
+        biasOffset = std::tanh (design.shape * design.bias);
+        normalise  = 1.0f / (1.0f - biasOffset * biasOffset);
+        coupling.setup (sampleRate, design.couplingHz);
+        rolloff.setup (SVF::Lowpass,  sampleRate, design.rolloffHz);
+    }
+
+    void reset() { coupling.reset(); rolloff.reset(); }
+    void setDrive (float newDrive) { drive = newDrive; }
+
+    inline float process (float x)
+    {
+        const float y = (std::tanh (design.shape * (x * drive + design.bias)) - biasOffset) * normalise;
+        return rolloff.process (coupling.process (y)) * design.trim;
+    }
+
+private:
+    StageDesign design {};
+    float drive = 1.0f, biasOffset = 0.0f, normalise = 1.0f;
+    CouplingCap coupling;
+    SVF rolloff;
+};
+
+/** Channel 1: two stages, the second only just nudged, so it stays clean
+    until the top third of the gain knob. */
+class CleanChannel
+{
+public:
+    void prepare (double sampleRate)
+    {
+        stage1.prepare ({ 1.0f,  0.07f, 8.0f, 9000.0f,  0.8f }, sampleRate);
+        stage2.prepare ({ 0.8f, -0.03f, 8.0f, 10000.0f, 0.75f }, sampleRate);
+    }
+
+    void reset() { stage1.reset(); stage2.reset(); }
+
+    // -6 dB to +14 dB: under 1% distortion on the lowest setting, a crunch
+    // tone on the highest, with the breakup arriving across the top half.
+    void setGain (float amount)
+    {
+        stage1.setDrive (decibelsToGain (-6.0f + 20.0f * amount));
+        stage2.setDrive (2.1f);
+    }
+
+    inline float process (float x) { return stage2.process (stage1.process (x)); }
+
+private:
+    GainStage stage1, stage2;
+};
+
+/** Channel 2: a boosted Super Lead. The low end is tightened ahead of a first
+    clipper that works off centre, which is where the even harmonics come from.
+    A low shelf and a mid peak after it stand in for the tone stack, a second
+    clipper is driven hard and symmetrical, and a presence peak lifts the top
+    of the mids into a last stage that rounds the wave off and carries the
+    amp's own top-end rolloff. The coupling capacitors after the clippers stop
+    a clipped waveform from settling off centre. At full gain this is a
+    saturated lead tone: a hard-picked F#3 comes out with its second to
+    sixteenth harmonics within a few dB of its fundamental, even and odd
+    alike, falling away above 3 kHz. */
+class DriveChannel
+{
+public:
+    void prepare (double sampleRate)
+    {
+        inputHighpass.setup (SVF::Highpass, sampleRate, lowCutCleanHz);
+        stage1.prepare ({ stage1Shape, stage1Bias, 20.0f, 30000.0f, 1.0f }, sampleRate);
+        lowShelf.setup (SVF::LowShelf, sampleRate, shelfHz);
+        midEmphasis.setup (SVF::Bell, sampleRate, midHz, midQ);
+        stage2.prepare ({ stage2Shape, stage2Bias, 40.0f, 30000.0f, 1.0f }, sampleRate);
+        presenceEmphasis.setup (SVF::Bell, sampleRate, presenceHz, presenceQ);
+        stage3.prepare ({ stage3Shape, stage3Bias, 10.0f, rolloffHz, 1.0f }, sampleRate);
+        setGain (0.0f);
+    }
+
+    void reset()
+    {
+        inputHighpass.reset();
+        lowShelf.reset();
+        midEmphasis.reset();
+        presenceEmphasis.reset();
+        stage1.reset(); stage2.reset(); stage3.reset();
+    }
+
+    // Nearly clean at 0, saturated at 1. The clippers lose 34, 30 and 30 dB of
+    // drive over the bottom of the knob, so the first one lets go first and
+    // the breakup arrives across the middle. The voicing opens up with them:
+    // an amp that is pushed harder puts more of its output into harmonics.
+    void setGain (float amount)
+    {
+        stage1.setDrive (stage1Drive * decibelsToGain (34.0f * (amount - 1.0f)));
+        stage2.setDrive (stage2Drive * decibelsToGain (30.0f * (amount - 1.0f)));
+        stage3.setDrive (stage3Drive * decibelsToGain (30.0f * (amount - 1.0f)));
+
+        inputHighpass.set (lowCutCleanHz * std::pow (lowCutFullHz / lowCutCleanHz, amount));
+        lowShelf.set (shelfHz, 0.7071f, shelfFullDb * amount);
+        midEmphasis.set (midHz, midQ, midFullDb * amount);
+        presenceEmphasis.set (presenceHz, presenceQ, presenceFullDb * amount);
+        level = fullGain * decibelsToGain (makeup (amount));
+    }
+
+    inline float process (float x)
+    {
+        x = inputHighpass.process (x);
+        x = midEmphasis.process (lowShelf.process (stage1.process (x)));
+        x = presenceEmphasis.process (stage2.process (x));
+        return stage3.process (x) * level;
+    }
+
+private:
+    // The design at full gain, fitted to the reference recording's held note.
+    static constexpr float lowCutCleanHz  = 80.0f;
+    static constexpr float lowCutFullHz   = 100.0f;
+    static constexpr float stage1Shape    = 2.95f,  stage1Bias  = -0.37f, stage1Drive = 2.88f;
+    static constexpr float shelfHz         = 500.0f, shelfFullDb = -5.77f;
+    static constexpr float midHz           = 1200.0f, midQ = 0.93f, midFullDb = 6.9f;
+    static constexpr float stage2Shape    = 3.92f,  stage2Bias  = 0.0f,  stage2Drive = 4.37f;
+    static constexpr float presenceHz      = 2830.0f, presenceQ = 0.9f, presenceFullDb = 12.0f;
+    static constexpr float stage3Shape    = 2.85f,  stage3Bias  = 0.3f,  stage3Drive = 0.5f;
+    static constexpr float rolloffHz       = 15000.0f;
+    static constexpr float fullGain       = 0.216f;  // so a hard-picked note peaks at 0.75 at full gain
+
+    // Make-up gain in dB every 0.05 of the knob, measured on the channel
+    // itself. The clippers take most of the drive away over the bottom half, so
+    // this is what keeps the channel audible across its range: a hard-picked
+    // note rises about 10 dB from 0 to 1. Nowhere does it fall faster than the
+    // channel's own level rises, for a picked note or a loud steady one alike,
+    // so no input gets quieter as the gain goes up.
+    static float makeup (float amount)
+    {
+        constexpr float dB[] = { 54.9f, 50.7f, 46.4f, 42.2f, 37.9f, 33.6f, 29.4f, 25.2f, 21.1f, 17.3f, 13.9f,
+                                 11.0f,  8.5f,  6.4f,  4.4f,  2.6f,  1.2f,  0.4f,  0.1f,  0.0f,  0.0f };
+        constexpr int points = 21;
+
+        const float position = std::clamp (amount, 0.0f, 1.0f) * (float) (points - 1);
+        const int i = std::min (points - 2, (int) position);
+        return dB[i] + (dB[i + 1] - dB[i]) * (position - (float) i);
+    }
+
+    SVF inputHighpass, lowShelf, midEmphasis, presenceEmphasis;
+    GainStage stage1, stage2, stage3;
+    float level = 0.0f;
+};
+
+/** Tone stack, presence and a power stage that is linear until the top of
+    its range, where it rounds peaks off symmetrically. */
+class OutputStage
+{
+public:
+    void prepare (double sampleRate)
+    {
+        bass.setup     (SVF::LowShelf,  sampleRate, 110.0f, 0.7071f);
+        mid.setup      (SVF::Bell,       sampleRate, 550.0f, 0.8f);
+        treble.setup   (SVF::HighShelf, sampleRate, 2500.0f, 0.7071f);
+        presence.setup (SVF::HighShelf, sampleRate, 5200.0f, 0.7071f);
+    }
+
+    void reset() { bass.reset(); mid.reset(); treble.reset(); presence.reset(); }
+
+    void setTone (float low, float middle, float high, float pres)
+    {
+        bass.set     (110.0f, 0.7071f, (low    - 0.5f) * 24.0f);
+        mid.set      (550.0f, 0.8f,     (middle - 0.5f) * 24.0f);
+        treble.set   (2500.0f, 0.7071f, (high   - 0.5f) * 20.0f);
+        presence.set (5200.0f, 0.7071f, (pres   - 0.5f) * 12.0f);
+    }
+
+    inline float process (float x)
+    {
+        x = bass.process (x);
+        x = mid.process (x);
+        x = treble.process (x);
+        x = presence.process (x);
+
+        // Power stage: exactly linear up to the threshold, then a symmetrical
+        // soft knee that rounds peaks off without ever letting them reach 1.
+        const float magnitude = std::abs (x);
+
+        if (magnitude <= powerThreshold)
+            return x;
+
+        const float knee = 1.0f - powerThreshold;
+        return std::copysign (powerThreshold + knee * std::tanh ((magnitude - powerThreshold) / knee), x);
+    }
+
+private:
+    static constexpr float powerThreshold = 0.4f;
+    SVF bass, mid, treble, presence;
+};
+} // namespace detail
+
+/**
+    Two-channel guitar preamp.
+
+        input -> oversample -> [ channel 1 | channel 2 ] -> crossfade
+              -> tone stack -> presence -> power stage -> downsample -> volume
+
+    Both channels always run so switching between them is a 30 ms crossfade
+    rather than a click. The whole nonlinear chain runs at 4x the host rate
+    (2x above 96 kHz), so distortion harmonics fold back far less than they
+    would at 1x. That costs a fixed delay; report getLatencySamples() to the
+    host so it can be compensated.
+*/
+class Amp
+{
+public:
+    static constexpr int maxChannels = 2;
+
+    /** Constructs an amp prepared for 44.1 kHz; call prepare() with the real rate before use. */
+    Amp();
+    ~Amp() = default;
+
+    Amp (const Amp&) = delete;
+    Amp& operator= (const Amp&) = delete;
+
+    void prepare (double sampleRate, int maxBlockSize);
+    void reset();
+
+    /** Processes planar audio in place. numChannels must be 1 or 2. */
+    void process (float* const* channels, int numChannels, int numSamples, const Params& params);
+
+    /** Delay through the oversampling filters, in host samples. */
+    int getLatencySamples() const { return oversampler.getLatencySamples(); }
+
+    double getInternalSampleRate() const { return sampleRate * oversampler.getFactor(); }
+
+private:
+    void advanceControls();
+
+    double sampleRate = 44100.0;
+    detail::Oversampler oversampler;
+    std::array<detail::CleanChannel, maxChannels> clean;
+    std::array<detail::DriveChannel, maxChannels> drive;
+    std::array<detail::OutputStage, maxChannels> tone;
+
+    detail::Ramp gain1Ramp, gain2Ramp, volume1Ramp, volume2Ramp, channelRamp,
+                 bassRamp, midRamp, trebleRamp, presenceRamp;
+    float lastGain1 = -1.0f, lastGain2 = -1.0f;
+    std::array<float, 4> lastTone { { -1.0f, -1.0f, -1.0f, -1.0f } };
+    bool needsSnap = true;
+};
+
+namespace detail
+{
+/** Direct-form FIR. Fine for cabinet-sized impulses of a thousand-odd taps,
+    and simple enough to verify exactly. */
+class FirFilter
+{
+public:
+    void prepare (const std::vector<float>& impulse)
+    {
+        ir = impulse;
+        history.assign (ir.size(), 0.0f);
+        pos = 0;
+    }
+
+    void reset()
+    {
+        std::fill (history.begin(), history.end(), 0.0f);
+        pos = 0;
+    }
+
+    inline float process (float x)
+    {
+        const int length = (int) ir.size();
+
+        if (length == 0)
+            return x;
+
+        history[(size_t) pos] = x;
+
+        float sum = 0.0f;
+
+        for (int i = 0; i <= pos; ++i)
+            sum += ir[(size_t) i] * history[(size_t) (pos - i)];
+
+        for (int i = pos + 1; i < length; ++i)
+            sum += ir[(size_t) i] * history[(size_t) (pos + length - i)];
+
+        pos = (pos + 1 == length) ? 0 : pos + 1;
+        return sum;
+    }
+
+private:
+    std::vector<float> ir, history;
+    int pos = 0;
+};
+} // namespace detail
+
+/**
+    Energy-normalised IRs come out roughly 10 dB louder than the signal fed
+    into them. Applying this to a cabinet's output brings a distorted guitar
+    back to about its pre-cabinet level, and holds whether the IR is the
+    built-in one or loaded from a file.
+*/
+constexpr float cabMakeupGain = 1.0f / 3.0f;
+
+/**
+    The built-in cabinet: a synthesised "4x12 with a mic on it" response, so
+    the amp has a speaker before any IR file is loaded. It rolls off the fizz
+    above what the driver puts out and the lows below what a closed back does,
+    takes a little boxiness out of the middle, and adds a few early reflections
+    for some cabinet character. Unit energy like a loaded IR, 20 ms long.
+    Pair it with cabMakeupGain.
+*/
+inline std::vector<float> makeDefaultCabImpulse (double sampleRate)
+{
+    const int length = std::max (256, (int) std::lround (sampleRate * 0.020));
+
+    // The driver and cabinet voicing, made by running a click through the amp's own filters.
+    detail::SVF highpass, lowpass, body, presence;
+    highpass.setup (detail::SVF::Highpass, sampleRate, 95.0f, 0.7071f);
+    lowpass.setup  (detail::SVF::Lowpass,  sampleRate, 5200.0f, 0.7071f);
+    body.setup     (detail::SVF::Bell,     sampleRate, 700.0f, 1.0f, -3.0f);
+    presence.setup (detail::SVF::Bell,     sampleRate, 2600.0f, 1.1f, 4.0f);
+
+    // The direct sound plus reflections off the cabinet itself: when (ms), how loud, which way round.
+    struct Tap { double milliseconds; float gain; };
+    const Tap taps[] = { { 0.0, 1.0f }, { 0.47, -0.20f }, { 0.93, 0.14f }, { 1.71, 0.09f } };
+
+    std::vector<float> click ((size_t) length, 0.0f);
+
+    for (const auto& tap : taps)
+    {
+        const int index = (int) std::lround (tap.milliseconds * sampleRate / 1000.0);
+
+        if (index < length)
+            click[(size_t) index] += tap.gain;
+    }
+
+    // A touch of diffuse air around the speaker: a short burst of noise,
+    // high-passed so that it can never carry low end, softened, and left to die away.
+    detail::SVF airBand;
+    airBand.setup (detail::SVF::Highpass, sampleRate, 1500.0f, 0.7071f);
+
+    const float decay = (float) std::exp (-1.0 / (sampleRate * 0.0025));
+    std::uint32_t noise = 0x12345678u;
+    float softened = 0.0f;
+
+    std::vector<float> ir ((size_t) length, 0.0f);
+
+    for (int i = 0; i < length; ++i)
+    {
+        float y = highpass.process (lowpass.process (presence.process (body.process (click[(size_t) i]))));
+
+        noise = noise * 1664525u + 1013904223u;
+        const float random = (float) (int) (noise >> 9) / 4194304.0f - 1.0f;   // uniform in [-1, 1), zero mean
+        softened = 0.6f * softened + 0.4f * (i < length / 8 ? airBand.process (random) : 0.0f);
+        y += 0.03f * softened * (float) std::pow (decay, i);
+
+        // Fade the tail so cutting off the filters' ring doesn't leave a step.
+        const double remaining = (double) (length - i) / (0.25 * length);
+        ir[(size_t) i] = y * (float) std::min (1.0, remaining);
+    }
+
+    // Level: unit energy, the same as finishImpulse gives a loaded file, so the
+    // built-in cabinet sits at the same loudness as any the user loads.
+    double energy = 0.0;
+
+    for (auto s : ir)
+        energy += (double) s * s;
+
+    const float scale = energy > 0.0 ? (float) (1.0 / std::sqrt (energy)) : 0.0f;
+
+    for (auto& s : ir)
+        s *= scale;
+
+    return ir;
+}
+
+/**
+    Gets a decoded IR file ready to be the cabinet: cut to maxSamples, silence
+    trimmed from both ends, and scaled to unit energy, so it lands at the same
+    loudness as the built-in cabinet. Channels are trimmed together, which
+    keeps a stereo pair aligned. The data is moved in place. Returns the new
+    length, or 0 if the IR is silent and unusable.
+*/
+inline int finishImpulse (float* const* channels, int numChannels, int numSamples, int maxSamples)
+{
+    if (numChannels <= 0 || numSamples <= 0)
+        return 0;
+
+    numSamples = std::min (numSamples, maxSamples);
+
+    // Quiet enough that an IR's response is long over: 80 dB down.
+    constexpr float threshold = 1.0e-4f;
+
+    auto loud = [&] (int i)
+    {
+        for (int channel = 0; channel < numChannels; ++channel)
+            if (std::abs (channels[channel][i]) > threshold)
+                return true;
+
+        return false;
+    };
+
+    int begin = 0;
+    int end   = numSamples;
+
+    while (begin < end && ! loud (begin))
+        ++begin;
+
+    while (end > begin && ! loud (end - 1))
+        --end;
+
+    const int length = end - begin;
+
+    float energy = 0.0f;
+
+    for (int channel = 0; channel < numChannels; ++channel)
+    {
+        float* data = channels[channel];
+
+        if (begin > 0)
+            std::memmove (data, data + begin, (size_t) length * sizeof (float));
+
+        float channelEnergy = 0.0f;
+
+        for (int i = 0; i < length; ++i)
+            channelEnergy += data[i] * data[i];
+
+        energy = std::max (energy, channelEnergy);
+    }
+
+    if (length == 0 || energy <= 0.0f)
+        return 0;
+
+    const float gain = 1.0f / std::sqrt (energy);
+
+    for (int channel = 0; channel < numChannels; ++channel)
+        for (int i = 0; i < length; ++i)
+            channels[channel][i] *= gain;
+
+    return length;
+}
+
+} // namespace amp

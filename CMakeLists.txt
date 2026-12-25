@@ -1,0 +1,54 @@
+cmake_minimum_required (VERSION 3.22)
+
+# Working title. A plugin's identity to hosts is derived from the product and
+# company names, so settle on final values before giving builds to anyone.
+project (AmpSim VERSION 0.1.0 LANGUAGES C CXX)
+
+# JUCE: a checkout in third_party/JUCE is used if present (pinned, works
+# offline); otherwise the tagged release is fetched.
+if (EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/third_party/JUCE/CMakeLists.txt")
+    set (FETCHCONTENT_SOURCE_DIR_JUCE "${CMAKE_CURRENT_SOURCE_DIR}/third_party/JUCE" CACHE PATH "JUCE source tree")
+endif ()
+
+include (FetchContent)
+FetchContent_Declare (JUCE
+    GIT_REPOSITORY https://github.com/juce-framework/JUCE.git
+    GIT_TAG        9.0.7
+    GIT_SHALLOW    TRUE)
+FetchContent_MakeAvailable (JUCE)
+
+# One set of sources, two products: a standalone app and a VST3.
+juce_add_plugin (AmpSim
+    COMPANY_NAME                 "YourName"
+    PRODUCT_NAME                 "AmpSim"
+    PLUGIN_MANUFACTURER_CODE     YNMC
+    PLUGIN_CODE                  AMP0
+    FORMATS                      Standalone VST3
+    VST3_CATEGORIES              "Fx Distortion"
+    IS_SYNTH                     FALSE
+    NEEDS_MIDI_INPUT             FALSE
+    NEEDS_MIDI_OUTPUT            FALSE
+    IS_MIDI_EFFECT               FALSE
+    EDITOR_WANTS_KEYBOARD_FOCUS  FALSE
+    COPY_PLUGIN_AFTER_BUILD      FALSE)
+
+target_sources (AmpSim PRIVATE
+    Source/PluginProcessor.cpp
+    Source/PluginEditor.cpp
+    Source/dsp/AmpDSP.cpp)
+
+target_compile_definitions (AmpSim PUBLIC
+    JUCE_WEB_BROWSER=0
+    JUCE_USE_CURL=0
+    # VST3 only: there is no VST2 build for parameter IDs to stay compatible with.
+    JUCE_VST3_CAN_REPLACE_VST2=0
+    # ASIO drivers for low-latency monitoring in the standalone. The build then
+    # depends on the terms of Steinberg's ASIO SDK.
+    JUCE_ASIO=1)
+
+target_link_libraries (AmpSim PRIVATE
+    juce::juce_audio_utils
+    juce::juce_audio_formats    # decoding IR files
+    juce::juce_dsp
+    juce::juce_recommended_config_flags
+    juce::juce_recommended_warning_flags)

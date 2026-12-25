@@ -1,0 +1,43 @@
+# A check for the JUCE side of AmpSim: it builds the real processor into a
+# console program that compares the processor's output with convolutions
+# worked out in main.cpp. A project of its own, so the app's build is untouched.
+#
+#     cmake -S tests/juce_layer_check -B build-check -G "Visual Studio 17 2022" -A x64
+#     cmake --build build-check --config Release
+#     build-check/AmpSimJuceCheck_artefacts/Release/AmpSimJuceCheck.exe
+#
+# It needs the same compiler as the app.
+cmake_minimum_required (VERSION 3.22)
+project (AmpSimJuceCheck VERSION 0.1.0 LANGUAGES C CXX)
+
+# Same JUCE as the app: the checkout in third_party/JUCE if present, otherwise fetched.
+if (EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../../third_party/JUCE/CMakeLists.txt")
+    set (FETCHCONTENT_SOURCE_DIR_JUCE "${CMAKE_CURRENT_SOURCE_DIR}/../../third_party/JUCE" CACHE PATH "JUCE source tree")
+endif ()
+
+include (FetchContent)
+FetchContent_Declare (JUCE
+    GIT_REPOSITORY https://github.com/juce-framework/JUCE.git
+    GIT_TAG        9.0.7
+    GIT_SHALLOW    TRUE)
+FetchContent_MakeAvailable (JUCE)
+
+juce_add_console_app (AmpSimJuceCheck)
+
+target_sources (AmpSimJuceCheck PRIVATE
+    main.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../Source/PluginProcessor.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../Source/PluginEditor.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../Source/dsp/AmpDSP.cpp)
+
+target_include_directories (AmpSimJuceCheck PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../Source)
+
+target_compile_definitions (AmpSimJuceCheck PUBLIC
+    JUCE_WEB_BROWSER=0
+    JUCE_USE_CURL=0)
+
+target_link_libraries (AmpSimJuceCheck PRIVATE
+    juce::juce_audio_utils
+    juce::juce_audio_formats
+    juce::juce_dsp
+    juce::juce_recommended_config_flags)

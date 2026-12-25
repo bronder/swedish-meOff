@@ -1,0 +1,163 @@
+# AmpSim (working title)
+
+A two-channel guitar amp that builds as a standalone app and as a VST3 from
+one set of sources.
+
+## Controls
+
+- **Channel 1 (clean)** and **Channel 2 (gain)**, switched with the CHANNEL 2
+  button. Each channel has its own **Gain** and **Volume**, so the two can be
+  level-matched.
+- **Bass**, **Mid**, **Treble** and **Presence** are shared. Noon (5) is flat.
+- **Cabinet** comes after the amp and can be switched off. It starts on a
+  built-in cabinet. **Load IR...** swaps in your own impulse response and
+  remembers it between runs; **Built-in** goes back. The chooser offers what
+  the build can decode: WAV, AIFF, FLAC, Ogg, Opus, MP3, WMA.
+
+## Layout
+
+| Path | What it is |
+| --- | --- |
+| `Source/dsp/AmpDSP.*` | The amp model and the built-in cabinet: plain C++17, no framework dependency |
+| `Source/PluginProcessor.*` | JUCE layer: parameters, state, host audio in and out |
+| `Source/PluginEditor.*` | JUCE layer: the front panel |
+| `tests/dsp_tests.cpp` | Checks for the model. Builds with any C++17 compiler |
+| `tests/juce_layer_check/` | Checks for the JUCE layer. Needs the app's compiler and CMake |
+| `tests/render_demo.cpp` | Renders a synthesised riff through the amp to WAV |
+| `tools/voicing/` | The tools that voiced channel 2 against a reference recording, and keep its levels calibrated |
+| `third_party/JUCE` | JUCE 9.0.7. Used if present, otherwise fetched by CMake |
+
+## Building the app and plugin
+
+JUCE needs Microsoft's C++ compiler. It does not support MinGW, and it says so
+with a compile error. Install Visual Studio 2022 (or just its Build Tools) with
+the "Desktop development with C++" workload, then:
+
+```
+cmake -B build -G "Visual Studio 17 2022"
+cmake --build build --config Release
+```
+
+The VST3 SDK ships inside the JUCE checkout, so configuring and building work
+offline. JUCE puts the results in `build/AmpSim_artefacts/Release/`:
+`Standalone/` holds the app and `VST3/` holds the plugin. The plugin is not
+copied to your VST3 folder for you; copy `AmpSim.vst3` there yourself.
+
+ASIO support is compiled into the standalone (`JUCE_ASIO` in `CMakeLists.txt`).
+Building with it means the app depends on the terms of Steinberg's ASIO SDK,
+which matters if you ever distribute it.
+
+## Running the standalone
+
+The standalone wrapper starts with the audio input muted as a guard against
+feedback, so nothing from your guitar comes through until you turn that off:
+
+1. Click **Settings...** on the yellow banner, or choose **Options → Audio/MIDI
+   Settings...**.
+2. Pick your input and output devices. If your interface has an ASIO driver,
+   choose it: it will usually give lower latency than WASAPI.
+3. Untick **Mute audio input**.
+
+The standalone remembers its knob settings between runs. **Options → Reset to
+default state** puts them back.
+
+The amp takes one input. The guitar goes in the first active input channel and
+comes out of every active output, so a guitar on input 1 plays on both sides.
+
+## DSP tests
+
+These need nothing beyond a C++17 compiler:
+
+```
+g++ -std=c++17 -O2 -I Source tests/dsp_tests.cpp Source/dsp/AmpDSP.cpp -o dsp_tests
+./dsp_tests
+```
+
+They print their measurements and exit non-zero if anything fails. Besides
+the filters, the oversampler and the cabinet, they check what the drive
+channel is meant to do at full gain: that a hard-picked note comes out
+saturated, with even and odd harmonics, without fizz above 4 kHz; that a soft
+pick comes out cleaner; and that no input gets quieter as the gain goes up.
+
+## JUCE layer check
+
+`tests/juce_layer_check` builds the real processor into a small console
+program, runs it the way a host would, and compares what comes out with
+convolutions worked out independently: the built-in cabinet, IR files at the
+plugin's rate and at another one, mono and stereo, files that can't be used,
+and saved state. It needs the same compiler as the app:
+
+```
+cmake -S tests/juce_layer_check -B build-check -G "Visual Studio 17 2022" -A x64
+cmake --build build-check --config Release
+build-check/AmpSimJuceCheck_artefacts/Release/AmpSimJuceCheck.exe
+```
+
+It writes a few small WAV files into `AmpSimJuceCheck` in the temporary
+directory, and exits non-zero if anything fails.
+
+## Voicing tools
+
+Channel 2 was voiced by measurement against the held note of a reference
+recording, with the tools in `tools/voicing/`. The recording is not part of
+the repository; `design.cpp` holds the numbers measured from it. To fit the
+channel again, for example against another recording:
+
+```
+g++ -std=c++17 -O2 -I Source tools/voicing/design.cpp Source/dsp/AmpDSP.cpp -o design
+design 300 1        # searches for 300 seconds and prints the best design
+```
+
+Put the printed values into `DriveChannel` in `Source/dsp/AmpDSP.h`, trim
+`fullGain` so a hard-picked note peaks at 0.75 at full gain, then measure the
+levels again and rework the make-up table from them:
+
+```
+g++ -std=c++17 -O2 -I Source tools/voicing/calib.cpp Source/dsp/AmpDSP.cpp -o calib
+./calib > calib.txt
+python -I tools/voicing/makeup.py calib.txt Source/dsp/AmpDSP.h
+```
+
+`makeup.py` prints the table to paste into `DriveChannel::makeup()`; run it
+once more on a new calibration afterwards and it should reproduce itself.
+
+To compare the amp with a recording, `render_probe` renders a test note and a
+riff through channel 2 and the built-in cabinet, and three Python scripts
+measure a WAV file: `peaks.py` the harmonics of a held note, `measure.py` its
+spectral tilt, attacks and dynamics, `spectrum.py` its fine spectrum. They
+need numpy, scipy and soundfile.
+
+## Notes on the model
+
+- The nonlinear stages run at 4x the host rate (2x above 96 kHz) through a
+  257-tap polyphase filter, which delays the audio by 64 samples (128 at 2x).
+  The plugin reports this to the host.
+- Both channels always run, so switching is a 30 ms crossfade.
+- One input feeds the amp; every output gets the result.
+- A cabinet sits after the amp. Without one an amp model sounds thin and
+  fizzy, so it is on by default. The built-in one is synthesised in code (a
+  closed-back 4x12 sort of response: rolled off below about 100 Hz and above
+  5 kHz, with a few early reflections).
+- A loaded IR is brought to the plugin's sample rate, trimmed of silence,
+  cut to 150 ms and scaled to unit energy, the same as the built-in cabinet,
+  so every cabinet lands at about the amp's level once the fixed make-up gain
+  is applied. A stereo IR keeps its two sides, one per output. A file that
+  can't be read is refused with a message, and the current cabinet stays.
+- Channel 2 is modelled on a boosted Super Lead: a low cut, a first clipper
+  working off centre (that is where the even harmonics come from), a low
+  shelf and a mid peak standing in for the tone stack, a second clipper
+  driven hard and symmetrical, a presence peak, and a last stage that rounds
+  the wave off. Its values were fitted to the held note of a reference
+  recording: at full gain a hard-picked low F#3 comes out with its second to
+  sixteenth harmonics within about 5 dB of its fundamental and falls away
+  above 3 kHz, within a few dB of that recording up to 3.5 kHz.
+- That saturation has a cost. At full gain the volume barely follows how hard
+  you pick; the tone cleans up instead, and the volume follows the pick again
+  below about 9 on the gain knob.
+- The drive channel's make-up gain is a table measured on the channel itself,
+  so that no input gets quieter as the gain goes up, whether it is a picked
+  note or a loud steady one.
+- The voicing was matched on one held note from a lossy video, with a
+  synthesised test note standing in for the guitar. Individual harmonics, the
+  attack and the player's delay are not modelled. Ears decide whether it is
+  right.
