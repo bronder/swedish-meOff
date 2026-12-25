@@ -399,7 +399,7 @@ private:
     static constexpr float presenceHz      = 2830.0f, presenceQ = 0.9f, presenceFullDb = 12.0f;
     static constexpr float stage3Shape    = 2.85f,  stage3Bias  = 0.3f,  stage3Drive = 0.2f;
     static constexpr float rolloffHz       = 15000.0f;
-    static constexpr float fullGain       = 0.216f;  // so a hard-picked note peaks at 0.75 at full gain
+    static constexpr float fullGain       = 0.236f;  // so a hard-picked note peaks at 0.75 at full gain
 
     // Make-up gain in dB every 0.05 of the knob, measured on the channel
     // itself. The clippers take most of the drive away over the bottom half, so
@@ -409,8 +409,8 @@ private:
     // so no input gets quieter as the gain goes up.
     static float makeup (float amount)
     {
-        constexpr float dB[] = { 54.9f, 50.7f, 46.4f, 42.2f, 37.9f, 33.6f, 29.4f, 25.2f, 21.1f, 17.3f, 13.9f,
-                                 11.0f,  8.5f,  6.4f,  4.4f,  2.6f,  1.2f,  0.4f,  0.1f,  0.0f,  0.0f };
+        constexpr float dB[] = { 60.4f, 56.2f, 51.9f, 47.7f, 43.4f, 39.1f, 34.9f, 30.7f, 26.5f, 22.6f, 19.0f,
+                                 16.0f, 13.4f, 11.2f, 9.4f, 7.5f, 5.6f, 3.8f, 2.1f, 0.9f, 0.0f };
         constexpr int points = 21;
 
         const float position = std::clamp (amount, 0.0f, 1.0f) * (float) (points - 1);
