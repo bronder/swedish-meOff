@@ -1,6 +1,6 @@
 /* Delay -- post-amp echo. STUB: passes audio through; replace the bodies. */
 #pragma once
-#include "Fx.h"
+#include "FxUtil.h"
 
 namespace amp::fx
 {
@@ -12,17 +12,137 @@ struct DelayParams
     float tone     = 0.6f;    // darkness of the repeats: 0 = very dark (~1.5 kHz lowpass) ... 1 = bright (~12 kHz)
 };
 
+/*  Mapping (documented for the UI):
+      time      40 ms * 25^time  (so 0 = 40 ms, 0.5 = 200 ms, 1 = 1000 ms; the default 0.35 is 123 ms)
+      feedback  loop gain = 0.95 * feedback; at 0 there is exactly one repeat, at 1 each repeat is only
+                0.45 dB quieter than the last, a long slowly fading wash (and never a runaway)
+      mix       dry stays at full level; the repeats are added at mix * 1.0. mix 0 is the input, bit for bit
+      tone      a lowpass in the loop, 1.5 kHz * 8^tone (0 = 1.5 kHz, 1 = 12 kHz): every repeat after the
+                first gets darker than the last, as with a tape or analogue delay. A 60 Hz highpass keeps the loop free of rumble.
+    Stereo: the repeats ping-pong. The input is summed to mono, the first repeat comes out of the left, the
+    second out of the right, and so on (each pass through the loop scales by the feedback), so each side repeats at twice the delay time. The dry sound is not
+    touched. With one channel it is a plain mono delay. Changing the time glides the delay line (about 150 ms),
+    so you hear a tape-style pitch bend rather than a click. */
 class Delay
 {
 public:
-    /** numChannels is 2. With two channels the repeats may alternate sides (ping-pong) or stay centred; your call. */
-    void prepare (double sampleRate, int maxBlock, int numChannels) { (void) sampleRate; (void) maxBlock; (void) numChannels; }
-    void reset() {}
-    void setParams (const DelayParams& p) { params = p; }
-    void process (float* const* channels, int numChannels, int numSamples) { (void) channels; (void) numChannels; (void) numSamples; }
+    void prepare (double sampleRate, int maxBlock, int numChannels)
+    {
+        (void) maxBlock;
+        rate = sampleRate;
+        channels = std::min (numChannels, maxChannels);
+        size = 1;
+        while ((double) size < rate * 1.05 + 8.0) size <<= 1;
+        mask = size - 1;
+        for (auto& l : line) l.assign ((size_t) size, 0.0f);
+        timeSamples.setup (rate, 0.15);   mixAmount.setup (rate);   feedbackGain.setup (rate);   toneAmount.setup (rate);
+        for (auto& f : loopLow) f.setup (detail::SVF::Lowpass, rate, 5000.0f, 0.7071f);
+        for (auto& f : loopHigh) f.setupFor (rate);
+        setParams (params);
+        reset();
+    }
+
+    void reset()
+    {
+        for (auto& l : line) std::fill (l.begin(), l.end(), 0.0f);
+        writePos = 0;
+        for (auto& f : loopLow) f.reset();
+        for (auto& f : loopHigh) f.reset();
+        timeSamples.snap (timeSamples.getTarget());  mixAmount.snap (mixAmount.getTarget());
+        feedbackGain.snap (feedbackGain.getTarget());  toneAmount.snap (toneAmount.getTarget());
+        counter = 0;
+    }
+
+    void setParams (const DelayParams& p)
+    {
+        params = p;
+        timeSamples.setTarget ((float) (rate * 0.040 * std::pow (25.0, (double) clamp01 (p.time))));
+        feedbackGain.setTarget (0.95f * clamp01 (p.feedback));
+        mixAmount.setTarget (clamp01 (p.mix));
+        toneAmount.setTarget (clamp01 (p.tone));
+    }
+
+    void process (float* const* ch, int numChannels, int numSamples)
+    {
+        const int n = std::min (numChannels, channels);
+
+        for (int i = 0; i < numSamples; ++i)
+        {
+            const float t = timeSamples.next(), m = mixAmount.next(), fb = feedbackGain.next(), tn = toneAmount.next();
+
+            if ((counter++ & 15) == 0)
+                for (int c = 0; c < channels; ++c)
+                {
+                    loopLow[(size_t) c].set (1500.0f * std::pow (8.0f, tn), 0.7071f);
+                    loopHigh[(size_t) c].set (60.0f, 0.7071f);
+                }
+
+            float input = ch[0][i];
+            if (n == 2) input = 0.5f * (ch[0][i] + ch[1][i]);
+
+            if (n == 2)
+            {
+                // Ping-pong: left holds the input and the right's repeats; right holds the left's repeats.
+                const float outL = read (0, t), outR = read (1, t);
+                write (0, input + fb * condition (0, outR));
+                write (1, fb * condition (1, outL));
+                advance();
+                ch[0][i] += m * outL;
+                ch[1][i] += m * outR;
+            }
+            else
+            {
+                const float out = read (0, t);
+                write (0, input + fb * condition (0, out));
+                advance();
+                ch[0][i] += m * out;
+            }
+        }
+    }
+
     int getLatencySamples() const { return 0; }
 
 private:
+    float read (int c, float delay) const
+    {
+        const float pos = (float) writePos - delay;
+        const float fl = std::floor (pos);
+        const float f = pos - fl;
+        const int i = (int) fl;
+        const auto& l = line[(size_t) c];
+        const float y0 = l[(size_t) ((i - 1) & mask)], y1 = l[(size_t) (i & mask)],
+                    y2 = l[(size_t) ((i + 1) & mask)], y3 = l[(size_t) ((i + 2) & mask)];
+        // Cubic Hermite.
+        const float c1 = 0.5f * (y2 - y0), c2 = y0 - 2.5f * y1 + 2.0f * y2 - 0.5f * y3, c3 = 0.5f * (y3 - y0) + 1.5f * (y1 - y2);
+        return ((c3 * f + c2) * f + c1) * f + y1;
+    }
+
+    void write (int c, float v) { line[(size_t) c][(size_t) writePos] = v; }
+    void advance() { writePos = (writePos + 1) & mask; }
+
+    /** What the loop does to a repeat on its way back: lowpass and rumble highpass. */
+    float condition (int c, float v)
+    {
+        return loopHigh[(size_t) c].process (loopLow[(size_t) c].process (v));
+    }
+
+    // Highpass wrapper: SVF's highpass output.
+    struct HP
+    {
+        void set (float f, float q) { s.set (f, q); }
+        void reset() { s.reset(); }
+        void setupFor (double r) { s.setup (detail::SVF::Highpass, r, 60.0f, 0.7071f); }
+        float process (float x) { return s.process (x); }
+        detail::SVF s;
+    };
+
+    double rate = 44100.0;
+    int channels = 1, size = 1, mask = 0, writePos = 0;
+    unsigned counter = 0;
     DelayParams params;
+    Smoothed timeSamples, mixAmount, feedbackGain, toneAmount;
+    std::array<std::vector<float>, maxChannels> line;
+    std::array<detail::SVF, maxChannels> loopLow;
+    std::array<HP, maxChannels> loopHigh;
 };
 }
