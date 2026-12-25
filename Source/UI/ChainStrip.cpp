@@ -154,8 +154,19 @@ void ChainStrip::paint (juce::Graphics& g)
         const juce::String name = isBlock ? juce::String (blocks::info (item.block).shortName) : (item.block == inputItem ? "In" : "Out");
         auto text = item.bounds.reduced (3, 0);
         g.setColour (textColour().withAlpha (textAlpha));
-        g.setFont (font (r.getHeight() * 0.27f, true));
-        g.drawText (name.toUpperCase(), text.withTrimmedBottom (r.getHeight() * 0.2f), juce::Justification::centred);
+        {
+            // Shrink the name to fit the block, so "Reverb" never loses letters.
+            auto nameFont = font (r.getHeight() * 0.27f, true);
+            juce::GlyphArrangement glyphs;
+            glyphs.addLineOfText (nameFont, name.toUpperCase(), 0.0f, 0.0f);
+            const float wide = glyphs.getBoundingBox (0, -1, true).getWidth();
+
+            if (wide > (float) text.getWidth() - 4.0f)
+                nameFont = font (nameFont.getHeight() * ((float) text.getWidth() - 4.0f) / wide, true);
+
+            g.setFont (nameFont);
+            g.drawText (name.toUpperCase(), text.withTrimmedBottom ((int) (r.getHeight() * 0.2f)), juce::Justification::centred, false);
+        }
         g.setColour (mutedColour().withAlpha (textAlpha));
         g.setFont (font (r.getHeight() * 0.18f));
         g.drawText (subLabel (item.block), text.withTrimmedTop ((int) (r.getHeight() * 0.58f)).withTrimmedBottom (5), juce::Justification::centred);

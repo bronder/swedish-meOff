@@ -56,7 +56,7 @@ inline constexpr Info table[Count] =
       { { "drive.drive", "Drive", 3.0f }, { "drive.tone", "Tone", 5.0f }, { "drive.level", "Level", 5.0f } } },
     { "amp",    "Amp",        "Amp",    nullptr,     false, true,  true,  0, {} },
     { "cab",    "Cabinet",    "Cab",    "cab",       false, true,  true,  0, {} },
-    { "eq",     "EQ",         "EQ",     "eq.on",     true,  false, false, 11,
+    { "eq",     "EQ",         "EQ",     "eq.on",     true,  false, true, 11,
       { { "eq.b0", "31", 5.0f }, { "eq.b1", "62", 5.0f }, { "eq.b2", "125", 5.0f }, { "eq.b3", "250", 5.0f }, { "eq.b4", "500", 5.0f },
         { "eq.b5", "1k", 5.0f }, { "eq.b6", "2k", 5.0f }, { "eq.b7", "4k", 5.0f }, { "eq.b8", "8k", 5.0f }, { "eq.b9", "16k", 5.0f },
         { "eq.level", "Level", 5.0f } } },

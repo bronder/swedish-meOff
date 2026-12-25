@@ -195,6 +195,125 @@ void EffectPage::resized()
 //==============================================================================
 namespace
 {
+// A fader's 0..10 reads as -12..+12 dB around 5.
+juce::String eqDecibels (double v)
+{
+    const double db = (v - 5.0) * 2.4;
+    return (db > 0.05 ? "+" : "") + juce::String (db, 1);
+}
+}
+
+EqPage::EqPage (AmpProcessor& p)
+{
+    const auto accent = accentFor (blocks::Eq);
+    const auto& info = blocks::info (blocks::Eq);
+
+    for (size_t i = 0; i < faders.size(); ++i)
+    {
+        auto& fader = faders[i];
+        fader.setSliderStyle (juce::Slider::LinearVertical);
+        fader.setColour (juce::Slider::thumbColourId, accent);
+        fader.setColour (juce::Slider::trackColourId, accent.withAlpha (0.5f));
+        fader.setColour (juce::Slider::backgroundColourId, juce::Colour (0xff0c0d0f));
+        fader.setColour (juce::Slider::textBoxTextColourId, textColour());
+        fader.setTitle (juce::String (info.knobs[i].label) + " Hz");
+        addAndMakeVisible (fader);
+
+        attachments.push_back (std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (p.apvts, info.knobs[i].id, fader));
+        fader.textFromValueFunction = eqDecibels;
+        fader.updateText();
+        fader.onValueChange = [this] { repaint (curveArea); };
+
+        auto& label = bandLabels[i];
+        label.setText (info.knobs[i].label, juce::dontSendNotification);
+        label.setJustificationType (juce::Justification::centred);
+        label.setInterceptsMouseClicks (false, false);
+        addAndMakeVisible (label);
+    }
+
+    level = std::make_unique<Knob> (p.apvts, info.knobs[10].id, "Level", accent, eqDecibels);
+    addAndMakeVisible (*level);
+
+    onButton.setColour (juce::ToggleButton::tickColourId, accent);
+    onAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (p.apvts, "eq.on", onButton);
+    addAndMakeVisible (onButton);
+}
+
+void EqPage::paint (juce::Graphics& g)
+{
+    paintPanel (g, panelArea, "Equaliser  31 Hz to 16 kHz", accentFor (blocks::Eq), 20.0f);
+
+    // The curve: the faders' gains joined smoothly along a log frequency axis, with the flat line marked.
+    const auto area = curveArea.toFloat();
+    g.setColour (juce::Colour (0xff0f1114));
+    g.fillRoundedRectangle (area, 5.0f);
+    g.setColour (edgeColour());
+    g.drawRoundedRectangle (area.reduced (0.5f), 5.0f, 1.0f);
+
+    const float zeroY = area.getCentreY();
+    g.setColour (edgeColour());
+    g.drawHorizontalLine ((int) zeroY, area.getX() + 4.0f, area.getRight() - 4.0f);
+
+    const auto xOf = [&] (int band)
+    {
+        const auto first = faders.front().getBounds().getCentreX(), last = faders.back().getBounds().getCentreX();
+        return (float) first + (float) (last - first) * (float) band / 9.0f;
+    };
+
+    const auto yOf = [&] (double value) { return zeroY - (float) ((value - 5.0) / 5.0) * (area.getHeight() * 0.44f); };
+
+    juce::Path curve;
+    const int steps = 120;
+
+    for (int i = 0; i <= steps; ++i)
+    {
+        const float position = 9.0f * (float) i / (float) steps;
+        const int band = juce::jmin (8, (int) position);
+        const float t = position - (float) band;
+        const float smooth = 0.5f - 0.5f * std::cos (t * juce::MathConstants<float>::pi);
+        const double value = faders[(size_t) band].getValue() * (1.0 - smooth) + faders[(size_t) band + 1].getValue() * smooth;
+        const float x = xOf (0) + (xOf (9) - xOf (0)) * (float) i / (float) steps;
+
+        if (i == 0) curve.startNewSubPath (x, yOf (value));
+        else        curve.lineTo (x, yOf (value));
+    }
+
+    const bool on = onButton.getToggleState();
+    g.setColour (accentFor (blocks::Eq).withAlpha (on ? 1.0f : 0.4f));
+    g.strokePath (curve, juce::PathStrokeType (2.0f, juce::PathStrokeType::curved));
+}
+
+void EqPage::resized()
+{
+    panelArea = getLocalBounds().withHeight (juce::jmin (getHeight(), (int) ((float) getWidth() * 0.62f)));
+    auto area = panelArea.reduced (12, 8);
+    auto titleRow = area.removeFromTop (24);
+    onButton.setBounds (titleRow.removeFromRight (60));
+    area.removeFromTop (6);
+
+    curveArea = area.removeFromTop ((int) ((float) area.getHeight() * 0.26f));
+    area.removeFromTop (8);
+
+    auto knobCell = area.removeFromRight (area.getWidth() / 11);
+    level->setBounds (knobCell.withTrimmedLeft (6));
+
+    const int slot = area.getWidth() / 10;
+    auto labels = area.removeFromBottom (20);
+
+    for (size_t i = 0; i < faders.size(); ++i)
+    {
+        faders[i].setTextBoxStyle (juce::Slider::TextBoxBelow, false, juce::jmax (40, slot - 4), 18);
+        faders[i].setBounds (area.withTrimmedLeft ((int) i * slot).withWidth (slot));
+        bandLabels[i].setBounds (labels.withTrimmedLeft ((int) i * slot).withWidth (slot));
+        bandLabels[i].setFont (font (13.0f, true));
+    }
+
+    repaint();
+}
+
+//==============================================================================
+namespace
+{
 constexpr int builtinId = 1, firstFileId = 2;
 
 juce::String shortName (const juce::File& file)
@@ -372,6 +491,7 @@ std::unique_ptr<Page> makePage (AmpProcessor& processor, int block)
     {
         case blocks::Amp:  return std::make_unique<AmpPage> (processor);
         case blocks::Cab:  return std::make_unique<CabPage> (processor);
+        case blocks::Eq:   return std::make_unique<EqPage> (processor);
         default:           return std::make_unique<EffectPage> (processor, block);
     }
 }

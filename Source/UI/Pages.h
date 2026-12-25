@@ -6,6 +6,7 @@
 #include "../PluginProcessor.h"
 #include "Look.h"
 
+#include <array>
 #include <functional>
 #include <memory>
 #include <vector>
@@ -93,6 +94,25 @@ public:
 private:
     GroupPanel panel;
     juce::ToggleButton onButton { "On" };
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> onAttachment;
+};
+
+/** The ten-band equaliser: a fader a band, a curve above them, and an output level knob. */
+class EqPage : public Page
+{
+public:
+    explicit EqPage (AmpProcessor&);
+
+    void paint (juce::Graphics&) override;
+    void resized() override;
+
+private:
+    juce::Rectangle<int> curveArea, panelArea;
+    juce::ToggleButton onButton { "On" };
+    std::array<juce::Slider, 10> faders;
+    std::array<juce::Label, 10> bandLabels;
+    std::unique_ptr<Knob> level;
+    std::vector<std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment>> attachments;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> onAttachment;
 };
 
