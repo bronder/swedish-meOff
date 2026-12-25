@@ -60,7 +60,7 @@ inline constexpr Info table[Count] =
       { { "eq.b0", "31", 5.0f }, { "eq.b1", "62", 5.0f }, { "eq.b2", "125", 5.0f }, { "eq.b3", "250", 5.0f }, { "eq.b4", "500", 5.0f },
         { "eq.b5", "1k", 5.0f }, { "eq.b6", "2k", 5.0f }, { "eq.b7", "4k", 5.0f }, { "eq.b8", "8k", 5.0f }, { "eq.b9", "16k", 5.0f },
         { "eq.level", "Level", 5.0f } } },
-    { "delay",  "Delay",      "Delay",  "delay.on",  true,  false, false, 4,
+    { "delay",  "Delay",      "Delay",  "delay.on",  true,  false, true, 4,
       { { "delay.time", "Time", 3.5f }, { "delay.feedback", "Repeats", 3.0f }, { "delay.mix", "Mix", 3.0f }, { "delay.tone", "Tone", 6.0f } } },
     { "reverb", "Reverb",     "Reverb", "reverb.on", true,  true,  true,  1,
       { { "room", "Room", 5.0f } } },
