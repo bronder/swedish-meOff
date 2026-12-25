@@ -5,20 +5,33 @@ one set of sources.
 
 ## Controls
 
-- **Channel 1 (clean)** and **Channel 2 (gain)**, switched with the CHANNEL 2
-  button. Each channel has its own **Gain** and **Volume**, so the two can be
-  level-matched.
-- **Bass**, **Mid**, **Treble** and **Presence** are shared. Noon (5) is flat.
-- **Room** is a small-room reverb after the cabinet, mixed in under the dry
-  sound. 5 is the setting it was voiced at and 0 takes it out of the signal
-  path altogether. It is saved with the other knobs, and it turns a mono guitar
-  into a stereo sound.
-- **Cabinet** comes after the amp and can be switched off. It starts on a
-  built-in cabinet. The drop-down next to it lists the audio files in
-  `AmpSim/IRs` in your home folder (`C:\Users\<you>\AmpSim\IRs`) (made on first run; drop more files in and they appear
-  within a couple of seconds), and keeps your choice between runs. **Load IR...** swaps in your own impulse response and
-  remembers it between runs; **Built-in** goes back. The chooser offers what
-  the build can decode: WAV, AIFF, FLAC, Ogg, Opus, MP3, WMA.
+The window shows the signal chain as a strip of blocks across the top, in order:
+input, then **Comp, Boost, Drive, Amp, Cab, EQ, Delay, Reverb**, then output. Click a
+block to open its page. Click the light on a block to switch it on or off. Drag an
+effect to move it anywhere in the chain; the amp and the cabinet stay where they are
+(the cabinet is always after the amp). The window can be resized, and the level meters
+in the header show the signal going in and out.
+
+- **Amp** has **Channel 1 (clean)** and **Channel 2 (gain)**, each with its own **Gain**
+  and **Volume**, and shared **Bass**, **Mid**, **Treble** and **Presence** (5 is flat).
+- **Compressor**, **Boost** and **Drive** sit before the amp by default. **Delay** and
+  **EQ** sit after the cabinet by default. All of them start switched off.
+- **Cab** has two IR slots (the drop-down lists the audio files in `AmpSim/IRs` in your
+  home folder, `C:\Users\<you>\AmpSim\IRs`; made on first run, and new files appear
+  within a couple of seconds). Slot 1 starts on the built-in cabinet; slot 2 starts empty.
+  **IR 2 blend** mixes them, **Align** moves IR 2 against IR 1 by up to 1 ms, **Low cut** and
+  **High cut** trim the ends, **Level** is the output trim. **Position** and **Distance**
+  only shape the tone the way moving a mic tends to; they do not simulate a mic.
+  The settings are remembered between runs. The chooser offers what the build can
+  decode: WAV, AIFF, FLAC, Ogg, Opus, MP3, WMA.
+- **EQ** is ten bands from 31 Hz to 16 kHz, plus a level, with the curve drawn above.
+- **Reverb** is the small room after the cabinet. **Room** is how much, **Decay**, **Size**
+  and **Tone** shape it; at 5 each it is the room the amp was voiced with, and Room at 0
+  takes it out of the signal path altogether.
+
+Settings, the chain order and the chosen IRs are saved with the plugin's state. Parameter
+names belong to the block (`drive.drive`, `delay.time`, `room`), not to its place in the
+chain, so moving a block never changes what an automation lane controls.
 
 ## Layout
 
@@ -26,9 +39,13 @@ one set of sources.
 | --- | --- |
 | `Source/dsp/AmpDSP.*` | The amp model and the built-in cabinet: plain C++17, no framework dependency |
 | `Source/PluginProcessor.*` | JUCE layer: parameters, state, host audio in and out |
-| `Source/PluginEditor.*` | JUCE layer: the front panel |
+| `Source/PluginEditor.*`, `Source/UI/*` | JUCE layer: the window, the chain strip and the page of each block |
+| `Source/Blocks.h` | The blocks, their parameters and the chain order rules (no JUCE) |
+| `Source/dsp/fx/*` | The effects and the cabinet simulator, plain C++ (see `docs/effects.md`) |
 | `tests/dsp_tests.cpp` | Checks for the model. Builds with any C++17 compiler |
 | `tests/juce_layer_check/` | Checks for the JUCE layer. Needs the app's compiler and CMake |
+| `tests/chain_tests.cpp`, `tests/fx_tests.cpp` | Checks for the chain order rules and the effects |
+| `tests/ui_snapshot/` | Draws every page to PNG with no window, to look at the interface |
 | `tests/render_demo.cpp` | Renders a synthesised riff through the amp to WAV |
 | `tools/voicing/` | The tools that voiced channel 2 against a reference recording, and keep its levels calibrated |
 | `third_party/JUCE` | JUCE 9.0.7. Used if present, otherwise fetched by CMake |
