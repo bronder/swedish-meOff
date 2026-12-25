@@ -352,6 +352,14 @@ public:
         stage2.prepare ({ stage2Shape, stage2Bias, 40.0f, interstageRolloffHz, 1.0f }, sampleRate);
         presenceEmphasis.setup (SVF::Bell, sampleRate, presenceHz, presenceQ);
         stage3.prepare ({ stage3Shape, stage3Bias, 10.0f, rolloffHz, 1.0f }, sampleRate);
+        pedalHighpass.setup (SVF::Highpass, sampleRate, pedalLowHz);
+        pedalMid.setup (SVF::Bell, sampleRate, pedalMidHz, pedalMidQ);
+        pedalLowpass.setup (SVF::Lowpass, sampleRate, pedalHighHz);
+        fastAttack  = 1.0f - std::exp (-1.0f / ((float) sampleRate * 0.0005f));
+        fastRelease = 1.0f - std::exp (-1.0f / ((float) sampleRate * 0.004f));
+        slowAttack  = 1.0f - std::exp (-1.0f / ((float) sampleRate * 0.005f));
+        slowRelease = 1.0f - std::exp (-1.0f / ((float) sampleRate * 0.060f));
+        fastEnvelope = slowEnvelope = 0.0f;
         postLow.setup (SVF::LowShelf, sampleRate, postLowHz);
         postMid.setup (SVF::Bell, sampleRate, postMidHz, postMidQ);
         postHigh.setup (SVF::Bell, sampleRate, postHighHz, postHighQ);
@@ -369,6 +377,8 @@ public:
         midEmphasis.reset();
         presenceEmphasis.reset();
         postLow.reset(); postMid.reset(); postHigh.reset();
+        pedalHighpass.reset(); pedalMid.reset(); pedalLowpass.reset();
+        fastEnvelope = slowEnvelope = 0.0f;
         stage1.reset(); stage2.reset(); stage3.reset();
     }
 
@@ -386,6 +396,14 @@ public:
         lowShelf.set (shelfHz, 0.7071f, shelfFullDb * amount);
         midEmphasis.set (midHz, midQ, midFullDb * amount);
         presenceEmphasis.set (presenceHz, presenceQ, presenceFullDb * amount);
+        // The shaper in front of the first stage, like an overdrive pedal: less
+        // low end and treble going in and the mids lifted, so the clippers make
+        // their harmonics out of the mids. It comes in with the gain knob.
+        pedalHighpass.set (pedalLowCleanHz * std::pow (pedalLowHz / pedalLowCleanHz, amount));
+        pedalMid.set (pedalMidHz, pedalMidQ, pedalMidDb * amount);
+        pedalLowpass.set (pedalHighCleanHz * std::pow (pedalHighHz / pedalHighCleanHz, amount));
+        pedalTrim = decibelsToGain (pedalTrimDb * amount);
+        attackStrength = amount * amount * amount * amount;
         postLow.set (postLowHz, 0.7071f, postLowDb * amount);
         postMid.set (postMidHz, postMidQ, postMidDb * amount);
         postHigh.set (postHighHz, postHighQ, postHighDb * amount);
@@ -398,6 +416,7 @@ public:
     inline float process (float x)
     {
         x = inputHighpass.process (x);
+        x = pedalLowpass.process (pedalMid.process (pedalHighpass.process (x))) * pedalTrim;
 
         // Touch: a saturated stage turns any pick into the same loud note, so
         // the first stage's drive follows how hard the string is played.
@@ -413,7 +432,19 @@ public:
         stage1.setDrive (stage1Scale * (1.0f + followStrength * (std::sqrt (ratio) - 1.0f)));
         x = midEmphasis.process (lowShelf.process (stage1.process (x)));
         x = presenceEmphasis.process (stage2.process (x));
-        return postHigh.process (postMid.process (postLow.process (stage3.process (x)))) * level;
+        const float y = postHigh.process (postMid.process (postLow.process (stage3.process (x)))) * level;
+
+        // Attack: a pick's first few milliseconds are lifted over the sustained
+        // level that follows, which is what lets a note speak before the
+        // clippers flatten it. Only where a fast envelope runs ahead of a slow
+        // one, and only above a floor, so steady hum and the hiss between notes
+        // pass through untouched.
+        const float pickMagnitude = std::abs (y);
+        fastEnvelope += (pickMagnitude > fastEnvelope ? fastAttack : fastRelease) * (pickMagnitude - fastEnvelope);
+        slowEnvelope += (pickMagnitude > slowEnvelope ? slowAttack : slowRelease) * (pickMagnitude - slowEnvelope);
+        const float ahead  = std::clamp (fastEnvelope / (slowEnvelope + attackFloor * 0.1f) - 1.0f, 0.0f, 1.0f);
+        const float active = std::clamp ((slowEnvelope - attackFloor) / attackFloor, 0.0f, 1.0f);
+        return y * (1.0f + attackStrength * active * ahead * (attackLift - 1.0f));
     }
 
 private:
@@ -426,16 +457,21 @@ private:
     static constexpr float stage2Shape    = 3.92f,  stage2Bias  = 0.0f,  stage2Drive = 4.37f;
     static constexpr float presenceHz      = 2830.0f, presenceQ = 0.9f, presenceFullDb = 12.0f;
     static constexpr float stage3Shape    = 2.85f,  stage3Bias  = 0.3f,  stage3Drive = 0.5f;
-    static constexpr float rolloffHz       = 15000.0f;
+    static constexpr float rolloffHz       = 8000.0f;
+    static constexpr float pedalLowCleanHz = 20.0f,  pedalLowHz  = 180.0f;
+    static constexpr float pedalHighCleanHz = 20000.0f, pedalHighHz = 4500.0f;
+    static constexpr float pedalMidHz = 850.0f, pedalMidQ = 0.9f, pedalMidDb = 6.0f, pedalTrimDb = -3.0f;
+    static constexpr float attackLift = 1.778f;   // +5 dB on the pick
+    static constexpr float attackFloor = 0.01f;   // slow envelope level (about -40 dBFS) below which nothing is lifted
     // Tone after the last clipper, so it shapes what comes out without changing
     // how hard the stages saturate: weight back into the lows and take the
     // buzz out of the upper mids, as heard against a reference demo.
     static constexpr float postLowHz = 250.0f, postLowDb = 1.5f;
     static constexpr float postMidHz = 1800.0f, postMidQ = 0.6f, postMidDb = -5.0f;
     static constexpr float postHighHz = 3600.0f, postHighQ = 0.8f, postHighDb = -3.0f;
-    static constexpr float interstageRolloffHz = 9000.0f;   // keeps stage 1 and 2 harmonics out of the next clipper, where they would alias
+    static constexpr float interstageRolloffHz = 4500.0f;   // keeps stage 1 and 2 harmonics out of the next clipper, where they would alias
     static constexpr float followReference = 0.07f, followFloor = 0.1f;
-    static constexpr float fullGain       = 0.330f;  // so a hard-picked note peaks at 0.75 at full gain
+    static constexpr float fullGain       = 0.138f;  // keeps a hard-picked note at the same loudness at full gain as before the pedal and pick lift were added
 
     // Make-up gain in dB every 0.05 of the knob, measured on the channel
     // itself. The clippers take most of the drive away over the bottom half, so
@@ -445,8 +481,8 @@ private:
     // so no input gets quieter as the gain goes up.
     static float makeup (float amount)
     {
-        constexpr float dB[] = { 53.8f, 49.6f, 45.5f, 41.2f, 37.0f, 32.7f, 28.4f, 24.2f, 20.1f, 16.3f, 12.9f,
-                                  9.9f,  7.4f,  5.4f,  3.7f,  2.2f,  1.1f,  0.3f,  0.2f,  0.1f,  0.0f };
+        constexpr float dB[] = { 56.3f, 52.2f, 48.1f, 43.9f, 39.8f, 35.6f, 31.5f, 27.4f, 23.3f, 19.5f, 16.0f,
+                                 12.7f, 10.0f,  7.7f,  5.9f,  4.2f,  2.9f,  2.0f,  1.3f,  0.6f,  0.0f };
         constexpr int points = 21;
 
         const float position = std::clamp (amount, 0.0f, 1.0f) * (float) (points - 1);
@@ -454,6 +490,9 @@ private:
         return dB[i] + (dB[i + 1] - dB[i]) * (position - (float) i);
     }
 
+    SVF pedalHighpass, pedalMid, pedalLowpass;
+    float pedalTrim = 1.0f, attackStrength = 0.0f;
+    float fastEnvelope = 0.0f, slowEnvelope = 0.0f, fastAttack = 0.01f, fastRelease = 0.001f, slowAttack = 0.01f, slowRelease = 0.001f;
     SVF inputHighpass, lowShelf, midEmphasis, presenceEmphasis, postLow, postMid, postHigh;
     GainStage stage1, stage2, stage3;
     float level = 0.0f;

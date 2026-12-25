@@ -157,6 +157,9 @@ need numpy, scipy and soundfile.
   recording: at full gain a hard-picked low F#3 comes out with its second to
   sixteenth harmonics within about 5 dB of its fundamental and falls away
   above 3 kHz, within a few dB of that recording up to 3.5 kHz.
+- Channel 2 has an overdrive-style shaper in front of the first clipper (low end and treble trimmed, mids lifted around 850 Hz), more treble
+  rolloff between the clipper stages, and a lift on the first few milliseconds of a pick, applied only above a floor so hum and hiss
+  between notes are left alone. They come in with the gain knob. Chosen by ear (clip E) against two reference recordings.
 - After the last clipper, a small tone stage (a low shelf and two bells, scaled by the gain knob) trims the upper mids and restores some weight below 250 Hz. It sits after the clippers so it changes the sound without changing how hard they saturate. It was set by comparing the long-term spectrum of a dry guitar recording through the amp with a reference demo, over several passages rather than one note.
 - That saturation has a cost. At full gain the volume barely follows how hard
   you pick; the tone cleans up instead, and the volume follows the pick again
