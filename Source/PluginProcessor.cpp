@@ -303,7 +303,7 @@ void AmpProcessor::requestBuiltinCab()
 
 juce::File AmpProcessor::irFolder()
 {
-    return juce::File::getSpecialLocation (juce::File::userDocumentsDirectory).getChildFile ("AmpSim").getChildFile ("IRs");
+    return juce::File::getSpecialLocation (juce::File::userHomeDirectory).getChildFile ("AmpSim").getChildFile ("IRs");
 }
 
 juce::String AmpProcessor::irFilePatterns()

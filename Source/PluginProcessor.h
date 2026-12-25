@@ -49,7 +49,7 @@ public:
     void requestBuiltinCab();
 
     // The folder whose audio files the editor lists next to the built-in cabinet:
-    // AmpSim/IRs in the user's documents. Drop a file in to add a cabinet.
+    // AmpSim/IRs in the user's home folder (not Documents, which is often synced to the cloud). Drop a file in to add a cabinet.
     static juce::File irFolder();
 
     // What the IR file chooser should offer: the audio formats this build can decode.

@@ -11,7 +11,7 @@ one set of sources.
 - **Bass**, **Mid**, **Treble** and **Presence** are shared. Noon (5) is flat.
 - **Cabinet** comes after the amp and can be switched off. It starts on a
   built-in cabinet. The drop-down next to it lists the audio files in
-  `Documents/AmpSim/IRs` (made on first run; drop more files in and they appear
+  `AmpSim/IRs` in your home folder (`C:\Users\<you>\AmpSim\IRs`) (made on first run; drop more files in and they appear
   within a couple of seconds), and keeps your choice between runs. **Load IR...** swaps in your own impulse response and
   remembers it between runs; **Built-in** goes back. The chooser offers what
   the build can decode: WAV, AIFF, FLAC, Ogg, Opus, MP3, WMA.
