@@ -397,7 +397,7 @@ private:
     static constexpr float midHz           = 1200.0f, midQ = 0.93f, midFullDb = 6.9f;
     static constexpr float stage2Shape    = 3.92f,  stage2Bias  = 0.0f,  stage2Drive = 4.37f;
     static constexpr float presenceHz      = 2830.0f, presenceQ = 0.9f, presenceFullDb = 12.0f;
-    static constexpr float stage3Shape    = 2.85f,  stage3Bias  = 0.3f,  stage3Drive = 0.5f;
+    static constexpr float stage3Shape    = 2.85f,  stage3Bias  = 0.3f,  stage3Drive = 0.2f;
     static constexpr float rolloffHz       = 15000.0f;
     static constexpr float fullGain       = 0.216f;  // so a hard-picked note peaks at 0.75 at full gain
 
