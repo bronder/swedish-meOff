@@ -742,6 +742,55 @@ void testCab()
         check (finite (out), "192 kHz with a 0.8 s IR runs and stays finite");
     }
 }
+
+void testReverbControls()
+{
+    std::printf ("Reverb impulse controls\n");
+    // Defaults must be the approved clip C reverb, sample for sample (sums taken from the build before the controls existed).
+    {
+        const auto v = amp::makeRoomImpulse (48000.0, 1);
+        double a = 0, b = 0;
+        for (size_t i = 0; i < v.size(); ++i) { a += v[i]; b += (double) v[i] * v[i] * (double) (i % 97 + 1); }
+        check (v.size() == 58176 && std::abs (a - 2.0395174861e-05) < 1.0e-9 && std::abs (b - 4.8971520102e+01) < 1.0e-6, "defaults are the approved room, unchanged");
+        const auto v2 = amp::makeRoomImpulse (48000.0, 1, 0.5f, 0.5f, 0.5f);
+        check (v2 == v, "explicit 0.5 is the default");
+    }
+
+    auto info = [] (float decay, float size, float tone)
+    {
+        const auto v = amp::makeRoomImpulse (48000.0, 1, decay, size, tone);
+        double total = 0.0;
+        for (auto s : v) total += (double) s * s;
+        size_t first = 0; float pk = 0.0f;
+        for (auto s : v) pk = std::max (pk, std::abs (s));
+        while (std::abs (v[first]) < 0.02f * pk) ++first;
+        // Schroeder: time for the backward-integrated energy to fall 30 dB, doubled.
+        double rest = total; size_t t30 = v.size();
+        for (size_t i = 0; i < v.size(); ++i) { rest -= (double) v[i] * v[i]; if (rest < total * 1.0e-3) { t30 = i; break; } }
+        const double rt = 2.0 * (double) (t30 - first) / 48000.0;
+        double hi = 0.0;
+        for (int k = 0; k < 2048; ++k) { const double m = bin (v, v.size() / 4, 8192, 2 * k + 1); if ((2 * k + 1) * 48000.0 / 8192.0 > 6000.0) hi += m * m; }
+        return std::make_tuple (total, 1000.0 * (double) first / 48000.0, rt, hi, v.size());
+    };
+
+    const auto [e5, gap5, rt5, hi5, n5] = info (0.5f, 0.5f, 0.5f);
+    const auto [e0, gap0, rt0, hi0, n0] = info (0.0f, 0.5f, 0.5f);
+    const auto [e1, gap1, rt1, hi1, n1] = info (1.0f, 0.5f, 0.5f);
+    std::printf ("  decay 0 / 0.5 / 1: reverb time %.2f / %.2f / %.2f s (about 0.225 / 0.9 / 3.6), %zu / %zu / %zu samples\n", rt0, rt5, rt1, n0, n5, n1);
+    check (rt0 < rt5 * 0.4 && rt1 > rt5 * 2.5, "decay changes the reverb time");
+    check (std::abs (e0 - 1.0) < 1e-3 && std::abs (e1 - 1.0) < 1e-3, "unit energy at every setting");
+
+    const auto [es0, gs0, rs0, hs0, ns0] = info (0.5f, 0.0f, 0.5f);
+    const auto [es1, gs1, rs1, hs1, ns1] = info (0.5f, 1.0f, 0.5f);
+    std::printf ("  size 0 / 0.5 / 1: first sound at %.1f / %.1f / %.1f ms (about 3 / 12 / 48)\n", gs0, gap5, gs1);
+    check (gs0 < gap5 && gs1 > gap5 * 2.0, "size moves the start of the reverb");
+
+    const auto [et0, gt0, rt_0, ht0, nt0] = info (0.5f, 0.5f, 0.0f);
+    const auto [et1, gt1, rt_1, ht1, nt1] = info (0.5f, 0.5f, 1.0f);
+    std::printf ("  tone 0 / 0.5 / 1: energy above 6 kHz %.2e / %.2e / %.2e\n", ht0, hi5, ht1);
+    check (ht1 > hi5 * 3.0 && ht0 < hi5 * 0.1, "tone moves the brightness");
+    check (info (1.0f, 1.0f, 1.0f) == info (1.0f, 1.0f, 1.0f), "deterministic");
+}
 } // namespace
 
 int main()
@@ -752,6 +801,7 @@ int main()
     testEq();
     testDelay();
     testCab();
+    testReverbControls();
     std::printf (failures == 0 ? "\nAll checks passed.\n" : "\n%d check(s) FAILED.\n", failures);
     return failures == 0 ? 0 : 1;
 }

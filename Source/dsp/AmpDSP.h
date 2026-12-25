@@ -726,27 +726,51 @@ inline std::vector<float> makeDefaultCabImpulse (double sampleRate)
 }
 
 /**
-    A small room's reverb as an impulse response: noise that dies away with a
-    0.9 s reverb time, a 12 ms gap before it starts, rolled off above 5 kHz and
-    below 150 Hz, at unit energy. Two different seeds give two uncorrelated
-    sides, so a mono source comes out wide. Built in code, like the cabinet.
+    A small room's reverb as an impulse response: noise that dies away, a gap
+    before it starts, rolled off above a cutoff and below 150 Hz, at unit
+    energy. Two different seeds give two uncorrelated sides, so a mono source
+    comes out wide. Built in code, like the cabinet.
+
+    decay, size and tone are normalised 0..1 and 0.5 is the voicing Scott
+    approved (clip C): a 0.9 s reverb time, a 12 ms gap, a 5 kHz rolloff. The
+    default arguments give exactly that impulse, sample for sample.
+
+        decay   reverb time 0.9 s * 4^(2 (x - 0.5)): 0.225 s at 0, 3.6 s at 1
+        size    the room's size: the gap before the reverb starts, 12 ms * 4^(2 (x - 0.5)),
+                3 ms at 0 to 48 ms at 1; above 0.5 the reverb also swells in over up to 30 ms,
+                as in a bigger, emptier room
+        tone    rolloff 5 kHz * 4^(2 (x - 0.5)): 1.25 kHz at 0 (dark), 20 kHz at 1 (bright)
+
+    Unit energy keeps the overall wet loudness about the same whatever the
+    settings; a longer decay is spread thinner, so it sounds a little quieter at
+    the start and lasts longer. The impulse is 1.2 s long, or 4/3 of the reverb
+    time if that is longer (4 s at most).
 */
-inline std::vector<float> makeRoomImpulse (double sampleRate, unsigned seed)
+inline std::vector<float> makeRoomImpulse (double sampleRate, unsigned seed,
+                                           float decay = 0.5f, float size = 0.5f, float tone = 0.5f)
 {
-    const double reverbSeconds = 0.9, lengthSeconds = 1.2, gapSeconds = 0.012;
+    auto spread = [] (float x) { return std::pow (4.0, 2.0 * ((double) std::min (1.0f, std::max (0.0f, x)) - 0.5)); };
+
+    const double reverbSeconds = 0.9 * spread (decay);
+    const double lengthSeconds = (reverbSeconds <= 0.9 ? 1.2 : std::min (4.0, reverbSeconds * 4.0 / 3.0));
+    const double gapSeconds    = 0.012 * spread (size);
+    const double swellSeconds  = std::max (0.0, (double) size - 0.5) * 2.0 * 0.030;
+    const float  rolloffHz     = 5000.0f * (float) spread (tone);
     const int gap = (int) (gapSeconds * sampleRate);
     const int length = gap + (int) (lengthSeconds * sampleRate);
 
     std::mt19937 rng (seed);
     std::normal_distribution<float> noise (0.0f, 1.0f);
-    detail::SVF lowpass (detail::SVF::Lowpass, sampleRate, 5000.0f), highpass (detail::SVF::Highpass, sampleRate, 150.0f);
+    detail::SVF lowpass (detail::SVF::Lowpass, sampleRate, rolloffHz), highpass (detail::SVF::Highpass, sampleRate, 150.0f);
 
     std::vector<float> ir ((size_t) length, 0.0f);
 
     for (int i = gap; i < length; ++i)
     {
         const double time = (double) (i - gap) / sampleRate;
-        const float x = noise (rng) * (float) std::exp (-6.9 * time / reverbSeconds);
+        float envelope = (float) std::exp (-6.9 * time / reverbSeconds);
+        if (swellSeconds > 0.0) envelope *= (float) (1.0 - std::exp (-time / (swellSeconds * 0.4)));
+        const float x = noise (rng) * envelope;
         ir[(size_t) i] = highpass.process (lowpass.process (x));
     }
 
