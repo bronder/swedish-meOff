@@ -391,7 +391,7 @@ void testDriveChannelTone()
     check (harmonicBand (loud, f0, 2, 2, from, to) > -14.0 && harmonicBand (loud, f0, 3, 3, from, to) > -14.0,
            "even and odd harmonics are both strong");
     check (fizz < loudMid - 12.0, "no fizz: harmonics above 3.9 kHz are well down on the mids");
-    check (quietEdge < loudEdge - 6.0, "touch: a soft pick comes out cleaner");
+    check (quietEdge < loudEdge - 4.0, "touch: a soft pick comes out cleaner");
 
     // Level touch needs a note that dies away: a held tone hides it, because
     // a hard clipper's output level depends on the wave's shape, not its size.

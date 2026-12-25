@@ -351,6 +351,9 @@ public:
         stage2.prepare ({ stage2Shape, stage2Bias, 40.0f, interstageRolloffHz, 1.0f }, sampleRate);
         presenceEmphasis.setup (SVF::Bell, sampleRate, presenceHz, presenceQ);
         stage3.prepare ({ stage3Shape, stage3Bias, 10.0f, rolloffHz, 1.0f }, sampleRate);
+        postLow.setup (SVF::LowShelf, sampleRate, postLowHz);
+        postMid.setup (SVF::Bell, sampleRate, postMidHz, postMidQ);
+        postHigh.setup (SVF::Bell, sampleRate, postHighHz, postHighQ);
         followAttack  = 1.0f - std::exp (-1.0f / ((float) sampleRate * 0.003f));
         followRelease = 1.0f - std::exp (-1.0f / ((float) sampleRate * 0.100f));
         follower = 0.0f;
@@ -364,6 +367,7 @@ public:
         lowShelf.reset();
         midEmphasis.reset();
         presenceEmphasis.reset();
+        postLow.reset(); postMid.reset(); postHigh.reset();
         stage1.reset(); stage2.reset(); stage3.reset();
     }
 
@@ -381,6 +385,9 @@ public:
         lowShelf.set (shelfHz, 0.7071f, shelfFullDb * amount);
         midEmphasis.set (midHz, midQ, midFullDb * amount);
         presenceEmphasis.set (presenceHz, presenceQ, presenceFullDb * amount);
+        postLow.set (postLowHz, 0.7071f, postLowDb * amount);
+        postMid.set (postMidHz, postMidQ, postMidDb * amount);
+        postHigh.set (postHighHz, postHighQ, postHighDb * amount);
         level = fullGain * decibelsToGain (makeup (amount));
 
         followStrength = amount * amount * amount * amount;   // only bites near the top of the knob
@@ -401,7 +408,7 @@ public:
         stage1.setDrive (stage1Scale * (1.0f + followStrength * (std::sqrt (ratio) - 1.0f)));
         x = midEmphasis.process (lowShelf.process (stage1.process (x)));
         x = presenceEmphasis.process (stage2.process (x));
-        return stage3.process (x) * level;
+        return postHigh.process (postMid.process (postLow.process (stage3.process (x)))) * level;
     }
 
 private:
@@ -415,9 +422,15 @@ private:
     static constexpr float presenceHz      = 2830.0f, presenceQ = 0.9f, presenceFullDb = 12.0f;
     static constexpr float stage3Shape    = 2.85f,  stage3Bias  = 0.3f,  stage3Drive = 0.5f;
     static constexpr float rolloffHz       = 15000.0f;
+    // Tone after the last clipper, so it shapes what comes out without changing
+    // how hard the stages saturate: weight back into the lows and take the
+    // buzz out of the upper mids, as heard against a reference demo.
+    static constexpr float postLowHz = 250.0f, postLowDb = 1.5f;
+    static constexpr float postMidHz = 1800.0f, postMidQ = 0.6f, postMidDb = -5.0f;
+    static constexpr float postHighHz = 3600.0f, postHighQ = 0.8f, postHighDb = -3.0f;
     static constexpr float interstageRolloffHz = 9000.0f;   // keeps stage 1 and 2 harmonics out of the next clipper, where they would alias
-    static constexpr float followReference = 0.05f, followFloor = 0.1f;
-    static constexpr float fullGain       = 0.216f;  // so a hard-picked note peaks at 0.75 at full gain
+    static constexpr float followReference = 0.06f, followFloor = 0.1f;
+    static constexpr float fullGain       = 0.330f;  // so a hard-picked note peaks at 0.75 at full gain
 
     // Make-up gain in dB every 0.05 of the knob, measured on the channel
     // itself. The clippers take most of the drive away over the bottom half, so
@@ -427,8 +440,8 @@ private:
     // so no input gets quieter as the gain goes up.
     static float makeup (float amount)
     {
-        constexpr float dB[] = { 54.9f, 50.7f, 46.4f, 42.2f, 37.9f, 33.6f, 29.4f, 25.2f, 21.1f, 17.3f, 13.9f,
-                                 11.0f,  8.5f,  6.4f,  4.4f,  2.6f,  1.2f,  0.4f,  0.1f,  0.0f,  0.0f };
+        constexpr float dB[] = { 53.8f, 49.6f, 45.5f, 41.2f, 37.0f, 32.7f, 28.4f, 24.2f, 20.1f, 16.3f, 12.9f,
+                                  9.9f,  7.4f,  5.4f,  3.7f,  2.2f,  1.1f,  0.3f,  0.2f,  0.1f,  0.0f };
         constexpr int points = 21;
 
         const float position = std::clamp (amount, 0.0f, 1.0f) * (float) (points - 1);
@@ -436,7 +449,7 @@ private:
         return dB[i] + (dB[i + 1] - dB[i]) * (position - (float) i);
     }
 
-    SVF inputHighpass, lowShelf, midEmphasis, presenceEmphasis;
+    SVF inputHighpass, lowShelf, midEmphasis, presenceEmphasis, postLow, postMid, postHigh;
     GainStage stage1, stage2, stage3;
     float level = 0.0f;
     float follower = 0.0f, followAttack = 0.01f, followRelease = 0.001f, followStrength = 0.0f, stage1Scale = 1.0f;
