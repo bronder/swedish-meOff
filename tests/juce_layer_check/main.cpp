@@ -127,6 +127,7 @@ void setClean (AmpProcessor& p)
     p.apvts.getParameter ("channel")->setValueNotifyingHost (0.0f);
     p.apvts.getParameter ("gain1")->setValueNotifyingHost (0.0f);
     p.apvts.getParameter ("volume1")->setValueNotifyingHost (0.5f);
+    p.apvts.getParameter ("room")->setValueNotifyingHost (0.0f);   // the reverb has its own checks below
 }
 
 void setCabinet (AmpProcessor& p, bool on)
@@ -418,6 +419,84 @@ int main()
 
     check (monoOut.requestIrFile (monoFile), "the IR loads with a mono output bus");
     report ("a mono output bus gets the same signal as the left of a stereo one", run (monoOut, signal, blockSize, 1)[0], monoExpected);
+
+    //----------------------------------------------------------------------------------------------------
+    std::cout << "\nRoom reverb\n";
+
+    auto energyOf = [] (const std::vector<float>& x, int from, int to)
+    {
+        double e = 0.0;
+
+        for (int i = std::max (0, from); i < std::min ((int) x.size(), to); ++i)
+            e += (double) x[(size_t) i] * x[(size_t) i];
+
+        return e;
+    };
+
+    AmpProcessor roomless;
+    prepare (roomless);
+    setClean (roomless);
+    const Stereo base = run (roomless, signal);
+
+    AmpProcessor roomy;
+    prepare (roomy);
+    setClean (roomy);
+    roomy.apvts.getParameter ("room")->setValueNotifyingHost (0.5f);   // the default, 5
+    const Stereo withRoom = run (roomy, signal);
+
+    std::array<std::vector<float>, 2> wetSide;
+
+    for (size_t channel = 0; channel < 2; ++channel)
+        for (size_t i = 0; i < base[channel].size(); ++i)
+            wetSide[channel].push_back (withRoom[channel][i] - base[channel][i]);
+
+    const double dryEnergy = energyOf (base[0], 0, 1 << 30), wetEnergy = energyOf (wetSide[0], 0, 1 << 30);
+    // The wet gain is 0.12 and the impulse has unit energy; a signal that sits in the room's own
+    // 150 Hz - 5 kHz band comes out a few times stronger than that, about 14 dB under the dry sound.
+    std::cout << "   wet energy is " << wetEnergy / dryEnergy << " of the dry's at the default (the room is 0.12 of the level)\n";
+    check (wetEnergy / dryEnergy > 0.02 && wetEnergy / dryEnergy < 0.08, "the room adds roughly 12 to 16 dB under the dry sound at its default");
+
+    // A lone click shows the timing: nothing for the first 12 ms, then a tail.
+    std::vector<float> click (16384, 0.0f);
+    click[500] = 0.2f;
+
+    AmpProcessor clickOff, clickOn;
+    prepare (clickOff);  setClean (clickOff);
+    prepare (clickOn);   setClean (clickOn);
+    clickOn.apvts.getParameter ("room")->setValueNotifyingHost (0.5f);
+
+    const auto clickBase = run (clickOff, click)[0], clickRoom = run (clickOn, click)[0];
+    std::vector<float> clickWet (clickBase.size());
+
+    for (size_t i = 0; i < clickWet.size(); ++i)
+        clickWet[i] = clickRoom[i] - clickBase[i];
+
+    const double clickEnergy = energyOf (clickWet, 0, 1 << 30);
+    check (energyOf (clickWet, 500, 500 + 400) < 1.0e-4 * clickEnergy, "the room waits about 12 ms after a click before it starts");
+    check (energyOf (clickWet, 500 + 960, 500 + 12000) > 0.5 * clickEnergy, "and then rings on after it");
+
+    double cross = 0.0;
+
+    for (size_t i = 0; i < wetSide[0].size(); ++i)
+        cross += (double) wetSide[0][i] * wetSide[1][i];
+
+    const double correlation = cross / std::sqrt (wetEnergy * energyOf (wetSide[1], 0, 1 << 30));
+    std::cout << "   left and right reverb correlate " << correlation << "\n";
+    check (std::abs (correlation) < 0.3, "the two sides of the room are different, so a mono guitar comes out wide");
+    check (maxDiff (withRoom[0], base[0]) > 0.0 && maxDiff (base[0], base[1]) == 0.0, "only the room makes the outputs differ");
+
+    roomy.apvts.getParameter ("room")->setValueNotifyingHost (0.0f);
+    const Stereo turnedOff = run (roomy, signal);
+    check (maxDiff (turnedOff[0], base[0]) < 1.0e-6 && maxDiff (turnedOff[1], base[1]) < 1.0e-6,
+           "turned to 0 the room is out of the signal path altogether");
+
+    AmpProcessor roomyMono;
+    prepare (roomyMono);
+    setClean (roomyMono);
+    roomyMono.apvts.getParameter ("room")->setValueNotifyingHost (0.5f);
+    roomyMono.setPlayConfigDetails (1, 1, rate, blockSize);
+    roomyMono.prepareToPlay (rate, blockSize);
+    report ("a mono output bus gets the left side of the room", run (roomyMono, signal, blockSize, 1)[0], withRoom[0]);
 
     std::cout << "\n" << (failures == 0 ? "All checks passed." : std::to_string (failures) + " check(s) FAILED.") << "\n";
 

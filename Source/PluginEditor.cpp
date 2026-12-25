@@ -3,7 +3,7 @@
 namespace
 {
 constexpr int windowWidth  = 680;
-constexpr int windowHeight = 420;
+constexpr int windowHeight = 436;
 
 juce::Colour backgroundColour() { return juce::Colour (0xff1c1e22); }
 juce::Colour panelColour()      { return juce::Colour (0xff26292f); }
@@ -36,14 +36,21 @@ AmpEditor::AmpEditor (AmpProcessor& p)
     gain2.setTitle ("Ch 2 Gain");   volume2.setTitle ("Ch 2 Volume");
     bass.setTitle ("Bass");         mid.setTitle ("Mid");
     treble.setTitle ("Treble");     presence.setTitle ("Presence");
+    room.setTitle ("Room");
 
-    for (auto* slider : { &gain1, &volume1, &gain2, &volume2, &bass, &mid, &treble, &presence })
+    for (auto* slider : { &gain1, &volume1, &gain2, &volume2, &bass, &mid, &treble, &presence, &room })
     {
         makeKnob (*slider);
         addAndMakeVisible (*slider);
     }
 
     for (auto* label : { &channel1Title, &channel2Title, &toneTitle })
+    {
+        makeTitle (*label);
+        addAndMakeVisible (*label);
+    }
+
+    for (auto* label : { &bassLabel, &midLabel, &trebleLabel, &presenceLabel, &roomLabel })
     {
         makeTitle (*label);
         addAndMakeVisible (*label);
@@ -75,6 +82,7 @@ AmpEditor::AmpEditor (AmpProcessor& p)
     midAttachment       = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (params, "mid", mid);
     trebleAttachment    = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (params, "treble", treble);
     presenceAttachment  = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (params, "presence", presence);
+    roomAttachment      = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (params, "room", room);
 
     channelAttachment   = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (params, "channel", channel2);
     cabinetAttachment   = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (params, "cab", cabinet);
@@ -251,14 +259,20 @@ void AmpEditor::resized()
 
     area.removeFromTop (10);
     toneTitle.setBounds (area.removeFromTop (22));
-    toneArea = area.removeFromTop (100);
+    toneArea = area.removeFromTop (116);
 
     auto tone = toneArea;
-    const int slot = tone.getWidth() / 4;
+    const int slot = tone.getWidth() / 5;
 
-    for (auto* slider : { &bass, &mid, &treble, &presence })
-        slider->setBounds (tone.removeFromLeft (slot).withTrimmedLeft (24).withTrimmedRight (24)
-                                .withTrimmedTop (8).withTrimmedBottom (8));
+    const std::pair<juce::Slider*, juce::Label*> knobs[] = { { &bass, &bassLabel }, { &mid, &midLabel }, { &treble, &trebleLabel },
+                                                             { &presence, &presenceLabel }, { &room, &roomLabel } };
+
+    for (const auto& [slider, label] : knobs)
+    {
+        auto cell = tone.removeFromLeft (slot);
+        label->setBounds (cell.removeFromTop (22).withTrimmedTop (6));
+        slider->setBounds (cell.withTrimmedLeft (16).withTrimmedRight (16).withTrimmedBottom (6));
+    }
 
     area.removeFromTop (10);
     cabinetArea = area.removeFromTop (46);

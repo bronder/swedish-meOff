@@ -713,6 +713,41 @@ void testSwitchingAndRobustness()
 }
 } // namespace
 
+//----------------------------------------------------------------------------------------------------------------
+void testRoomImpulse()
+{
+    std::printf ("Room reverb impulse\n");
+
+    const auto left = amp::makeRoomImpulse (hostRate, 1), right = amp::makeRoomImpulse (hostRate, 2);
+
+    auto energy = [] (const std::vector<float>& ir, size_t from, size_t to)
+    {
+        double e = 0.0;
+
+        for (size_t i = from; i < std::min (to, ir.size()); ++i)
+            e += (double) ir[i] * ir[i];
+
+        return e;
+    };
+
+    const double total = energy (left, 0, left.size());
+    const size_t gap = (size_t) (0.012 * hostRate);
+    std::printf ("   %zu samples, energy %.3f, first 12 ms %.2g, last third %.2g of the total\n",
+                 left.size(), total, energy (left, 0, gap) / total, energy (left, left.size() * 2 / 3, left.size()) / total);
+
+    check (std::abs (total - 1.0) < 1.0e-3, "the room impulse has unit energy, so the wet level is set by its gain alone");
+    check (energy (left, 0, gap) == 0.0, "nothing arrives in the first 12 ms");
+    check (energy (left, left.size() * 2 / 3, left.size()) < 0.01 * total, "the tail has died away by the last third");
+
+    double cross = 0.0;
+
+    for (size_t i = 0; i < left.size(); ++i)
+        cross += (double) left[i] * right[i];
+
+    std::printf ("   left and right correlate %.3f\n", cross / std::sqrt (total * energy (right, 0, right.size())));
+    check (std::abs (cross) / std::sqrt (total * energy (right, 0, right.size())) < 0.1, "the two sides are uncorrelated");
+}
+
 int main()
 {
     testOversampler();
@@ -723,6 +758,7 @@ int main()
     testCabinet();
     testLoadedImpulse();
     testSwitchingAndRobustness();
+    testRoomImpulse();
 
     if (failures == 0)
         std::printf ("\nAll checks passed.\n");

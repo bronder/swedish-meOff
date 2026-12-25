@@ -33,9 +33,11 @@ private:
     juce::ToggleButton channel2;
     juce::Label channel1Title { {}, "CHANNEL 1   CLEAN" },
                channel2Title { {}, "CHANNEL 2   GAIN" },
-               toneTitle    { {}, "TONE" };
+               toneTitle    { {}, "TONE  AND  ROOM" };
 
-    juce::Slider gain1, volume1, gain2, volume2, bass, mid, treble, presence;
+    juce::Slider gain1, volume1, gain2, volume2, bass, mid, treble, presence, room;
+    juce::Label bassLabel { {}, "BASS" }, midLabel { {}, "MID" }, trebleLabel { {}, "TREBLE" },
+                presenceLabel { {}, "PRESENCE" }, roomLabel { {}, "ROOM" };
 
     juce::ToggleButton cabinet;
     juce::TextButton loadIr { "Load IR..." }, builtinIr { "Built-in" };
@@ -45,7 +47,7 @@ private:
     std::unique_ptr<juce::FileChooser> fileChooser;
 
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> gain1Attachment, volume1Attachment,
-        gain2Attachment, volume2Attachment, bassAttachment, midAttachment, trebleAttachment, presenceAttachment;
+        gain2Attachment, volume2Attachment, bassAttachment, midAttachment, trebleAttachment, presenceAttachment, roomAttachment;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> channelAttachment, cabinetAttachment;
 
     juce::Rectangle<int> channel1Area, channel2Area, toneArea, cabinetArea;

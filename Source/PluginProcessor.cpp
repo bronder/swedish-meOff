@@ -8,6 +8,10 @@ namespace
 // Knobs read 0-10 like the real thing; the engine wants 0-1.
 constexpr float knobScale = 0.1f;
 
+// The room's wet level against the dry sound at the middle of its knob (5), about 12 dB down.
+// It scales linearly with the knob.
+constexpr float roomWetPerKnobUnit = 0.12f / 5.0f;
+
 // IRs are cut to this long. A cabinet's response is long over by then, and it
 // keeps the convolution cheap.
 constexpr double maxIrSeconds = 0.15;
@@ -134,6 +138,9 @@ juce::AudioProcessorValueTreeState::ParameterLayout AmpProcessor::createParamete
 
     layout.add (std::make_unique<juce::AudioParameterBool> (withVersionHint ("cab"), "Cabinet", true));
 
+    // The room reverb after the cabinet. 5 is the voicing the amp was tuned with; 0 bypasses it.
+    layout.add (makeKnob ("room", "Room", 5.0f));
+
     return layout;
 }
 
@@ -155,18 +162,38 @@ void AmpProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     applyPendingIr (sampleRate);
     cabinet.prepare (spec);   // runs the load just requested to completion, so the cabinet is in place from the first block
 
+    // The room: one impulse per side, so a mono guitar comes out wide.
+    {
+        auto left = amp::makeRoomImpulse (sampleRate, 1), right = amp::makeRoomImpulse (sampleRate, 2);
+        juce::AudioBuffer<float> ir (2, (int) left.size());
+        ir.copyFrom (0, 0, left.data(), (int) left.size());
+        ir.copyFrom (1, 0, right.data(), (int) right.size());
+        room.prepare (spec);
+        room.loadImpulseResponse (std::move (ir), sampleRate, juce::dsp::Convolution::Stereo::yes,
+                                  juce::dsp::Convolution::Trim::no, juce::dsp::Convolution::Normalise::no);
+        room.prepare (spec);   // completes the load
+    }
+
+    roomWet.setSize (2, maxBlock);
+    roomWet.clear();
+    roomLevel.reset (sampleRate, 0.02);
+    roomLevel.setCurrentAndTargetValue (0.0f);
+    roomRunning = false;
+
     dryCopy.setSize (2, maxBlock);
     dryCopy.clear();
     cabinetMix.reset (sampleRate, 0.02);
 
     // The oversampling filters delay the audio; tell the host so it can line it back up.
-    setLatencySamples (engine.getLatencySamples() + cabinet.getLatency());
+    setLatencySamples (engine.getLatencySamples() + cabinet.getLatency());   // the room adds none
 }
 
 void AmpProcessor::releaseResources()
 {
     engine.reset();
     cabinet.reset();
+    room.reset();
+    roomRunning = false;
 }
 
 bool AmpProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
@@ -253,6 +280,38 @@ void AmpProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuf
             const float throughCab = wet[channel][n] * amp::cabMakeupGain;
             wet[channel][n] = dry[channel][n] + (throughCab - dry[channel][n]) * mix;
         }
+    }
+
+    // The room goes last, added to the sound. At 0 it is bypassed outright, and
+    // its memory cleared so it doesn't replay an old tail when it is turned up.
+    roomLevel.setTargetValue (apvts.getRawParameterValue ("room")->load() * roomWetPerKnobUnit);
+
+    if (roomLevel.getTargetValue() > 0.0f || roomLevel.isSmoothing())
+    {
+        if (! roomRunning)
+        {
+            room.reset();
+            roomRunning = true;
+        }
+
+        for (int channel = 0; channel < numChannels; ++channel)
+            roomWet.copyFrom (channel, 0, buffer, channel, 0, numSamples);
+
+        juce::dsp::AudioBlock<float> roomBlock (roomWet.getArrayOfWritePointers(), numChannels, 0, (size_t) numSamples);
+        juce::dsp::ProcessContextReplacing<float> roomContext (roomBlock);
+        room.process (roomContext);
+
+        for (int n = 0; n < numSamples; ++n)
+        {
+            const float level = roomLevel.getNextValue();
+
+            for (int channel = 0; channel < numChannels; ++channel)
+                buffer.getWritePointer (channel)[n] += roomWet.getReadPointer (channel)[n] * level;
+        }
+    }
+    else
+    {
+        roomRunning = false;
     }
 }
 

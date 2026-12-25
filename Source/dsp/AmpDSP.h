@@ -12,6 +12,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <random>
 #include <vector>
 
 namespace amp
@@ -672,6 +673,44 @@ inline std::vector<float> makeDefaultCabImpulse (double sampleRate)
 
     // Level: unit energy, the same as finishImpulse gives a loaded file, so the
     // built-in cabinet sits at the same loudness as any the user loads.
+    double energy = 0.0;
+
+    for (auto s : ir)
+        energy += (double) s * s;
+
+    const float scale = energy > 0.0 ? (float) (1.0 / std::sqrt (energy)) : 0.0f;
+
+    for (auto& s : ir)
+        s *= scale;
+
+    return ir;
+}
+
+/**
+    A small room's reverb as an impulse response: noise that dies away with a
+    0.9 s reverb time, a 12 ms gap before it starts, rolled off above 5 kHz and
+    below 150 Hz, at unit energy. Two different seeds give two uncorrelated
+    sides, so a mono source comes out wide. Built in code, like the cabinet.
+*/
+inline std::vector<float> makeRoomImpulse (double sampleRate, unsigned seed)
+{
+    const double reverbSeconds = 0.9, lengthSeconds = 1.2, gapSeconds = 0.012;
+    const int gap = (int) (gapSeconds * sampleRate);
+    const int length = gap + (int) (lengthSeconds * sampleRate);
+
+    std::mt19937 rng (seed);
+    std::normal_distribution<float> noise (0.0f, 1.0f);
+    detail::SVF lowpass (detail::SVF::Lowpass, sampleRate, 5000.0f), highpass (detail::SVF::Highpass, sampleRate, 150.0f);
+
+    std::vector<float> ir ((size_t) length, 0.0f);
+
+    for (int i = gap; i < length; ++i)
+    {
+        const double time = (double) (i - gap) / sampleRate;
+        const float x = noise (rng) * (float) std::exp (-6.9 * time / reverbSeconds);
+        ir[(size_t) i] = highpass.process (lowpass.process (x));
+    }
+
     double energy = 0.0;
 
     for (auto s : ir)

@@ -74,8 +74,12 @@ private:
 
     amp::Amp engine;
     juce::dsp::Convolution cabinet;
+    juce::dsp::Convolution room;                   // the reverb: a synthesised room, mixed in after the cabinet
 
     juce::AudioBuffer<float> dryCopy;              // the amp's output, kept for the cabinet's on/off crossfade
+    juce::AudioBuffer<float> roomWet;
+    juce::SmoothedValue<float> roomLevel;         // wet gain; 0 means the room is bypassed
+    bool roomRunning = false;
     juce::SmoothedValue<float> cabinetMix;        // 0 = cabinet off, 1 = on
 
     juce::SpinLock irQueueLock;

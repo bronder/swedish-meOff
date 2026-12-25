@@ -9,6 +9,10 @@ one set of sources.
   button. Each channel has its own **Gain** and **Volume**, so the two can be
   level-matched.
 - **Bass**, **Mid**, **Treble** and **Presence** are shared. Noon (5) is flat.
+- **Room** is a small-room reverb after the cabinet, mixed in under the dry
+  sound. 5 is the setting it was voiced at and 0 takes it out of the signal
+  path altogether. It is saved with the other knobs, and it turns a mono guitar
+  into a stereo sound.
 - **Cabinet** comes after the amp and can be switched off. It starts on a
   built-in cabinet. The drop-down next to it lists the audio files in
   `AmpSim/IRs` in your home folder (`C:\Users\<you>\AmpSim\IRs`) (made on first run; drop more files in and they appear
