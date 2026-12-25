@@ -6,6 +6,7 @@
 #include "dsp/fx/Compressor.h"
 #include "dsp/fx/Boost.h"
 #include "dsp/fx/Drive.h"
+#include "dsp/fx/Eq10.h"
 
 #include <cstdio>
 #include <random>
@@ -329,6 +330,77 @@ void testDrive()
         check (mirrored, "identical channels give identical results");
     }
 }
+
+void testEq()
+{
+    std::printf ("Eq10\n");
+    Eq10 e;
+    e.prepare (sr, 512, 1);
+    std::mt19937 rng (7);
+    std::normal_distribution<float> noise (0.0f, 0.3f);
+    std::vector<float> in (10000);
+    for (auto& s : in) s = noise (rng);
+    check (runFx (e, in) == in, "flat passes the input through bit for bit");
+
+    auto gainAt = [&] (const Eq10Params& p, double f)
+    {
+        e.prepare (sr, 512, 1); e.setParams (p); e.reset();
+        const auto s = sine (f, 0.1f, 48000);
+        return rmsDb (runFx (e, s), 24000, 48000) - rmsDb (s, 24000, 48000);
+    };
+
+    bool centresOk = true;
+    double worstFar = 0.0;
+    for (int b = 0; b < eqBands; ++b)
+    {
+        Eq10Params p; p.band[b] = 1.0f;
+        const double g = gainAt (p, eqCentreHz[b]);
+        centresOk = centresOk && std::abs (g - 12.0) < 0.6;
+        if (std::abs (g - 12.0) >= 0.6) std::printf ("      band %d centre %.1f Hz: %.2f dB\n", b, eqCentreHz[b], g);
+        if (b >= 2 && b <= 7) worstFar = std::max (worstFar, std::abs (gainAt (p, eqCentreHz[b] * 4.0)));
+        p.band[b] = 0.0f;
+        centresOk = centresOk && std::abs (gainAt (p, eqCentreHz[b]) + 12.0) < 0.6;
+    }
+    check (centresOk, "each slider gives +-12 dB at its centre");
+    std::printf ("  two octaves from a boosted band: worst %.2f dB\n", worstFar);
+    check (worstFar < 1.5, "a band stays local");
+
+    Eq10Params all; for (auto& b : all.band) b = 0.75f;   // +6 dB each
+    double lo = 99, hi = -99;
+    for (double f : { 100.0, 200.0, 400.0, 800.0, 1600.0, 3200.0, 6000.0 })
+    { const double g = gainAt (all, f); lo = std::min (lo, g); hi = std::max (hi, g); }
+    std::printf ("  all bands +6 dB: %.1f .. %.1f dB across 100 Hz - 6 kHz\n", lo, hi);
+    check (lo > 5.0 && hi < 7.5, "all sliders up is a fairly even lift");
+
+    Eq10Params lv; lv.level = 1.0f;
+    check (std::abs (gainAt (lv, 1000.0) - 12.0) < 0.1, "level 1 is +12 dB");
+    lv.level = 0.0f;
+    check (std::abs (gainAt (lv, 1000.0) + 12.0) < 0.1, "level 0 is -12 dB");
+
+    // Moving sliders is click free; stereo; extremes finite.
+    Eq10 st; st.prepare (sr, 512, 2);
+    Eq10Params q; st.setParams (q); st.reset();
+    std::vector<float> l (30000), r (30000);
+    for (size_t i = 0; i < l.size(); i += 100)
+    {
+        for (int b = 0; b < eqBands; ++b) q.band[b] = ((i / 100 + (size_t) b) % 3) * 0.5f;
+        st.setParams (q);
+        for (size_t j = i; j < i + 100; ++j) l[j] = r[j] = 0.2f * (float) std::sin (amp::twoPi * 330.0 * (double) j / sr);
+        float* ch[2] = { l.data() + i, r.data() + i }; st.process (ch, 2, 100);
+    }
+    double worst = 0.0;
+    for (size_t i = 1; i < l.size(); ++i) worst = std::max (worst, (double) std::abs (l[i] - l[i - 1]));
+    std::printf ("  largest sample step while sliders jump: %.3f\n", worst);
+    check (finite (l) && finite (r) && worst < 0.6 && l == r, "slider moves are click free, stereo identical");
+
+    // A different rate: the top band must survive 44.1 kHz.
+    Eq10 hi44; hi44.prepare (44100.0, 512, 1);
+    Eq10Params top; top.band[9] = 1.0f; hi44.setParams (top); hi44.reset();
+    const auto t = sine (16000.0, 0.1f, 44100, 44100.0);
+    const auto o = runFx (hi44, t);
+    std::printf ("  band 16 kHz at 44.1 kHz: %.2f dB\n", rmsDb (o, 22000, 44100) - rmsDb (t, 22000, 44100));
+    check (finite (o) && rmsDb (o, 22000, 44100) - rmsDb (t, 22000, 44100) > 6.0, "top band works at 44.1 kHz");
+}
 } // namespace
 
 int main()
@@ -336,6 +408,7 @@ int main()
     testCompressor();
     testBoost();
     testDrive();
+    testEq();
     std::printf (failures == 0 ? "\nAll checks passed.\n" : "\n%d check(s) FAILED.\n", failures);
     return failures == 0 ? 0 : 1;
 }
