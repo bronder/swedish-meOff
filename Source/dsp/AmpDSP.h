@@ -351,11 +351,15 @@ public:
         stage2.prepare ({ stage2Shape, stage2Bias, 40.0f, 30000.0f, 1.0f }, sampleRate);
         presenceEmphasis.setup (SVF::Bell, sampleRate, presenceHz, presenceQ);
         stage3.prepare ({ stage3Shape, stage3Bias, 10.0f, rolloffHz, 1.0f }, sampleRate);
+        followAttack  = 1.0f - std::exp (-1.0f / ((float) sampleRate * 0.003f));
+        followRelease = 1.0f - std::exp (-1.0f / ((float) sampleRate * 0.100f));
+        follower = 0.0f;
         setGain (0.0f);
     }
 
     void reset()
     {
+        follower = 0.0f;
         inputHighpass.reset();
         lowShelf.reset();
         midEmphasis.reset();
@@ -378,11 +382,23 @@ public:
         midEmphasis.set (midHz, midQ, midFullDb * amount);
         presenceEmphasis.set (presenceHz, presenceQ, presenceFullDb * amount);
         level = fullGain * decibelsToGain (makeup (amount));
+
+        followStrength = amount * amount * amount * amount;   // only bites near the top of the knob
+        stage1Scale    = stage1Drive * decibelsToGain (34.0f * (amount - 1.0f));
     }
 
     inline float process (float x)
     {
         x = inputHighpass.process (x);
+
+        // Touch: a saturated stage turns any pick into the same loud note, so
+        // the first stage's drive follows how hard the string is played.
+        // At or above followReference nothing changes; softer playing gets
+        // less drive, and so comes out cleaner and quieter.
+        const float magnitude = std::abs (x);
+        follower += (magnitude > follower ? followAttack : followRelease) * (magnitude - follower);
+        const float ratio = std::clamp (follower / followReference, followFloor, 1.0f);
+        stage1.setDrive (stage1Scale * (1.0f + followStrength * (std::sqrt (ratio) - 1.0f)));
         x = midEmphasis.process (lowShelf.process (stage1.process (x)));
         x = presenceEmphasis.process (stage2.process (x));
         return stage3.process (x) * level;
@@ -399,6 +415,7 @@ private:
     static constexpr float presenceHz      = 2830.0f, presenceQ = 0.9f, presenceFullDb = 12.0f;
     static constexpr float stage3Shape    = 2.85f,  stage3Bias  = 0.3f,  stage3Drive = 0.2f;
     static constexpr float rolloffHz       = 15000.0f;
+    static constexpr float followReference = 0.05f, followFloor = 0.1f;
     static constexpr float fullGain       = 0.236f;  // so a hard-picked note peaks at 0.75 at full gain
 
     // Make-up gain in dB every 0.05 of the knob, measured on the channel
@@ -421,6 +438,7 @@ private:
     SVF inputHighpass, lowShelf, midEmphasis, presenceEmphasis;
     GainStage stage1, stage2, stage3;
     float level = 0.0f;
+    float follower = 0.0f, followAttack = 0.01f, followRelease = 0.001f, followStrength = 0.0f, stage1Scale = 1.0f;
 };
 
 /** Tone stack, presence and a power stage that is linear until the top of
