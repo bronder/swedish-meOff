@@ -104,6 +104,7 @@ std::unique_ptr<juce::AudioBuffer<float>> readIrFile (const juce::File& file, do
 
 //==============================================================================
 const juce::Identifier AmpProcessor::cabIrProperty { "cabIrFile" };
+const juce::Identifier AmpProcessor::cabIr2Property { "cabIr2File" };
 const juce::Identifier AmpProcessor::chainOrderProperty { "chainOrder" };
 
 //==============================================================================
@@ -162,10 +163,11 @@ juce::AudioProcessorValueTreeState::ParameterLayout AmpProcessor::createParamete
     {
         const auto& info = blocks::info (b);
 
-        if (info.onId == nullptr || b == blocks::Cab)
+        if (info.onId == nullptr)
             continue;
 
-        layout.add (std::make_unique<juce::AudioParameterBool> (withVersionHint (info.onId, 2), juce::String (info.name) + " On", info.defaultOn));
+        if (b != blocks::Cab)   // the cabinet's switch is "cab", declared with the first parameters
+            layout.add (std::make_unique<juce::AudioParameterBool> (withVersionHint (info.onId, 2), juce::String (info.name) + " On", info.defaultOn));
 
         if (b == blocks::Reverb)
             continue;
@@ -190,10 +192,8 @@ void AmpProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     spec.numChannels = 2;
 
     // The sample rate may have changed, so the cabinet is loaded again at the new one.
-    cabinet.prepare (spec);
+    cabSim.prepare (sampleRate, maxBlock, 2);
     useSavedIr (sampleRate);
-    applyPendingIr (sampleRate);
-    cabinet.prepare (spec);   // runs the load just requested to completion, so the cabinet is in place from the first block
 
     // The room: one impulse per side, so a mono guitar comes out wide.
     {
@@ -249,14 +249,14 @@ void AmpProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     activePacked = chainPacked.load();
 
     // The oversampling filters delay the audio; tell the host so it can line it back up. The room adds none.
-    setLatencySamples (engine.getLatencySamples() + cabinet.getLatency() + compressor.getLatencySamples()
+    setLatencySamples (engine.getLatencySamples() + cabSim.getLatencySamples() + compressor.getLatencySamples()
                        + boost.getLatencySamples() + drive.getLatencySamples() + eq.getLatencySamples() + delay.getLatencySamples());
 }
 
 void AmpProcessor::releaseResources()
 {
     engine.reset();
-    cabinet.reset();
+    cabSim.reset();
     room.reset();
     roomRunning = false;
     resetEffects();
@@ -290,7 +290,6 @@ bool AmpProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
 void AmpProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
 {
     juce::ScopedNoDenormals noDenormals;
-    applyPendingIr (getSampleRate());
 
     auto knob = [this] (const char* identifier)
     {
@@ -509,9 +508,16 @@ void AmpProcessor::processCabinet (float* const* channels, int numChannels, int 
 
     cabinetMix.setTargetValue (apvts.getRawParameterValue ("cab")->load() > 0.5f ? 1.0f : 0.0f);
 
-    juce::dsp::AudioBlock<float> block (channels, (size_t) numChannels, 0, (size_t) numSamples);
-    juce::dsp::ProcessContextReplacing<float> context (block);
-    cabinet.process (context);
+    amp::fx::CabSimParams cabParams;
+    cabParams.blend    = knobValue (blocks::Cab, 0);
+    cabParams.level    = knobValue (blocks::Cab, 1);
+    cabParams.align    = knobValue (blocks::Cab, 2);
+    cabParams.position = knobValue (blocks::Cab, 3);
+    cabParams.distance = knobValue (blocks::Cab, 4);
+    cabParams.lowCut   = knobValue (blocks::Cab, 5);
+    cabParams.highCut  = knobValue (blocks::Cab, 6);
+    cabSim.setParams (cabParams);
+    cabSim.process (channels, numChannels, numSamples);
 
     // One fade position per sample, shared by every channel.
     for (int n = 0; n < numSamples; ++n)
@@ -623,13 +629,13 @@ void AmpProcessor::setChainOrder (const blocks::Order& order)
 }
 
 //==============================================================================
-bool AmpProcessor::requestIrFile (const juce::File& file)
+bool AmpProcessor::requestIrFile (const juce::File& file, int slot)
 {
     if (auto ir = readIrFile (file, getSampleRate()))
     {
-        apvts.state.setProperty (cabIrProperty, file.getFullPathName(), nullptr);
+        apvts.state.setProperty (slot == 0 ? cabIrProperty : cabIr2Property, file.getFullPathName(), nullptr);
+        sendIr (slot, *ir);
         irBroadcaster.sendChangeMessage();
-        queueIr (std::move (ir));
         return true;
     }
 
@@ -640,6 +646,13 @@ void AmpProcessor::requestBuiltinCab()
 {
     if (getSampleRate() > 0.0)
         useBuiltinIr (getSampleRate());
+}
+
+void AmpProcessor::clearSecondIr()
+{
+    apvts.state.setProperty (cabIr2Property, juce::var(), nullptr);
+    cabSim.setImpulse (1, nullptr, 0, 0);
+    irBroadcaster.sendChangeMessage();
 }
 
 juce::File AmpProcessor::irFolder()
@@ -654,56 +667,54 @@ juce::String AmpProcessor::irFilePatterns()
     return manager.getWildcardForAllFormats();
 }
 
+// Hands an IR to the cabinet. The cabinet builds its spectra here, on the calling thread, and the audio thread
+// crosses over to them without a click.
+void AmpProcessor::sendIr (int slot, const juce::AudioBuffer<float>& ir)
+{
+    cabSim.setImpulse (slot, ir.getArrayOfReadPointers(), ir.getNumChannels(), ir.getNumSamples());
+}
+
 void AmpProcessor::useSavedIr (double sampleRate)
 {
     const auto file = savedIrFile();
+    std::unique_ptr<juce::AudioBuffer<float>> ir;
 
     if (file.getFullPathName().isNotEmpty())
-        if (auto ir = readIrFile (file, sampleRate))
+        ir = readIrFile (file, sampleRate);
+
+    if (ir != nullptr)
+        sendIr (0, *ir);
+    else
+        useBuiltinIr (sampleRate);   // the file is gone or can't be read: the built-in cabinet stands in, and the state says so
+
+    // The second slot: its file if there is one that can be read, otherwise empty.
+    const auto file2 = savedIrFile (1);
+
+    if (file2.getFullPathName().isNotEmpty())
+    {
+        if (auto ir2 = readIrFile (file2, sampleRate))
         {
-            queueIr (std::move (ir));
+            sendIr (1, *ir2);
             return;
         }
 
-    // The file is gone or can't be read: the built-in cabinet stands in, and the state says so.
-    useBuiltinIr (sampleRate);
+        apvts.state.setProperty (cabIr2Property, juce::var(), nullptr);
+        irBroadcaster.sendChangeMessage();
+    }
+
+    cabSim.setImpulse (1, nullptr, 0, 0);
 }
 
 void AmpProcessor::useBuiltinIr (double sampleRate)
 {
     apvts.state.setProperty (cabIrProperty, juce::var(), nullptr);
     irBroadcaster.sendChangeMessage();
-    queueIr (makeBuiltinCab (sampleRate));
+    sendIr (0, *makeBuiltinCab (sampleRate));
 }
 
-void AmpProcessor::queueIr (std::unique_ptr<juce::AudioBuffer<float>> ir)
+juce::File AmpProcessor::savedIrFile (int slot) const
 {
-    const juce::SpinLock::ScopedLockType lock (irQueueLock);
-    pendingIr = std::move (ir);
-}
-
-void AmpProcessor::applyPendingIr (double sampleRate)
-{
-    std::unique_ptr<juce::AudioBuffer<float>> ir;
-
-    {
-        const juce::SpinLock::ScopedTryLockType lock (irQueueLock);
-
-        if (lock.isLocked())
-            ir = std::move (pendingIr);
-    }
-
-    if (ir == nullptr)
-        return;
-
-    // JUCE builds the engine for the new IR on a background thread and crosses over to it.
-    cabinet.loadImpulseResponse (std::move (*ir), sampleRate, juce::dsp::Convolution::Stereo::yes,
-                                 juce::dsp::Convolution::Trim::no, juce::dsp::Convolution::Normalise::no);
-}
-
-juce::File AmpProcessor::savedIrFile() const
-{
-    return juce::File (apvts.state.getProperty (cabIrProperty, juce::var()).toString());
+    return juce::File (apvts.state.getProperty (slot == 0 ? cabIrProperty : cabIr2Property, juce::var()).toString());
 }
 
 //==============================================================================

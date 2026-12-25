@@ -499,6 +499,48 @@ int main()
     report ("a mono output bus gets the left side of the room", run (roomyMono, signal, blockSize, 1)[0], withRoom[0]);
 
     //--------------------------------------------------------------------------
+    std::cout << "\nSecond cabinet slot\n";
+    {
+        std::vector<float> irA (256, 0.0f), irB (256, 0.0f);
+        irA[0] = 1.0f;
+        irB[0] = 1.0f;
+        irB[40] = 0.8f;   // the same, with an echo 40 samples later (silence at the start would be trimmed off)
+        const auto fileA = dir.getChildFile ("slotA.wav"), fileB = dir.getChildFile ("slotB.wav");
+        writeWav (fileA, { irA }, rate, 24);
+        writeWav (fileB, { irB }, rate, 24);
+
+        AmpProcessor p;
+        prepare (p);
+        setClean (p);
+        setCabinet (p, true);
+        check (p.requestIrFile (fileA, 0), "an IR loads into slot 1");
+        check (p.requestIrFile (fileB, 1), "an IR loads into slot 2");
+        check (p.apvts.state.getProperty (AmpProcessor::cabIr2Property).toString() == fileB.getFullPathName(), "slot 2 remembers its file");
+
+        const auto sig = testSignal();
+        const Stereo slot1Only = run (p, sig);
+        p.apvts.getParameter ("cab.blend")->setValueNotifyingHost (1.0f);
+        const Stereo slot2Only = run (p, sig);
+        const double peak = peakOf (slot1Only[0]);
+        std::cout << "   slot 1 alone peaks at " << peak << ", slot 2 alone differs from it by " << maxDiff (slot1Only[0], slot2Only[0]) << "\n";
+        check (maxDiff (slot1Only[0], slot2Only[0]) > 0.05 * peak, "turning the blend to IR 2 changes the sound");
+
+        p.apvts.getParameter ("cab.blend")->setValueNotifyingHost (0.0f);
+        const Stereo backToSlot1 = run (p, sig);
+        check (maxDiff (backToSlot1[0], slot1Only[0]) < 1.0e-4 * peak, "and turning it back gives IR 1 again, as it was");
+
+        juce::MemoryBlock saved;
+        p.getStateInformation (saved);
+        AmpProcessor q;
+        prepare (q);
+        q.setStateInformation (saved.getData(), (int) saved.getSize());
+        check (q.apvts.state.getProperty (AmpProcessor::cabIr2Property).toString() == fileB.getFullPathName(), "slot 2 comes back with the saved state");
+
+        p.clearSecondIr();
+        check (p.apvts.state.getProperty (AmpProcessor::cabIr2Property).toString().isEmpty(), "clearing slot 2 forgets its file");
+    }
+
+    //--------------------------------------------------------------------------
     std::cout << "\nEffect chain\n";
     {
         auto raw = [] (AmpProcessor& p, const char* id) { return p.apvts.getRawParameterValue (id)->load(); };

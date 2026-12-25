@@ -331,6 +331,15 @@ void showCouldntRead (const juce::File& file)
 }
 }
 
+namespace
+{
+juce::String decibelsText (double v)    { const double db = (v - 5.0) * 2.4; return (db > 0.05 ? "+" : "") + juce::String (db, 1) + " dB"; }
+juce::String alignText (double v)       { const double ms = (v - 5.0) * 0.2; return (ms > 0.005 ? "+" : "") + juce::String (ms, 2) + " ms"; }
+juce::String blendText (double v)       { return juce::String (juce::roundToInt (v * 10.0)) + "%"; }
+juce::String lowCutText (double v)      { return v <= 0.0 ? "off" : juce::String (juce::roundToInt (20.0 * std::pow (25.0, v / 10.0))) + " Hz"; }
+juce::String highCutText (double v)     { return v >= 10.0 ? "off" : juce::String (juce::roundToInt (20000.0 * std::pow (0.05, 1.0 - v / 10.0))) + " Hz"; }
+}
+
 CabPage::CabPage (AmpProcessor& p)
     : processor (p)
 {
@@ -339,19 +348,35 @@ CabPage::CabPage (AmpProcessor& p)
     addAndMakeVisible (onButton);
 
     builtinIr.onClick = [this] { processor.requestBuiltinCab(); };
-    addAndMakeVisible (builtinIr);
+    loadIr1.onClick = [this] { chooseIrFile (0); };
+    loadIr2.onClick = [this] { chooseIrFile (1); };
+    clearIr2.onClick = [this] { processor.clearSecondIr(); };
 
-    loadIr.onClick = [this] { chooseIrFile(); };
-    addAndMakeVisible (loadIr);
+    for (auto* button : { &builtinIr, &loadIr1, &loadIr2, &clearIr2 })
+        addAndMakeVisible (button);
 
-    irList.setTitle ("Cabinet IR");
-    irList.setTooltip ("Audio files in " + AmpProcessor::irFolder().getFullPathName() + " are listed here");
-    irList.onChange = [this] { irListChanged(); };
-    addAndMakeVisible (irList);
+    irList1.setTitle ("Cabinet IR 1");
+    irList2.setTitle ("Cabinet IR 2");
 
+    for (auto* list : { &irList1, &irList2 })
+    {
+        list->setTooltip ("Audio files in " + AmpProcessor::irFolder().getFullPathName() + " are listed here");
+        addAndMakeVisible (list);
+    }
+
+    irList1.onChange = [this] { irListChanged (0); };
+    irList2.onChange = [this] { irListChanged (1); };
+
+    const auto& info = blocks::info (blocks::Cab);
+    const std::function<juce::String (double)> formats[] = { blendText, decibelsText, alignText, {}, {}, lowCutText, highCutText };
+
+    for (int i = 0; i < info.numKnobs; ++i)
+        mix.addKnob (p.apvts, info.knobs[i].id, info.knobs[i].label, formats[i]);
+
+    addAndMakeVisible (mix);
     startTimer (2000);
 
-    // The IR name follows the processor, which announces every change of IR on the message thread.
+    // The IR names follow the processor, which announces every change of IR on the message thread.
     processor.irBroadcaster.addChangeListener (this);
     scanIrFolder();
 }
@@ -362,9 +387,8 @@ CabPage::~CabPage()
     processor.irBroadcaster.removeChangeListener (this);
 }
 
-// Fills the list with the built-in cabinet, every audio file in the IR folder and,
-// if the cabinet in use came from somewhere else, that file too. Called when the
-// folder's contents or the chosen IR change.
+// Fills the lists with the built-in cabinet (or "empty", for slot 2), every audio file in the IR folder and,
+// if a cabinet in use came from somewhere else, that file too. Called when the folder's contents or the chosen IRs change.
 void CabPage::scanIrFolder()
 {
     auto folder = AmpProcessor::irFolder();
@@ -379,68 +403,87 @@ void CabPage::scanIrFolder()
                     { return a.getFileName().compareNatural (b.getFileName()); } } sorter;
     found.sort (sorter);
 
-    const juce::File current (processor.apvts.state.getProperty (AmpProcessor::cabIrProperty, juce::var()).toString());
-    const bool hasCurrent = current != juce::File {};
+    for (const auto* property : { &AmpProcessor::cabIrProperty, &AmpProcessor::cabIr2Property })
+    {
+        const juce::File current (processor.apvts.state.getProperty (*property, juce::var()).toString());
 
-    if (hasCurrent && ! found.contains (current))
-        found.add (current);   // a file chosen with Load IR... from elsewhere, or one that has since gone
+        if (current != juce::File {} && ! found.contains (current))
+            found.add (current);   // a file chosen with Load... from elsewhere, or one that has since gone
+    }
 
     // Only rebuild what changed, and not under an open menu.
     const bool listChanged = found != irFiles;
 
-    if (! listChanged || irList.isPopupActive())
+    if (! listChanged || irList1.isPopupActive() || irList2.isPopupActive())
     {
         if (! listChanged)
-            showIrName();
+            showIrNames();
         return;
     }
 
     irFiles = found;
     updatingIrList = true;
-    irList.clear (juce::dontSendNotification);
-    irList.addItem ("Built-in cabinet", builtinId);
+    irList1.clear (juce::dontSendNotification);
+    irList2.clear (juce::dontSendNotification);
+    irList1.addItem ("Built-in cabinet", builtinId);
+    irList2.addItem ("Empty", builtinId);
 
     for (int i = 0; i < irFiles.size(); ++i)
-        irList.addItem (shortName (irFiles[i]) + (irFiles[i].existsAsFile() ? "" : "  (missing)"), firstFileId + i);
+    {
+        const auto name = shortName (irFiles[i]) + (irFiles[i].existsAsFile() ? "" : "  (missing)");
+        irList1.addItem (name, firstFileId + i);
+        irList2.addItem (name, firstFileId + i);
+    }
 
     updatingIrList = false;
-    showIrName();
+    showIrNames();
 }
 
-void CabPage::showIrName()
+void CabPage::showIrNames()
 {
-    const juce::File current (processor.apvts.state.getProperty (AmpProcessor::cabIrProperty, juce::var()).toString());
-    const int index = current == juce::File {} ? -1 : irFiles.indexOf (current);
-
     updatingIrList = true;
-    irList.setSelectedId (index < 0 ? builtinId : firstFileId + index, juce::dontSendNotification);
+
+    const juce::Identifier* properties[] = { &AmpProcessor::cabIrProperty, &AmpProcessor::cabIr2Property };
+    juce::ComboBox* lists[] = { &irList1, &irList2 };
+
+    for (int slot = 0; slot < 2; ++slot)
+    {
+        const juce::File current (processor.apvts.state.getProperty (*properties[slot], juce::var()).toString());
+        const int index = current == juce::File {} ? -1 : irFiles.indexOf (current);
+        lists[slot]->setSelectedId (index < 0 ? builtinId : firstFileId + index, juce::dontSendNotification);
+    }
+
     updatingIrList = false;
 }
 
-void CabPage::irListChanged()
+void CabPage::irListChanged (int slot)
 {
     if (updatingIrList)
         return;
 
-    const int id = irList.getSelectedId();
+    const int id = (slot == 0 ? irList1 : irList2).getSelectedId();
 
     if (id == builtinId)
     {
-        processor.requestBuiltinCab();
+        if (slot == 0)
+            processor.requestBuiltinCab();
+        else
+            processor.clearSecondIr();
+
         return;
     }
 
     const auto file = irFiles[id - firstFileId];
 
     // A file that has gone, or can't be read, leaves the cabinet as it was.
-    if (! file.existsAsFile() || ! processor.requestIrFile (file))
+    if (! file.existsAsFile() || ! processor.requestIrFile (file, slot))
     {
         showCouldntRead (file);
-        showIrName();
+        showIrNames();
     }
 }
 
-void CabPage::chooseIrFile()
+void CabPage::chooseIrFile (int slot)
 {
     fileChooser = std::make_unique<juce::FileChooser> ("Load impulse response", juce::File {}, AmpProcessor::irFilePatterns());
 
@@ -448,7 +491,7 @@ void CabPage::chooseIrFile()
     juce::Component::SafePointer<CabPage> safeThis (this);
 
     fileChooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
-                              [safeThis] (const juce::FileChooser& chooser)
+                              [safeThis, slot] (const juce::FileChooser& chooser)
                               {
                                   if (safeThis == nullptr)
                                       return;
@@ -456,32 +499,49 @@ void CabPage::chooseIrFile()
                                   const auto result = chooser.getResult();
 
                                   // A file that can't be read leaves the cabinet as it was, so say what happened.
-                                  if (result.existsAsFile() && ! safeThis->processor.requestIrFile (result))
+                                  if (result.existsAsFile() && ! safeThis->processor.requestIrFile (result, slot))
                                       showCouldntRead (result);
                               });
 }
 
 void CabPage::paint (juce::Graphics& g)
 {
-    paintPanel (g, panelArea, "Cabinet", accentFor (blocks::Cab), 20.0f);
+    paintPanel (g, panelArea, "Cabinet   two impulse responses", accentFor (blocks::Cab), 20.0f);
+
+    g.setColour (mutedColour());
+    g.setFont (font (13.0f, true));
+    g.drawText ("IR 1", irList1.getBounds().translated (-44, 0).withWidth (40), juce::Justification::centredRight);
+    g.drawText ("IR 2", irList2.getBounds().translated (-44, 0).withWidth (40), juce::Justification::centredRight);
 }
 
 void CabPage::resized()
 {
-    const int rowHeight = juce::jmax (30, getHeight() / 11);
-    panelArea = getLocalBounds().withHeight (rowHeight * 2 + 26);
+    const int rowHeight = juce::jmax (28, getHeight() / 13);
+    panelArea = getLocalBounds().withHeight (rowHeight * 2 + 64);
 
     auto area = panelArea.reduced (12, 8);
     auto titleRow = area.removeFromTop (24);
     onButton.setBounds (titleRow.removeFromRight (60));
     area.removeFromTop (8);
 
-    auto row = area.removeFromTop (rowHeight);
-    builtinIr.setBounds (row.removeFromRight (row.getWidth() / 6));
-    row.removeFromRight (8);
-    loadIr.setBounds (row.removeFromRight (row.getWidth() / 5));
-    row.removeFromRight (8);
-    irList.setBounds (row);
+    area.removeFromLeft (46);   // the row names, drawn in paint()
+
+    auto row1 = area.removeFromTop (rowHeight);
+    builtinIr.setBounds (row1.removeFromRight (row1.getWidth() / 7));
+    row1.removeFromRight (8);
+    loadIr1.setBounds (row1.removeFromRight (row1.getWidth() / 6));
+    row1.removeFromRight (8);
+    irList1.setBounds (row1);
+
+    area.removeFromTop (8);
+    auto row2 = area.removeFromTop (rowHeight);
+    clearIr2.setBounds (row2.removeFromRight (row2.getWidth() / 7));
+    row2.removeFromRight (8);
+    loadIr2.setBounds (row2.removeFromRight (row2.getWidth() / 6));
+    row2.removeFromRight (8);
+    irList2.setBounds (row2);
+
+    mix.setBounds (getLocalBounds().withTrimmedTop (panelArea.getBottom() + 10));
 }
 
 //==============================================================================

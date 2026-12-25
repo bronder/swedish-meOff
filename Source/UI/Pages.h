@@ -116,6 +116,7 @@ private:
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> onAttachment;
 };
 
+/** The cabinet: two IR slots, their blend, and the voicing after them. */
 class CabPage : public Page,
                 private juce::ChangeListener,
                 private juce::Timer
@@ -128,18 +129,19 @@ public:
     void resized() override;
 
 private:
-    void chooseIrFile();
-    void showIrName();
-    void scanIrFolder();               // refills the list when files have come or gone
-    void irListChanged();
+    void chooseIrFile (int slot);
+    void showIrNames();
+    void scanIrFolder();               // refills the lists when files have come or gone
+    void irListChanged (int slot);
     void timerCallback() override { scanIrFolder(); }
     void changeListenerCallback (juce::ChangeBroadcaster*) override { scanIrFolder(); }
 
     AmpProcessor& processor;
     juce::ToggleButton onButton { "On" };
-    juce::TextButton loadIr { "Load IR..." }, builtinIr { "Built-in" };
-    juce::ComboBox irList;
-    juce::Array<juce::File> irFiles;   // what the list offers, in order; item ids are index + firstFileId
+    juce::TextButton loadIr1 { "Load..." }, builtinIr { "Built-in" }, loadIr2 { "Load..." }, clearIr2 { "Clear" };
+    juce::ComboBox irList1, irList2;
+    GroupPanel mix { "Mix and voicing   position and distance are tone shaping, not a real mic move", ui::accentFor (blocks::Cab) };
+    juce::Array<juce::File> irFiles;   // what the lists offer, in order; item ids are index + firstFileId
     bool updatingIrList = false;
     std::unique_ptr<juce::FileChooser> fileChooser;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> onAttachment;

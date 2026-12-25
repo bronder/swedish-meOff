@@ -8,6 +8,7 @@
 #include "Blocks.h"
 #include "dsp/AmpDSP.h"
 #include "dsp/fx/Boost.h"
+#include "dsp/fx/CabSim.h"
 #include "dsp/fx/Compressor.h"
 #include "dsp/fx/Delay.h"
 #include "dsp/fx/Drive.h"
@@ -53,8 +54,9 @@ public:
     // result to the audio thread, which alone may touch the convolution.
     // requestIrFile returns false if the file can't be used, and leaves the
     // cabinet as it was.
-    bool requestIrFile (const juce::File& file);
+    bool requestIrFile (const juce::File& file, int slot = 0);
     void requestBuiltinCab();
+    void clearSecondIr();          // empties slot 2
 
     // The folder whose audio files the editor lists next to the built-in cabinet:
     // AmpSim/IRs in the user's home folder (not Documents, which is often synced to the cloud). Drop a file in to add a cabinet.
@@ -68,6 +70,7 @@ public:
 
     // Where the chosen IR file is remembered in the plugin's state.
     static const juce::Identifier cabIrProperty;
+    static const juce::Identifier cabIr2Property;   // the file in the second slot, if any
 
     // The order of the blocks in the signal chain. Saved in the state (as text, so it is not an automatable
     // parameter) and read by the audio thread through an atomic. setChainOrder ignores an order that breaks
@@ -86,11 +89,10 @@ public:
     juce::AudioProcessorValueTreeState apvts;
 
 private:
-    void useSavedIr (double sampleRate);      // queues the IR the state names, or the built-in one
+    void useSavedIr (double sampleRate);      // loads the IRs the state names (or the built-in one) into the cabinet
     void useBuiltinIr (double sampleRate);
-    void queueIr (std::unique_ptr<juce::AudioBuffer<float>>);
-    void applyPendingIr (double sampleRate);  // the audio thread, or prepareToPlay
-    juce::File savedIrFile() const;
+    void sendIr (int slot, const juce::AudioBuffer<float>&);
+    juce::File savedIrFile (int slot = 0) const;
 
     // One per effect block: the on/off crossfade and the dry copy it needs while fading.
     struct FxSlot
@@ -138,7 +140,7 @@ private:
     juce::SmoothedValue<float> orderGain;
     std::atomic<float> inputPeak { 0.0f }, outputPeak { 0.0f };
 
-    juce::dsp::Convolution cabinet;
+    amp::fx::CabSim cabSim;                        // the cabinet: two IR slots and the voicing after them
     juce::dsp::Convolution room;                   // the reverb: a synthesised room, mixed in after the cabinet
 
     juce::AudioBuffer<float> dryCopy;              // the amp's output, kept for the cabinet's on/off crossfade
@@ -146,9 +148,6 @@ private:
     juce::SmoothedValue<float> roomLevel;         // wet gain; 0 means the room is bypassed
     bool roomRunning = false;
     juce::SmoothedValue<float> cabinetMix;        // 0 = cabinet off, 1 = on
-
-    juce::SpinLock irQueueLock;
-    std::unique_ptr<juce::AudioBuffer<float>> pendingIr;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (AmpProcessor)
 };
