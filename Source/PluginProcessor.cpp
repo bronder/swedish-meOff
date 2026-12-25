@@ -54,8 +54,8 @@ std::unique_ptr<juce::AudioBuffer<float>> readIrFile (const juce::File& file, do
         return nullptr;
 
     const int channels = juce::jmin (2, (int) reader->numChannels);
-    const auto maxFileSamples = (int64_t) juce::roundToInt (maxFileSeconds * reader->sampleRate);
-    const int fileSamples = (int) juce::jmin (maxFileSamples, juce::jmax ((int64_t) 0, reader->lengthInSamples));
+    const auto maxFileSamples = (juce::int64) juce::roundToInt (maxFileSeconds * reader->sampleRate);
+    const int fileSamples = (int) juce::jmin (maxFileSamples, juce::jmax ((juce::int64) 0, reader->lengthInSamples));
     const auto maxSamples = (int) juce::roundToInt (maxIrSeconds * sampleRate);
 
     juce::AudioBuffer<float> ir { channels, fileSamples };
