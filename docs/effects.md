@@ -9,3 +9,13 @@
 - The UI/integration thread owns `PluginProcessor.*`, `PluginEditor.*`, `CMakeLists.txt`, the chain, saved state, the
   cabinet section and the Room reverb (which becomes the Reverb block, unchanged).
 - Knobs show 0..10; the processor passes value/10 into these structs.
+
+## Cabinet simulator and reverb
+
+- `CabSim.h` is the cabinet section's contract (two IR slots, blend, level, time alignment, mic position and distance,
+  low and high cut). The DSP thread writes the processing. The UI thread owns IR file loading and the cab page, and
+  keeps using the existing single-IR convolution until CabSim lands, then switches over and checks that the neutral
+  settings sound the same as before.
+- The Reverb block is the existing Room convolution, unchanged. Decay, size and tone come last from the DSP thread;
+  the reverb page leaves room for them.
+- Build order for the DSP thread: Compressor, Boost, Drive, Eq10, Delay, CabSim, Reverb controls.
