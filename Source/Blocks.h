@@ -1,0 +1,229 @@
+/*
+    Blocks.h -- the blocks of the signal chain and their parameters, in plain C++
+    (no JUCE) so the order rules can be unit-tested.
+
+    The chain is: input, then every block once in a user-chosen order, then output.
+    The amp and the cabinet are anchors: they cannot be dragged, and the cabinet
+    always stays after the amp. Everything else can sit anywhere, including
+    before the amp (where it works on the mono guitar signal).
+
+    Parameter IDs belong to the block, never to a position, so reordering never
+    changes what an automation lane controls. Existing IDs never change; new
+    ones are only ever added. Knob values run 0..10 and are divided by ten
+    before they reach the DSP.
+*/
+#pragma once
+
+#include <array>
+#include <cstdint>
+#include <cstring>
+#include <string>
+
+namespace blocks
+{
+enum Id : int { Comp, Boost, Drive, Amp, Cab, Eq, Delay, Reverb, Count };
+
+constexpr int maxKnobs = 11;
+
+struct Knob
+{
+    const char* id;
+    const char* label;
+    float def;          // default, in knob units (0..10)
+};
+
+struct Info
+{
+    const char* key;         // saved in the chain order
+    const char* name;        // page title
+    const char* shortName;   // chain strip label
+    const char* onId;        // the on/off parameter; nullptr for the amp, which is always on
+    bool movable;            // can be dragged in the strip
+    bool defaultOn;
+    bool ready;              // shown in the interface (an effect is hidden until its processing exists)
+    int numKnobs;
+    Knob knobs[maxKnobs];
+};
+
+// Not "ready" means the block is declared (parameters exist, saved states carry them) but not shown yet.
+inline constexpr Info table[Count] =
+{
+    { "comp",   "Compressor", "Comp",   "comp.on",   true,  false, false, 4,
+      { { "comp.sustain", "Sustain", 5.0f }, { "comp.level", "Level", 5.0f }, { "comp.attack", "Attack", 5.0f }, { "comp.blend", "Blend", 10.0f } } },
+    { "boost",  "Boost",      "Boost",  "boost.on",  true,  false, false, 2,
+      { { "boost.level", "Boost", 2.5f }, { "boost.tone", "Tone", 5.0f } } },
+    { "drive",  "Drive",      "Drive",  "drive.on",  true,  false, false, 3,
+      { { "drive.drive", "Drive", 3.0f }, { "drive.tone", "Tone", 5.0f }, { "drive.level", "Level", 5.0f } } },
+    { "amp",    "Amp",        "Amp",    nullptr,     false, true,  true,  0, {} },
+    { "cab",    "Cabinet",    "Cab",    "cab",       false, true,  true,  0, {} },
+    { "eq",     "EQ",         "EQ",     "eq.on",     true,  false, false, 11,
+      { { "eq.b0", "31", 5.0f }, { "eq.b1", "62", 5.0f }, { "eq.b2", "125", 5.0f }, { "eq.b3", "250", 5.0f }, { "eq.b4", "500", 5.0f },
+        { "eq.b5", "1k", 5.0f }, { "eq.b6", "2k", 5.0f }, { "eq.b7", "4k", 5.0f }, { "eq.b8", "8k", 5.0f }, { "eq.b9", "16k", 5.0f },
+        { "eq.level", "Level", 5.0f } } },
+    { "delay",  "Delay",      "Delay",  "delay.on",  true,  false, false, 4,
+      { { "delay.time", "Time", 3.5f }, { "delay.feedback", "Repeats", 3.0f }, { "delay.mix", "Mix", 3.0f }, { "delay.tone", "Tone", 6.0f } } },
+    { "reverb", "Reverb",     "Reverb", "reverb.on", true,  true,  true,  1,
+      { { "room", "Room", 5.0f } } },
+};
+
+inline const Info& info (int id) { return table[id]; }
+
+using Order = std::array<int, Count>;
+
+inline Order defaultOrder() { return { Comp, Boost, Drive, Amp, Cab, Eq, Delay, Reverb }; }
+
+inline int indexOf (const Order& order, int block)
+{
+    for (int i = 0; i < Count; ++i)
+        if (order[(size_t) i] == block)
+            return i;
+
+    return -1;
+}
+
+/** Every block exactly once, and the cabinet after the amp. */
+inline bool isValid (const Order& order)
+{
+    std::array<bool, Count> seen {};
+
+    for (int b : order)
+    {
+        if (b < 0 || b >= Count || seen[(size_t) b])
+            return false;
+
+        seen[(size_t) b] = true;
+    }
+
+    return indexOf (order, Amp) < indexOf (order, Cab);
+}
+
+/** Four bits a block, so the whole order fits an atomic the audio thread can read. */
+inline std::uint32_t pack (const Order& order)
+{
+    std::uint32_t value = 0;
+
+    for (int i = 0; i < Count; ++i)
+        value |= (std::uint32_t) order[(size_t) i] << (4 * i);
+
+    return value;
+}
+
+inline Order unpack (std::uint32_t value)
+{
+    Order order {};
+
+    for (int i = 0; i < Count; ++i)
+        order[(size_t) i] = (int) ((value >> (4 * i)) & 0xf);
+
+    return order;
+}
+
+inline std::string toString (const Order& order)
+{
+    std::string text;
+
+    for (int b : order)
+    {
+        if (! text.empty())
+            text += ',';
+
+        text += table[b].key;
+    }
+
+    return text;
+}
+
+/** Reads a saved order. Blocks the text doesn't mention (added by a newer version) are put where the default order
+    has them; anything unreadable gives the default order. */
+inline Order fromString (const std::string& text)
+{
+    Order order {};
+    int count = 0;
+    std::array<bool, Count> seen {};
+    size_t start = 0;
+
+    while (start <= text.size())
+    {
+        size_t end = text.find (',', start);
+
+        if (end == std::string::npos)
+            end = text.size();
+
+        const std::string key = text.substr (start, end - start);
+        int found = -1;
+
+        for (int b = 0; b < Count; ++b)
+            if (key == table[b].key)
+                found = b;
+
+        if (found >= 0 && ! seen[(size_t) found] && count < Count)
+        {
+            seen[(size_t) found] = true;
+            order[(size_t) count++] = found;
+        }
+
+        start = end + 1;
+    }
+
+    // Missing blocks: place each just after the block that precedes it in the default order, else at the front.
+    const Order fallback = defaultOrder();
+
+    for (int i = 0; i < Count; ++i)
+    {
+        const int b = fallback[(size_t) i];
+
+        if (seen[(size_t) b])
+            continue;
+
+        int insertAt = 0;
+
+        for (int j = i - 1; j >= 0; --j)
+        {
+            const int previous = indexOf (order, fallback[(size_t) j]);
+
+            if (previous >= 0 && previous < count)
+            {
+                insertAt = previous + 1;
+                break;
+            }
+        }
+
+        for (int k = count; k > insertAt; --k)
+            order[(size_t) k] = order[(size_t) k - 1];
+
+        order[(size_t) insertAt] = b;
+        ++count;
+        seen[(size_t) b] = true;
+    }
+
+    return isValid (order) ? order : fallback;
+}
+
+/** Moves a block so it sits just before `beforeBlock`, or at the very end if that is -1.
+    Anchors don't move, and a move that would break the rules is refused (the order is returned unchanged). */
+inline Order moved (const Order& order, int block, int beforeBlock)
+{
+    if (! table[block].movable || block == beforeBlock)
+        return order;
+
+    Order result {};
+    int count = 0;
+
+    for (int b : order)
+        if (b != block)
+            result[(size_t) count++] = b;
+
+    int at = count;
+
+    if (beforeBlock >= 0)
+        for (int i = 0; i < count; ++i)
+            if (result[(size_t) i] == beforeBlock)
+                at = i;
+
+    for (int k = count; k > at; --k)
+        result[(size_t) k] = result[(size_t) k - 1];
+
+    result[(size_t) at] = block;
+    return isValid (result) ? result : order;
+}
+}

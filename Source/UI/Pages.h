@@ -1,0 +1,130 @@
+/*
+    Pages.h -- the controls and the full-size page behind each block of the chain.
+*/
+#pragma once
+
+#include "../PluginProcessor.h"
+#include "Look.h"
+
+#include <functional>
+#include <memory>
+#include <vector>
+
+namespace ui
+{
+/** A rotary knob with its label, tied to one parameter. The value reads 0..10 unless a formatter says otherwise. */
+class Knob : public juce::Component
+{
+public:
+    Knob (juce::AudioProcessorValueTreeState&, const juce::String& parameterId, const juce::String& labelText,
+          juce::Colour accent, std::function<juce::String (double)> format = {});
+
+    void resized() override;
+
+    juce::Slider slider;
+    juce::Label label;
+
+private:
+    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> attachment;
+};
+
+/** A titled panel: a row of knobs, and optionally a control in the title bar. */
+class GroupPanel : public juce::Component
+{
+public:
+    GroupPanel (const juce::String& title, juce::Colour accent);
+
+    Knob& addKnob (juce::AudioProcessorValueTreeState&, const juce::String& parameterId, const juce::String& labelText,
+                   std::function<juce::String (double)> format = {});
+
+    /** A component shown at the right of the title bar (not owned). */
+    void setHeaderComponent (juce::Component* component, float widthInTitleHeights = 4.0f);
+
+    /** At least this many knob positions, so a panel with one or two knobs doesn't blow them up. */
+    void setMinimumSlots (int slots) { minimumSlots = slots; resized(); }
+
+    juce::Colour getAccent() const { return accent; }
+
+    void paint (juce::Graphics&) override;
+    void resized() override;
+
+private:
+    juce::String title;
+    juce::Colour accent;
+    std::vector<std::unique_ptr<Knob>> knobs;
+    juce::Component* header = nullptr;
+    float headerWidth = 4.0f;
+    int minimumSlots = 1;
+};
+
+void paintPanel (juce::Graphics&, juce::Rectangle<int> area, const juce::String& title, juce::Colour accent, float titleHeight);
+
+/** The page of one block of the chain. */
+class Page : public juce::Component
+{
+public:
+    virtual ~Page() = default;
+};
+
+class AmpPage : public Page
+{
+public:
+    explicit AmpPage (AmpProcessor&);
+    void resized() override;
+
+private:
+    void refreshChannelButtons();
+
+    GroupPanel channel1 { "Channel 1  clean", ui::accentFor (blocks::Amp) },
+               channel2 { "Channel 2  gain", ui::accentFor (blocks::Amp) },
+               tone     { "Tone  shared by both channels", ui::accentFor (blocks::Amp) };
+    juce::ToggleButton pick1, pick2;
+    juce::AudioProcessorValueTreeState& params;
+    std::unique_ptr<juce::ParameterAttachment> channelAttachment;
+};
+
+/** A block made of one panel of knobs and an on/off switch: the pedals, the delay and the reverb. */
+class EffectPage : public Page
+{
+public:
+    EffectPage (AmpProcessor&, int block);
+    void resized() override;
+
+private:
+    GroupPanel panel;
+    juce::ToggleButton onButton { "On" };
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> onAttachment;
+};
+
+class CabPage : public Page,
+                private juce::ChangeListener,
+                private juce::Timer
+{
+public:
+    explicit CabPage (AmpProcessor&);
+    ~CabPage() override;
+
+    void paint (juce::Graphics&) override;
+    void resized() override;
+
+private:
+    void chooseIrFile();
+    void showIrName();
+    void scanIrFolder();               // refills the list when files have come or gone
+    void irListChanged();
+    void timerCallback() override { scanIrFolder(); }
+    void changeListenerCallback (juce::ChangeBroadcaster*) override { scanIrFolder(); }
+
+    AmpProcessor& processor;
+    juce::ToggleButton onButton { "On" };
+    juce::TextButton loadIr { "Load IR..." }, builtinIr { "Built-in" };
+    juce::ComboBox irList;
+    juce::Array<juce::File> irFiles;   // what the list offers, in order; item ids are index + firstFileId
+    bool updatingIrList = false;
+    std::unique_ptr<juce::FileChooser> fileChooser;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> onAttachment;
+    juce::Rectangle<int> panelArea;
+};
+
+std::unique_ptr<Page> makePage (AmpProcessor&, int block);
+}

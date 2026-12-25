@@ -20,14 +20,15 @@ constexpr double maxIrSeconds = 0.15;
 // IR, which gets trimmed off.
 constexpr double maxFileSeconds = 0.25;
 
-juce::ParameterID withVersionHint (const char* identifier)
+// Parameters added after the first release carry version hint 2; the originals keep 1.
+juce::ParameterID withVersionHint (const char* identifier, int version = 1)
 {
-    return juce::ParameterID { identifier, 1 };
+    return juce::ParameterID { identifier, version };
 }
 
-std::unique_ptr<juce::RangedAudioParameter> makeKnob (const char* identifier, const char* name, float defaultValue)
+std::unique_ptr<juce::RangedAudioParameter> makeKnob (const char* identifier, const juce::String& name, float defaultValue, int version = 1)
 {
-    return std::make_unique<juce::AudioParameterFloat> (withVersionHint (identifier), name,
+    return std::make_unique<juce::AudioParameterFloat> (withVersionHint (identifier, version), name,
                                                         juce::NormalisableRange<float> (0.0f, 10.0f, 0.1f),
                                                         defaultValue);
 }
@@ -103,6 +104,7 @@ std::unique_ptr<juce::AudioBuffer<float>> readIrFile (const juce::File& file, do
 
 //==============================================================================
 const juce::Identifier AmpProcessor::cabIrProperty { "cabIrFile" };
+const juce::Identifier AmpProcessor::chainOrderProperty { "chainOrder" };
 
 //==============================================================================
 AmpProcessor::AmpProcessor()
@@ -111,6 +113,19 @@ AmpProcessor::AmpProcessor()
                           .withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
       apvts (*this, nullptr, "Parameters", createParameterLayout())
 {
+    chainPacked.store (blocks::pack (blocks::defaultOrder()));
+    activePacked = chainPacked.load();
+
+    for (int b = 0; b < blocks::Count; ++b)
+    {
+        const auto& info = blocks::info (b);
+
+        if (info.onId != nullptr)
+            fxPtrs[b].on = apvts.getRawParameterValue (info.onId);
+
+        for (int k = 0; k < info.numKnobs; ++k)
+            fxPtrs[b].knob[k] = apvts.getRawParameterValue (info.knobs[k].id);
+    }
 }
 
 AmpProcessor::~AmpProcessor() = default;
@@ -140,6 +155,24 @@ juce::AudioProcessorValueTreeState::ParameterLayout AmpProcessor::createParamete
 
     // The room reverb after the cabinet. 5 is the voicing the amp was tuned with; 0 bypasses it.
     layout.add (makeKnob ("room", "Room", 5.0f));
+
+    // The effect blocks. Each has an on/off switch (the new effects start off, the reverb stays on) and its knobs.
+    // The reverb's only knob is "room", declared above; its switch is new.
+    for (int b = 0; b < blocks::Count; ++b)
+    {
+        const auto& info = blocks::info (b);
+
+        if (info.onId == nullptr || b == blocks::Cab)
+            continue;
+
+        layout.add (std::make_unique<juce::AudioParameterBool> (withVersionHint (info.onId, 2), juce::String (info.name) + " On", info.defaultOn));
+
+        if (b == blocks::Reverb)
+            continue;
+
+        for (int k = 0; k < info.numKnobs; ++k)
+            layout.add (makeKnob (info.knobs[k].id, juce::String (info.name) + " " + info.knobs[k].label, info.knobs[k].def, 2));
+    }
 
     return layout;
 }
@@ -184,8 +217,40 @@ void AmpProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     dryCopy.clear();
     cabinetMix.reset (sampleRate, 0.02);
 
-    // The oversampling filters delay the audio; tell the host so it can line it back up.
-    setLatencySamples (engine.getLatencySamples() + cabinet.getLatency());   // the room adds none
+    // The effect blocks.
+    compressor.prepare (sampleRate, maxBlock, 2);
+    boost.prepare (sampleRate, maxBlock, 2);
+    drive.prepare (sampleRate, maxBlock, 2);
+    eq.prepare (sampleRate, maxBlock, 2);
+    delay.prepare (sampleRate, maxBlock, 2);
+
+    for (auto& slot : slots)
+    {
+        slot.dry.setSize (2, maxBlock);
+        slot.dry.clear();
+        slot.history.setSize (2, 512);
+        slot.history.clear();
+        slot.writePos = 0;
+        slot.mix.reset (sampleRate, 0.02);
+        slot.mix.setCurrentAndTargetValue (0.0f);
+        slot.running = false;
+    }
+
+    slots[blocks::Comp].latency  = compressor.getLatencySamples();
+    slots[blocks::Boost].latency = boost.getLatencySamples();
+    slots[blocks::Drive].latency = drive.getLatencySamples();
+    slots[blocks::Eq].latency    = eq.getLatencySamples();
+    slots[blocks::Delay].latency = delay.getLatencySamples();
+
+    resetEffects();
+    orderGain.reset (sampleRate, 0.006);
+    orderGain.setCurrentAndTargetValue (1.0f);
+    orderFadingOut = false;
+    activePacked = chainPacked.load();
+
+    // The oversampling filters delay the audio; tell the host so it can line it back up. The room adds none.
+    setLatencySamples (engine.getLatencySamples() + cabinet.getLatency() + compressor.getLatencySamples()
+                       + boost.getLatencySamples() + drive.getLatencySamples() + eq.getLatencySamples() + delay.getLatencySamples());
 }
 
 void AmpProcessor::releaseResources()
@@ -194,6 +259,19 @@ void AmpProcessor::releaseResources()
     cabinet.reset();
     room.reset();
     roomRunning = false;
+    resetEffects();
+}
+
+void AmpProcessor::resetEffects()
+{
+    compressor.reset();
+    boost.reset();
+    drive.reset();
+    eq.reset();
+    delay.reset();
+
+    for (auto& slot : slots)
+        slot.running = false;
 }
 
 bool AmpProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
@@ -243,32 +321,197 @@ void AmpProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuf
         return;
     }
 
-    // One guitar in: the first input channel feeds the amp...
-    float* input = buffer.getWritePointer (0);
-    engine.process (&input, 1, numSamples, params);
+    // The chain: blocks in the order the user chose. Before the amp there is one channel, the mono guitar; the amp
+    // sends its output to every output channel, and everything after it works on all of them.
+    float* channels[2] = { buffer.getWritePointer (0), numChannels > 1 ? buffer.getWritePointer (1) : nullptr };
+    int active = 1;
 
-    // ...and every output gets it.
-    for (int channel = 1; channel < numChannels; ++channel)
-        buffer.copyFrom (channel, 0, buffer, 0, 0, numSamples);
+    {
+        float peak = 0.0f;
 
-    // The cabinet comes last, faded in and out so switching it doesn't click.
+        for (int n = 0; n < numSamples; ++n)
+            peak = juce::jmax (peak, std::abs (channels[0][n]));
+
+        if (peak > inputPeak.load())
+            inputPeak.store (peak);
+    }
+
+    // A new order is swapped in under a short fade to silence, so moving a block never clicks.
+    if (chainPacked.load() != activePacked && ! orderFadingOut)
+    {
+        orderGain.setTargetValue (0.0f);
+        orderFadingOut = true;
+    }
+
+    const auto order = blocks::unpack (activePacked);
+
+    for (int b : order)
+    {
+        switch (b)
+        {
+            case blocks::Comp:
+                compressor.setParams ({ knobValue (blocks::Comp, 0), knobValue (blocks::Comp, 1), knobValue (blocks::Comp, 2), knobValue (blocks::Comp, 3) });
+                runEffect (slots[b], compressor, blockOn (blocks::Comp), channels, active, numSamples);
+                break;
+
+            case blocks::Boost:
+                boost.setParams ({ knobValue (blocks::Boost, 0), knobValue (blocks::Boost, 1) });
+                runEffect (slots[b], boost, blockOn (blocks::Boost), channels, active, numSamples);
+                break;
+
+            case blocks::Drive:
+                drive.setParams ({ knobValue (blocks::Drive, 0), knobValue (blocks::Drive, 1), knobValue (blocks::Drive, 2) });
+                runEffect (slots[b], drive, blockOn (blocks::Drive), channels, active, numSamples);
+                break;
+
+            case blocks::Amp:
+                engine.process (channels, 1, numSamples, params);
+
+                for (int channel = 1; channel < numChannels; ++channel)
+                    buffer.copyFrom (channel, 0, buffer, 0, 0, numSamples);
+
+                active = numChannels;
+                break;
+
+            case blocks::Cab:
+                processCabinet (channels, active, numSamples);
+                break;
+
+            case blocks::Eq:
+            {
+                amp::fx::Eq10Params eqParams;
+
+                for (int band = 0; band < amp::fx::eqBands; ++band)
+                    eqParams.band[band] = knobValue (blocks::Eq, band);
+
+                eqParams.level = knobValue (blocks::Eq, amp::fx::eqBands);
+                eq.setParams (eqParams);
+                runEffect (slots[b], eq, blockOn (blocks::Eq), channels, active, numSamples);
+                break;
+            }
+
+            case blocks::Delay:
+                delay.setParams ({ knobValue (blocks::Delay, 0), knobValue (blocks::Delay, 1), knobValue (blocks::Delay, 2), knobValue (blocks::Delay, 3) });
+                runEffect (slots[b], delay, blockOn (blocks::Delay), channels, active, numSamples);
+                break;
+
+            case blocks::Reverb:
+                processReverb (channels, active, numSamples);
+                break;
+
+            default:
+                break;
+        }
+    }
+
+    if (orderFadingOut || orderGain.isSmoothing())
+    {
+        for (int n = 0; n < numSamples; ++n)
+        {
+            const float gain = orderGain.getNextValue();
+
+            for (int channel = 0; channel < numChannels; ++channel)
+                buffer.getWritePointer (channel)[n] *= gain;
+        }
+
+        if (orderFadingOut && ! orderGain.isSmoothing())
+        {
+            activePacked = chainPacked.load();
+            resetEffects();
+            orderGain.setTargetValue (1.0f);
+            orderFadingOut = false;
+        }
+    }
+
+    float peak = 0.0f;
+
     for (int channel = 0; channel < numChannels; ++channel)
-        dryCopy.copyFrom (channel, 0, buffer, channel, 0, numSamples);
+        for (int n = 0; n < numSamples; ++n)
+            peak = juce::jmax (peak, std::abs (buffer.getReadPointer (channel)[n]));
 
-    cabinetMix.setTargetValue (apvts.getRawParameterValue ("cab")->load() > 0.5f ? 1.0f : 0.0f);
+    if (peak > outputPeak.load())
+        outputPeak.store (peak);
+}
 
-    juce::dsp::AudioBlock<float> block (buffer.getArrayOfWritePointers(), numChannels, 0, (size_t) numSamples);
-    juce::dsp::ProcessContextReplacing<float> context (block);
-    cabinet.process (context);
-
-    float* wet[2] = {};
-    const float* dry[2] = {};
+// Passes the input through the slot's history, delayed by the effect's latency, into `out` (which may be the same
+// buffers as `in`). Called on every block so the history is never stale.
+void AmpProcessor::delayInto (FxSlot& slot, const float* const* in, float* const* out, int numChannels, int numSamples)
+{
+    const int size = slot.history.getNumSamples();
 
     for (int channel = 0; channel < numChannels; ++channel)
     {
-        wet[channel] = buffer.getWritePointer (channel);
-        dry[channel] = dryCopy.getReadPointer (channel);
+        float* history = slot.history.getWritePointer (channel);
+        int pos = slot.writePos;
+
+        for (int n = 0; n < numSamples; ++n)
+        {
+            const float x = in[channel][n];
+            history[pos] = x;
+            out[channel][n] = slot.latency > 0 ? history[(pos - slot.latency + size) % size] : x;
+            pos = (pos + 1) % size;
+        }
     }
+
+    slot.writePos = (slot.writePos + numSamples) % size;
+}
+
+// Runs one effect with its on/off crossfade. Switched off and settled, it isn't run at all (the audio only takes the
+// delay the effect would have added); switched on it starts from silence (reset) and fades in, so it never replays
+// an old tail.
+template <class Effect>
+void AmpProcessor::runEffect (FxSlot& slot, Effect& effect, bool on, float* const* channels, int numChannels, int numSamples)
+{
+    slot.mix.setTargetValue (on ? 1.0f : 0.0f);
+
+    if (! on && ! slot.mix.isSmoothing())
+    {
+        slot.running = false;
+        delayInto (slot, channels, channels, numChannels, numSamples);
+        return;
+    }
+
+    if (! slot.running)
+    {
+        effect.reset();
+        slot.running = true;
+    }
+
+    float* dryChannels[2] = { slot.dry.getWritePointer (0), slot.dry.getWritePointer (1) };
+
+    if (on && ! slot.mix.isSmoothing())
+    {
+        delayInto (slot, channels, dryChannels, numChannels, numSamples);   // keeps the history current
+        effect.process (channels, numChannels, numSamples);
+        return;
+    }
+
+    delayInto (slot, channels, dryChannels, numChannels, numSamples);
+    effect.process (channels, numChannels, numSamples);
+
+    for (int n = 0; n < numSamples; ++n)
+    {
+        const float mix = slot.mix.getNextValue();
+
+        for (int channel = 0; channel < numChannels; ++channel)
+        {
+            const float dry = dryChannels[channel][n];
+            channels[channel][n] = dry + (channels[channel][n] - dry) * mix;
+        }
+    }
+}
+
+// The cabinet, faded in and out so switching it doesn't click.
+void AmpProcessor::processCabinet (float* const* channels, int numChannels, int numSamples)
+{
+    for (int channel = 0; channel < numChannels; ++channel)
+        dryCopy.copyFrom (channel, 0, channels[channel], numSamples);
+
+    cabinetMix.setTargetValue (apvts.getRawParameterValue ("cab")->load() > 0.5f ? 1.0f : 0.0f);
+
+    juce::dsp::AudioBlock<float> block (channels, (size_t) numChannels, 0, (size_t) numSamples);
+    juce::dsp::ProcessContextReplacing<float> context (block);
+    cabinet.process (context);
 
     // One fade position per sample, shared by every channel.
     for (int n = 0; n < numSamples; ++n)
@@ -277,14 +520,19 @@ void AmpProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuf
 
         for (int channel = 0; channel < numChannels; ++channel)
         {
-            const float throughCab = wet[channel][n] * amp::cabMakeupGain;
-            wet[channel][n] = dry[channel][n] + (throughCab - dry[channel][n]) * mix;
+            const float dry = dryCopy.getReadPointer (channel)[n];
+            const float throughCab = channels[channel][n] * amp::cabMakeupGain;
+            channels[channel][n] = dry + (throughCab - dry) * mix;
         }
     }
+}
 
-    // The room goes last, added to the sound. At 0 it is bypassed outright, and
-    // its memory cleared so it doesn't replay an old tail when it is turned up.
-    roomLevel.setTargetValue (apvts.getRawParameterValue ("room")->load() * roomWetPerKnobUnit);
+// The room reverb, added to the sound. At 0 (or switched off) it is bypassed outright, and its memory cleared so it
+// doesn't replay an old tail when it is turned up.
+void AmpProcessor::processReverb (float* const* channels, int numChannels, int numSamples)
+{
+    const float amount = blockOn (blocks::Reverb) ? apvts.getRawParameterValue ("room")->load() * roomWetPerKnobUnit : 0.0f;
+    roomLevel.setTargetValue (amount);
 
     if (roomLevel.getTargetValue() > 0.0f || roomLevel.isSmoothing())
     {
@@ -295,9 +543,9 @@ void AmpProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuf
         }
 
         for (int channel = 0; channel < numChannels; ++channel)
-            roomWet.copyFrom (channel, 0, buffer, channel, 0, numSamples);
+            roomWet.copyFrom (channel, 0, channels[channel], numSamples);
 
-        juce::dsp::AudioBlock<float> roomBlock (roomWet.getArrayOfWritePointers(), numChannels, 0, (size_t) numSamples);
+        juce::dsp::AudioBlock<float> roomBlock (roomWet.getArrayOfWritePointers(), (size_t) numChannels, 0, (size_t) numSamples);
         juce::dsp::ProcessContextReplacing<float> roomContext (roomBlock);
         room.process (roomContext);
 
@@ -306,7 +554,7 @@ void AmpProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuf
             const float level = roomLevel.getNextValue();
 
             for (int channel = 0; channel < numChannels; ++channel)
-                buffer.getWritePointer (channel)[n] += roomWet.getReadPointer (channel)[n] * level;
+                channels[channel][n] += roomWet.getReadPointer (channel)[n] * level;
         }
     }
     else
@@ -331,13 +579,47 @@ void AmpProcessor::setStateInformation (const void* data, int sizeInBytes)
 {
     if (auto xml = getXmlFromBinary (data, sizeInBytes))
     {
-        apvts.replaceState (juce::ValueTree::fromXml (*xml));
+        const auto loaded = juce::ValueTree::fromXml (*xml);
+
+        // A state saved before a parameter existed doesn't mention it. Put those on their defaults, rather than
+        // leaving whatever value they had before the state arrived.
+        juce::StringArray saved;
+
+        for (const auto& child : loaded)
+            if (child.hasProperty ("id"))
+                saved.add (child.getProperty ("id").toString());
+
+        apvts.replaceState (loaded);
+
+        for (auto* parameter : getParameters())
+            if (auto* withId = dynamic_cast<juce::RangedAudioParameter*> (parameter))
+                if (! saved.contains (withId->getParameterID()))
+                    withId->setValueNotifyingHost (withId->getDefaultValue());
+
+        chainPacked.store (blocks::pack (blocks::fromString (apvts.state.getProperty (chainOrderProperty, juce::var()).toString().toStdString())));
+        chainBroadcaster.sendChangeMessage();
 
         // The recalled state may name another cabinet. Before audio starts there
         // is no sample rate to load it at; prepareToPlay does that instead.
         if (getSampleRate() > 0.0)
             useSavedIr (getSampleRate());
     }
+}
+
+//==============================================================================
+blocks::Order AmpProcessor::getChainOrder() const
+{
+    return blocks::unpack (chainPacked.load());
+}
+
+void AmpProcessor::setChainOrder (const blocks::Order& order)
+{
+    if (! blocks::isValid (order))
+        return;
+
+    apvts.state.setProperty (chainOrderProperty, juce::String (blocks::toString (order)), nullptr);
+    chainPacked.store (blocks::pack (order));
+    chainBroadcaster.sendChangeMessage();
 }
 
 //==============================================================================

@@ -5,7 +5,15 @@
 */
 #pragma once
 
+#include "Blocks.h"
 #include "dsp/AmpDSP.h"
+#include "dsp/fx/Boost.h"
+#include "dsp/fx/Compressor.h"
+#include "dsp/fx/Delay.h"
+#include "dsp/fx/Drive.h"
+#include "dsp/fx/Eq10.h"
+
+#include <atomic>
 
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_dsp/juce_dsp.h>
@@ -61,6 +69,18 @@ public:
     // Where the chosen IR file is remembered in the plugin's state.
     static const juce::Identifier cabIrProperty;
 
+    // The order of the blocks in the signal chain. Saved in the state (as text, so it is not an automatable
+    // parameter) and read by the audio thread through an atomic. setChainOrder ignores an order that breaks
+    // the rules (see Blocks.h). The change broadcaster tells the editor, on the message thread.
+    blocks::Order getChainOrder() const;
+    void setChainOrder (const blocks::Order&);
+    juce::ChangeBroadcaster chainBroadcaster;
+    static const juce::Identifier chainOrderProperty;
+
+    // Loudest sample since the editor last asked, for its level meters.
+    float takeInputPeak()  { return inputPeak.exchange (0.0f); }
+    float takeOutputPeak() { return outputPeak.exchange (0.0f); }
+
     static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
 
     juce::AudioProcessorValueTreeState apvts;
@@ -72,7 +92,52 @@ private:
     void applyPendingIr (double sampleRate);  // the audio thread, or prepareToPlay
     juce::File savedIrFile() const;
 
+    // One per effect block: the on/off crossfade and the dry copy it needs while fading.
+    struct FxSlot
+    {
+        juce::SmoothedValue<float> mix;      // 0 = bypassed, 1 = running
+        juce::AudioBuffer<float> dry;
+        bool running = false;                // false means the effect holds no old sound
+
+        // An effect that adds latency (the drive's oversampler) is matched on the bypass side by this delay, so the
+        // on/off crossfade lines up and the total delay doesn't change with the switch.
+        juce::AudioBuffer<float> history;    // the last samples that went in
+        int latency = 0;
+        int writePos = 0;
+    };
+
+    // The parameter handles of a block, looked up once.
+    struct FxPtrs
+    {
+        std::atomic<float>* on = nullptr;
+        std::atomic<float>* knob[blocks::maxKnobs] {};
+    };
+
+    static void delayInto (FxSlot&, const float* const* in, float* const* out, int numChannels, int numSamples);
+
+    template <class Effect>
+    void runEffect (FxSlot&, Effect&, bool on, float* const* channels, int numChannels, int numSamples);
+    void resetEffects();
+    float knobValue (blocks::Id block, int index) const { return fxPtrs[block].knob[index]->load() * 0.1f; }
+    bool blockOn (blocks::Id block) const { return fxPtrs[block].on != nullptr && fxPtrs[block].on->load() > 0.5f; }
+    void processCabinet (float* const* channels, int numChannels, int numSamples);
+    void processReverb (float* const* channels, int numChannels, int numSamples);
+
     amp::Amp engine;
+    amp::fx::Compressor compressor;
+    amp::fx::Boost boost;
+    amp::fx::Drive drive;
+    amp::fx::Eq10 eq;
+    amp::fx::Delay delay;
+    FxSlot slots[blocks::Count];
+    FxPtrs fxPtrs[blocks::Count];
+
+    std::atomic<std::uint32_t> chainPacked { 0 };      // the order the user wants
+    std::uint32_t activePacked = 0;                    // the order the audio is running; follows after a short fade
+    bool orderFadingOut = false;
+    juce::SmoothedValue<float> orderGain;
+    std::atomic<float> inputPeak { 0.0f }, outputPeak { 0.0f };
+
     juce::dsp::Convolution cabinet;
     juce::dsp::Convolution room;                   // the reverb: a synthesised room, mixed in after the cabinet
 
