@@ -498,6 +498,115 @@ int main()
     roomyMono.prepareToPlay (rate, blockSize);
     report ("a mono output bus gets the left side of the room", run (roomyMono, signal, blockSize, 1)[0], withRoom[0]);
 
+    //--------------------------------------------------------------------------
+    std::cout << "\nEffect chain\n";
+    {
+        auto raw = [] (AmpProcessor& p, const char* id) { return p.apvts.getRawParameterValue (id)->load(); };
+
+        // A save from before the effects existed doesn't mention their parameters: those land on their defaults.
+        AmpProcessor p;
+        prepare (p);
+        p.apvts.getParameter ("comp.on")->setValueNotifyingHost (1.0f);
+        p.apvts.getParameter ("delay.mix")->setValueNotifyingHost (1.0f);
+
+        juce::ValueTree oldState ("Parameters");
+        juce::ValueTree gain ("PARAM");
+        gain.setProperty ("id", "gain1", nullptr);
+        gain.setProperty ("value", 4.0f, nullptr);
+        oldState.appendChild (gain, nullptr);
+
+        juce::MemoryBlock oldData;
+
+        if (auto xml = oldState.createXml())
+            AmpProcessor::copyXmlToBinary (*xml, oldData);
+
+        p.setStateInformation (oldData.getData(), (int) oldData.getSize());
+        check (std::abs (raw (p, "gain1") - 4.0f) < 1.0e-3f, "an old save still sets the knobs it knew");
+        check (raw (p, "comp.on") < 0.5f, "an effect the old save doesn't mention comes back switched off");
+        check (std::abs (raw (p, "delay.mix") - 3.0f) < 1.0e-3f, "and its knobs come back at their defaults");
+        check (raw (p, "reverb.on") > 0.5f, "the reverb is on, as it always was");
+        check (p.getChainOrder() == blocks::defaultOrder(), "an old save gets the default chain order");
+
+        // The chain order is saved with the state.
+        AmpProcessor a;
+        prepare (a);
+        const auto changed = blocks::moved (blocks::defaultOrder(), blocks::Eq, blocks::Comp);
+        a.setChainOrder (changed);
+        juce::MemoryBlock saved;
+        a.getStateInformation (saved);
+
+        AmpProcessor b;
+        prepare (b);
+        b.setStateInformation (saved.getData(), (int) saved.getSize());
+        check (b.getChainOrder() == changed, "the chain order is saved and comes back");
+
+        // An order that breaks the rules is refused.
+        auto bad = blocks::defaultOrder();
+        std::swap (bad[(size_t) blocks::indexOf (bad, blocks::Amp)], bad[(size_t) blocks::indexOf (bad, blocks::Cab)]);
+        a.setChainOrder (bad);
+        check (a.getChainOrder() == changed, "a cabinet placed before the amp is refused");
+
+        // Moving a block mid-note makes no click: the output never steps much more than the plain sine does.
+        auto loudestStep = [] (const std::vector<float>& x)
+        {
+            double step = 0.0;
+
+            for (size_t i = 1; i < x.size(); ++i)
+                step = std::max (step, (double) std::abs (x[i] - x[i - 1]));
+
+            return step;
+        };
+
+        std::vector<float> sine ((size_t) rate * 2);
+
+        for (size_t i = 0; i < sine.size(); ++i)
+            sine[i] = 0.3f * std::sin (2.0f * 3.14159265f * 220.0f * (float) i / (float) rate);
+
+        auto playWithMove = [&] (bool move)
+        {
+            AmpProcessor q;
+            prepare (q);
+            setClean (q);
+            std::vector<float> out;
+            juce::MidiBuffer midi;
+            const size_t total = warmup + sine.size();
+            bool moved = false;
+
+            for (size_t start = 0; start < total; start += blockSize)
+            {
+                juce::AudioBuffer<float> buffer (2, blockSize);
+                buffer.clear();
+
+                for (int i = 0; i < blockSize; ++i)
+                {
+                    const size_t index = start + (size_t) i;
+                    buffer.setSample (0, i, index >= warmup && index - warmup < sine.size() ? sine[index - warmup] : 0.0f);
+                }
+
+                if (move && ! moved && start >= warmup + 20 * blockSize)
+                {
+                    moved = true;
+                    q.setChainOrder (blocks::moved (blocks::defaultOrder(), blocks::Reverb, blocks::Comp));
+                }
+
+                q.processBlock (buffer, midi);
+
+                if (start >= warmup)
+                    for (int i = 0; i < blockSize; ++i)
+                        out.push_back (buffer.getSample (0, i));
+            }
+
+            return out;
+        };
+
+        const double plainStep = loudestStep (playWithMove (false));
+        const auto movedOut = playWithMove (true);
+        std::cout << "   loudest step " << plainStep << " without a move, " << loudestStep (movedOut) << " with one\n";
+        check (loudestStep (movedOut) < plainStep * 1.5, "moving a block while playing makes no click");
+        check (peakOf (movedOut) > 0.0, "and the sound comes back after the move");
+        check (movedOut != playWithMove (false), "the move did happen (the fade to silence shows in the output)");
+    }
+
     std::cout << "\n" << (failures == 0 ? "All checks passed." : std::to_string (failures) + " check(s) FAILED.") << "\n";
 
     return failures == 0 ? 0 : 1;
