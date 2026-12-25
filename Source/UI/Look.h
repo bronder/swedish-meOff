@@ -29,6 +29,20 @@ inline juce::Colour accentFor (int block)
     }
 }
 
+// The enamel of each pedal's enclosure.
+inline juce::Colour pedalBody (int block)
+{
+    switch (block)
+    {
+        case blocks::Comp:   return juce::Colour (0xff2f6f8f);   // steel blue
+        case blocks::Boost:  return juce::Colour (0xffb5472f);   // brick red
+        case blocks::Drive:  return juce::Colour (0xffc7891f);   // amber
+        case blocks::Delay:  return juce::Colour (0xff2f7a56);   // bottle green
+        case blocks::Reverb: return juce::Colour (0xff6a4aa0);   // violet
+        default:             return juce::Colour (0xff3a3f47);
+    }
+}
+
 inline juce::Font font (float height, bool bold = false)
 {
     return juce::Font (juce::FontOptions (height, bold ? juce::Font::bold : juce::Font::plain));
@@ -62,6 +76,12 @@ public:
     void drawRotarySlider (juce::Graphics& g, int x, int y, int width, int height, float position,
                            float startAngle, float endAngle, juce::Slider& slider) override
     {
+        if (slider.getProperties().contains ("cap"))
+        {
+            drawCapKnob (g, x, y, width, height, position, startAngle, endAngle, slider);
+            return;
+        }
+
         const auto bounds = juce::Rectangle<float> ((float) x, (float) y, (float) width, (float) height).reduced (2.0f);
         const float diameter = juce::jmin (bounds.getWidth(), bounds.getHeight());
         const auto centre = bounds.getCentre();
@@ -89,11 +109,67 @@ public:
                       centre.x + inner * std::sin (angle), centre.y - inner * std::cos (angle), juce::jmin (3.5f, stroke * 0.5f));
     }
 
+    // A knob you could pick up: tick marks round it, a skirt, a domed cap and a pointer line.
+    // The slider's "cap" and "ink" properties hold the colours of the cap and of the ticks and pointer.
+    void drawCapKnob (juce::Graphics& g, int x, int y, int width, int height, float position,
+                      float startAngle, float endAngle, juce::Slider& slider)
+    {
+        const auto bounds = juce::Rectangle<float> ((float) x, (float) y, (float) width, (float) height).reduced (2.0f);
+        const float r = juce::jmin (bounds.getWidth(), bounds.getHeight()) * 0.5f;
+        const auto c = bounds.getCentre();
+        const auto cap = juce::Colour::fromString (slider.getProperties()["cap"].toString());
+        const auto ink = juce::Colour::fromString (slider.getProperties()["ink"].toString());
+        const float angle = startAngle + position * (endAngle - startAngle);
+
+        for (int i = 0; i <= 10; ++i)
+        {
+            const float a = startAngle + (float) i / 10.0f * (endAngle - startAngle);
+            const float inner = r * (i % 5 == 0 ? 0.84f : 0.89f);
+            g.setColour (ink.withAlpha (i % 5 == 0 ? 0.9f : 0.5f));
+            g.drawLine (c.x + inner * std::sin (a), c.y - inner * std::cos (a), c.x + r * std::sin (a), c.y - r * std::cos (a), i % 5 == 0 ? 2.0f : 1.2f);
+        }
+
+        const float skirt = r * 0.76f, top = r * 0.62f;
+        g.setColour (juce::Colours::black.withAlpha (0.45f));
+        g.fillEllipse (c.x - skirt + 1.0f, c.y - skirt + 3.0f, skirt * 2.0f, skirt * 2.0f);
+
+        g.setGradientFill (juce::ColourGradient (cap.darker (0.2f), c.x, c.y - skirt, cap.darker (0.9f), c.x, c.y + skirt, false));
+        g.fillEllipse (c.x - skirt, c.y - skirt, skirt * 2.0f, skirt * 2.0f);
+
+        g.setGradientFill (juce::ColourGradient (cap.brighter (0.45f), c.x - top * 0.5f, c.y - top * 0.7f, cap.darker (0.6f), c.x + top * 0.6f, c.y + top, true));
+        g.fillEllipse (c.x - top, c.y - top, top * 2.0f, top * 2.0f);
+        g.setColour (juce::Colours::white.withAlpha (0.12f));
+        g.drawEllipse (c.x - top + 0.5f, c.y - top + 0.5f, top * 2.0f - 1.0f, top * 2.0f - 1.0f, 1.0f);
+
+        g.setColour (ink);
+        g.drawLine (c.x + top * 0.2f * std::sin (angle), c.y - top * 0.2f * std::cos (angle),
+                    c.x + top * 0.92f * std::sin (angle), c.y - top * 0.92f * std::cos (angle), juce::jmax (2.5f, r * 0.09f));
+    }
+
     // A toggle button drawn as a small pill: lit with its accent colour when on.
     void drawToggleButton (juce::Graphics& g, juce::ToggleButton& button, bool highlighted, bool) override
     {
         auto area = button.getLocalBounds().toFloat().reduced (1.0f);
         const bool on = button.getToggleState();
+
+        if (button.getProperties().contains ("footswitch"))
+        {
+            // A chrome stomp switch: a ring, a domed top, pressed in a little while the mouse is down.
+            const float r = juce::jmin (area.getWidth(), area.getHeight()) * 0.5f - 4.0f;
+            const auto c = area.getCentre();
+            const float press = button.isDown() ? 1.5f : 0.0f;
+            g.setColour (juce::Colours::black.withAlpha (0.5f));
+            g.fillEllipse (c.x - r, c.y - r + 3.0f, r * 2.0f, r * 2.0f);
+            g.setGradientFill (juce::ColourGradient (juce::Colour (0xffe8eaee), c.x, c.y - r, juce::Colour (0xff6d727b), c.x, c.y + r, false));
+            g.fillEllipse (c.x - r, c.y - r, r * 2.0f, r * 2.0f);
+            const float t = r * 0.76f;
+            g.setGradientFill (juce::ColourGradient (juce::Colour (highlighted ? 0xfff4f5f7 : 0xffd9dce1), c.x - t * 0.4f, c.y - t + press,
+                                                     juce::Colour (0xff8b9099), c.x + t * 0.4f, c.y + t + press, false));
+            g.fillEllipse (c.x - t, c.y - t + press, t * 2.0f, t * 2.0f);
+            g.setColour (juce::Colours::black.withAlpha (0.35f));
+            g.drawEllipse (c.x - t, c.y - t + press, t * 2.0f, t * 2.0f, 1.0f);
+            return;
+        }
         const auto accent = button.findColour (juce::ToggleButton::tickColourId);
 
         g.setColour (on ? accent : panel2Colour());

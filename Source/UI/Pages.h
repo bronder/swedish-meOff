@@ -22,6 +22,9 @@ public:
 
     void resized() override;
 
+    /** Draws it as a physical knob: a cap of this colour, with ticks, pointer, label and value in `ink`. */
+    void setSkin (juce::Colour cap, juce::Colour ink);
+
     juce::Slider slider;
     juce::Label label;
 
@@ -67,21 +70,40 @@ public:
     virtual ~Page() = default;
 };
 
+/** The amp as a head: a grille above, a control panel below with the knobs in one row. */
 class AmpPage : public Page
 {
 public:
     explicit AmpPage (AmpProcessor&);
+
+    void paint (juce::Graphics&) override;
     void resized() override;
 
 private:
     void refreshChannelButtons();
 
-    GroupPanel channel1 { "Channel 1  clean", ui::accentFor (blocks::Amp) },
-               channel2 { "Channel 2  gain", ui::accentFor (blocks::Amp) },
-               tone     { "Tone  shared by both channels", ui::accentFor (blocks::Amp) };
-    juce::ToggleButton pick1, pick2;
     juce::AudioProcessorValueTreeState& params;
+    std::vector<std::unique_ptr<Knob>> knobs;   // gain1 volume1 | gain2 volume2 | bass mid treble presence
+    juce::ToggleButton pick1, pick2;
     std::unique_ptr<juce::ParameterAttachment> channelAttachment;
+    juce::Rectangle<int> head, grille, panel, lamp, groupLabel[3];
+};
+
+/** A stomp box: a coloured enclosure with its knobs across the top, a name plate, an LED and a footswitch. */
+class PedalPage : public Page
+{
+public:
+    PedalPage (AmpProcessor&, int block);
+
+    void paint (juce::Graphics&) override;
+    void resized() override;
+
+private:
+    int block;
+    juce::ToggleButton foot;
+    juce::Rectangle<int> pedal, led, plate;
+    std::vector<std::unique_ptr<Knob>> knobs;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> onAttachment;
 };
 
 /** A block made of one panel of knobs and an on/off switch: the pedals, the delay and the reverb. */
