@@ -129,8 +129,8 @@ need numpy, scipy and soundfile.
 
 ## Notes on the model
 
-- The nonlinear stages run at 4x the host rate (2x above 96 kHz) through a
-  257-tap polyphase filter, which delays the audio by 64 samples (128 at 2x).
+- The nonlinear stages run at 8x the host rate (4x above 96 kHz) through a
+  257-tap polyphase filter, which delays the audio by 32 samples (64 at 4x).
   The plugin reports this to the host.
 - Both channels always run, so switching is a 30 ms crossfade.
 - One input feeds the amp; every output gets the result.

@@ -10,7 +10,7 @@ void Amp::prepare (double newSampleRate, int /*maxBlockSize*/)
 
     // 4x below 96 kHz pushes the point where harmonics fold back out to four
     // times the host Nyquist; 2x is plenty beyond that.
-    oversampler.prepare (newSampleRate < 96000.0 ? 4 : 2);
+    oversampler.prepare (newSampleRate < 96000.0 ? 8 : 4);
 
     const double internalRate = getInternalSampleRate();
     for (auto& c : clean)  c.prepare (internalRate);

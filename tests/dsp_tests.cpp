@@ -126,7 +126,7 @@ void testOversampler()
 {
     std::printf ("Oversampler\n");
 
-    for (int factor : { 2, 4 })
+    for (int factor : { 2, 4, 8 })
     {
         std::printf ("  %dx (internal rate %.1f kHz)\n", factor, hostRate * factor / 1000.0);
 

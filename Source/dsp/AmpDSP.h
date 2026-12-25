@@ -151,7 +151,7 @@ class Oversampler
 {
 public:
     static constexpr int maxChannels = 2;
-    static constexpr int maxFactor   = 4;
+    static constexpr int maxFactor   = 8;
     static constexpr int numTaps     = 257;
     static constexpr int delay       = 128;   // high-rate samples per direction
 
@@ -345,10 +345,10 @@ public:
     void prepare (double sampleRate)
     {
         inputHighpass.setup (SVF::Highpass, sampleRate, lowCutCleanHz);
-        stage1.prepare ({ stage1Shape, stage1Bias, 20.0f, 30000.0f, 1.0f }, sampleRate);
+        stage1.prepare ({ stage1Shape, stage1Bias, 20.0f, interstageRolloffHz, 1.0f }, sampleRate);
         lowShelf.setup (SVF::LowShelf, sampleRate, shelfHz);
         midEmphasis.setup (SVF::Bell, sampleRate, midHz, midQ);
-        stage2.prepare ({ stage2Shape, stage2Bias, 40.0f, 30000.0f, 1.0f }, sampleRate);
+        stage2.prepare ({ stage2Shape, stage2Bias, 40.0f, interstageRolloffHz, 1.0f }, sampleRate);
         presenceEmphasis.setup (SVF::Bell, sampleRate, presenceHz, presenceQ);
         stage3.prepare ({ stage3Shape, stage3Bias, 10.0f, rolloffHz, 1.0f }, sampleRate);
         followAttack  = 1.0f - std::exp (-1.0f / ((float) sampleRate * 0.003f));
@@ -415,6 +415,7 @@ private:
     static constexpr float presenceHz      = 2830.0f, presenceQ = 0.9f, presenceFullDb = 12.0f;
     static constexpr float stage3Shape    = 2.85f,  stage3Bias  = 0.3f,  stage3Drive = 0.5f;
     static constexpr float rolloffHz       = 15000.0f;
+    static constexpr float interstageRolloffHz = 9000.0f;   // keeps stage 1 and 2 harmonics out of the next clipper, where they would alias
     static constexpr float followReference = 0.05f, followFloor = 0.1f;
     static constexpr float fullGain       = 0.216f;  // so a hard-picked note peaks at 0.75 at full gain
 
@@ -495,8 +496,8 @@ private:
               -> tone stack -> presence -> power stage -> downsample -> volume
 
     Both channels always run so switching between them is a 30 ms crossfade
-    rather than a click. The whole nonlinear chain runs at 4x the host rate
-    (2x above 96 kHz), so distortion harmonics fold back far less than they
+    rather than a click. The whole nonlinear chain runs at 8x the host rate
+    (4x above 96 kHz), so distortion harmonics fold back far less than they
     would at 1x. That costs a fixed delay; report getLatencySamples() to the
     host so it can be compensated.
 */
