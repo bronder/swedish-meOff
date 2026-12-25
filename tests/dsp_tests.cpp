@@ -415,6 +415,7 @@ void testDriveChannelTone()
                  touch, squeezed);
     check (touch > 4.0, "touch: below full drive a hard pick comes out clearly louder than a soft one");
     check (squeezed > -2.0, "at full drive a soft pick is never louder than a hard one by more than 2 dB");
+    check (squeezed > 4.0, "touch: at full drive a hard pick still comes out at least 4 dB louder than a soft one");
 }
 
 //----------------------------------------------------------------------------------------------------------------
