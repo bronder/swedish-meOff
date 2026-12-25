@@ -1,4 +1,4 @@
-/* Delay -- post-amp echo. STUB: passes audio through; replace the bodies. */
+/* Delay -- post-amp echo. */
 #pragma once
 #include "FxUtil.h"
 
@@ -6,7 +6,7 @@ namespace amp::fx
 {
 struct DelayParams
 {
-    float time     = 0.35f;   // 0 = 40 ms ... 1 = 1000 ms, exponential (so 0.35 is about 190 ms)
+    float time     = 0.35f;   // 0 = 40 ms ... 1 = 1000 ms, exponential (so 0.35 is about 123 ms)
     float feedback = 0.3f;    // 0 = one repeat; 1 = just short of runaway (cap the gain below 1)
     float mix      = 0.3f;    // wet level beside the dry sound; 0 = no repeats at all
     float tone     = 0.6f;    // darkness of the repeats: 0 = very dark (~1.5 kHz lowpass) ... 1 = bright (~12 kHz)

@@ -125,6 +125,25 @@ private:
     void processCabinet (float* const* channels, int numChannels, int numSamples);
     void processReverb (float* const* channels, int numChannels, int numSamples);
 
+    // The reverb's impulse depends on its Decay, Size and Tone. A thread of its own rebuilds it a moment after a
+    // knob stops moving, and the audio thread picks the new one up at the start of its next block.
+    struct RoomBuilder : public juce::Thread
+    {
+        explicit RoomBuilder (AmpProcessor& p) : juce::Thread ("Room builder"), owner (p) {}
+        void run() override;
+        AmpProcessor& owner;
+    };
+
+    static std::unique_ptr<juce::AudioBuffer<float>> makeRoomBuffer (double sampleRate, float decay, float size, float tone);
+    void readRoomKnobs (float (&out)[3]) const;
+    void applyPendingRoom (double sampleRate);
+
+    std::unique_ptr<RoomBuilder> roomBuilder;
+    juce::SpinLock roomLock;
+    std::unique_ptr<juce::AudioBuffer<float>> pendingRoom;
+    std::atomic<double> roomRate { 0.0 };
+    std::atomic<float> roomApplied[3] { 0.5f, 0.5f, 0.5f };   // the knob values (0..1) the loaded impulse was built for
+
     amp::Amp engine;
     amp::fx::Compressor compressor;
     amp::fx::Boost boost;

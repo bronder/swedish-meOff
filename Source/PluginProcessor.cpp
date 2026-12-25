@@ -127,9 +127,16 @@ AmpProcessor::AmpProcessor()
         for (int k = 0; k < info.numKnobs; ++k)
             fxPtrs[b].knob[k] = apvts.getRawParameterValue (info.knobs[k].id);
     }
+
+    roomBuilder = std::make_unique<RoomBuilder> (*this);
+    roomBuilder->startThread();
 }
 
-AmpProcessor::~AmpProcessor() = default;
+AmpProcessor::~AmpProcessor()
+{
+    if (roomBuilder != nullptr)
+        roomBuilder->stopThread (3000);
+}
 
 juce::AudioProcessorValueTreeState::ParameterLayout AmpProcessor::createParameterLayout()
 {
@@ -169,11 +176,9 @@ juce::AudioProcessorValueTreeState::ParameterLayout AmpProcessor::createParamete
         if (b != blocks::Cab)   // the cabinet's switch is "cab", declared with the first parameters
             layout.add (std::make_unique<juce::AudioParameterBool> (withVersionHint (info.onId, 2), juce::String (info.name) + " On", info.defaultOn));
 
-        if (b == blocks::Reverb)
-            continue;
-
         for (int k = 0; k < info.numKnobs; ++k)
-            layout.add (makeKnob (info.knobs[k].id, juce::String (info.name) + " " + info.knobs[k].label, info.knobs[k].def, 2));
+            if (std::strcmp (info.knobs[k].id, "room") != 0)   // the Room knob was declared with the first parameters
+                layout.add (makeKnob (info.knobs[k].id, juce::String (info.name) + " " + info.knobs[k].label, info.knobs[k].def, 2));
     }
 
     return layout;
@@ -195,16 +200,24 @@ void AmpProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     cabSim.prepare (sampleRate, maxBlock, 2);
     useSavedIr (sampleRate);
 
-    // The room: one impulse per side, so a mono guitar comes out wide.
+    // The room: one impulse per side, so a mono guitar comes out wide. Built for the knobs as they are now.
     {
-        auto left = amp::makeRoomImpulse (sampleRate, 1), right = amp::makeRoomImpulse (sampleRate, 2);
-        juce::AudioBuffer<float> ir (2, (int) left.size());
-        ir.copyFrom (0, 0, left.data(), (int) left.size());
-        ir.copyFrom (1, 0, right.data(), (int) right.size());
+        float knobs[3];
+        readRoomKnobs (knobs);
+        roomRate.store (sampleRate);
+
+        {
+            const juce::SpinLock::ScopedLockType lock (roomLock);
+            pendingRoom.reset();   // anything built for an earlier sample rate
+        }
+
         room.prepare (spec);
-        room.loadImpulseResponse (std::move (ir), sampleRate, juce::dsp::Convolution::Stereo::yes,
-                                  juce::dsp::Convolution::Trim::no, juce::dsp::Convolution::Normalise::no);
+        room.loadImpulseResponse (std::move (*makeRoomBuffer (sampleRate, knobs[0], knobs[1], knobs[2])), sampleRate,
+                                  juce::dsp::Convolution::Stereo::yes, juce::dsp::Convolution::Trim::no, juce::dsp::Convolution::Normalise::no);
         room.prepare (spec);   // completes the load
+
+        for (int i = 0; i < 3; ++i)
+            roomApplied[i].store (knobs[i]);
     }
 
     roomWet.setSize (2, maxBlock);
@@ -262,6 +275,78 @@ void AmpProcessor::releaseResources()
     resetEffects();
 }
 
+void AmpProcessor::readRoomKnobs (float (&out)[3]) const
+{
+    for (int i = 0; i < 3; ++i)
+        out[i] = knobValue (blocks::Reverb, i + 1);
+}
+
+std::unique_ptr<juce::AudioBuffer<float>> AmpProcessor::makeRoomBuffer (double sampleRate, float decay, float size, float tone)
+{
+    auto left = amp::makeRoomImpulse (sampleRate, 1, decay, size, tone), right = amp::makeRoomImpulse (sampleRate, 2, decay, size, tone);
+    auto ir = std::make_unique<juce::AudioBuffer<float>> (2, (int) left.size());
+    ir->copyFrom (0, 0, left.data(), (int) left.size());
+    ir->copyFrom (1, 0, right.data(), (int) right.size());
+    return ir;
+}
+
+// Watches the reverb's Decay, Size and Tone. When they have changed and held still for a moment, builds the new
+// impulse here, off the audio thread, and leaves it for the audio thread to load.
+void AmpProcessor::RoomBuilder::run()
+{
+    float seen[3] = { -1.0f, -1.0f, -1.0f };
+
+    while (! threadShouldExit())
+    {
+        wait (80);
+
+        const double rate = owner.roomRate.load();
+
+        if (rate <= 0.0)
+            continue;
+
+        float now[3];
+        owner.readRoomKnobs (now);
+
+        const bool changedFromLoaded = now[0] != owner.roomApplied[0].load() || now[1] != owner.roomApplied[1].load()
+                                       || now[2] != owner.roomApplied[2].load();
+        const bool held = now[0] == seen[0] && now[1] == seen[1] && now[2] == seen[2];
+
+        for (int i = 0; i < 3; ++i)
+            seen[i] = now[i];
+
+        if (! changedFromLoaded || ! held)
+            continue;
+
+        auto ir = makeRoomBuffer (rate, now[0], now[1], now[2]);
+
+        {
+            const juce::SpinLock::ScopedLockType lock (owner.roomLock);
+            owner.pendingRoom = std::move (ir);
+        }
+
+        for (int i = 0; i < 3; ++i)
+            owner.roomApplied[i].store (now[i]);
+    }
+}
+
+// Audio thread (or prepareToPlay): load the impulse the builder left, if any.
+void AmpProcessor::applyPendingRoom (double sampleRate)
+{
+    std::unique_ptr<juce::AudioBuffer<float>> ir;
+
+    {
+        const juce::SpinLock::ScopedTryLockType lock (roomLock);
+
+        if (lock.isLocked())
+            ir = std::move (pendingRoom);
+    }
+
+    if (ir != nullptr)
+        room.loadImpulseResponse (std::move (*ir), sampleRate, juce::dsp::Convolution::Stereo::yes,
+                                  juce::dsp::Convolution::Trim::no, juce::dsp::Convolution::Normalise::no);
+}
+
 void AmpProcessor::resetEffects()
 {
     compressor.reset();
@@ -290,6 +375,7 @@ bool AmpProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
 void AmpProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
 {
     juce::ScopedNoDenormals noDenormals;
+    applyPendingRoom (getSampleRate());
 
     auto knob = [this] (const char* identifier)
     {

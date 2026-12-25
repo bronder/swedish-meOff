@@ -64,8 +64,8 @@ inline constexpr Info table[Count] =
         { "eq.level", "Level", 5.0f } } },
     { "delay",  "Delay",      "Delay",  "delay.on",  true,  false, true, 4,
       { { "delay.time", "Time", 3.5f }, { "delay.feedback", "Repeats", 3.0f }, { "delay.mix", "Mix", 3.0f }, { "delay.tone", "Tone", 6.0f } } },
-    { "reverb", "Reverb",     "Reverb", "reverb.on", true,  true,  true,  1,
-      { { "room", "Room", 5.0f } } },
+    { "reverb", "Reverb",     "Reverb", "reverb.on", true,  true,  true,  4,
+      { { "room", "Room", 5.0f }, { "reverb.decay", "Decay", 5.0f }, { "reverb.size", "Size", 5.0f }, { "reverb.tone", "Tone", 5.0f } } },
 };
 
 inline const Info& info (int id) { return table[id]; }

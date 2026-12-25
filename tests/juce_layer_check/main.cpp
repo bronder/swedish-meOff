@@ -541,6 +541,33 @@ int main()
     }
 
     //--------------------------------------------------------------------------
+    std::cout << "\nReverb controls\n";
+    {
+        std::vector<float> click (96000, 0.0f);
+        click[1000] = 1.0f;
+
+        AmpProcessor r;
+        prepare (r);
+        setClean (r);
+        setCabinet (r, false);
+        r.apvts.getParameter ("room")->setValueNotifyingHost (0.5f);
+
+        const Stereo shortRoom = run (r, click);
+        r.apvts.getParameter ("reverb.decay")->setValueNotifyingHost (1.0f);
+        juce::Thread::sleep (600);   // the new room is built a moment after the knob stops
+        const Stereo longRoom = run (r, click);
+
+        const double late = energyOf (longRoom[0], 25000, 49000), early = energyOf (shortRoom[0], 25000, 49000);
+        std::cout << "   energy 0.5 to 1 s after a click: " << early << " at the default decay, " << late << " with Decay at 10\n";
+        check (late > 2.0 * early, "turning Decay up makes the room ring longer");
+
+        r.apvts.getParameter ("reverb.decay")->setValueNotifyingHost (0.5f);
+        juce::Thread::sleep (600);
+        const Stereo again = run (r, click);
+        check (maxDiff (again[0], shortRoom[0]) < 1.0e-6, "and back at the default it is exactly the room that was tuned");
+    }
+
+    //--------------------------------------------------------------------------
     std::cout << "\nEffect chain\n";
     {
         auto raw = [] (AmpProcessor& p, const char* id) { return p.apvts.getRawParameterValue (id)->load(); };

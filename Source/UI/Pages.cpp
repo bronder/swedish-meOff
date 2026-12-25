@@ -170,16 +170,40 @@ void AmpPage::resized()
 }
 
 //==============================================================================
+namespace
+{
+// What a knob reads in real units, where the effect has some. Returns an empty function for a plain 0..10 knob.
+std::function<juce::String (double)> formatFor (const juce::String& id)
+{
+    const auto spread = [] (double v) { return std::pow (4.0, 2.0 * (v / 10.0 - 0.5)); };
+
+    if (id == "delay.time")
+        return [] (double v) { const double ms = 40.0 * std::pow (25.0, v / 10.0);
+                               return ms >= 995.0 ? juce::String ("1.0 s") : juce::String (juce::roundToInt (ms)) + " ms"; };
+
+    if (id == "reverb.decay")
+        return [spread] (double v) { return juce::String (0.9 * spread (v), 2) + " s"; };
+
+    if (id == "reverb.size")
+        return [spread] (double v) { return juce::String (juce::roundToInt (12.0 * spread (v))) + " ms"; };
+
+    if (id == "reverb.tone")
+        return [spread] (double v) { return juce::String (5.0 * spread (v), 1) + " kHz"; };
+
+    return {};
+}
+}
+
 EffectPage::EffectPage (AmpProcessor& p, int block)
     : panel (blocks::info (block).name, accentFor (block))
 {
     const auto& info = blocks::info (block);
 
     for (int i = 0; i < info.numKnobs; ++i)
-        panel.addKnob (p.apvts, info.knobs[i].id, info.knobs[i].label);
+        panel.addKnob (p.apvts, info.knobs[i].id, info.knobs[i].label, formatFor (info.knobs[i].id));
 
-    // Few knobs sit left, at a sensible size. The reverb leaves room for the controls still to come.
-    panel.setMinimumSlots (block == blocks::Reverb ? 4 : 3);
+    // Few knobs sit left, at a sensible size.
+    panel.setMinimumSlots (3);
 
     onButton.setColour (juce::ToggleButton::tickColourId, accentFor (block));
     onAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (p.apvts, info.onId, onButton);
@@ -370,8 +394,13 @@ CabPage::CabPage (AmpProcessor& p)
     const auto& info = blocks::info (blocks::Cab);
     const std::function<juce::String (double)> formats[] = { blendText, decibelsText, alignText, {}, {}, lowCutText, highCutText };
 
+    // Position and Distance only shape the tone (see CabSim.h). To drop them from the page, set this to false;
+    // the parameters stay, so saved settings still load.
+    constexpr bool showMicVoicing = true;
+
     for (int i = 0; i < info.numKnobs; ++i)
-        mix.addKnob (p.apvts, info.knobs[i].id, info.knobs[i].label, formats[i]);
+        if (showMicVoicing || (i != 3 && i != 4))
+            mix.addKnob (p.apvts, info.knobs[i].id, info.knobs[i].label, formats[i]);
 
     addAndMakeVisible (mix);
     startTimer (2000);
