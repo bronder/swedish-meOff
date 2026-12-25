@@ -15,6 +15,7 @@ public:
     void snap (float v)      { target = current = v; }
     float getTarget() const  { return target; }
     bool  settled()   const  { return current == target; }
+    float peek()      const  { return current; }
 
     float next()
     {
