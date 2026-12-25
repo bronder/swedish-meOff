@@ -355,7 +355,7 @@ public:
         postMid.setup (SVF::Bell, sampleRate, postMidHz, postMidQ);
         postHigh.setup (SVF::Bell, sampleRate, postHighHz, postHighQ);
         followAttack  = 1.0f - std::exp (-1.0f / ((float) sampleRate * 0.003f));
-        followRelease = 1.0f - std::exp (-1.0f / ((float) sampleRate * 0.100f));
+        followRelease = 1.0f - std::exp (-1.0f / ((float) sampleRate * 1.0f));
         follower = 0.0f;
         setGain (0.0f);
     }
@@ -401,7 +401,11 @@ public:
         // Touch: a saturated stage turns any pick into the same loud note, so
         // the first stage's drive follows how hard the string is played.
         // At or above followReference nothing changes; softer playing gets
-        // less drive, and so comes out cleaner and quieter.
+        // less drive, and so comes out cleaner and quieter. The follower
+        // takes the pick quickly and lets go over about a second, so a note's
+        // drive is set by its attack and holds through the decay: the tail
+        // rings on as it would with no touch control, rather than being
+        // pulled down as it fades.
         const float magnitude = std::abs (x);
         follower += (magnitude > follower ? followAttack : followRelease) * (magnitude - follower);
         const float ratio = std::clamp (follower / followReference, followFloor, 1.0f);
@@ -429,7 +433,7 @@ private:
     static constexpr float postMidHz = 1800.0f, postMidQ = 0.6f, postMidDb = -5.0f;
     static constexpr float postHighHz = 3600.0f, postHighQ = 0.8f, postHighDb = -3.0f;
     static constexpr float interstageRolloffHz = 9000.0f;   // keeps stage 1 and 2 harmonics out of the next clipper, where they would alias
-    static constexpr float followReference = 0.06f, followFloor = 0.1f;
+    static constexpr float followReference = 0.07f, followFloor = 0.1f;
     static constexpr float fullGain       = 0.330f;  // so a hard-picked note peaks at 0.75 at full gain
 
     // Make-up gain in dB every 0.05 of the knob, measured on the channel
