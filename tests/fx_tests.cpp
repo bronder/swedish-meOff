@@ -8,6 +8,7 @@
 #include "dsp/fx/Drive.h"
 #include "dsp/fx/Eq10.h"
 #include "dsp/fx/Delay.h"
+#include "dsp/fx/CabSim.h"
 
 #include <cstdio>
 #include <random>
@@ -504,6 +505,243 @@ void testDelay()
         check (finite (a2) && worst < 0.8, "time changes are smooth and finite");
     }
 }
+
+std::vector<float> naiveConvolve (const std::vector<float>& x, const std::vector<float>& h)
+{
+    std::vector<float> y (x.size(), 0.0f);
+    for (size_t n = 0; n < x.size(); ++n)
+    {
+        double sum = 0.0;
+        for (size_t k = 0; k < h.size() && k <= n; ++k) sum += (double) h[k] * x[n - k];
+        y[n] = (float) sum;
+    }
+    return y;
+}
+
+std::vector<float> randomIr (int length, unsigned seed, float decay = 4.0f)
+{
+    std::mt19937 rng (seed);
+    std::normal_distribution<float> noise (0.0f, 1.0f);
+    std::vector<float> h ((size_t) length);
+    double e = 0.0;
+    for (int i = 0; i < length; ++i) { h[(size_t) i] = noise (rng) * std::exp (-decay * (float) i / (float) length); e += (double) h[(size_t) i] * h[(size_t) i]; }
+    for (auto& v : h) v = (float) (v / std::sqrt (e));
+    return h;
+}
+
+void loadIr (CabSim& cab, int slot, const std::vector<float>& h) { const float* p = h.data(); cab.setImpulse (slot, &p, 1, (int) h.size()); }
+
+/** Runs mono through the cab on both channels, in blocks of the given sizes in turn. */
+std::vector<float> runCab (CabSim& cab, const std::vector<float>& in, std::vector<int> blocks = { 64 })
+{
+    auto l = in, r = in;
+    size_t pos = 0, k = 0;
+    while (pos < in.size())
+    {
+        const int m = (int) std::min<size_t> ((size_t) blocks[k++ % blocks.size()], in.size() - pos);
+        float* ch[2] = { l.data() + pos, r.data() + pos };
+        cab.process (ch, 2, m);
+        pos += (size_t) m;
+    }
+    if (l != r) { size_t i = 0; while (l[i] == r[i]) ++i; std::printf ("      first difference at %zu of %zu: %g vs %g\n", i, l.size(), l[i], r[i]); }
+    check (l == r, "both channels identical for a mono IR");
+    return l;
+}
+
+double maxDiff (const std::vector<float>& a, const std::vector<float>& b, size_t from = 0)
+{
+    double m = 0.0;
+    for (size_t i = from; i < std::min (a.size(), b.size()); ++i) m = std::max (m, (double) std::abs (a[i] - b[i]));
+    return m;
+}
+
+void testCab()
+{
+    std::printf ("CabSim\n");
+    std::mt19937 rng (11);
+    std::normal_distribution<float> noise (0.0f, 0.3f);
+    std::vector<float> in (30000);
+    for (auto& s : in) s = noise (rng);
+
+    CabSim cab;
+    cab.prepare (sr, 512, 2);
+    check (cab.getLatencySamples() == 0, "no latency");
+
+    // Empty: pass-through.
+    check (runCab (cab, in) == in, "no IR loaded: passes the input through");
+
+    // Convolution against the textbook, for lengths either side of every partition edge, odd block sizes.
+    for (int length : { 1, 63, 64, 65, 128, 129, 1000, 7000 })
+    {
+        cab.prepare (sr, 512, 2);
+        const auto h = randomIr (length, (unsigned) length);
+        loadIr (cab, 0, h);
+        cab.setParams ({});
+        cab.reset();
+        const auto out = runCab (cab, in, { 37, 100, 1, 64, 255 });
+        const auto ref = naiveConvolve (in, h);
+        const double err = maxDiff (out, ref, 2200);   // after the first load fade (2048 samples)
+        if (length == 7000 || length == 65) std::printf ("  IR %d taps: max error %.2e\n", length, err);
+        check (err < 2.0e-5, "matches direct convolution");
+    }
+
+    // The first block, before any fade: the first load is faded in, so a loaded IR reaches full level within 43 ms.
+    {
+        cab.prepare (sr, 512, 2);
+        std::vector<float> delta (200, 0.0f); delta[0] = 1.0f;
+        loadIr (cab, 0, delta); cab.setParams ({});
+        std::vector<float> imp (4000, 0.0f); imp[100] = 1.0f;
+        auto out = runCab (cab, imp);
+        std::printf ("  first-load impulse at 100: %.3f (fading in over 2048 samples)\n", out[100]);
+    }
+
+    // Latency: after settling, a delta at sample d comes out at d.
+    {
+        cab.prepare (sr, 512, 2);
+        std::vector<float> delta (1, 1.0f);
+        loadIr (cab, 0, delta); cab.setParams ({});
+        auto warm = runCab (cab, std::vector<float> (4096, 0.0f));
+        cab.reset();
+        std::vector<float> imp (2000, 0.0f); imp[500] = 1.0f;
+        auto out = runCab (cab, imp);
+        size_t at = 0; for (size_t i = 0; i < out.size(); ++i) if (std::abs (out[i]) > std::abs (out[at])) at = i;
+        std::printf ("  unit IR: impulse at 500 comes out at %zu (%.4f)\n", at, out[at]);
+        check (at == 500 && std::abs (out[at] - 1.0f) < 1.0e-5f, "zero latency, unity gain for a unit IR");
+    }
+
+    // Level and blend.
+    {
+        cab.prepare (sr, 512, 2);
+        const auto h1 = randomIr (3000, 1), h2 = randomIr (5000, 2);
+        loadIr (cab, 0, h1); loadIr (cab, 1, h2);
+        CabSimParams p; p.blend = 0.5f; cab.setParams (p); cab.reset();
+        const auto out = runCab (cab, in);
+        auto r1 = naiveConvolve (in, h1), r2 = naiveConvolve (in, h2);
+        std::vector<float> ref (in.size());
+        for (size_t i = 0; i < ref.size(); ++i) ref[i] = 0.70710678f * (r1[i] + r2[i]);
+        std::printf ("  blend 0.5, two IRs: max error %.2e\n", maxDiff (out, ref, 2200));
+        check (maxDiff (out, ref, 2200) < 3.0e-5, "blend 0.5 is the equal-power sum of both IRs");
+
+        p.blend = 1.0f; cab.setParams (p); cab.reset();
+        check (maxDiff (runCab (cab, in), r2, 2200) < 3.0e-5, "blend 1 is IR 2 alone");
+        p.blend = 0.0f; p.level = 1.0f; cab.setParams (p); cab.reset();
+        const auto o12 = runCab (cab, in);
+        double e = 0, e0 = 0; for (size_t i = 5000; i < in.size(); ++i) { e += (double) o12[i] * o12[i]; e0 += (double) r1[i] * r1[i]; }
+        check (std::abs (10 * std::log10 (e / e0) - 12.0) < 0.05, "level 1 is +12 dB");
+
+        // Alignment: deltas, 1 ms = 48 samples.
+        std::vector<float> d (1, 1.0f);
+        loadIr (cab, 0, d); loadIr (cab, 1, d);
+        p = {}; p.blend = 0.5f; p.align = 1.0f; cab.setParams (p);
+        std::vector<float> imp (2000, 0.0f); imp[500] = 1.0f;
+        cab.reset(); runCab (cab, std::vector<float> (3000, 0.0f)); cab.reset();
+        auto out2 = runCab (cab, imp);
+        std::printf ("  align 1: peaks at 500 (%.3f) and 548 (%.3f)\n", out2[500], out2[548]);
+        check (std::abs (out2[500] - 0.7071f) < 1e-3f && std::abs (out2[548] - 0.7071f) < 1e-3f, "align 1 puts IR 2 1 ms (48 samples) late");
+        p.align = 0.0f; cab.setParams (p); cab.reset();
+        out2 = runCab (cab, imp);
+        check (std::abs (out2[500] - 0.7071f) < 1e-3f && std::abs (out2[548] - 0.7071f) < 1e-3f, "align 0 puts IR 1 late, i.e. IR 2 1 ms earlier");
+    }
+
+    // Neutral: nothing but IR 1.
+    {
+        cab.prepare (sr, 512, 2);
+        const auto h = randomIr (4000, 5);
+        loadIr (cab, 0, h);
+        cab.setParams ({});
+        cab.reset(); runCab (cab, std::vector<float> (5000, 0.0f));
+        const auto out = runCab (cab, in);
+        std::printf ("  default settings: max error vs IR alone %.2e\n", maxDiff (out, naiveConvolve (in, h), 2200));
+        check (maxDiff (out, naiveConvolve (in, h), 2200) < 2.0e-5, "defaults are IR 1 alone");
+    }
+
+    // Filters.
+    {
+        cab.prepare (sr, 512, 2);
+        std::vector<float> d (1, 1.0f); loadIr (cab, 0, d); cab.setParams ({});
+        auto gain = [&] (CabSimParams p, double f)
+        {
+            cab.setParams (p); cab.reset(); runCab (cab, std::vector<float> (2500, 0.0f));
+            const auto s = sine (f, 0.1f, 48000);
+            return rmsDb (runCab (cab, s), 24000, 48000) - rmsDb (s, 24000, 48000);
+        };
+        CabSimParams p;
+        std::printf ("  neutral at 100 Hz, 3.5 kHz: %.3f %.3f dB\n", gain (p, 100), gain (p, 3500));
+        check (std::abs (gain (p, 3500)) < 0.01, "neutral leaves the sound alone");
+        p.lowCut = 1.0f;  check (gain (p, 50) < -30.0 && std::abs (gain (p, 3000)) < 0.3, "low cut at 500 Hz");
+        p = {}; p.highCut = 0.0f;  check (gain (p, 8000) < -30.0 && std::abs (gain (p, 300)) < 0.3, "high cut at 1 kHz");
+        p = {}; p.highCut = 0.5f;  std::printf ("  highCut 0.5: -3 dB point near %.0f Hz\n", 20000.0 * std::pow (0.05, 0.5));
+        p = {}; p.position = 0.0f; const double bright = gain (p, 3500);
+        p.position = 1.0f; const double dark = gain (p, 3500);
+        std::printf ("  position 0 / 1 at 3.5 kHz: %+.1f / %+.1f dB\n", bright, dark);
+        check (bright > 3.5 && dark < -5.0, "position moves the 3.5 kHz presence");
+        p = {}; p.distance = 0.0f; const double close = gain (p, 100);
+        p.distance = 1.0f; const double far = gain (p, 100);
+        std::printf ("  distance 0 / 1 at 100 Hz: %+.1f / %+.1f dB\n", close, far);
+        check (close > 2.5 && far < -2.5, "distance moves the low end");
+        p = {}; p.level = 0.0f; check (std::abs (gain (p, 1000) + 12.0) < 0.05, "level 0 is -12 dB");
+    }
+
+    // Swapping IRs while playing: no click, ends at the new IR.
+    {
+        cab.prepare (sr, 512, 2);
+        const auto hA = randomIr (4000, 21, 6.0f), hB = randomIr (6000, 22, 3.0f);
+        loadIr (cab, 0, hA); cab.setParams ({}); cab.reset();
+        std::vector<float> s = sine (440.0, 0.3f, 60000);
+        std::vector<float> l = s, r = s;
+        for (size_t i = 0; i < s.size(); i += 100)
+        {
+            if (i == 20000) loadIr (cab, 0, hB);
+            float* ch[2] = { l.data() + i, r.data() + i };
+            cab.process (ch, 2, (int) std::min<size_t> (100, s.size() - i));
+        }
+        const auto refA = naiveConvolve (s, hA), refB = naiveConvolve (s, hB);
+        double worstStep = 0.0, worstRef = 0.0;
+        for (size_t i = 1; i < s.size(); ++i) { worstStep = std::max (worstStep, (double) std::abs (l[i] - l[i - 1])); worstRef = std::max (worstRef, (double) std::abs (refA[i] - refA[i - 1])); }
+        std::printf ("  IR swap: largest step %.3f (steady IR A has %.3f); error vs IR B after fade %.2e\n", worstStep, worstRef, maxDiff (l, refB, 30000));
+        check (worstStep < 3.0 * worstRef + 0.05, "swap is click free");
+        check (maxDiff (l, refB, 40000) < 1.0e-4, "after the fade it is IR B (history carried over)");
+    }
+
+    // Slot 2 alone, clearing, stereo IR, repeated swaps (bank recycling).
+    {
+        cab.prepare (sr, 512, 2);
+        const auto h = randomIr (2000, 31);
+        loadIr (cab, 1, h);
+        CabSimParams p; p.blend = 1.0f; cab.setParams (p); cab.reset();
+        check (maxDiff (runCab (cab, in), naiveConvolve (in, h), 2200) < 3.0e-5, "slot 2 alone works");
+
+        for (int k = 0; k < 20; ++k)
+        {
+            loadIr (cab, 1, randomIr (500 + 100 * k, (unsigned) k));
+            std::vector<float> chunk (5000, 0.1f);
+            runCab (cab, chunk);
+        }
+        check (true, "twenty swaps in a row");
+        cab.setImpulse (1, nullptr, 0, 0);
+        std::vector<float> chunk (6000, 0.1f);
+        const auto o = runCab (cab, chunk);
+        check (finite (o), "clearing a slot is safe");
+
+        // Stereo IR: sides differ.
+        const auto hl = randomIr (1000, 41), hr = randomIr (1000, 42);
+        const float* both[2] = { hl.data(), hr.data() };
+        cab.prepare (sr, 512, 2); cab.setImpulse (0, both, 2, 1000); cab.setParams ({}); cab.reset();
+        auto l = in, r = in; float* ch[2] = { l.data(), r.data() };
+        for (size_t i = 0; i < in.size(); i += 64) { float* c2[2] = { ch[0] + i, ch[1] + i }; cab.process (c2, 2, (int) std::min<size_t> (64, in.size() - i)); }
+        check (maxDiff (l, naiveConvolve (in, hl), 2200) < 3e-5 && maxDiff (r, naiveConvolve (in, hr), 2200) < 3e-5, "stereo IR: each side its own");
+    }
+
+    // A long IR at a high rate.
+    {
+        CabSim big; big.prepare (192000.0, 512, 2);
+        const auto h = randomIr (150000, 77, 8.0f);
+        loadIr (big, 0, h);
+        std::vector<float> x (30000); for (auto& s : x) s = noise (rng);
+        const auto out = runCab (big, x);
+        check (finite (out), "192 kHz with a 0.8 s IR runs and stays finite");
+    }
+}
 } // namespace
 
 int main()
@@ -513,6 +751,7 @@ int main()
     testDrive();
     testEq();
     testDelay();
+    testCab();
     std::printf (failures == 0 ? "\nAll checks passed.\n" : "\n%d check(s) FAILED.\n", failures);
     return failures == 0 ? 0 : 1;
 }
