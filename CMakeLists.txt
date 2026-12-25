@@ -35,6 +35,8 @@ juce_add_plugin (AmpSim
 target_sources (AmpSim PRIVATE
     Source/PluginProcessor.cpp
     Source/PluginEditor.cpp
+    Source/UI/ChainStrip.cpp
+    Source/UI/Pages.cpp
     Source/dsp/AmpDSP.cpp)
 
 target_compile_definitions (AmpSim PUBLIC

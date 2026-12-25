@@ -85,7 +85,8 @@ public:
 
         const float inner = radius - stroke * 1.2f;
         g.setColour (juce::Colour (0xfff1eee6));
-        g.drawLine (centre.x, centre.y, centre.x + inner * std::sin (angle), centre.y - inner * std::cos (angle), stroke * 0.7f);
+        g.drawLine (centre.x + inner * 0.25f * std::sin (angle), centre.y - inner * 0.25f * std::cos (angle),
+                      centre.x + inner * std::sin (angle), centre.y - inner * std::cos (angle), juce::jmin (3.5f, stroke * 0.5f));
     }
 
     // A toggle button drawn as a small pill: lit with its accent colour when on.

@@ -28,6 +28,8 @@ target_sources (AmpSimJuceCheck PRIVATE
     main.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../../Source/PluginProcessor.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../../Source/PluginEditor.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../Source/UI/ChainStrip.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../Source/UI/Pages.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../../Source/dsp/AmpDSP.cpp)
 
 target_include_directories (AmpSimJuceCheck PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../Source)

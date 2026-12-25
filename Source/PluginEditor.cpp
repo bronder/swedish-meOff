@@ -2,284 +2,135 @@
 
 namespace
 {
-constexpr int windowWidth  = 680;
-constexpr int windowHeight = 436;
+constexpr int baseWidth  = 760;
+constexpr int baseHeight = 560;
 
-juce::Colour backgroundColour() { return juce::Colour (0xff1c1e22); }
-juce::Colour panelColour()      { return juce::Colour (0xff26292f); }
-juce::Colour edgeColour()       { return juce::Colour (0xff464b55); }
-
-void makeKnob (juce::Slider& slider)
+// Peak to a 0..1 position on a -60..0 dB scale.
+float meterPosition (float peak)
 {
-    slider.setSliderStyle (juce::Slider::RotaryVerticalDrag);
-    slider.setTextBoxStyle (juce::Slider::TextBoxBelow, false, 64, 18);
-    slider.setColour (juce::Slider::textBoxTextColourId, juce::Colours::white);
-    slider.setColour (juce::Slider::textBoxOutlineColourId, juce::Colours::transparentBlack);
+    return juce::jlimit (0.0f, 1.0f, (juce::Decibels::gainToDecibels (peak, -60.0f) + 60.0f) / 60.0f);
 }
-
-void makeTitle (juce::Label& label)
-{
-    label.setJustificationType (juce::Justification::centred);
-    label.setColour (juce::Label::textColourId, juce::Colours::lightgrey);
 }
-} // namespace
 
 AmpEditor::AmpEditor (AmpProcessor& p)
     : juce::AudioProcessorEditor (p),
       processor (p),
-      params (p.apvts)
+      strip (p)
 {
     setOpaque (true);
+    setLookAndFeel (&look);
 
-    // The titles are what assistive technology reads out for each control.
-    gain1.setTitle ("Ch 1 Gain");   volume1.setTitle ("Ch 1 Volume");
-    gain2.setTitle ("Ch 2 Gain");   volume2.setTitle ("Ch 2 Volume");
-    bass.setTitle ("Bass");         mid.setTitle ("Mid");
-    treble.setTitle ("Treble");     presence.setTitle ("Presence");
-    room.setTitle ("Room");
-
-    for (auto* slider : { &gain1, &volume1, &gain2, &volume2, &bass, &mid, &treble, &presence, &room })
+    for (int b = 0; b < blocks::Count; ++b)
     {
-        makeKnob (*slider);
-        addAndMakeVisible (*slider);
+        if (! blocks::info (b).ready)
+            continue;
+
+        pages[(size_t) b] = ui::makePage (processor, b);
+        addChildComponent (*pages[(size_t) b]);
     }
 
-    for (auto* label : { &channel1Title, &channel2Title, &toneTitle })
-    {
-        makeTitle (*label);
-        addAndMakeVisible (*label);
-    }
+    addAndMakeVisible (strip);
+    strip.onSelect = [this] (int block) { selectBlock (block); };
 
-    for (auto* label : { &bassLabel, &midLabel, &trebleLabel, &presenceLabel, &roomLabel })
-    {
-        makeTitle (*label);
-        addAndMakeVisible (*label);
-    }
+    // The size can be changed by dragging the corner; the shape stays.
+    setResizable (true, true);
+    setResizeLimits (baseWidth * 3 / 4, baseHeight * 3 / 4, baseWidth * 2, baseHeight * 2);
+    getConstrainer()->setFixedAspectRatio ((double) baseWidth / (double) baseHeight);
+    setSize (baseWidth, baseHeight);
 
-    channel2.setButtonText ("CHANNEL 2");
-    addAndMakeVisible (channel2);
-
-    cabinet.setButtonText ("CABINET ON");
-    addAndMakeVisible (cabinet);
-
-    builtinIr.onClick = [this] { processor.requestBuiltinCab(); };
-    addAndMakeVisible (builtinIr);
-
-    loadIr.onClick = [this] { chooseIrFile(); };
-    addAndMakeVisible (loadIr);
-
-    irList.setTitle ("Cabinet IR");
-    irList.setTooltip ("Audio files in " + AmpProcessor::irFolder().getFullPathName() + " are listed here");
-    irList.onChange = [this] { irListChanged(); };
-    addAndMakeVisible (irList);
-    startTimer (2000);
-
-    gain1Attachment     = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (params, "gain1", gain1);
-    volume1Attachment   = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (params, "volume1", volume1);
-    gain2Attachment     = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (params, "gain2", gain2);
-    volume2Attachment   = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (params, "volume2", volume2);
-    bassAttachment      = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (params, "bass", bass);
-    midAttachment       = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (params, "mid", mid);
-    trebleAttachment    = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (params, "treble", treble);
-    presenceAttachment  = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (params, "presence", presence);
-    roomAttachment      = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (params, "room", room);
-
-    channelAttachment   = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (params, "channel", channel2);
-    cabinetAttachment   = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (params, "cab", cabinet);
-
-    // The IR name follows the processor, which announces every change of IR on the message thread.
-    processor.irBroadcaster.addChangeListener (this);
-    scanIrFolder();
-
-    setSize (windowWidth, windowHeight);
+    selectBlock (blocks::Amp);
+    startTimerHz (30);
 }
 
 AmpEditor::~AmpEditor()
 {
     stopTimer();
-    processor.irBroadcaster.removeChangeListener (this);
+    setLookAndFeel (nullptr);
 }
 
-namespace
+void AmpEditor::selectBlock (int block)
 {
-constexpr int builtinId = 1, firstFileId = 2;
-
-juce::String shortName (const juce::File& file)
-{
-    return file.getFileNameWithoutExtension().trimCharactersAtEnd (" ").replace (" MIX", "", true);
-}
-}
-
-// Fills the list with the built-in cabinet, every audio file in the IR folder and,
-// if the cabinet in use came from somewhere else, that file too. Called when the
-// folder's contents or the chosen IR change.
-void AmpEditor::scanIrFolder()
-{
-    auto folder = AmpProcessor::irFolder();
-    folder.createDirectory();   // so there is somewhere to drop files
-
-    juce::Array<juce::File> found;
-
-    for (const auto& entry : juce::RangedDirectoryIterator (folder, false, AmpProcessor::irFilePatterns(), juce::File::findFiles))
-        found.add (entry.getFile());
-
-    struct ByName { static int compareElements (const juce::File& a, const juce::File& b)
-                    { return a.getFileName().compareNatural (b.getFileName()); } } sorter;
-    found.sort (sorter);
-
-    const juce::File current (processor.apvts.state.getProperty (AmpProcessor::cabIrProperty, juce::var()).toString());
-    const bool hasCurrent = current != juce::File {};
-
-    if (hasCurrent && ! found.contains (current))
-        found.add (current);   // a file chosen with Load IR... from elsewhere, or one that has since gone
-
-    // Only rebuild what changed, and not under an open menu.
-    const bool listChanged = found != irFiles;
-
-    if (! listChanged || irList.isPopupActive())
-    {
-        if (! listChanged)
-            showIrName();
-        return;
-    }
-
-    irFiles = found;
-    updatingIrList = true;
-    irList.clear (juce::dontSendNotification);
-    irList.addItem ("Built-in cabinet", builtinId);
-
-    for (int i = 0; i < irFiles.size(); ++i)
-        irList.addItem (shortName (irFiles[i]) + (irFiles[i].existsAsFile() ? "" : "  (missing)"), firstFileId + i);
-
-    updatingIrList = false;
-    showIrName();
-}
-
-void AmpEditor::showIrName()
-{
-    const juce::File current (processor.apvts.state.getProperty (AmpProcessor::cabIrProperty, juce::var()).toString());
-    const int index = current == juce::File {} ? -1 : irFiles.indexOf (current);
-
-    updatingIrList = true;
-    irList.setSelectedId (index < 0 ? builtinId : firstFileId + index, juce::dontSendNotification);
-    updatingIrList = false;
-}
-
-void AmpEditor::irListChanged()
-{
-    if (updatingIrList)
+    if (pages[(size_t) block] == nullptr)
         return;
 
-    const int id = irList.getSelectedId();
+    selected = block;
 
-    if (id == builtinId)
-    {
-        processor.requestBuiltinCab();
-        return;
-    }
+    for (int b = 0; b < blocks::Count; ++b)
+        if (pages[(size_t) b] != nullptr)
+            pages[(size_t) b]->setVisible (b == block);
 
-    const auto file = irFiles[id - firstFileId];
-
-    // A file that has gone, or can't be read, leaves the cabinet as it was.
-    if (! file.existsAsFile() || ! processor.requestIrFile (file))
-    {
-        juce::AlertWindow::showAsync (juce::MessageBoxOptions()
-                                      .withTitle ("AmpSim")
-                                      .withMessage ("Couldn't read \"" + file.getFileName() + "\" as an impulse response.")
-                                      .withButton ("OK", 0),
-                                      [] (int) {});
-        showIrName();
-    }
+    strip.setSelected (block);
+    resized();
 }
 
-void AmpEditor::chooseIrFile()
+void AmpEditor::timerCallback()
 {
-    fileChooser = std::make_unique<juce::FileChooser> ("Load impulse response", juce::File {},
-                                                        AmpProcessor::irFilePatterns());
-
-    // The dialog is asynchronous, so don't touch this editor if it has been closed by the time it returns.
-    juce::Component::SafePointer<AmpEditor> safeThis (this);
-
-    fileChooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
-                              [safeThis] (const juce::FileChooser& chooser)
-                              {
-                                  if (safeThis == nullptr)
-                                      return;
-
-                                  const auto result = chooser.getResult();
-
-                                  // A file that can't be read leaves the cabinet as it was, so say what happened.
-                                  if (result.existsAsFile() && ! safeThis->processor.requestIrFile (result))
-                                      juce::AlertWindow::showAsync (juce::MessageBoxOptions()
-                                                                    .withTitle ("AmpSim")
-                                                                    .withMessage ("Couldn't read \"" + result.getFileName()
-                                                                                  + "\" as an impulse response.")
-                                                                    .withButton ("OK", 0),
-                                                                [] (int) {});
-                              });
+    // Meters rise at once and fall at about 20 dB a second.
+    const float fall = 0.034f;
+    inputLevel  = juce::jmax (meterPosition (processor.takeInputPeak()),  inputLevel  - fall);
+    outputLevel = juce::jmax (meterPosition (processor.takeOutputPeak()), outputLevel - fall);
+    repaint (headerArea);
 }
 
 void AmpEditor::paint (juce::Graphics& g)
 {
-    g.fillAll (backgroundColour());
+    g.fillAll (ui::bgColour());
 
-    for (const auto& area : { channel1Area, channel2Area, toneArea, cabinetArea })
+    const float s = scale();
+    g.setColour (ui::textColour());
+    g.setFont (ui::font (20.0f * s, true));
+    g.drawText ("AMPSIM", headerArea.withTrimmedLeft ((int) (4 * s)), juce::Justification::centredLeft);
+
+    const auto drawMeter = [&] (juce::Rectangle<int> area, float level, const juce::String& name)
     {
-        g.setColour (panelColour());
-        g.fillRoundedRectangle (area.toFloat(), 8.0f);
+        g.setColour (ui::mutedColour());
+        g.setFont (ui::font (12.0f * s, true));
+        g.drawText (name, area.withX (area.getX() - (int) (30 * s)).withWidth ((int) (26 * s)), juce::Justification::centredRight);
 
-        g.setColour (edgeColour());
-        g.drawRoundedRectangle (area.toFloat(), 8.0f, 1.0f);
-    }
-}
+        const auto bar = area.toFloat().withSizeKeepingCentre ((float) area.getWidth(), 8.0f * s);
+        g.setColour (juce::Colour (0xff0c0d0f));
+        g.fillRoundedRectangle (bar, 4.0f * s);
+        g.setColour (ui::edgeColour());
+        g.drawRoundedRectangle (bar, 4.0f * s, 1.0f);
 
-void AmpEditor::layoutChannel (juce::Rectangle<int> area, juce::Label& title, juce::Slider& gain, juce::Slider& volume)
-{
-    title.setBounds (area.removeFromTop (22));
+        const auto lit = bar.withWidth (bar.getWidth() * level);
+        const float high = bar.getWidth() * 0.9f;      // -6 dB and above
+        const float mid  = bar.getWidth() * 0.75f;     // -15 dB and above
 
-    const int half = area.getWidth() / 2;
-    gain.setBounds (area.removeFromLeft (half).withTrimmedLeft (24).withTrimmedRight (24));
-    volume.setBounds (area.withTrimmedLeft (24).withTrimmedRight (24));
+        g.saveState();
+        g.reduceClipRegion (lit.toNearestInt());
+        g.setColour (juce::Colour (0xff5cc3b2));
+        g.fillRoundedRectangle (bar, 4.0f * s);
+        g.setColour (juce::Colour (0xffe0a63c));
+        g.fillRect (bar.withLeft (bar.getX() + mid).withRight (bar.getX() + high));
+        g.setColour (juce::Colour (0xffe0654f));
+        g.fillRect (bar.withLeft (bar.getX() + high));
+        g.restoreState();
+    };
+
+    drawMeter (inputMeter, inputLevel, "IN");
+    drawMeter (outputMeter, outputLevel, "OUT");
 }
 
 void AmpEditor::resized()
 {
-    auto area = getLocalBounds().reduced (16);
+    const float s = scale();
+    const int margin = (int) (14 * s);
+    auto area = getLocalBounds().reduced (margin);
 
-    channel2.setBounds (area.removeFromTop (28).removeFromRight (160));
-    area.removeFromTop (6);
+    headerArea = area.removeFromTop ((int) (30 * s));
+    auto meters = headerArea;
+    outputMeter = meters.removeFromRight ((int) (150 * s));
+    meters.removeFromRight ((int) (40 * s));
+    inputMeter = meters.removeFromRight ((int) (150 * s));
+    inputMeter = inputMeter.withTrimmedLeft ((int) (30 * s));
+    outputMeter = outputMeter.withTrimmedLeft ((int) (30 * s));
+    area.removeFromTop ((int) (6 * s));
 
-    // Two channel strips side by side, then the tone row and the cabinet across the full width underneath.
-    auto strips = area.removeFromTop (150);
-    channel1Area = strips.removeFromLeft (strips.getWidth() / 2).withTrimmedRight (5);
-    channel2Area = strips.withTrimmedLeft (5);
+    strip.setBounds (area.removeFromTop ((int) (74 * s)));
+    area.removeFromTop ((int) (10 * s));
 
-    layoutChannel (channel1Area, channel1Title, gain1, volume1);
-    layoutChannel (channel2Area, channel2Title, gain2, volume2);
-
-    area.removeFromTop (10);
-    toneTitle.setBounds (area.removeFromTop (22));
-    toneArea = area.removeFromTop (116);
-
-    auto tone = toneArea;
-    const int slot = tone.getWidth() / 5;
-
-    const std::pair<juce::Slider*, juce::Label*> knobs[] = { { &bass, &bassLabel }, { &mid, &midLabel }, { &treble, &trebleLabel },
-                                                             { &presence, &presenceLabel }, { &room, &roomLabel } };
-
-    for (const auto& [slider, label] : knobs)
-    {
-        auto cell = tone.removeFromLeft (slot);
-        label->setBounds (cell.removeFromTop (22).withTrimmedTop (6));
-        slider->setBounds (cell.withTrimmedLeft (16).withTrimmedRight (16).withTrimmedBottom (6));
-    }
-
-    area.removeFromTop (10);
-    cabinetArea = area.removeFromTop (46);
-
-    auto row = cabinetArea.reduced (12, 8);
-    cabinet.setBounds (row.removeFromLeft (120));
-    builtinIr.setBounds (row.removeFromRight (100));
-    loadIr.setBounds (row.removeFromRight (100).withTrimmedRight (8));
-    irList.setBounds (row.withTrimmedLeft (12).withTrimmedRight (12));
+    for (auto& page : pages)
+        if (page != nullptr)
+            page->setBounds (area);
 }

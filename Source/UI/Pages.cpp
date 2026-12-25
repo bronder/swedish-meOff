@@ -2,6 +2,8 @@
 
 namespace ui
 {
+static float titleHeightFor (int panelHeight) { return juce::jlimit (16.0f, 24.0f, (float) panelHeight * 0.075f); }
+
 //==============================================================================
 Knob::Knob (juce::AudioProcessorValueTreeState& apvts, const juce::String& parameterId, const juce::String& labelText,
             juce::Colour accent, std::function<juce::String (double)> format)
@@ -81,13 +83,13 @@ void GroupPanel::setHeaderComponent (juce::Component* component, float widthInTi
 
 void GroupPanel::paint (juce::Graphics& g)
 {
-    paintPanel (g, getLocalBounds(), title, accent, juce::jlimit (16.0f, 30.0f, (float) getHeight() * 0.11f));
+    paintPanel (g, getLocalBounds(), title, accent, titleHeightFor (getHeight()));
 }
 
 void GroupPanel::resized()
 {
     auto area = getLocalBounds().reduced (8, 6);
-    const int titleHeight = (int) juce::jlimit (16.0f, 30.0f, (float) getHeight() * 0.11f);
+    const int titleHeight = (int) titleHeightFor (getHeight());
     auto titleRow = area.removeFromTop (titleHeight + 4);
 
     if (header != nullptr)
@@ -150,6 +152,8 @@ void AmpPage::refreshChannelButtons()
     const bool second = params.getRawParameterValue ("channel")->load() > 0.5f;
     pick1.setToggleState (! second, juce::dontSendNotification);
     pick2.setToggleState (second, juce::dontSendNotification);
+    pick1.setButtonText (second ? "Select" : "Active");
+    pick2.setButtonText (second ? "Active" : "Select");
 }
 
 void AmpPage::resized()
@@ -340,7 +344,7 @@ void CabPage::chooseIrFile()
 
 void CabPage::paint (juce::Graphics& g)
 {
-    paintPanel (g, panelArea, "Cabinet", accentFor (blocks::Cab), juce::jlimit (16.0f, 30.0f, (float) panelArea.getHeight() * 0.3f));
+    paintPanel (g, panelArea, "Cabinet", accentFor (blocks::Cab), 20.0f);
 }
 
 void CabPage::resized()
@@ -349,9 +353,9 @@ void CabPage::resized()
     panelArea = getLocalBounds().withHeight (rowHeight * 2 + 26);
 
     auto area = panelArea.reduced (12, 8);
-    auto titleRow = area.removeFromTop (juce::jmax (18, rowHeight / 2));
-    onButton.setBounds (titleRow.removeFromRight (rowHeight * 2).withTrimmedBottom (2));
-    area.removeFromTop (6);
+    auto titleRow = area.removeFromTop (24);
+    onButton.setBounds (titleRow.removeFromRight (60));
+    area.removeFromTop (8);
 
     auto row = area.removeFromTop (rowHeight);
     builtinIr.setBounds (row.removeFromRight (row.getWidth() / 6));

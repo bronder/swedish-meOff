@@ -48,11 +48,11 @@ struct Info
 // Not "ready" means the block is declared (parameters exist, saved states carry them) but not shown yet.
 inline constexpr Info table[Count] =
 {
-    { "comp",   "Compressor", "Comp",   "comp.on",   true,  false, false, 4,
+    { "comp",   "Compressor", "Comp",   "comp.on",   true,  false, true, 4,
       { { "comp.sustain", "Sustain", 5.0f }, { "comp.level", "Level", 5.0f }, { "comp.attack", "Attack", 5.0f }, { "comp.blend", "Blend", 10.0f } } },
-    { "boost",  "Boost",      "Boost",  "boost.on",  true,  false, false, 2,
+    { "boost",  "Boost",      "Boost",  "boost.on",  true,  false, true, 2,
       { { "boost.level", "Boost", 2.5f }, { "boost.tone", "Tone", 5.0f } } },
-    { "drive",  "Drive",      "Drive",  "drive.on",  true,  false, false, 3,
+    { "drive",  "Drive",      "Drive",  "drive.on",  true,  false, true, 3,
       { { "drive.drive", "Drive", 3.0f }, { "drive.tone", "Tone", 5.0f }, { "drive.level", "Level", 5.0f } } },
     { "amp",    "Amp",        "Amp",    nullptr,     false, true,  true,  0, {} },
     { "cab",    "Cabinet",    "Cab",    "cab",       false, true,  true,  0, {} },

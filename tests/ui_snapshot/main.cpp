@@ -1,0 +1,42 @@
+// Renders the editor, one PNG per block page, into the folder given on the command line.
+#include "PluginEditor.h"
+
+#include <iostream>
+
+int main (int argc, char** argv)
+{
+    juce::ScopedJuceInitialiser_GUI gui;
+    const juce::File folder (argc > 1 ? juce::String (argv[1]) : juce::String ("."));
+    folder.createDirectory();
+
+    AmpProcessor processor;
+    processor.setPlayConfigDetails (1, 2, 48000.0, 256);
+    processor.prepareToPlay (48000.0, 256);
+
+    // Optional second argument: a chain order to show, as saved text (for example "amp,cab,drive,comp,reverb").
+    if (argc > 2)
+        processor.setChainOrder (blocks::fromString (argv[2]));
+
+    std::unique_ptr<juce::AudioProcessorEditor> editor (processor.createEditor());
+    auto* amp = dynamic_cast<AmpEditor*> (editor.get());
+    const int scale = argc > 3 ? juce::String (argv[3]).getIntValue() : 1;
+    editor->setSize (760 * scale, 560 * scale);
+
+    for (int block = 0; block < blocks::Count; ++block)
+    {
+        if (! blocks::info (block).ready)
+            continue;
+
+        amp->selectBlock (block);
+        editor->resized();
+        const auto image = editor->createComponentSnapshot (editor->getLocalBounds(), true, 1.0f);
+        const auto file = folder.getChildFile (juce::String (blocks::info (block).key) + ".png");
+        juce::FileOutputStream out (file);
+        out.setPosition (0);
+        out.truncate();
+        juce::PNGImageFormat().writeImageToStream (image, out);
+        std::cout << file.getFullPathName() << '\n';
+    }
+
+    return 0;
+}
