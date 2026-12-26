@@ -20,7 +20,7 @@ class Job:
         self.notes = self._load("notes.json"); self.hands = self._load("hands.json"); self.reg = self._load("reg.json")
         self.calib = None; c = self._load("calib.json")
         if c: self.calib = Calib(c["pts"], c["ref_time"], c.get("fan_fret"))
-        self.result = self._load("result.json"); self.tech = self._load("tech.json"); self.corr = self._load("corrections.json") or {}
+        self.result = self._load("result.json"); self.tech = self._load("tech.json"); self.extra = self._load("extra_notes.json") or []; self.corr = self._load("corrections.json") or {}
     def p(self, n): return os.path.join(self.work, n)
     def _load(self, n):
         try: return json.load(open(self.p(n)))
@@ -80,8 +80,12 @@ class Job:
                 if "string" in c: n.update(string=c["string"], fret=c["fret"], edited=True, decided=True)
                 if "finger" in c: n.update(finger=c["finger"], fok=True, fedited=True)
                 if "tech" in c: n.update(tech=c["tech"], tedited=True)
-                if "hidden" in c: n.update(hidden=c["hidden"])
+                if "hidden" in c: n.update(hidden=c["hidden"], removed=bool(c["hidden"]))
             out.append(n)
+        for e in self.extra:       # notes the person added by hand (the sound and camera missed them)
+            out.append(dict(start=e["start"], end=e["end"], midi=e["midi"], string=e["string"], fret=e["fret"], decided=True, edited=True, added=True, tech=[], hidden=False, finger=-1, alts=[[e["string"], e["fret"], 0]], evidence="added by you", strength=0))
+        out.sort(key=lambda n: n["start"])
+        for i, n in enumerate(out): n["i"] = i
         return out
     def state(self):
         with self.lock: st = dict(self.status)
@@ -142,6 +146,20 @@ class H(BaseHTTPRequestHandler):
             if "hidden" in body: c["hidden"] = bool(body["hidden"])
             if not c: JOB.corr.pop(k, None)
             JOB._save("corrections.json", JOB.corr); return self._send(200, "{}")
+        if self.path == "/api/addnote":
+            OPEN = [40, 45, 50, 55, 59, 64]; st = round(float(body["start"]), 3); s_, f_ = int(body["string"]), int(body["fret"])
+            JOB.extra = [e for e in JOB.extra if abs(e["start"] - st) > 0.001] + [dict(start=st, end=round(st + 0.25, 3), midi=OPEN[s_] + f_, string=s_, fret=f_)]
+            JOB._save("extra_notes.json", JOB.extra); return self._send(200, "{}")
+        if self.path == "/api/delnote":
+            st = round(float(body["start"]), 3); was_extra = any(abs(e["start"] - st) < 0.001 for e in JOB.extra)
+            JOB.extra = [e for e in JOB.extra if abs(e["start"] - st) > 0.001]; JOB._save("extra_notes.json", JOB.extra)
+            if not was_extra:
+                c = JOB.corr.setdefault(f"{st:.3f}", {})
+                if body.get("restore"): c.pop("hidden", None)
+                else: c["hidden"] = True
+                if not c: JOB.corr.pop(f"{st:.3f}", None)
+                JOB._save("corrections.json", JOB.corr)
+            return self._send(200, "{}")
         if self.path == "/api/rerun":
             JOB.start(); return self._send(200, "{}")
         self._send(404, "{}")

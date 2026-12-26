@@ -19,7 +19,7 @@ aside{background:var(--panel);border-radius:8px;padding:12px;min-height:200px}as
 </style></head><body>
 <header><h1>shred-meOff tab viewer</h1><div id="status">Loading…</div>
 <button id="btnMark" class="primary">Mark the neck</button><label class="dim"><input id="chkGrid" type="checkbox" checked style="width:auto"> show frets</label>
-<label class="dim"><input id="chkHand" type="checkbox" checked style="width:auto"> hand markers</label><label class="dim"><input id="chkFing" type="checkbox" checked style="width:auto"> finger numbers</label><label class="dim"><input id="chkSnd" type="checkbox" checked style="width:auto"> play note on click</label><button id="btnText">Download tab (.txt)</button></header><div id="bar"><div id="barfill"></div></div>
+<label class="dim"><input id="chkHand" type="checkbox" checked style="width:auto"> hand markers</label><label class="dim"><input id="chkFing" type="checkbox" checked style="width:auto"> finger numbers</label><label class="dim"><input id="chkSnd" type="checkbox" checked style="width:auto"> play note on click</label><button id="btnAdd">Add a note here</button><button id="btnText">Download tab (.txt)</button></header><div id="bar"><div id="barfill"></div></div>
 <main><section>
 <div id="stage"><video id="v" src="/video" controls preload="auto"></video><canvas id="ov"></canvas><canvas id="loupe" width="160" height="160"></canvas></div>
 <canvas id="tab"></canvas>
@@ -57,6 +57,16 @@ let hit=[];function drawTab(){const d=fit(tab),g=tab.getContext('2d'),W=tab.widt
 tab.addEventListener('click',e=>{const r=tab.getBoundingClientRect(),d=tab.width/r.width,x=(e.clientX-r.left)*d,y=(e.clientY-r.top)*d;
   let best=null,bd=1e9;for(const h of hit){const dd=Math.hypot(h.x-x,h.y-y);if(dd<bd){bd=dd;best=h}}
   if(best&&bd<40*d){select(best.k,true)}});
+// ---------- add a note by hand / bring back a removed one
+function removedList(){const side=$('side');const rm=S.notes.filter(n=>n.removed);if(!rm.length||sel>=0&&!marking&&false)return;
+  const old=document.getElementById('rmBox');if(old)old.remove();const box=document.createElement('div');box.id='rmBox';box.style.marginTop='14px';
+  box.innerHTML='<b>Removed notes</b>'+rm.map(n=>`<div class="opt" data-s="${n.start}"><span>${n.start.toFixed(2)} s  ${pitch(n.midi)}</span><span class="dim">bring back</span></div>`).join('');
+  side.appendChild(box);box.querySelectorAll('.opt').forEach(o=>o.onclick=async()=>{await api('/api/delnote',{start:+o.dataset.s,restore:true});S=await api('/api/state');render();removedList()})}
+$('btnAdd').onclick=()=>{v.pause();const t=Math.max(0,audioT()),side=$('side');sel=-1;
+  side.innerHTML=`<h2>Add a note</h2><div class="dim">A note the sound missed. It goes at ${t.toFixed(2)} s (where the video is now). Pick the string and fret and press Add; it plays so you can hear it.</div>
+  <div class="row"><select id="aS">${STR.map((s,i)=>`<option value="${i}">${s}</option>`).join('')}</select><input id="aF" type="number" min="0" max="24" value="0"><button id="aGo" class="primary">Add</button></div>`;
+  const pl=()=>playPos(+$('aS').value,+$('aF').value);$('aS').onchange=pl;$('aF').onchange=pl;
+  $('aGo').onclick=async()=>{await api('/api/addnote',{start:t,string:+$('aS').value,fret:+$('aF').value});S=await api('/api/state');const k=S.notes.findIndex(n=>n.added&&Math.abs(n.start-t)<0.002);render();if(k>=0)select(k,false)}};
 // ---------- hear the note: a plucked-string sound at the pitch of the string and fret shown (open strings E A D G B e)
 const OPEN=[40,45,50,55,59,64];let AC=null;
 function playPos(string,fret){if(!$('chkSnd').checked)return;AC=AC||new (window.AudioContext||window.webkitAudioContext)();if(AC.state==='suspended')AC.resume();
@@ -68,7 +78,8 @@ function playNote(n){if(n)playPos(n.string,n.fret)}
 let heardStop=null;
 function hearTake(n){if(!n)return;v.pause();v.currentTime=Math.max(0,n.start+lag()-0.05);v.play();clearTimeout(heardStop);heardStop=setTimeout(()=>v.pause(),Math.min(2500,Math.max(500,(n.end-n.start)*1000+250)))}
 function select(k,seek){sel=k;const n=S.notes[k];if(seek){v.pause();v.currentTime=n.start+lag();playNote(n)}sidebar();drawTab()}
-function sidebar(){const side=$('side');if(sel<0||!S.notes[sel]){return}const n=S.notes[sel];
+function sidebar(){sidebar0();removedList()}
+function sidebar0(){const side=$('side');if(sel<0||!S.notes[sel]){return}const n=S.notes[sel];
   let h=`<h2>Note ${sel+1}: ${pitch(n.midi)} at ${n.start.toFixed(2)} s</h2><div class="dim">${n.edited?'You set this one.':n.decided?'The camera decided this one.':'Not sure: '+(n.evidence==='camera'?'two places fit your fingers about equally.':n.evidence)}</div><div style="margin-top:8px" class="dim">Places this pitch can be played:</div>`;
   const alts=n.alts&&n.alts.length?n.alts:[[n.string,n.fret,0]];
   alts.forEach(a=>{const cur=a[0]===n.string&&a[1]===n.fret;h+=`<div class="opt ${cur?'cur':''}" data-s="${a[0]}" data-f="${a[1]}"><b>${STR[a[0]]} string, fret ${a[1]}</b><span class="dim">${a[2]?('fingers '+a[2].toFixed(2)+' away'):''}</span></div>`});
@@ -79,16 +90,17 @@ function sidebar(){const side=$('side');if(sel<0||!S.notes[sel]){return}const n=
    <div class="row"><select id="selFg"><option value="-1">choose…</option><option value="0">open</option><option value="1">1 index</option><option value="2">2 middle</option><option value="3">3 ring</option><option value="4">4 pinky</option></select><button id="btnFg">Set</button></div></div>`;
   h+=`<div class="row"><button id="btnHear">Hear this position</button><button id="btnTake">Hear the take here</button></div>`;
   h+=`<div class="row"><select id="selS">${STR.map((s,i)=>`<option value="${i}" ${i===n.string?'selected':''}>${s}</option>`).join('')}</select><input id="selF" type="number" min="0" max="24" value="${n.fret}"><button id="btnSet">Set</button></div>`;
-  if(n.edited)h+=`<div class="row"><button id="btnClear">Undo my change</button></div>`;
+  if(n.edited&&!n.added)h+=`<div class="row"><button id="btnClear">Undo my change</button></div>`;
+  h+=`<div class="row"><button id="btnDel">${n.added?'Delete the note I added':'This is not a note (remove)'}</button></div>`;
   side.innerHTML=h;side.querySelectorAll('.opt').forEach(o=>o.onclick=()=>correct(+o.dataset.s,+o.dataset.f));
-  const bH=$('btnHear');if(bH)bH.onclick=()=>playPos(n.string,n.fret);const bK=$('btnTake');if(bK)bK.onclick=()=>hearTake(n);const bT=$('btnT');if(bT)bT.onclick=()=>{const v=$('selT').value;let t;if(v==='')return tcorr({clear_fields:['tech']});if(v==='none')t=[];else if(v==='v')t=[{type:'vibrato',depth_cents:0,rate_hz:0}];else t=[{type:'bend',semis:(+v[1])*1.0,release:false}];tcorr({tech:t})};const bF=$('btnFg');if(bF)bF.onclick=()=>{const f=+$('selFg').value;if(f>=0)tcorr({finger:f})};const sS=$('selS'),sF=$('selF');if(sS&&sF){sS.onchange=()=>{const f=n.midi-OPEN[+sS.value];if(f>=0&&f<=24)sF.value=f;playPos(+sS.value,+sF.value)};sF.onchange=()=>playPos(+sS.value,+sF.value)}   // changing the string moves the fret to the one that matches the pitch heard
+  const bD=$('btnDel');if(bD)bD.onclick=async()=>{await api('/api/delnote',{start:n.start});sel=-1;S=await api('/api/state');render();removedList()};const bH=$('btnHear');if(bH)bH.onclick=()=>playPos(n.string,n.fret);const bK=$('btnTake');if(bK)bK.onclick=()=>hearTake(n);const bT=$('btnT');if(bT)bT.onclick=()=>{const v=$('selT').value;let t;if(v==='')return tcorr({clear_fields:['tech']});if(v==='none')t=[];else if(v==='v')t=[{type:'vibrato',depth_cents:0,rate_hz:0}];else t=[{type:'bend',semis:(+v[1])*1.0,release:false}];tcorr({tech:t})};const bF=$('btnFg');if(bF)bF.onclick=()=>{const f=+$('selFg').value;if(f>=0)tcorr({finger:f})};const sS=$('selS'),sF=$('selF');if(sS&&sF){sS.onchange=()=>{const f=n.midi-OPEN[+sS.value];if(f>=0&&f<=24)sF.value=f;playPos(+sS.value,+sF.value)};sF.onchange=()=>playPos(+sS.value,+sF.value)}   // changing the string moves the fret to the one that matches the pitch heard
   const bs=$('btnSet');if(bs)bs.onclick=()=>correct(+$('selS').value,+$('selF').value);const bc=$('btnClear');if(bc)bc.onclick=()=>correct(0,0,true)}
 async function tcorr(b){const n=S.notes[sel];await api('/api/correct',Object.assign({start:n.start},b));S=await api('/api/state');render();sidebar()}
 async function correct(s,f,clear){const n=S.notes[sel];await api('/api/correct',{start:n.start,string:s,fret:f,clear:!!clear});S=await api('/api/state');render();sidebar();playNote(S.notes[sel])}
 document.addEventListener('keydown',e=>{if(['INPUT','SELECT'].includes(e.target.tagName))return;
   if(e.code==='Space'){e.preventDefault();v.paused?v.play():v.pause()}
   if((e.key==='ArrowRight'||e.key==='ArrowLeft')&&S){const t=audioT()+(e.key==='ArrowRight'?0.01:-0.01);let k=-1;
-    if(e.key==='ArrowRight'){k=S.notes.findIndex(n=>n.start>t)}else{for(let i=S.notes.length-1;i>=0;i--)if(S.notes[i].start<t-0.02){k=i;break}}
+    if(e.key==='ArrowRight'){k=S.notes.findIndex(n=>n.start>t&&!n.hidden)}else{for(let i=S.notes.length-1;i>=0;i--)if(S.notes[i].start<t-0.02&&!S.notes[i].hidden){k=i;break}}
     if(k>=0)select(k,true);e.preventDefault()}});
 // ---------- overlay: fret grid on the video, and the marking clicks
 function mulH(H,u,w){const q=[H[0][0]*u+H[0][1]*w+H[0][2],H[1][0]*u+H[1][1]*w+H[1][2],H[2][0]*u+H[2][1]*w+H[2][2]];return [q[0]/q[2],q[1]/q[2]]}
