@@ -19,7 +19,7 @@ aside{background:var(--panel);border-radius:8px;padding:12px;min-height:200px}as
 </style></head><body>
 <header><h1>shred-meOff tab viewer</h1><div id="status">Loading…</div>
 <button id="btnMark" class="primary">Mark the neck</button><label class="dim"><input id="chkGrid" type="checkbox" checked style="width:auto"> show frets</label>
-<label class="dim"><input id="chkFing" type="checkbox" checked style="width:auto"> finger numbers</label><button id="btnText">Download tab (.txt)</button></header><div id="bar"><div id="barfill"></div></div>
+<label class="dim"><input id="chkHand" type="checkbox" checked style="width:auto"> hand markers</label><label class="dim"><input id="chkFing" type="checkbox" checked style="width:auto"> finger numbers</label><button id="btnText">Download tab (.txt)</button></header><div id="bar"><div id="barfill"></div></div>
 <main><section>
 <div id="stage"><video id="v" src="/video" controls preload="auto"></video><canvas id="ov"></canvas><canvas id="loupe" width="160" height="160"></canvas></div>
 <canvas id="tab"></canvas>
@@ -29,11 +29,12 @@ aside{background:var(--panel);border-radius:8px;padding:12px;min-height:200px}as
 <script>
 const $=id=>document.getElementById(id), v=$('v'), ov=$('ov'), tab=$('tab'), loupe=$('loupe');
 const NAMES=['e','B','G','D','A','E'], STR=['E','A','D','G','B','e'], PN=['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
-let S=null, REG=[], sel=-1, marking=null, regLoaded=false, mouse=null;
+let HANDS=[], S=null, REG=[], sel=-1, marking=null, regLoaded=false, mouse=null;
 const pitch=m=>PN[m%12]+(Math.floor(m/12)-1);
 async function api(p,body){const r=await fetch(p,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:undefined);return r.json()}
 async function poll(){try{S=await api('/api/state');render()}catch(e){$('status').textContent='Lost contact with the viewer program.'}
   if(S&&S.calib&&!regLoaded&&S.status.stage==='done'){REG=await api('/api/reg');regLoaded=true}
+  if(!HANDS.length&&S&&S.status.stage!=='hands'&&S.status.stage!=='starting'&&S.status.stage!=='audio'){try{HANDS=await api('/api/hands')}catch(e){}}
   setTimeout(poll,S&&S.busy?700:2500)}
 function render(){const st=S.status;$('status').textContent=st.text;$('barfill').style.width=(st.progress*100)+'%';$('barfill').style.background=st.stage==='error'?'var(--bad)':'var(--accent)';
   $('btnMark').textContent=S.calib?'Mark the neck again':'Mark the neck';$('btnMark').disabled=!!marking;drawTab()}
@@ -84,6 +85,11 @@ function ap(A,p){return[A[0][0]*p[0]+A[0][1]*p[1]+A[0][2],A[1][0]*p[0]+A[1][1]*p
 function drawOverlay(){const d=fit(ov),g=ov.getContext('2d');g.clearRect(0,0,ov.width,ov.height);if(!S)return;
   const sx=ov.width/v.videoWidth,sy=ov.height/v.videoHeight;
   if(marking){const lab=['1','2','3','4','5','6'];marking.pts.forEach((p,i)=>{g.strokeStyle='#ff9f1c';g.lineWidth=2*d;g.beginPath();g.arc(p[0]*sx,p[1]*sy,7*d,0,7);g.stroke();g.fillStyle='#ff9f1c';g.font=`${14*d}px system-ui`;g.fillText(lab[i],p[0]*sx+10*d,p[1]*sy-8*d)});return}
+  if($('chkHand').checked&&HANDS.length){const fh=HANDS[Math.max(0,Math.min(HANDS.length-1,Math.round(v.currentTime*S.fps)))]||[];
+    const E=[[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],[9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[0,17]],FC=['#ff6b6b','#ffc857','#7bd88f','#6cb6ff'];
+    fh.forEach(h=>{g.strokeStyle='rgba(255,255,255,.85)';g.lineWidth=2*d;E.forEach(([a,b])=>{g.beginPath();g.moveTo(h[a][0]*ov.width,h[a][1]*ov.height);g.lineTo(h[b][0]*ov.width,h[b][1]*ov.height);g.stroke()});
+      h.forEach((p,i)=>{const tip=[8,12,16,20].indexOf(i);g.fillStyle=tip>=0?FC[tip]:'#ff3b6b';g.beginPath();g.arc(p[0]*ov.width,p[1]*ov.height,(tip>=0?6:3.5)*d,0,7);g.fill();
+        if(tip>=0&&$('chkFing').checked){g.fillStyle='#fff';g.font=`bold ${12*d}px system-ui`;g.fillText(String(tip+1),p[0]*ov.width+8*d,p[1]*ov.height-8*d)}})})}
   if(!$('chkGrid').checked||!S.calib||!REG.length)return;
   const fi=Math.max(0,Math.min(REG.length-1,Math.round(v.currentTime*S.fps)));const A=REG[fi];if(!A)return;const Ai=invA(A),H=S.calib.H;
   const tf=(u,w)=>{const p=ap(Ai,mulH(H,u,w));return[p[0]*sx,p[1]*sy]};

@@ -101,6 +101,7 @@ class H(BaseHTTPRequestHandler):
         if path == "/api/state": return self._send(200, json.dumps(JOB.state()))
         if path == "/api/tab.txt": return self._send(200, textab.text_tab(JOB.merged()), "text/plain; charset=utf-8", {"Content-Disposition": 'attachment; filename="tab.txt"'})
         if path == "/video": return self._video()
+        if path == "/api/hands": return self._send(200, json.dumps([[[[round(float(p[0]), 4), round(float(p[1]), 4)] for p in h] for h in fr] for fr in (JOB.hands or [])], separators=(",", ":")))
         if path == "/api/reg": return self._send(200, json.dumps([r["A"] for r in (JOB.reg or [])]))
         self._send(404, "not found", "text/plain")
     def _video(self):
