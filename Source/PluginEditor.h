@@ -32,6 +32,7 @@ private:
     AmpProcessor& processor;
     ui::Look look;
     ui::ChainStrip strip;
+    ui::PresetBar rigPresets, blockPresets;
     std::array<std::unique_ptr<ui::Page>, blocks::Count> pages;
     int selected = blocks::Amp;
 

@@ -755,32 +755,190 @@ void AmpProcessor::getStateInformation (juce::MemoryBlock& destData)
 void AmpProcessor::setStateInformation (const void* data, int sizeInBytes)
 {
     if (auto xml = getXmlFromBinary (data, sizeInBytes))
+        applyState (juce::ValueTree::fromXml (*xml));
+}
+
+void AmpProcessor::applyState (const juce::ValueTree& loaded)
+{
+    // A state saved before a parameter existed doesn't mention it. Put those on their defaults, rather than
+    // leaving whatever value they had before the state arrived.
+    juce::StringArray saved;
+
+    for (const auto& child : loaded)
+        if (child.hasProperty ("id"))
+            saved.add (child.getProperty ("id").toString());
+
+    apvts.replaceState (loaded);
+
+    for (auto* parameter : getParameters())
+        if (auto* withId = dynamic_cast<juce::RangedAudioParameter*> (parameter))
+            if (! saved.contains (withId->getParameterID()))
+                withId->setValueNotifyingHost (withId->getDefaultValue());
+
+    chainPacked.store (blocks::pack (blocks::fromString (apvts.state.getProperty (chainOrderProperty, juce::var()).toString().toStdString())));
+    chainBroadcaster.sendChangeMessage();
+
+    // The recalled state may name another cabinet. Before audio starts there
+    // is no sample rate to load it at; prepareToPlay does that instead.
+    if (getSampleRate() > 0.0)
+        useSavedIr (getSampleRate());
+}
+
+//==============================================================================
+// Presets
+juce::File AmpProcessor::presetFolder (int block)
+{
+    const auto root = juce::File::getSpecialLocation (juce::File::userHomeDirectory).getChildFile ("AmpSim").getChildFile ("Presets");
+    return root.getChildFile (block < 0 ? juce::String ("Rig") : juce::String (blocks::info (block).key));
+}
+
+juce::StringArray AmpProcessor::listPresets (int block) const
+{
+    juce::StringArray names;
+
+    for (const auto& file : presetFolder (block).findChildFiles (juce::File::findFiles, false, "*.ampsimpreset"))
+        names.add (file.getFileNameWithoutExtension());
+
+    names.sortNatural();
+    return names;
+}
+
+// The parameters a block preset holds: the block's knobs, and for some blocks the extras that live beside them.
+// The on/off switch stays out, so loading a sound into a bypassed pedal doesn't switch it on.
+juce::StringArray AmpProcessor::blockParameterIds (int block)
+{
+    juce::StringArray ids;
+    const auto& info = blocks::info (block);
+
+    if (block == blocks::Amp)
+        ids.addArray ({ "channel", "gain1", "volume1", "gain2", "volume2", "bass", "mid", "treble", "presence" });
+
+    for (int k = 0; k < info.numKnobs; ++k)
+        ids.add (info.knobs[k].id);
+
+    if (block == blocks::Delay)
+        ids.addArray ({ "delay.pingpong", "delay.sync", "delay.host", "delay.tempo", "delay.division" });
+
+    return ids;
+}
+
+AmpProcessor::PresetResult AmpProcessor::savePreset (int block, const juce::String& name)
+{
+    const auto clean = juce::File::createLegalFileName (name.trim());
+
+    if (clean.isEmpty())
+        return { false, "Give the preset a name." };
+
+    const auto folder = presetFolder (block);
+
+    if (! folder.createDirectory())
+        return { false, "Couldn't create the folder " + folder.getFullPathName() };
+
+    std::unique_ptr<juce::XmlElement> xml;
+
+    if (block < 0)
     {
-        const auto loaded = juce::ValueTree::fromXml (*xml);
-
-        // A state saved before a parameter existed doesn't mention it. Put those on their defaults, rather than
-        // leaving whatever value they had before the state arrived.
-        juce::StringArray saved;
-
-        for (const auto& child : loaded)
-            if (child.hasProperty ("id"))
-                saved.add (child.getProperty ("id").toString());
-
-        apvts.replaceState (loaded);
-
-        for (auto* parameter : getParameters())
-            if (auto* withId = dynamic_cast<juce::RangedAudioParameter*> (parameter))
-                if (! saved.contains (withId->getParameterID()))
-                    withId->setValueNotifyingHost (withId->getDefaultValue());
-
-        chainPacked.store (blocks::pack (blocks::fromString (apvts.state.getProperty (chainOrderProperty, juce::var()).toString().toStdString())));
-        chainBroadcaster.sendChangeMessage();
-
-        // The recalled state may name another cabinet. Before audio starts there
-        // is no sample rate to load it at; prepareToPlay does that instead.
-        if (getSampleRate() > 0.0)
-            useSavedIr (getSampleRate());
+        xml = apvts.copyState().createXml();
     }
+    else
+    {
+        xml = std::make_unique<juce::XmlElement> ("BlockPreset");
+        xml->setAttribute ("block", blocks::info (block).key);
+
+        for (const auto& id : blockParameterIds (block))
+            if (auto* value = apvts.getRawParameterValue (id))
+            {
+                auto* param = xml->createNewChildElement ("PARAM");
+                param->setAttribute ("id", id);
+                param->setAttribute ("value", (double) value->load());
+            }
+
+        if (block == blocks::Cab)
+        {
+            xml->setAttribute ("ir1", savedIrFile (0).getFullPathName());
+            xml->setAttribute ("ir2", savedIrFile (1).getFullPathName());
+        }
+    }
+
+    if (xml == nullptr || ! xml->writeTo (folder.getChildFile (clean + ".ampsimpreset")))
+        return { false, "Couldn't write the preset file." };
+
+    return { true, {} };
+}
+
+AmpProcessor::PresetResult AmpProcessor::loadPreset (int block, const juce::String& name)
+{
+    const auto file = presetFolder (block).getChildFile (juce::File::createLegalFileName (name) + ".ampsimpreset");
+    auto xml = juce::XmlDocument::parse (file);
+
+    if (xml == nullptr)
+        return { false, "Couldn't read the preset \"" + name + "\"." };
+
+    juce::StringArray missing;
+
+    if (block < 0)
+    {
+        if (xml->getTagName() != apvts.state.getType().toString())
+            return { false, "\"" + name + "\" is not a rig preset." };
+
+        auto tree = juce::ValueTree::fromXml (*xml);
+
+        for (const auto& property : { cabIrProperty, cabIr2Property })
+        {
+            const auto path = tree.getProperty (property).toString();
+
+            if (path.isNotEmpty() && ! juce::File (path).existsAsFile())
+                missing.add (juce::File (path).getFileName());
+        }
+
+        applyState (tree);   // a missing IR file falls back to the built-in cabinet, or an empty second slot
+    }
+    else
+    {
+        if (xml->getTagName() != "BlockPreset" || xml->getStringAttribute ("block") != blocks::info (block).key)
+            return { false, "\"" + name + "\" is not a " + blocks::info (block).name + " preset." };
+
+        for (auto* param : xml->getChildWithTagNameIterator ("PARAM"))
+            if (auto* parameter = apvts.getParameter (param->getStringAttribute ("id")))
+            {
+                parameter->beginChangeGesture();
+                parameter->setValueNotifyingHost (parameter->convertTo0to1 ((float) param->getDoubleAttribute ("value")));
+                parameter->endChangeGesture();
+            }
+
+        if (block == blocks::Cab && xml->hasAttribute ("ir1"))
+        {
+            const juce::File ir1 (xml->getStringAttribute ("ir1")), ir2 (xml->getStringAttribute ("ir2"));
+
+            if (ir1.getFullPathName().isEmpty())
+                requestBuiltinCab();
+            else if (! requestIrFile (ir1, 0))
+            {
+                missing.add (ir1.getFileName());
+                requestBuiltinCab();
+            }
+
+            if (ir2.getFullPathName().isEmpty())
+                clearSecondIr();
+            else if (! requestIrFile (ir2, 1))
+            {
+                missing.add (ir2.getFileName());
+                clearSecondIr();
+            }
+        }
+    }
+
+    presetBroadcaster.sendChangeMessage();
+
+    if (missing.isEmpty())
+        return { true, {} };
+
+    return { true, "Loaded, but the impulse response file " + missing.joinIntoString (", ") + " is missing, so the built-in cabinet or an empty slot stands in." };
+}
+
+bool AmpProcessor::deletePreset (int block, const juce::String& name)
+{
+    return presetFolder (block).getChildFile (juce::File::createLegalFileName (name) + ".ampsimpreset").deleteFile();
 }
 
 //==============================================================================

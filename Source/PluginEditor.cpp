@@ -15,7 +15,9 @@ float meterPosition (float peak)
 AmpEditor::AmpEditor (AmpProcessor& p)
     : juce::AudioProcessorEditor (p),
       processor (p),
-      strip (p)
+      strip (p),
+      rigPresets (p, -1, "Whole rig"),
+      blockPresets (p, blocks::Amp, "Amp")
 {
     setOpaque (true);
     setLookAndFeel (&look);
@@ -48,6 +50,8 @@ AmpEditor::AmpEditor (AmpProcessor& p)
     inputKnob.updateText();
     outputKnob.updateText();
 
+    addAndMakeVisible (rigPresets);
+    addAndMakeVisible (blockPresets);
     addAndMakeVisible (strip);
     strip.onSelect = [this] (int block) { selectBlock (block); };
 
@@ -73,6 +77,7 @@ void AmpEditor::selectBlock (int block)
         return;
 
     selected = block;
+    blockPresets.setBlock (block, blocks::info (block).name);
 
     for (int b = 0; b < blocks::Count; ++b)
         if (pages[(size_t) b] != nullptr)
@@ -152,10 +157,19 @@ void AmpEditor::resized()
     place (outputMeter, outputKnob);
     row.removeFromRight ((int) (14 * s));
     place (inputMeter, inputKnob);
+
+
     area.removeFromTop ((int) (6 * s));
 
     strip.setBounds (area.removeFromTop ((int) (74 * s)));
     area.removeFromTop ((int) (10 * s));
+
+    // Presets for the block on show, along the bottom.
+    auto bottom = area.removeFromBottom ((int) (26 * s));
+    area.removeFromBottom ((int) (8 * s));
+    const int barWidth = (bottom.getWidth() - (int) (24 * s)) / 2;
+    blockPresets.setBounds (bottom.removeFromLeft (barWidth));
+    rigPresets.setBounds (bottom.removeFromRight (barWidth));
 
     for (auto& page : pages)
         if (page != nullptr)

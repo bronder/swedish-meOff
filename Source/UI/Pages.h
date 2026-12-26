@@ -147,8 +147,10 @@ public:
     void resized() override;
 
 private:
+    AmpProcessor& processor;
     juce::Rectangle<int> curveArea, panelArea;
     juce::ToggleButton onButton { "On" };
+    juce::TextButton resetButton { "Reset" };
     std::array<juce::Slider, 10> faders;
     std::array<juce::Label, 10> bandLabels;
     std::unique_ptr<Knob> level;
@@ -186,6 +188,32 @@ private:
     std::unique_ptr<juce::FileChooser> fileChooser;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> onAttachment;
     juce::Rectangle<int> panelArea;
+};
+
+/** A preset picker: a list, Save and Delete. For the whole rig (block -1) or one block (setBlock changes which). */
+class PresetBar : public juce::Component
+{
+public:
+    PresetBar (AmpProcessor&, int block, const juce::String& caption);
+
+    void setBlock (int newBlock, const juce::String& caption);
+    void resized() override;
+    void paint (juce::Graphics&) override;
+
+private:
+    void refill (const juce::String& select = {});
+    void load (const juce::String& name);
+    void askNameAndSave();
+    void save (const juce::String& name);
+    void confirmDelete();
+
+    AmpProcessor& processor;
+    int block;
+    juce::String captionText;
+    juce::ComboBox list;
+    juce::TextButton saveButton { "Save" }, deleteButton { "Delete" };
+    bool filling = false;
+    juce::Rectangle<int> captionArea;
 };
 
 std::unique_ptr<Page> makePage (AmpProcessor&, int block);

@@ -86,6 +86,18 @@ public:
     float getDelayMs() const { return delayMs.load(); }
     double getHostBpm() const { return hostBpm.load(); }
 
+    // Presets are files in the AmpSim/Presets folder of the user's home: the whole rig (every knob, switch, the order of the
+    // blocks and the chosen IRs) in "Rig", or one block's settings in a folder named for the block (a block preset leaves the
+    // block's on/off switch alone). `block` is a blocks::Id, or -1 for the whole rig. Call these on the message thread.
+    struct PresetResult { bool ok = false; juce::String message; };   // message: the error, or a warning when ok
+
+    static juce::File presetFolder (int block);
+    juce::StringArray listPresets (int block) const;
+    PresetResult savePreset (int block, const juce::String& name);
+    PresetResult loadPreset (int block, const juce::String& name);
+    bool deletePreset (int block, const juce::String& name);
+    juce::ChangeBroadcaster presetBroadcaster;   // a preset was loaded: pages that hold values outside the parameters may refresh
+
     float takeOutputPeak() { return outputPeak.exchange (0.0f); }
 
     static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
@@ -93,6 +105,8 @@ public:
     juce::AudioProcessorValueTreeState apvts;
 
 private:
+    void applyState (const juce::ValueTree& loaded);
+    static juce::StringArray blockParameterIds (int block);
     void useSavedIr (double sampleRate);      // loads the IRs the state names (or the built-in one) into the cabinet
     void useBuiltinIr (double sampleRate);
     void sendIr (int slot, const juce::AudioBuffer<float>&);

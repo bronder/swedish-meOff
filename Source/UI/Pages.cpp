@@ -573,6 +573,7 @@ juce::String eqDecibels (double v)
 }
 
 EqPage::EqPage (AmpProcessor& p)
+    : processor (p)
 {
     const auto accent = accentFor (blocks::Eq);
     const auto& info = blocks::info (blocks::Eq);
@@ -606,6 +607,25 @@ EqPage::EqPage (AmpProcessor& p)
     onButton.setColour (juce::ToggleButton::tickColourId, accent);
     onAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (p.apvts, "eq.on", onButton);
     addAndMakeVisible (onButton);
+
+    // Reset puts every band and the level back to flat. Double-clicking a fader does the same for that band.
+    resetButton.setTooltip ("Flatten all ten bands and the level");
+    resetButton.onClick = [this]
+    {
+        const auto& eqInfo = blocks::info (blocks::Eq);
+
+        for (int i = 0; i < eqInfo.numKnobs; ++i)
+            if (auto* parameter = processor.apvts.getParameter (eqInfo.knobs[i].id))
+            {
+                parameter->beginChangeGesture();
+                parameter->setValueNotifyingHost (parameter->getDefaultValue());
+                parameter->endChangeGesture();
+            }
+    };
+    addAndMakeVisible (resetButton);
+
+    for (auto& fader : faders)
+        fader.setDoubleClickReturnValue (true, 5.0);
 }
 
 void EqPage::paint (juce::Graphics& g)
@@ -658,6 +678,7 @@ void EqPage::resized()
     auto area = panelArea.reduced (12, 8);
     auto titleRow = area.removeFromTop (24);
     onButton.setBounds (titleRow.removeFromRight (60));
+    resetButton.setBounds (titleRow.removeFromRight (64).reduced (0, 1));
     area.removeFromTop (6);
 
     curveArea = area.removeFromTop ((int) ((float) area.getHeight() * 0.26f));
@@ -928,5 +949,155 @@ std::unique_ptr<Page> makePage (AmpProcessor& processor, int block)
         case blocks::Eq:   return std::make_unique<EqPage> (processor);
         default:           return std::make_unique<PedalPage> (processor, block);
     }
+}
+
+//==============================================================================
+namespace
+{
+void showMessage (const juce::String& text)
+{
+    juce::AlertWindow::showAsync (juce::MessageBoxOptions().withTitle ("AmpSim").withMessage (text).withButton ("OK", 0), [] (int) {});
+}
+}
+
+PresetBar::PresetBar (AmpProcessor& p, int blockId, const juce::String& caption)
+    : processor (p), block (blockId), captionText (caption)
+{
+    list.setTextWhenNothingSelected ("Presets");
+    list.setTextWhenNoChoicesAvailable ("No presets yet");
+    list.setTitle ("Presets");
+    list.onChange = [this]
+    {
+        if (! filling && list.getSelectedId() > 0)
+            load (list.getText());
+    };
+    addAndMakeVisible (list);
+
+    saveButton.setTooltip ("Save the current settings as a preset");
+    saveButton.onClick = [this] { askNameAndSave(); };
+    addAndMakeVisible (saveButton);
+
+    deleteButton.setTooltip ("Delete the selected preset");
+    deleteButton.onClick = [this] { confirmDelete(); };
+    addAndMakeVisible (deleteButton);
+
+    refill();
+}
+
+void PresetBar::setBlock (int newBlock, const juce::String& caption)
+{
+    block = newBlock;
+    captionText = caption;
+    refill();
+    resized();
+    repaint();
+}
+
+void PresetBar::refill (const juce::String& select)
+{
+    filling = true;
+    list.clear (juce::dontSendNotification);
+
+    const auto names = processor.listPresets (block);
+
+    for (int i = 0; i < names.size(); ++i)
+        list.addItem (names[i], i + 1);
+
+    const int index = names.indexOf (select);
+    list.setSelectedId (index >= 0 ? index + 1 : 0, juce::dontSendNotification);
+    deleteButton.setEnabled (index >= 0);
+    filling = false;
+}
+
+void PresetBar::load (const juce::String& name)
+{
+    const auto result = processor.loadPreset (block, name);
+    deleteButton.setEnabled (true);
+
+    if (! result.ok)
+        showMessage (result.message);
+    else if (result.message.isNotEmpty())
+        showMessage (result.message);
+}
+
+void PresetBar::askNameAndSave()
+{
+    auto* window = new juce::AlertWindow ("Save preset", "Name for the preset (an existing name is replaced):", juce::MessageBoxIconType::NoIcon);
+    window->addTextEditor ("name", list.getText(), {});
+    window->addButton ("Save", 1, juce::KeyPress (juce::KeyPress::returnKey));
+    window->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+
+    juce::Component::SafePointer<PresetBar> safe (this);
+    window->enterModalState (true, juce::ModalCallbackFunction::create ([safe, window] (int result)
+    {
+        const auto name = window->getTextEditorContents ("name");
+
+        if (result == 1 && safe != nullptr)
+            safe->save (name);
+    }), true);
+}
+
+void PresetBar::save (const juce::String& name)
+{
+    const auto result = processor.savePreset (block, name);
+
+    if (! result.ok)
+    {
+        showMessage (result.message);
+        return;
+    }
+
+    refill (juce::File::createLegalFileName (name.trim()));
+}
+
+void PresetBar::confirmDelete()
+{
+    const auto name = list.getText();
+
+    if (list.getSelectedId() <= 0)
+        return;
+
+    juce::Component::SafePointer<PresetBar> safe (this);
+    juce::AlertWindow::showAsync (juce::MessageBoxOptions()
+                                      .withIconType (juce::MessageBoxIconType::QuestionIcon)
+                                      .withTitle ("Delete preset")
+                                      .withMessage ("Delete the preset \"" + name + "\"? This can't be undone.")
+                                      .withButton ("Delete", 1)
+                                      .withButton ("Keep", 0),
+                                  [safe, name] (int result)
+                                  {
+                                      if (result == 1 && safe != nullptr)
+                                      {
+                                          safe->processor.deletePreset (safe->block, name);
+                                          safe->refill();
+                                      }
+                                  });
+}
+
+void PresetBar::paint (juce::Graphics& g)
+{
+    g.setColour (mutedColour());
+    g.setFont (font (juce::jmin (13.0f, (float) getHeight() * 0.5f), true));
+    g.drawText (captionText.toUpperCase(), captionArea, juce::Justification::centredRight);
+}
+
+void PresetBar::resized()
+{
+    auto area = getLocalBounds();
+    const int h = area.getHeight();
+    deleteButton.setBounds (area.removeFromRight (juce::jmax (44, h * 2 + 8)));
+    area.removeFromRight (4);
+    saveButton.setBounds (area.removeFromRight (juce::jmax (40, h * 2)));
+    area.removeFromRight (6);
+
+    if (captionText.isNotEmpty())
+    {
+        captionArea = area.removeFromLeft (juce::jmin (area.getWidth() / 2, (int) (captionText.length() * (float) h * 0.55f + 8)));
+        area.removeFromLeft (6);
+    }
+    else
+        captionArea = {};
+
+    list.setBounds (area);
 }
 }

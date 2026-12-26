@@ -603,6 +603,64 @@ int main()
     }
 
     //--------------------------------------------------------------------------
+    std::cout << "\nPresets\n";
+    {
+        const juce::String rigName = "zz layer check rig", driveName = "zz layer check drive";
+        auto raw = [] (AmpProcessor& p, const char* id) { return p.apvts.getRawParameterValue (id)->load(); };
+        const auto setTo = [] (AmpProcessor& p, const char* id, float v)
+        {
+            auto* parameter = p.apvts.getParameter (id);
+            parameter->setValueNotifyingHost (parameter->convertTo0to1 (v));
+        };
+
+        AmpProcessor p;
+        prepare (p);
+        setTo (p, "bass", 8.0f);
+        setTo (p, "drive.drive", 7.0f);
+        setTo (p, "drive.on", 1.0f);
+        setTo (p, "output.level", -3.0f);
+        p.setChainOrder ({ blocks::Boost, blocks::Comp, blocks::Drive, blocks::Amp, blocks::Cab, blocks::Eq, blocks::Delay, blocks::Reverb });
+
+        check (p.savePreset (-1, rigName).ok, "a rig preset saves");
+        check (p.listPresets (-1).contains (rigName), "and shows in the list");
+
+        setTo (p, "bass", 2.0f);
+        setTo (p, "drive.on", 0.0f);
+        setTo (p, "output.level", 0.0f);
+        p.setChainOrder (blocks::defaultOrder());
+
+        const auto loaded = p.loadPreset (-1, rigName);
+        check (loaded.ok && loaded.message.isEmpty(), "it loads without a warning");
+        check (std::abs (raw (p, "bass") - 8.0f) < 1.0e-3f && raw (p, "drive.on") > 0.5f && std::abs (raw (p, "output.level") + 3.0f) < 0.01f,
+               "knobs, switches and the output level come back");
+        check (p.getChainOrder()[0] == blocks::Boost, "and so does the order of the blocks");
+
+        // A block preset holds that block's knobs, and leaves its switch alone.
+        check (p.savePreset (blocks::Drive, driveName).ok, "a block preset saves");
+        setTo (p, "drive.drive", 1.0f);
+        setTo (p, "drive.on", 0.0f);
+        setTo (p, "bass", 5.0f);
+        check (p.loadPreset (blocks::Drive, driveName).ok && std::abs (raw (p, "drive.drive") - 7.0f) < 1.0e-3f, "and loads");
+        check (raw (p, "drive.on") < 0.5f, "loading a block preset leaves the block's switch where it was");
+        check (std::abs (raw (p, "bass") - 5.0f) < 1.0e-3f, "and other blocks alone");
+        check (! p.loadPreset (blocks::Comp, driveName).ok, "a preset of another block is refused");
+
+        // A rig preset naming an IR file that is gone loads the rest and says so.
+        {
+            const auto xmlFile = AmpProcessor::presetFolder (-1).getChildFile (rigName + ".ampsimpreset");
+            auto xml = juce::XmlDocument::parse (xmlFile);
+            xml->setAttribute (AmpProcessor::cabIrProperty.toString(), "C:/definitely/not/here.wav");
+            xml->writeTo (xmlFile);
+            const auto result = p.loadPreset (-1, rigName);
+            check (result.ok && result.message.contains ("here.wav"), "a missing IR file is reported and the rest still loads");
+            check (rememberedIr (p).isEmpty(), "and the built-in cabinet stands in");
+        }
+
+        check (p.deletePreset (-1, rigName) && p.deletePreset (blocks::Drive, driveName), "presets delete");
+        check (! p.listPresets (-1).contains (rigName), "and leave the list");
+    }
+
+    //--------------------------------------------------------------------------
     std::cout << "\nEffect chain\n";
     {
         auto raw = [] (AmpProcessor& p, const char* id) { return p.apvts.getRawParameterValue (id)->load(); };
