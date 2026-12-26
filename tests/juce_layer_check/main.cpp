@@ -17,12 +17,14 @@
 #include <cmath>
 #include <cstdint>
 #include <iostream>
+#include <map>
 #include <string>
 #include <vector>
 
 #if JUCE_WINDOWS
  #include <mfapi.h>
  #include <mfidl.h>
+ #pragma comment (lib, "mf.lib")
  #include <mfreadwrite.h>
  #include <wrl/client.h>
  #undef min
@@ -1531,6 +1533,82 @@ int main()
             manager.removeAudioCallback (&callback);
         }
     }
+
+#if JUCE_WINDOWS
+    // What Windows' own camera interface (Media Foundation) offers each camera: sizes and the fastest frame rate of each. SHRED_CAMERA_FORMATS=1.
+    if (juce::SystemStats::getEnvironmentVariable ("SHRED_CAMERA_FORMATS", {}) == "1")
+    {
+        std::cout << "\nCamera formats as Media Foundation lists them (nothing is streamed)\n";
+        using Microsoft::WRL::ComPtr;
+        MFStartup (MF_VERSION);
+        ComPtr<IMFAttributes> search;
+        MFCreateAttributes (&search, 1);
+        search->SetGUID (MF_DEVSOURCE_ATTRIBUTE_SOURCE_TYPE, MF_DEVSOURCE_ATTRIBUTE_SOURCE_TYPE_VIDCAP_GUID);
+        IMFActivate** devices = nullptr;
+        UINT32 count = 0;
+        MFEnumDeviceSources (search.Get(), &devices, &count);
+
+        for (UINT32 d = 0; d < count; ++d)
+        {
+            WCHAR* name = nullptr;
+            UINT32 len = 0;
+            devices[d]->GetAllocatedString (MF_DEVSOURCE_ATTRIBUTE_FRIENDLY_NAME, &name, &len);
+            std::cout << "   device " << d << ": " << juce::String (name).toStdString() << "\n";
+            CoTaskMemFree (name);
+            ComPtr<IMFMediaSource> source;
+
+            if (FAILED (devices[d]->ActivateObject (IID_PPV_ARGS (&source))))
+            {
+                std::cout << "      could not be opened\n";
+                continue;
+            }
+
+            ComPtr<IMFPresentationDescriptor> pd;
+            source->CreatePresentationDescriptor (&pd);
+            DWORD streams = 0;
+            pd->GetStreamDescriptorCount (&streams);
+            std::map<std::string, double> best;
+
+            for (DWORD i = 0; i < streams; ++i)
+            {
+                BOOL selected = FALSE;
+                ComPtr<IMFStreamDescriptor> sd;
+                pd->GetStreamDescriptorByIndex (i, &selected, &sd);
+                ComPtr<IMFMediaTypeHandler> handler;
+                sd->GetMediaTypeHandler (&handler);
+                DWORD types = 0;
+                handler->GetMediaTypeCount (&types);
+
+                for (DWORD t = 0; t < types; ++t)
+                {
+                    ComPtr<IMFMediaType> type;
+                    handler->GetMediaTypeByIndex (t, &type);
+                    UINT32 w = 0, h = 0, num = 0, den = 1, numMax = 0, denMax = 1;
+                    MFGetAttributeSize (type.Get(), MF_MT_FRAME_SIZE, &w, &h);
+                    MFGetAttributeRatio (type.Get(), MF_MT_FRAME_RATE, &num, &den);
+                    MFGetAttributeRatio (type.Get(), MF_MT_FRAME_RATE_RANGE_MAX, &numMax, &denMax);
+                    GUID sub {};
+                    type->GetGUID (MF_MT_SUBTYPE, &sub);
+                    const char* kind = sub == MFVideoFormat_MJPG ? "MJPG" : sub == MFVideoFormat_NV12 ? "NV12" : sub == MFVideoFormat_YUY2 ? "YUY2" : sub == MFVideoFormat_H264 ? "H264" : "other";
+                    const double fps = std::max (den ? (double) num / den : 0.0, denMax ? (double) numMax / denMax : 0.0);
+                    auto& slot = best[std::to_string (w) + "x" + std::to_string (h) + " " + kind];
+                    slot = std::max (slot, fps);
+                }
+            }
+
+            for (const auto& b : best)
+                std::cout << "      " << b.first << ": up to " << b.second << " fps\n";
+
+            source->Shutdown();
+        }
+
+        for (UINT32 d = 0; d < count; ++d)
+            devices[d]->Release();
+
+        CoTaskMemFree (devices);
+        MFShutdown();
+    }
+#endif
 
     std::cout << "\nCamera controls (read only: what each camera says it can do)\n";
     {
