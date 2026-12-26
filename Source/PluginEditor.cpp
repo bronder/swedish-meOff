@@ -151,7 +151,7 @@ void AmpEditor::toggleRecording()
     if (! processor.isRecording())
     {
         if (processor.startRecording() == juce::File())
-            juce::AlertWindow::showAsync (juce::MessageBoxOptions().withTitle ("AmpSim").withMessage ("Couldn't start recording. Is there room to write in " + AmpProcessor::recordingFolder().getFullPathName() + "?").withButton ("OK", 0), [] (int) {});
+            juce::AlertWindow::showAsync (juce::MessageBoxOptions().withTitle ("shred-meOff").withMessage ("Couldn't start recording. Is there room to write in " + AmpProcessor::recordingFolder().getFullPathName() + "?").withButton ("OK", 0), [] (int) {});
 
         return;
     }

@@ -866,7 +866,7 @@ juce::File AmpProcessor::startRecording()
         return {};
 
     // A name from the time; a second take within the same second gets a number. Nothing is ever overwritten.
-    const auto stamp = juce::Time::getCurrentTime().formatted ("AmpSim %Y-%m-%d %H-%M-%S");
+    const auto stamp = juce::Time::getCurrentTime().formatted ("shred-meOff %Y-%m-%d %H-%M-%S");
     auto file = folder.getChildFile (stamp + ".wav");
 
     for (int n = 2; file.exists(); ++n)

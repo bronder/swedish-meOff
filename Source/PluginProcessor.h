@@ -39,7 +39,7 @@ public:
     bool hasEditor() const override { return true; }
 
     // Keep in step with PRODUCT_NAME in CMakeLists.txt.
-    const juce::String getName() const override { return "AmpSim"; }
+    const juce::String getName() const override { return "shred-meOff"; }
     bool acceptsMidi() const override { return false; }
     bool producesMidi() const override { return false; }
     double getTailLengthSeconds() const override { return 0.0; }
@@ -195,7 +195,7 @@ private:
     std::atomic<float>* metroBpm = nullptr, * metroBeats = nullptr, * metroLevel = nullptr, * metroAccent = nullptr;
     juce::SmoothedValue<float> tunerMute { 1.0f };
 
-    juce::TimeSliceThread recordThread { "AmpSim recorder" };
+    juce::TimeSliceThread recordThread { "shred-meOff recorder" };
     std::unique_ptr<juce::AudioFormatWriter::ThreadedWriter> writer;
     juce::SpinLock writerLock;
     std::atomic<bool> recording { false };

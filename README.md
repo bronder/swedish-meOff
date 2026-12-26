@@ -1,7 +1,13 @@
-# AmpSim (working title)
+# shred-meOff
 
 A two-channel guitar amp that builds as a standalone app and as a VST3 from
-one set of sources.
+one set of sources. It was called AmpSim at first: the build target, the CMake
+project and the `AmpSim` folder in your home folder (presets, IRs, recordings,
+window size) keep that name so nothing already saved is lost. The VST3 keeps its
+manufacturer and plugin codes, so sessions saved by a host still find it.
+The app's own settings (audio device, last-used state) live in
+`%APPDATA%\shred-meOff\shred-meOff.settings`; copy the file from
+`%APPDATA%\AmpSim\AmpSim.settings` if you are moving from an older build.
 
 ## Controls
 
@@ -72,8 +78,8 @@ cmake --build build --config Release
 
 The VST3 SDK ships inside the JUCE checkout, so configuring and building work
 offline. JUCE puts the results in `build/AmpSim_artefacts/Release/`:
-`Standalone/` holds the app and `VST3/` holds the plugin. The plugin is not
-copied to your VST3 folder for you; copy `AmpSim.vst3` there yourself.
+`Standalone/` holds the app (`shred-meOff.exe`) and `VST3/` holds the plugin. The plugin is not
+copied to your VST3 folder for you; copy `shred-meOff.vst3` there yourself.
 
 ASIO support is compiled into the standalone (`JUCE_ASIO` in `CMakeLists.txt`).
 Building with it means the app depends on the terms of Steinberg's ASIO SDK,

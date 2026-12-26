@@ -269,7 +269,7 @@ void AmpPage::paint (juce::Graphics& g)
 
     g.setColour (juce::Colour (0xff4a4d54));
     g.setFont (fd::font (fd::Face::Display, 11.0f, 0.34f));
-    g.drawText (juce::String::fromUTF8 ("AMPSIM \xc2\xb7 TWO CHANNEL"), juce::Rectangle<float> ((float) getWidth() - 480.0f, (float) getHeight() - 36.0f, 446.0f, 20.0f), juce::Justification::centredRight, false);
+    g.drawText (juce::String::fromUTF8 ("shred-meOff \xc2\xb7 TWO CHANNEL"), juce::Rectangle<float> ((float) getWidth() - 480.0f, (float) getHeight() - 36.0f, 446.0f, 20.0f), juce::Justification::centredRight, false);
 
     // The tone curve window.
     const auto v = [this] (int i) { return (double) knobs[(size_t) i]->getValue(); };
@@ -1020,7 +1020,7 @@ juce::String shortName (const juce::File& file)
 void showCouldntRead (const juce::File& file)
 {
     juce::AlertWindow::showAsync (juce::MessageBoxOptions()
-                                      .withTitle ("AmpSim")
+                                      .withTitle ("shred-meOff")
                                       .withMessage ("Couldn't read \"" + file.getFileName() + "\" as an impulse response.")
                                       .withButton ("OK", 0),
                                   [] (int) {});
@@ -1667,7 +1667,7 @@ namespace
 {
 void showMessage (const juce::String& text)
 {
-    juce::AlertWindow::showAsync (juce::MessageBoxOptions().withTitle ("AmpSim").withMessage (text).withButton ("OK", 0), [] (int) {});
+    juce::AlertWindow::showAsync (juce::MessageBoxOptions().withTitle ("shred-meOff").withMessage (text).withButton ("OK", 0), [] (int) {});
 }
 }
 

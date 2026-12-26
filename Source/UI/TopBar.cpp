@@ -81,8 +81,16 @@ void TopBar::paint (juce::Graphics& g)
     // Logo.
     fd::drawArt (g, "brand_orb", { 30.0f, 29.0f, 26.0f, 26.0f });
     g.setColour (juce::Colour (0xfff3f1ec));
-    g.setFont (fd::font (fd::Face::Display, 19.5f, 0.16f));
-    g.drawText ("AMPSIM", juce::Rectangle<float> (68.0f, 24.0f, 140.0f, 36.0f), juce::Justification::centredLeft, false);
+    // The name, spelled exactly shred-meOff, scaled down to sit between the orb and the Record button.
+    const juce::String brand ("shred-meOff");
+    float brandSize = 19.5f;
+    const float brandRoom = 122.0f;
+
+    if (const float w = fd::textWidth (fd::font (fd::Face::Display, brandSize, 0.04f), brand); w > brandRoom)
+        brandSize *= brandRoom / w;
+
+    g.setFont (fd::font (fd::Face::Display, brandSize, 0.04f));
+    g.drawText (brand, juce::Rectangle<float> (68.0f, 24.0f, brandRoom + 6.0f, 36.0f), juce::Justification::centredLeft, false);
 
     // In and out: name, readout, ladder.
     const auto name = fd::font (fd::Face::Bold, 11.5f);

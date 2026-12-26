@@ -1,7 +1,9 @@
 cmake_minimum_required (VERSION 3.22)
 
-# Working title. A plugin's identity to hosts is derived from the product and
-# company names, so settle on final values before giving builds to anyone.
+# The product is called shred-meOff. A plugin's identity to hosts comes from the
+# manufacturer and plugin codes below (not from the name), so the name can change
+# without breaking a saved DAW session. The CMake target stays AmpSim, which no
+# one sees. Company name is still a placeholder: settle it before giving builds out.
 project (AmpSim VERSION 0.1.0 LANGUAGES C CXX)
 
 # JUCE: a checkout in third_party/JUCE is used if present (pinned, works
@@ -20,7 +22,7 @@ FetchContent_MakeAvailable (JUCE)
 # One set of sources, two products: a standalone app and a VST3.
 juce_add_plugin (AmpSim
     COMPANY_NAME                 "YourName"
-    PRODUCT_NAME                 "AmpSim"
+    PRODUCT_NAME                 "shred-meOff"
     PLUGIN_MANUFACTURER_CODE     YNMC
     PLUGIN_CODE                  AMP0
     FORMATS                      Standalone VST3
