@@ -10,8 +10,11 @@
 
 #include "../PluginProcessor.h"
 #include "Mp4Writer.h"
+#include "CameraCanvas.h"
 
 #include <deque>
+#include <map>
+#include <utility>
 
 namespace shred
 {
@@ -23,11 +26,16 @@ public:
 
     static constexpr int framesPerSecond = 30;
 
-    /** The seed picture is what the file shows until the camera delivers the next one. Returns an error text, or empty. */
-    juce::String start (const juce::File& mp4, const juce::Image& seed);
+    /** Opens the file. The canvas is the picture size; `layout` says where each camera sits (last in front); each seed is a
+        camera's first picture, which the file shows until that camera delivers the next one. Returns an error text, or empty. */
+    juce::String start (const juce::File& mp4, int canvasWidth, int canvasHeight, const std::vector<Placement>& layout,
+                        const std::vector<std::pair<int, juce::Image>>& seeds);
 
-    /** From the camera, any thread. `clock` is the take's clock when it arrived, in seconds (see tapSeconds()). */
-    void pushFrame (const juce::Image&, double clock);
+    /** From a camera, any thread. `clock` is the take's clock when it arrived, in seconds (see tapSeconds()). */
+    void pushFrame (int camera, const juce::Image&, double clock);
+
+    /** The cameras may be moved, resized or reordered during the take. */
+    void setLayout (const std::vector<Placement>&);
 
     /** Seconds of the take's clock now (what pushFrame wants). */
     double tapSeconds() const;
@@ -46,6 +54,7 @@ private:
 
     void run() override;
     void emitVideo (double untilSeconds);
+    void compose (double t);
     void convertAndWrite (const juce::Image&, juce::int64 index);
 
     AmpProcessor& processor;
@@ -58,8 +67,9 @@ private:
     std::atomic<double> pictureDelay { 0.1 };
 
     juce::CriticalSection frameLock;
-    std::deque<Frame> frames;
-    juce::Image current;
+    std::map<int, std::deque<Frame>> frames;   // by camera
+    std::vector<Placement> layout;
+    juce::Image canvas;
 
     // Resampling when the audio device isn't at 44.1 or 48 kHz (the AAC encoder takes only those).
     juce::LagrangeInterpolator interpolators[2];

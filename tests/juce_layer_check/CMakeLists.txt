@@ -45,7 +45,8 @@ target_include_directories (AmpSimJuceCheck PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/
 target_compile_definitions (AmpSimJuceCheck PUBLIC
     JUCE_WEB_BROWSER=0
     JUCE_USE_CURL=0
-    JUCE_USE_CAMERA=1)
+    JUCE_USE_CAMERA=1
+    JUCE_ASIO=1)
 
 target_link_libraries (AmpSimJuceCheck PRIVATE
     juce::juce_audio_utils

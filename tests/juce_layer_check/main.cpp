@@ -3,6 +3,7 @@
 // the built-in cabinet, IR files at this and other sample rates, mono and
 // stereo, files that can't be used, and saved state. The IR files it needs are
 // written to a folder named AmpSimJuceCheck in the temporary directory.
+#include <juce_audio_devices/juce_audio_devices.h>
 #include "PluginProcessor.h"
 #include "Normalize.h"
 #include "Video/CameraFeed.h"
@@ -985,7 +986,7 @@ int main()
         shred::VideoRecorder recorder (q);
 
         juce::Image seed (juce::Image::RGB, 640, 360, true);
-        const auto error = recorder.start (mp4, seed);
+        const auto error = recorder.start (mp4, 640, 360, { shred::Placement {} }, { { 0, seed } });
         check (error.isEmpty(), "the recorder opens an MP4 file" + (error.isEmpty() ? std::string() : " (" + error.toStdString() + ")"));
 
         if (error.isEmpty())
@@ -1016,7 +1017,7 @@ int main()
                     g.fillRect (0, 180, 640, 180);
                     g.setColour (juce::Colours::white);
                     g.fillRect (frame * 5 % 600, 100, 40, 160);
-                    recorder.pushFrame (picture, recorder.tapSeconds());
+                    recorder.pushFrame (0, picture, recorder.tapSeconds());
                     ++frame;
                 }
 
@@ -1191,6 +1192,285 @@ int main()
 
 
     //----------------------------------------------------------------------------------------------------
+    std::cout << "\nTwo cameras on one canvas (test pictures)\n";
+    {
+        AmpProcessor q;
+        prepare (q);
+        setClean (q);
+        const auto wav = q.startRecording (0, true);
+        const auto mp4 = wav.withFileExtension ("mp4");
+        shred::VideoRecorder recorder (q);
+
+        juce::Image wide (juce::Image::RGB, 640, 360, true);
+        {
+            juce::Graphics g (wide);
+            g.fillAll (juce::Colour (0xff00c000));   // green all over
+        }
+
+        juce::Image inset (juce::Image::RGB, 320, 180, true);
+        {
+            juce::Graphics g (inset);
+            g.setColour (juce::Colour (0xffff0000));
+            g.fillRect (0, 0, 320, 90);              // red on top
+            g.setColour (juce::Colour (0xff0000ff));
+            g.fillRect (0, 90, 320, 90);             // blue underneath
+        }
+
+        shred::Placement back;                        // camera 0 fills the canvas
+        back.camera = 0;
+        shred::Placement front;                       // camera 1 is a inset picture at the lower right, in front
+        front.camera = 1;
+        front.fit = false;
+        front.x = 0.6f;
+        front.y = 0.6f;
+        front.w = 0.3f;
+
+        const auto error = recorder.start (mp4, 640, 360, { back, front }, { { 0, wide }, { 1, inset } });
+        check (error.isEmpty(), "the recorder opens with two cameras" + (error.isEmpty() ? std::string() : " (" + error.toStdString() + ")"));
+
+        if (error.isEmpty())
+        {
+            juce::MidiBuffer midi;
+            int frame = 0;
+
+            for (juce::int64 done = 0; done < (juce::int64) (1.5 * rate); done += blockSize)
+            {
+                juce::AudioBuffer<float> buffer (2, blockSize);
+                buffer.clear();
+                q.processBlock (buffer, midi);
+
+                while ((double) frame / 30.0 <= (double) done / rate)
+                {
+                    recorder.pushFrame (0, wide, recorder.tapSeconds());
+                    recorder.pushFrame (1, inset, recorder.tapSeconds());
+                    ++frame;
+                }
+
+                if ((done / blockSize) % 40 == 0)
+                    juce::Thread::sleep (4);
+            }
+
+            q.stopRecording();
+            check (recorder.stop().isEmpty() && ! recorder.hasFailed(), "the two-camera file is finished without an error");
+
+#if JUCE_WINDOWS
+            using Microsoft::WRL::ComPtr;
+            MFStartup (MF_VERSION);
+            ComPtr<IMFSourceReader> reader;
+            ComPtr<IMFAttributes> attrs;
+            MFCreateAttributes (&attrs, 1);
+            attrs->SetUINT32 (MF_SOURCE_READER_ENABLE_VIDEO_PROCESSING, TRUE);
+
+            if (SUCCEEDED (MFCreateSourceReaderFromURL (mp4.getFullPathName().toWideCharPointer(), attrs.Get(), &reader)))
+            {
+                reader->SetStreamSelection ((DWORD) MF_SOURCE_READER_ALL_STREAMS, FALSE);
+                reader->SetStreamSelection ((DWORD) MF_SOURCE_READER_FIRST_VIDEO_STREAM, TRUE);
+                ComPtr<IMFMediaType> want;
+                MFCreateMediaType (&want);
+                want->SetGUID (MF_MT_MAJOR_TYPE, MFMediaType_Video);
+                want->SetGUID (MF_MT_SUBTYPE, MFVideoFormat_RGB32);
+                reader->SetCurrentMediaType ((DWORD) MF_SOURCE_READER_FIRST_VIDEO_STREAM, nullptr, want.Get());
+                DWORD flags = 0;
+                ComPtr<IMFSample> sample;
+                bool ok = false;
+
+                for (int tries = 0; tries < 20 && ! ok; ++tries)
+                    ok = SUCCEEDED (reader->ReadSample ((DWORD) MF_SOURCE_READER_FIRST_VIDEO_STREAM, 0, nullptr, &flags, nullptr, &sample)) && sample != nullptr;
+
+                check (ok, "a picture of the two-camera file decodes");
+
+                if (ok)
+                {
+                    ComPtr<IMFMediaType> current;
+                    reader->GetCurrentMediaType ((DWORD) MF_SOURCE_READER_FIRST_VIDEO_STREAM, &current);
+                    UINT32 width = 0, height = 0;
+                    MFGetAttributeSize (current.Get(), MF_MT_FRAME_SIZE, &width, &height);
+                    LONG defaultStride = 0;
+                    MFGetStrideForBitmapInfoHeader (MFVideoFormat_RGB32.Data1, width, &defaultStride);
+                    const LONG stride = (LONG) MFGetAttributeUINT32 (current.Get(), MF_MT_DEFAULT_STRIDE, (UINT32) defaultStride);
+                    ComPtr<IMFMediaBuffer> buffer;
+                    sample->ConvertToContiguousBuffer (&buffer);
+                    BYTE* data = nullptr;
+
+                    if (SUCCEEDED (buffer->Lock (&data, nullptr, nullptr)))
+                    {
+                        const auto at = [&] (int x, int y) { return data + (ptrdiff_t) (stride < 0 ? 359 - y : y) * (ptrdiff_t) width * 4 + (ptrdiff_t) x * 4; };
+                        const BYTE* back0 = at (40, 40);                       // only camera 0 is here
+                        const BYTE* pipTop = at (480, 234);                    // camera 1, upper half
+                        const BYTE* pipBottom = at (480, 306);                 // camera 1, lower half
+                        std::cout << "   canvas (b,g,r): behind " << (int) back0[0] << "," << (int) back0[1] << "," << (int) back0[2]
+                                  << "; inset picture top " << (int) pipTop[0] << "," << (int) pipTop[1] << "," << (int) pipTop[2]
+                                  << ", bottom " << (int) pipBottom[0] << "," << (int) pipBottom[1] << "," << (int) pipBottom[2] << "\n";
+                        check (back0[1] > 150 && back0[2] < 90 && back0[0] < 90, "the first camera fills the canvas behind");
+                        check (pipTop[2] > 150 && pipTop[0] < 90, "the second camera is in front, at its place, red on top");
+                        check (pipBottom[0] > 150 && pipBottom[2] < 90, "and blue underneath, so it is the right way up too");
+                        buffer->Unlock();
+                    }
+                }
+            }
+
+            MFShutdown();
+#endif
+        }
+
+        mp4.deleteFile();
+        q.getLastRecording().deleteFile();
+    }
+
+    // The live sound comes first: does the audio device keep its timing while both cameras stream and the video is composed and written?
+    // Opens the real audio interface (the app must be closed): SHRED_LOAD_TEST=1. Records and plays nothing that is kept.
+    if (juce::SystemStats::getEnvironmentVariable ("SHRED_LOAD_TEST", {}) == "1")
+    {
+        std::cout << "\nAudio timing with both cameras on (real audio interface, 64-sample buffer)\n";
+
+        struct TimingCallback : public juce::AudioIODeviceCallback
+        {
+            explicit TimingCallback (AmpProcessor& p) : processor (p) { intervals.resize (400000); durations.resize (400000); }
+
+            void audioDeviceAboutToStart (juce::AudioIODevice*) override {}
+            void audioDeviceStopped() override {}
+
+            void audioDeviceIOCallbackWithContext (const float* const* in, int numIn, float* const* out, int numOut, int numSamples,
+                                                   const juce::AudioIODeviceCallbackContext&) override
+            {
+                const auto t0 = juce::Time::getHighResolutionTicks();
+                const double perTick = 1.0e6 / (double) juce::Time::getHighResolutionTicksPerSecond();
+
+                if (lastTicks != 0 && running.load())
+                {
+                    const auto i = count.load();
+
+                    if (i < (int) intervals.size())
+                    {
+                        intervals[(size_t) i] = (float) ((double) (t0 - lastTicks) * perTick);
+                        count.store (i + 1);
+                    }
+                }
+
+                lastTicks = t0;
+                juce::AudioBuffer<float> buffer (2, numSamples);
+                buffer.clear();
+
+                if (numIn > 0 && in[0] != nullptr)
+                {
+                    buffer.copyFrom (0, 0, in[0], numSamples);
+                    buffer.copyFrom (1, 0, in[0], numSamples);
+                }
+
+                processor.processBlock (buffer, midi);
+
+                for (int c = 0; c < numOut; ++c)
+                    if (out[c] != nullptr)
+                        juce::FloatVectorOperations::clear (out[c], numSamples);   // nothing is played
+
+                if (running.load() && count.load() > 0 && count.load() <= (int) durations.size())
+                    durations[(size_t) count.load() - 1] = (float) ((double) (juce::Time::getHighResolutionTicks() - t0) * perTick);
+            }
+
+            AmpProcessor& processor;
+            juce::MidiBuffer midi;
+            std::vector<float> intervals, durations;   // microseconds
+            std::atomic<int> count { 0 };
+            std::atomic<bool> running { false };
+            juce::int64 lastTicks = 0;
+        };
+
+        AmpProcessor q;
+        juce::AudioDeviceManager manager;
+        juce::AudioDeviceManager::AudioDeviceSetup setup;
+        setup.inputDeviceName = setup.outputDeviceName = "Universal Audio Volt";
+        setup.sampleRate = 48000.0;
+        setup.bufferSize = 64;
+        setup.inputChannels.setRange (0, 2, true);
+        setup.outputChannels.setRange (0, 2, true);
+        for (auto* type : manager.getAvailableDeviceTypes())
+        {
+            type->scanForDevices();
+            std::cout << "   type " << type->getTypeName().toStdString() << ": " << type->getDeviceNames (false).joinIntoString (" | ").toStdString() << "\n";
+        }
+
+        manager.setCurrentAudioDeviceType ("ASIO", true);
+        const auto openError = manager.setAudioDeviceSetup (setup, true);
+        std::cout << "   current type " << manager.getCurrentAudioDeviceType().toStdString() << ", device " << (manager.getCurrentAudioDevice() != nullptr ? manager.getCurrentAudioDevice()->getName().toStdString() : std::string ("none")) << "\n";
+        check (openError.isEmpty(), "the audio interface opens at 48 kHz, 64 samples" + (openError.isEmpty() ? std::string() : " (" + openError.toStdString() + ")"));
+
+        if (openError.isEmpty() && manager.getCurrentAudioDevice() != nullptr)
+        {
+            auto* device = manager.getCurrentAudioDevice();
+            std::cout << "   " << device->getName().toStdString() << ", " << device->getCurrentSampleRate() << " Hz, " << device->getCurrentBufferSizeSamples() << " samples\n";
+            prepare (q, device->getCurrentSampleRate(), device->getCurrentBufferSizeSamples());
+            setClean (q);
+            TimingCallback callback (q);
+            manager.addAudioCallback (&callback);
+
+            const double period = 1.0e6 * (double) device->getCurrentBufferSizeSamples() / device->getCurrentSampleRate();
+            const auto measure = [&] (const char* name, double seconds)
+            {
+                callback.count.store (0);
+                callback.running.store (true);
+                juce::Thread::sleep ((int) (seconds * 1000.0));
+                callback.running.store (false);
+                const int n = juce::jmin (callback.count.load(), (int) callback.intervals.size());
+                int late = 0, bad = 0;
+                double worstGap = 0.0, worstRun = 0.0, sumRun = 0.0;
+
+                for (int i = 0; i < n; ++i)
+                {
+                    const double gap = callback.intervals[(size_t) i], run = callback.durations[(size_t) i];
+                    late += gap > period * 1.5 ? 1 : 0;
+                    bad += gap > period * 3.0 ? 1 : 0;
+                    worstGap = juce::jmax (worstGap, gap);
+                    worstRun = juce::jmax (worstRun, run);
+                    sumRun += run;
+                }
+
+                std::cout << "   " << name << ": " << n << " callbacks, expected gap " << period << " us; gaps over 1.5x: " << late << ", over 3x: " << bad
+                          << ", longest gap " << worstGap << " us; work per callback avg " << (n > 0 ? sumRun / n : 0.0) << " us, longest " << worstRun << " us\n";
+                return bad;
+            };
+
+            const double phase = 12.0;
+            juce::Thread::sleep (1500);
+            const int baseline = measure ("audio only, recording the WAV      ", 0.0 + 0.1);   // warm-up read, ignored
+            juce::ignoreUnused (baseline);
+
+            q.startRecording (0, false);
+            measure ("audio alone, WAV recording             ", phase);
+            q.stopRecording();
+            q.getLastRecording().deleteFile();
+
+            shred::CameraFeed cameraA, cameraB;
+            const auto ea = cameraA.open (0, true), eb = cameraB.open (1, true);
+            check (ea.isEmpty() && eb.isEmpty(), "both cameras open together");
+            juce::Thread::sleep (2500);
+            std::cout << "   pictures so far: camera 0 " << cameraA.framesSeen() << ", camera 1 " << cameraB.framesSeen() << "\n";
+            measure ("both cameras streaming (preview only)  ", phase);
+
+            const auto wav = q.startRecording (0, true);
+            const auto mp4 = wav.withFileExtension ("mp4");
+            auto recorder = std::make_shared<shred::VideoRecorder> (q);
+            shred::Placement back, front = shred::cornerPlacement (1);
+            const auto startError = recorder->start (mp4, 1280, 720, { back, front }, { { 0, cameraA.newest() }, { 1, cameraB.newest() } });
+            check (startError.isEmpty(), "the recorder starts with both cameras" + (startError.isEmpty() ? std::string() : " (" + startError.toStdString() + ")"));
+            cameraA.setCallback ([recorder] (const juce::Image& image) { recorder->pushFrame (0, image, recorder->tapSeconds()); });
+            cameraB.setCallback ([recorder] (const juce::Image& image) { recorder->pushFrame (1, image, recorder->tapSeconds()); });
+            const int aBefore = cameraA.framesSeen(), bBefore = cameraB.framesSeen();
+            const int bad = measure ("both cameras composed into one MP4   ", phase);
+            cameraA.setCallback ({});
+            cameraB.setCallback ({});
+            q.stopRecording();
+            const auto stopError = recorder->stop();
+            std::cout << "   pictures in the take: camera 0 " << (cameraA.framesSeen() - aBefore) / phase << "/s, camera 1 " << (cameraB.framesSeen() - bBefore) / phase
+                      << "/s; file " << mp4.getSize() / 1024 << " KB\n";
+            check (stopError.isEmpty() && ! recorder->hasFailed(), "the two-camera take is written without an error");
+            check (! q.tapOverflowed(), "the audio tap never overflowed");
+            check (bad == 0, "no audio callback was delayed by more than three buffers while recording both cameras");
+            mp4.deleteFile();
+            q.getLastRecording().deleteFile();
+            manager.removeAudioCallback (&callback);
+        }
+    }
+
     std::cout << "\nCamera controls (read only: what each camera says it can do)\n";
     {
         const auto cameras = shred::CameraFeed::cameras();
@@ -1314,8 +1594,8 @@ int main()
                 const auto wav = q.startRecording (0, true);
                 const auto mp4 = wav.withFileExtension ("mp4");
                 auto recorder = std::make_shared<shred::VideoRecorder> (q);
-                check (recorder->start (mp4, first).isEmpty(), "the recorder starts with the camera's pictures");
-                feed.setCallback ([recorder] (const juce::Image& image) { recorder->pushFrame (image, recorder->tapSeconds()); });
+                check (recorder->start (mp4, 1280, 720, { shred::Placement {} }, { { 0, first } }).isEmpty(), "the recorder starts with the camera's pictures");
+                feed.setCallback ([recorder] (const juce::Image& image) { recorder->pushFrame (0, image, recorder->tapSeconds()); });
                 const int framesBefore = feed.framesSeen();
 
                 juce::MidiBuffer midi;

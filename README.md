@@ -27,6 +27,9 @@ recorded). It records the mixed output to a 24-bit WAV in `AmpSim/Recordings`, o
 MP4 (H.264 and AAC, through Windows' own encoders) with the amp's sound, not the camera's microphone, as the soundtrack.
 The two are tied to the same sample clock; a Sync control nudges the picture against the sound. The camera is open only
 while the recording window is showing it, and the take's WAV is kept next to the MP4. The window's choices are in `AmpSim/record.txt`.
+Video + audio works like a small OBS: **Add camera** puts another camera on the canvas as a small picture; drag a picture to move it,
+drag a corner to resize it, **Forward** and **Back** change which is in front, **Remove** takes it off. The take is one MP4 that looks like
+the canvas, and the arrangement is remembered. The selected picture is the one the camera choice, Pan, Tilt and Zoom act on.
 A camera that offers them gets **Pan**, **Tilt** and **Zoom** sliders and a **Centre** button under the picture (only the axes it reports; the
 two cameras are told apart by their place in the list, so identical names are fine).
 At the bottom, the left preset group saves and loads the page's block, the right one the whole

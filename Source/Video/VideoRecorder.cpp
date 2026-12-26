@@ -16,16 +16,22 @@ double VideoRecorder::tapSeconds() const
     return (double) processor.tapSamples() / juce::jmax (1.0, processor.currentSampleRate());
 }
 
-juce::String VideoRecorder::start (const juce::File& mp4, const juce::Image& seed)
+juce::String VideoRecorder::start (const juce::File& mp4, int canvasWidth, int canvasHeight, const std::vector<Placement>& placements,
+                                   const std::vector<std::pair<int, juce::Image>>& seeds)
 {
-    if (! seed.isValid())
+    bool haveSeed = false;
+
+    for (const auto& s : seeds)
+        haveSeed = haveSeed || s.second.isValid();
+
+    if (! haveSeed)
         return "The camera hasn't sent a picture yet.";
 
     file = mp4;
     sourceRate = processor.currentSampleRate();
     outRate = juce::approximatelyEqual (sourceRate, 44100.0) ? 44100 : 48000;
 
-    const auto error = writer.open (mp4, seed.getWidth(), seed.getHeight(), framesPerSecond, outRate);
+    const auto error = writer.open (mp4, canvasWidth, canvasHeight, framesPerSecond, outRate);
 
     if (error.isNotEmpty())
         return error;
@@ -33,7 +39,12 @@ juce::String VideoRecorder::start (const juce::File& mp4, const juce::Image& see
     {
         const juce::ScopedLock lock (frameLock);
         frames.clear();
-        frames.push_back ({ seed, -1.0e9 });
+        layout = placements;
+        canvas = juce::Image (juce::Image::RGB, canvasWidth, canvasHeight, true);
+
+        for (const auto& s : seeds)
+            if (s.second.isValid())
+                frames[s.first].push_back ({ s.second, -1.0e9 });
     }
 
     for (auto& i : interpolators)
@@ -50,16 +61,23 @@ juce::String VideoRecorder::start (const juce::File& mp4, const juce::Image& see
     return {};
 }
 
-void VideoRecorder::pushFrame (const juce::Image& image, double clock)
+void VideoRecorder::pushFrame (int camera, const juce::Image& image, double clock)
 {
     if (! isThreadRunning() || finishing.load())
         return;
 
     const juce::ScopedLock lock (frameLock);
-    frames.push_back ({ image, clock - pictureDelay.load() });
+    auto& list = frames[camera];
+    list.push_back ({ image, clock - pictureDelay.load() });
 
-    while (frames.size() > 24)
-        frames.pop_front();
+    while (list.size() > 24)
+        list.pop_front();
+}
+
+void VideoRecorder::setLayout (const std::vector<Placement>& placements)
+{
+    const juce::ScopedLock lock (frameLock);
+    layout = placements;
 }
 
 juce::String VideoRecorder::stop()
@@ -89,26 +107,46 @@ void VideoRecorder::convertAndWrite (const juce::Image& image, juce::int64 index
     }
 }
 
+// One picture of the canvas at time t: each camera's newest picture that had arrived by t, drawn where the layout puts it.
+void VideoRecorder::compose (double t)
+{
+    std::vector<std::pair<Placement, juce::Image>> toDraw;
+
+    {
+        const juce::ScopedLock lock (frameLock);
+
+        for (const auto& p : layout)
+        {
+            const auto found = frames.find (p.camera);
+
+            if (found == frames.end() || found->second.empty())
+                continue;
+
+            auto& list = found->second;
+
+            while (list.size() > 1 && list[1].time <= t)
+                list.pop_front();
+
+            toDraw.push_back ({ p, list.front().image });
+        }
+    }
+
+    juce::Graphics g (canvas);
+    g.fillAll (juce::Colours::black);
+    g.setImageResamplingQuality (juce::Graphics::lowResamplingQuality);
+    const auto area = canvas.getBounds().toFloat();
+
+    for (const auto& d : toDraw)
+        if (d.second.isValid())
+            g.drawImage (d.second, placementRect (d.first, (float) d.second.getWidth() / (float) d.second.getHeight(), area), juce::RectanglePlacement::stretchToFit);
+}
+
 void VideoRecorder::emitVideo (double untilSeconds)
 {
     while ((double) nextFrame / (double) framesPerSecond <= untilSeconds)
     {
-        const double t = (double) nextFrame / (double) framesPerSecond;
-
-        {
-            const juce::ScopedLock lock (frameLock);
-
-            // The newest picture that had arrived by t; older ones are no longer needed.
-            while (frames.size() > 1 && frames[1].time <= t)
-                frames.pop_front();
-
-            current = frames.front().image;
-        }
-
-        // A camera whose picture changes size mid-take would corrupt the file; keep the size the file started with.
-        if (current.getWidth() >= writer.width() && current.getHeight() >= writer.height())
-            convertAndWrite (current, nextFrame);
-
+        compose ((double) nextFrame / (double) framesPerSecond);
+        convertAndWrite (canvas, nextFrame);
         ++nextFrame;
     }
 }

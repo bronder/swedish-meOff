@@ -3,13 +3,14 @@
 #include "../Normalize.h"
 #include "../Video/CameraFeed.h"
 #include "../Video/CameraControls.h"
+#include "../Video/CameraCanvas.h"
 #include "../Video/VideoRecorder.h"
 
 namespace ui
 {
 namespace
 {
-constexpr int leftWidth = 440, rightWidth = 500, panelHeight = 704;
+constexpr int leftWidth = 440, rightWidth = 500, panelHeight = 744;
 
 juce::String sizeText (double bytes)
 {
@@ -124,7 +125,20 @@ public:
         playButton.onClick = [this] { lastTake.startAsProcess(); };
         folderButton.setTooltip ("Open the folder where recordings are kept");
 
-        cameraChoice.onChange = [this] { cameraIndex = juce::jmax (0, cameraChoice.getSelectedId() - 1); cameraName = cameraChoice.getText(); cameraChanged(); };
+        cameraChoice.onChange = [this] { assignCamera (selected, cameraChoice.getSelectedId() - 1); };
+        cameraChoice.setTooltip ("The camera for the picture selected on the canvas");
+
+        addButton.onClick = [this] { addCamera(); };
+        removeButton.onClick = [this] { removeCamera(); };
+        forwardButton.onClick = [this] { moveSelected (+1); };
+        backButton.onClick = [this] { moveSelected (-1); };
+        addButton.setTooltip ("Put another camera on the canvas, as a small picture you can move and resize");
+        removeButton.setTooltip ("Take the selected camera off the canvas");
+        forwardButton.setTooltip ("Bring the selected picture in front of the others");
+        backButton.setTooltip ("Send the selected picture behind the others");
+        for (auto* b : { &addButton, &removeButton, &forwardButton, &backButton })
+            addChildComponent (b);
+
         qualityChoice.addItem ("HD (up to 720p)", 1);
         qualityChoice.addItem ("Standard (up to 480p)", 2);
         qualityChoice.setSelectedId (hd ? 1 : 2, juce::dontSendNotification);
@@ -180,6 +194,7 @@ public:
         playButton.setVisible (false);
 
         fillCameraList();
+        buildSources();
         applyMode();
         setWantsKeyboardFocus (true);
         startTimerHz (30);
@@ -194,8 +209,7 @@ public:
         else if (state == State::CountIn)
             cancelCountIn();
 
-        feed.setCallback ({});
-        feed.close();
+        closeAllFeeds();
     }
 
     void setLevel (float v) { level = v; }
@@ -222,8 +236,15 @@ public:
         audioChip.setToggleState (! video, juce::dontSendNotification);
         videoChip.setToggleState (video, juce::dontSendNotification);
         cameraChoice.clear (juce::dontSendNotification);
-        cameraChoice.addItem ("Integrated Webcam", 1);
-        cameraChoice.setSelectedId (1, juce::dontSendNotification);
+        cameraChoice.addItem ("Wide camera", 1);
+        cameraChoice.addItem ("Hand camera", 2);
+        sources.clear();
+        sources.push_back (std::make_unique<Source>());
+        sources.back()->place.camera = 0;
+        sources.push_back (std::make_unique<Source>());
+        sources.back()->place = shred::cornerPlacement (1);
+        selected = 1;
+        cameraChoice.setSelectedId (2, juce::dontSendNotification);
 
         juce::Image picture (juce::Image::RGB, 1280, 720, true);
         juce::Graphics g (picture);
@@ -233,6 +254,18 @@ public:
         g.fillEllipse (500.0f, 150.0f, 280.0f, 280.0f);
         g.fillRoundedRectangle (360.0f, 450.0f, 560.0f, 400.0f, 120.0f);
         demoPicture = picture;
+        juce::Image second (juce::Image::RGB, 1280, 720, true);
+        {
+            juce::Graphics g2 (second);
+            g2.setGradientFill (juce::ColourGradient (juce::Colour (0xff4a3a2c), 0.0f, 0.0f, juce::Colour (0xff1c1510), 0.0f, 720.0f, false));
+            g2.fillAll();
+            g2.setColour (juce::Colour (0xff6b5440));
+            g2.fillRoundedRectangle (300.0f, 260.0f, 700.0f, 200.0f, 90.0f);   // a hand on the strings, as a shape
+            g2.setColour (juce::Colour (0xff8a7058));
+            for (int i = 0; i < 4; ++i)
+                g2.fillRoundedRectangle (420.0f + (float) i * 130.0f, 160.0f, 46.0f, 190.0f, 22.0f);
+        }
+        demoPicture2 = second;
         applyMode();
         updateMoveWidgets();
         stopTimer();
@@ -249,22 +282,26 @@ public:
         tapButton.setBounds (316, 502, 100, 34);
         bpmArea = { 144, 502, 116, 34 };
         normalizeChip.setBounds (24, 548, 200, 30);
-        folderButton.setBounds (24, 650, 128, 32);
-        showButton.setBounds (162, 650, 128, 32);
-        playButton.setBounds (300, 650, 116, 32);
+        folderButton.setBounds (24, panelHeight - 54, 128, 32);
+        showButton.setBounds (162, panelHeight - 54, 128, 32);
+        playButton.setBounds (300, panelHeight - 54, 116, 32);
 
         const int rx = leftWidth + 12;
         cameraChoice.setBounds (rx + 12, 52, 286, 32);
         qualityChoice.setBounds (rx + 306, 52, rightWidth - 36 - 306, 32);
         previewArea = { rx + 12, 96, rightWidth - 48, 254 };
-        syncSlider.setBounds (rx + 80, 362, rightWidth - 48 - 68 - 70, 28);
-        syncArea = { rx + 12, 356, rightWidth - 48, 40 };
+        addButton.setBounds (rx + 12, 358, 112, 30);
+        removeButton.setBounds (rx + 130, 358, 96, 30);
+        forwardButton.setBounds (rx + 232, 358, 96, 30);
+        backButton.setBounds (rx + 334, 358, 96, 30);
+        syncSlider.setBounds (rx + 80, 402, rightWidth - 48 - 68 - 70, 28);
+        syncArea = { rx + 12, 396, rightWidth - 48, 40 };
 
         for (int a = 0; a < shred::CameraControls::numAxes; ++a)
-            moveSlider[a].setBounds (rx + 80, 576 + a * 32, rightWidth - 48 - 68 - 70, 28);
+            moveSlider[a].setBounds (rx + 80, 616 + a * 32, rightWidth - 48 - 68 - 70, 28);
 
-        centreButton.setBounds (rx + rightWidth - 36 - 90, 540, 90, 26);
-        moveArea = { rx + 12, 536, rightWidth - 48, 130 };
+        centreButton.setBounds (rx + rightWidth - 36 - 90, 580, 90, 26);
+        moveArea = { rx + 12, 576, rightWidth - 48, 130 };
     }
 
     bool keyPressed (const juce::KeyPress& key) override
@@ -378,42 +415,24 @@ private:
         g.setFont (fd::font (fd::Face::Display, 22.0f, 0.02f));
         g.drawText ("Camera", juce::Rectangle<float> ((float) rx + 12.0f, 20.0f, 200.0f, 30.0f), juce::Justification::centredLeft, false);
 
-        const auto preview = previewArea.toFloat();
-        g.setColour (juce::Colour (0xff07080a));
-        g.fillRoundedRectangle (preview, 8.0f);
+        paintCanvas (g);
 
-        const auto picture = demo ? demoPicture : feed.newest();
-
-        if (picture.isValid())
-        {
-            g.setImageResamplingQuality (juce::Graphics::mediumResamplingQuality);
-            g.drawImage (picture, preview.reduced (2.0f), juce::RectanglePlacement::centred);
-        }
-        else
-        {
-            g.setColour (fd::dim());
-            g.setFont (fd::font (fd::Face::Medium, 14.0f));
-            g.drawFittedText (cameraMessage.isNotEmpty() ? cameraMessage : juce::String ("No picture yet"), previewArea.reduced (20), juce::Justification::centred, 3);
-        }
-
-        g.setColour (juce::Colours::white.withAlpha (0.08f));
-        g.drawRoundedRectangle (preview.reduced (0.5f), 8.0f, 1.0f);
-
-        caption (g, "SYNC", rx + 12, 368);
+        caption (g, "SYNC", rx + 12, 408);
         g.setColour (fd::emberText());
         g.setFont (fd::font (fd::Face::SemiBold, 13.0f));
         g.drawText ((syncMs > 0 ? "+" : "") + juce::String (juce::roundToInt (syncMs)) + " ms",
-                    juce::Rectangle<int> (rx + rightWidth - 48 - 62 + 12, 362, 62, 28), juce::Justification::centredRight, false);
+                    juce::Rectangle<int> (rx + rightWidth - 48 - 62 + 12, 402, 62, 28), juce::Justification::centredRight, false);
 
         g.setColour (fd::dim());
         g.setFont (fd::font (fd::Face::Medium, 12.5f));
-        g.drawFittedText ("The picture and the sound are tied to one clock. If the picture still runs late or early, clap once in front of "
-                          "the camera, check the take, and nudge this to match. The camera is on only while this window is open.",
-                          { rx + 12, 404, rightWidth - 48, 56 }, juce::Justification::topLeft, 4);
+        g.drawFittedText ("Drag a picture on the canvas to move it, or a corner to resize it. The picture and the sound are tied to one clock: "
+                          "if the picture runs late or early, clap once in front of a camera, check the take, and nudge Sync. "
+                          "Cameras are on only while this window is open.",
+                          { rx + 12, 444, rightWidth - 48, 72 }, juce::Justification::topLeft, 5);
 
         if (controlsShown)
         {
-            caption (g, "POSITION", rx + 12, 546);
+            caption (g, "POSITION", rx + 12, 586);
             static const char* const names[] = { "PAN", "TILT", "ZOOM" };
 
             for (int a = 0; a < shred::CameraControls::numAxes; ++a)
@@ -421,7 +440,7 @@ private:
                 if (! demo && ! controls.range ((shred::CameraControls::Axis) a).supported)
                     continue;
 
-                const int y = 576 + a * 32;
+                const int y = 616 + a * 32;
                 caption (g, names[a], rx + 12, y + 6);
                 const auto v = juce::roundToInt (moveSlider[a].getValue());
                 const auto text = a == shred::CameraControls::zoom ? (moveSlider[a].getMinimum() == 100.0 ? juce::String (v / 100.0, 1) + "x" : juce::String (v))
@@ -435,7 +454,7 @@ private:
         g.setColour (fd::label());
         g.drawFittedText ("The video is saved as an MP4 (H.264 video, AAC sound) with the amp's sound as the soundtrack, "
                           "and a lossless 24-bit WAV of the same take is kept next to it.",
-                          { rx + 12, 478, rightWidth - 48, 56 }, juce::Justification::topLeft, 4);
+                          { rx + 12, 522, rightWidth - 48, 52 }, juce::Justification::topLeft, 3);
     }
 
     void drawLadder (juce::Graphics& g, juce::Rectangle<float> r)
@@ -467,15 +486,19 @@ private:
         startId = juce::jlimit (1, 3, values.containsKey ("start") ? values["start"].getIntValue() : 2);
         normalize = values["normalize"] != "0";
         cameraName = values["camera"];
+        layoutText = values["cameras"];
         hd = values["quality"] != "standard";
         syncMs = juce::jlimit (-200.0, 300.0, values["sync"].getDoubleValue());
     }
 
     void saveSettings()
     {
+        if (demo)
+            return;
+
         settingsFile().getParentDirectory().createDirectory();
         settingsFile().replaceWithText ("mode=" + juce::String (videoMode ? "video" : "audio") + "\nnormalize=" + juce::String (normalize ? 1 : 0) + "\nstart=" + juce::String (startId)
-                                        + "\ncamera=" + cameraName + "\nquality=" + (hd ? "hd" : "standard")
+                                        + "\ncamera=" + cameraName + "\ncameras=" + layoutText + "\nquality=" + (hd ? "hd" : "standard")
                                         + "\nsync=" + juce::String (syncMs) + "\n");
     }
 
@@ -531,21 +554,22 @@ private:
 
         videoMode = video;
         saveSettings();
-        cameraAttempted = false;
+
+        for (auto& src : sources)
+            src->attempted = false;
+
         applyMode();
     }
 
     void applyMode()
     {
-        for (auto* c : { (juce::Component*) &cameraChoice, (juce::Component*) &qualityChoice, (juce::Component*) &syncSlider })
+        for (auto* c : { (juce::Component*) &cameraChoice, (juce::Component*) &qualityChoice, (juce::Component*) &syncSlider,
+                         (juce::Component*) &addButton, (juce::Component*) &removeButton, (juce::Component*) &forwardButton,
+                         (juce::Component*) &backButton })
             c->setVisible (videoMode);
 
         if (! videoMode)
-        {
-            feed.setCallback ({});
-            feed.close();
-            cameraMessage = {};
-        }
+            closeAllFeeds();
 
         updateMoveWidgets();
 
@@ -561,16 +585,372 @@ private:
         if (state != State::Idle)
             return;
 
-        feed.close();
-        cameraAttempted = false;
+        closeAllFeeds();
         saveSettings();
         updateMoveWidgets();
+    }
+
+    //==========================================================================
+    // The canvas: the cameras that are on it, in drawing order (the last is in front).
+    struct Source
+    {
+        shred::Placement place;
+        std::unique_ptr<shred::CameraFeed> feed = std::make_unique<shred::CameraFeed>();
+        bool attempted = false;
+        float aspect = 16.0f / 9.0f;
+        juce::String message;
+    };
+
+    std::vector<shred::Placement> currentLayout() const
+    {
+        std::vector<shred::Placement> out;
+
+        for (const auto& src : sources)
+            out.push_back (src->place);
+
+        return out;
+    }
+
+    void buildSources()
+    {
+        sources.clear();
+        const auto labels = cameraLabels();
+
+        if (labels.isEmpty())
+            return;
+
+        for (const auto& p : shred::layoutFromText (layoutText, labels))
+        {
+            sources.push_back (std::make_unique<Source>());
+            sources.back()->place = p;
+        }
+
+        if (sources.empty())
+        {
+            sources.push_back (std::make_unique<Source>());
+            sources.back()->place.camera = juce::jlimit (0, labels.size() - 1, cameraIndex);
+        }
+
+        selected = 0;
+        showSelectedCamera();
+    }
+
+    void showSelectedCamera()
+    {
+        if (selected >= 0 && selected < (int) sources.size())
+            cameraChoice.setSelectedId (sources[(size_t) selected]->place.camera + 1, juce::dontSendNotification);
+
+        updateCanvasButtons();
+        updateMoveWidgets();
+    }
+
+    void layoutChanged()
+    {
+        layoutText = shred::layoutToText (currentLayout(), cameraLabels());
+
+        if (recorder != nullptr)
+            recorder->setLayout (currentLayout());
+
+        saveSettings();
+        repaint();
+    }
+
+    void closeAllFeeds()
+    {
+        for (auto& src : sources)
+        {
+            src->feed->setCallback ({});
+            src->feed->close();
+            src->attempted = false;
+        }
+
+        updateMoveWidgets();
+    }
+
+    shred::CameraFeed* selectedFeed() const
+    {
+        return selected >= 0 && selected < (int) sources.size() ? sources[(size_t) selected]->feed.get() : nullptr;
+    }
+
+    // Changes which camera the selected picture shows; a camera is on the canvas once, so its old user gets this one's camera.
+    void assignCamera (int sourceIndex, int camera)
+    {
+        if (state != State::Idle || sourceIndex < 0 || sourceIndex >= (int) sources.size() || camera < 0)
+            return;
+
+        auto& mine = *sources[(size_t) sourceIndex];
+
+        if (mine.place.camera == camera)
+            return;
+
+        for (auto& other : sources)
+            if (other.get() != &mine && other->place.camera == camera)
+            {
+                other->place.camera = mine.place.camera;
+                other->feed->setCallback ({});
+                other->feed->close();
+                other->attempted = false;
+            }
+
+        mine.place.camera = camera;
+        mine.feed->setCallback ({});
+        mine.feed->close();
+        mine.attempted = false;
+        mine.message = {};
+        layoutChanged();
+        updateMoveWidgets();
+    }
+
+    void addCamera()
+    {
+        if (state != State::Idle)
+            return;
+
+        const int total = cameraLabels().size();
+
+        for (int cam = 0; cam < total; ++cam)
+        {
+            bool used = false;
+
+            for (auto& src : sources)
+                used = used || src->place.camera == cam;
+
+            if (! used)
+            {
+                sources.push_back (std::make_unique<Source>());
+                sources.back()->place = sources.size() == 1 ? shred::Placement { cam, 0.0f, 0.0f, 1.0f, true } : shred::cornerPlacement (cam);
+                selected = (int) sources.size() - 1;
+                statusText = {};
+                layoutChanged();
+                showSelectedCamera();
+                return;
+            }
+        }
+
+        statusText = total == 0 ? "No camera found." : "Every camera is already on the canvas.";
+        errorText = false;
+        repaint();
+    }
+
+    void removeCamera()
+    {
+        if (state != State::Idle || sources.size() < 2 || selected < 0 || selected >= (int) sources.size())
+            return;
+
+        sources[(size_t) selected]->feed->setCallback ({});
+        sources[(size_t) selected]->feed->close();
+        sources.erase (sources.begin() + selected);
+        selected = juce::jmin (selected, (int) sources.size() - 1);
+        layoutChanged();
+        showSelectedCamera();
+    }
+
+    void moveSelected (int direction)
+    {
+        const int other = selected + direction;
+
+        if (selected < 0 || other < 0 || other >= (int) sources.size())
+            return;
+
+        std::swap (sources[(size_t) selected], sources[(size_t) other]);
+        selected = other;
+        layoutChanged();
+        updateCanvasButtons();
+    }
+
+    void updateCanvasButtons()
+    {
+        const bool idle = state == State::Idle;
+        addButton.setEnabled (idle && (int) sources.size() < cameraLabels().size());
+        removeButton.setEnabled (idle && sources.size() > 1);
+        forwardButton.setEnabled (selected >= 0 && selected + 1 < (int) sources.size());
+        backButton.setEnabled (selected > 0);
+    }
+
+    float aspectOf (Source& src)
+    {
+        const auto picture = demo ? demoPicture : src.feed->newest();
+
+        if (picture.isValid() && picture.getHeight() > 0)
+            src.aspect = (float) picture.getWidth() / (float) picture.getHeight();
+
+        return src.aspect;
+    }
+
+    juce::Rectangle<float> canvasRect() const { return previewArea.toFloat(); }
+
+    juce::Rectangle<float> rectOf (Source& src) { return shred::placementRect (src.place, aspectOf (src), canvasRect()); }
+
+    void paintCanvas (juce::Graphics& g)
+    {
+        const auto canvas = canvasRect();
+        g.setColour (juce::Colour (0xff07080a));
+        g.fillRoundedRectangle (canvas, 8.0f);
+
+        {
+            juce::Graphics::ScopedSaveState keep (g);
+            g.reduceClipRegion (previewArea);
+            g.setImageResamplingQuality (juce::Graphics::mediumResamplingQuality);
+            bool anyPicture = false;
+
+            for (size_t i = 0; i < sources.size(); ++i)
+            {
+                auto& src = *sources[i];
+                const auto picture = demo ? (i == 0 ? demoPicture : demoPicture2) : src.feed->newest();
+                const auto r = rectOf (src);
+
+                if (picture.isValid())
+                {
+                    g.drawImage (picture, r, juce::RectanglePlacement::stretchToFit);
+                    anyPicture = true;
+                }
+                else
+                {
+                    g.setColour (juce::Colour (0xff12151a));
+                    g.fillRect (r);
+                    g.setColour (fd::dim());
+                    g.setFont (fd::font (fd::Face::Medium, 12.5f));
+                    g.drawFittedText (src.message.isNotEmpty() ? src.message : juce::String ("No picture yet"), r.reduced (8.0f).toNearestInt(), juce::Justification::centred, 3);
+                }
+            }
+
+            if (sources.empty() && ! anyPicture)
+            {
+                g.setColour (fd::dim());
+                g.setFont (fd::font (fd::Face::Medium, 14.0f));
+                g.drawFittedText (cameraMessage.isNotEmpty() ? cameraMessage : juce::String ("No camera found. Plug one in and switch to Audio only and back."),
+                                  previewArea.reduced (20), juce::Justification::centred, 3);
+            }
+
+            if (selected >= 0 && selected < (int) sources.size())
+            {
+                const auto r = rectOf (*sources[(size_t) selected]);
+                g.setColour (fd::emberHot());
+                g.drawRect (r, 2.0f);
+
+                for (const auto& c : { r.getTopLeft(), r.getTopRight(), r.getBottomLeft(), r.getBottomRight() })
+                    g.fillRect (juce::Rectangle<float> (9.0f, 9.0f).withCentre (c));
+            }
+        }
+
+        g.setColour (juce::Colours::white.withAlpha (0.08f));
+        g.drawRoundedRectangle (canvas.reduced (0.5f), 8.0f, 1.0f);
+    }
+
+    //==========================================================================
+    void mouseDown (const juce::MouseEvent& e) override
+    {
+        drag = Drag::None;
+
+        if (! videoMode || sources.empty() || ! previewArea.contains (e.getPosition()))
+            return;
+
+        const auto pos = e.position;
+
+        // A corner of the selected picture starts a resize from the opposite corner.
+        if (selected >= 0 && selected < (int) sources.size())
+        {
+            const auto r = rectOf (*sources[(size_t) selected]);
+            const juce::Point<float> corners[] = { r.getTopLeft(), r.getTopRight(), r.getBottomLeft(), r.getBottomRight() };
+
+            for (int c = 0; c < 4; ++c)
+                if (corners[c].getDistanceFrom (pos) <= 11.0f)
+                {
+                    drag = Drag::Resize;
+                    dragCorner = c;
+                    dragAnchor = corners[3 - c];   // the opposite corner
+                    takeFreePlacement (*sources[(size_t) selected], r);
+                    return;
+                }
+        }
+
+        for (int i = (int) sources.size() - 1; i >= 0; --i)
+        {
+            const auto r = rectOf (*sources[(size_t) i]);
+
+            if (r.contains (pos))
+            {
+                selected = i;
+                cameraChoice.setSelectedId (sources[(size_t) i]->place.camera + 1, juce::dontSendNotification);
+                updateCanvasButtons();
+                updateMoveWidgets();
+                drag = Drag::Move;
+                dragGrab = pos - r.getTopLeft();
+                takeFreePlacement (*sources[(size_t) i], r);
+                repaint (previewArea);
+                return;
+            }
+        }
+    }
+
+    void mouseDrag (const juce::MouseEvent& e) override
+    {
+        if (drag == Drag::None || selected < 0 || selected >= (int) sources.size())
+            return;
+
+        auto& src = *sources[(size_t) selected];
+        const auto canvas = canvasRect();
+        const float aspect = aspectOf (src);
+        const auto pos = e.position;
+
+        if (drag == Drag::Move)
+        {
+            const auto topLeft = pos - dragGrab;
+            src.place.x = (topLeft.x - canvas.getX()) / canvas.getWidth();
+            src.place.y = (topLeft.y - canvas.getY()) / canvas.getHeight();
+        }
+        else
+        {
+            const float width = juce::jmax (24.0f, std::abs (pos.x - dragAnchor.x));
+            const float height = width / aspect;
+            // corner 0 top-left, 1 top-right, 2 bottom-left, 3 bottom-right
+            const float left = (dragCorner == 0 || dragCorner == 2) ? dragAnchor.x - width : dragAnchor.x;
+            const float top = (dragCorner == 0 || dragCorner == 1) ? dragAnchor.y - height : dragAnchor.y;
+            src.place.w = width / canvas.getWidth();
+            src.place.x = (left - canvas.getX()) / canvas.getWidth();
+            src.place.y = (top - canvas.getY()) / canvas.getHeight();
+        }
+
+        shred::keepOnCanvas (src.place, aspect, canvas);
+        layoutChangedLive();
+    }
+
+    void mouseUp (const juce::MouseEvent&) override
+    {
+        if (drag != Drag::None)
+        {
+            drag = Drag::None;
+            layoutChanged();
+        }
+    }
+
+    // While dragging, the recorder follows at once; the settings are written once, on release.
+    void layoutChangedLive()
+    {
+        if (recorder != nullptr)
+            recorder->setLayout (currentLayout());
+
+        repaint (previewArea);
+    }
+
+    // The first camera starts "fitted"; touching it turns the fitted rectangle into a real, free one.
+    void takeFreePlacement (Source& src, juce::Rectangle<float> r)
+    {
+        if (! src.place.fit)
+            return;
+
+        const auto canvas = canvasRect();
+        src.place.fit = false;
+        src.place.x = (r.getX() - canvas.getX()) / canvas.getWidth();
+        src.place.y = (r.getY() - canvas.getY()) / canvas.getHeight();
+        src.place.w = r.getWidth() / canvas.getWidth();
     }
 
     // The sliders follow the camera that is open: its own ranges, its own position. None when it has no such controls.
     void updateMoveWidgets()
     {
-        const bool open = videoMode && (feed.isOpen() || demo);
+        const bool open = videoMode && (demo || (selectedFeed() != nullptr && selectedFeed()->isOpen()));
+        openedIndex = selected >= 0 && selected < (int) sources.size() ? sources[(size_t) selected]->place.camera : 0;
 
         if (! open && controlsFor >= 0)
         {
@@ -666,6 +1046,7 @@ private:
                          (juce::Component*) &cameraChoice, (juce::Component*) &qualityChoice, (juce::Component*) &normalizeChip })
             c->setEnabled (idle && (c != &cameraChoice || shred::CameraFeed::cameras().size() > 0));
 
+        updateCanvasButtons();
         const bool haveTake = lastTake != juce::File() && lastTake.existsAsFile();
         showButton.setVisible (haveTake && idle);
         playButton.setVisible (haveTake && idle);
@@ -695,9 +1076,9 @@ private:
             statusText = {};
             errorText = false;
 
-            if (videoMode && ! demo && (! feed.isOpen() || feed.framesSeen() == 0))
+            if (videoMode && ! demo && videoNotReady().isNotEmpty())
             {
-                statusText = feed.isOpen() ? "Waiting for the camera's first picture..." : "The camera isn't ready. " + cameraMessage;
+                statusText = videoNotReady();
                 errorText = true;
             }
             else if (startId == 2)
@@ -714,11 +1095,33 @@ private:
         refreshButtons();
     }
 
+    // Empty when every camera on the canvas is sending pictures; otherwise what is wrong.
+    juce::String videoNotReady()
+    {
+        if (sources.empty())
+            return "No camera found.";
+
+        const auto labels = cameraLabels();
+
+        for (auto& src : sources)
+        {
+            const auto name = juce::isPositiveAndBelow (src->place.camera, labels.size()) ? labels[src->place.camera] : juce::String ("A camera");
+
+            if (! src->feed->isOpen())
+                return name + " isn't ready. " + src->message;
+
+            if (src->feed->framesSeen() == 0)
+                return "Waiting for the first picture from " + name + "...";
+        }
+
+        return {};
+    }
+
     void beginRecording (bool countIn)
     {
         statusText = {};
         errorText = false;
-        const bool wantVideo = videoMode && feed.isOpen() && feed.framesSeen() > 0;
+        const bool wantVideo = videoMode && ! sources.empty() && videoNotReady().isEmpty();
         const auto wav = processor.startRecording (countIn ? 4 : 0, wantVideo);
 
         if (wav == juce::File())
@@ -734,12 +1137,23 @@ private:
             const auto mp4 = wav.withFileExtension ("mp4");
             auto rec = std::make_shared<shred::VideoRecorder> (processor);
             rec->setPictureDelay (0.1 + syncMs / 1000.0);
-            const auto error = mp4.existsAsFile() ? juce::String ("A file with that name exists.") : rec->start (mp4, feed.newest());
+            std::vector<std::pair<int, juce::Image>> seeds;
+
+            for (auto& src : sources)
+                seeds.push_back ({ src->place.camera, src->feed->newest() });
+
+            const auto error = mp4.existsAsFile() ? juce::String ("A file with that name exists.")
+                                                  : rec->start (mp4, hd ? 1280 : 960, hd ? 720 : 540, currentLayout(), seeds);
 
             if (error.isEmpty())
             {
                 recorder = rec;
-                feed.setCallback ([rec] (const juce::Image& image) { rec->pushFrame (image, rec->tapSeconds()); });
+
+                for (auto& src : sources)
+                {
+                    const int camera = src->place.camera;
+                    src->feed->setCallback ([rec, camera] (const juce::Image& image) { rec->pushFrame (camera, image, rec->tapSeconds()); });
+                }
             }
             else
             {
@@ -766,7 +1180,9 @@ private:
         if (recorder == nullptr)
             return {};
 
-        feed.setCallback ({});
+        for (auto& src : sources)
+            src->feed->setCallback ({});
+
         const auto file = recorder->getFile();
         auto error = recorder->stop();
 
@@ -883,56 +1299,74 @@ private:
 
         if (! shouldBeOn)
         {
-            if (feed.isOpen() && state != State::Recording && state != State::CountIn)
+            if (state != State::Recording && state != State::CountIn)
             {
-                feed.setCallback ({});
-                feed.close();
-                cameraAttempted = false;
-                updateMoveWidgets();
+                bool anyOpen = false;
+
+                for (auto& src : sources)
+                    anyOpen = anyOpen || src->feed->isOpen();
+
+                if (anyOpen)
+                    closeAllFeeds();
             }
 
             return;
         }
 
-        if (feed.isOpen() && feed.hasFailed() && state == State::Idle)
+        if (sources.empty())
         {
-            feed.close();
-            cameraMessage = "The camera stopped sending pictures.";
-            cameraAttempted = true;
+            cameraMessage = shred::CameraFeed::cameras().isEmpty() ? "No camera found. Plug one in and switch to Audio only and back." : juce::String();
+            return;
         }
 
-        if (! feed.isOpen() && ! cameraAttempted && state == State::Idle)
-        {
-            if (openingTicks == 0)
+        for (auto& src : sources)
+            if (src->feed->isOpen() && src->feed->hasFailed() && state == State::Idle)
             {
-                cameraMessage = "Opening the camera...";
-                openingTicks = 2;   // let the message paint before the (short) wait of opening it
-                return;
-            }
-
-            if (--openingTicks > 0)
-                return;
-
-            cameraAttempted = true;
-            const auto names = shred::CameraFeed::cameras();
-
-            if (names.isEmpty())
-                cameraMessage = "No camera found. Plug one in and switch to Audio only and back.";
-            else
-            {
-                openedIndex = juce::jlimit (0, names.size() - 1, cameraIndex);
-                cameraMessage = feed.open (openedIndex, hd);
-            }
-
-            if (feed.isOpen())
-            {
-                cameraMessage = "Waiting for the camera's first picture...";
+                src->feed->close();
+                src->message = "The camera stopped sending pictures.";
+                src->attempted = true;
                 updateMoveWidgets();
             }
+
+        if (state == State::Idle)
+        {
+            // One camera is opened at a time; each opening is a short wait, so its message is painted first.
+            for (auto& src : sources)
+            {
+                if (src->feed->isOpen() || src->attempted)
+                    continue;
+
+                if (openingTicks == 0)
+                {
+                    src->message = "Opening the camera...";
+                    openingTicks = 2;
+                    repaint (previewArea);
+                    return;
+                }
+
+                if (--openingTicks > 0)
+                    return;
+
+                src->attempted = true;
+                const auto names = shred::CameraFeed::cameras();
+
+                if (names.isEmpty())
+                    src->message = "No camera found.";
+                else
+                    src->message = src->feed->open (juce::jlimit (0, names.size() - 1, src->place.camera), hd);
+
+                if (src->feed->isOpen())
+                {
+                    src->message = "Waiting for the camera's first picture...";
+                    updateMoveWidgets();
+                }
+
+                break;
+            }
         }
 
-        // The camera can move by itself (tracking), so keep the sliders honest about where it is, about once a second.
-        if (feed.isOpen() && controlsShown && ++moveTicks >= 30)
+        // The selected camera can move by itself (tracking), so keep the sliders honest about where it is, about once a second.
+        if (selectedFeed() != nullptr && selectedFeed()->isOpen() && controlsShown && ++moveTicks >= 30)
         {
             moveTicks = 0;
             settingMoveSliders = true;
@@ -962,11 +1396,19 @@ private:
     std::shared_ptr<int> life = std::make_shared<int> (0);
     juce::TextButton normalizeChip { "Normalize the take" };
     bool normalize = true;
-    shred::CameraFeed feed;
+    std::vector<std::unique_ptr<Source>> sources;
+    int selected = 0;
+    enum class Drag { None, Move, Resize };
+    Drag drag = Drag::None;
+    int dragCorner = 0;
+    juce::Point<float> dragGrab, dragAnchor;
+    juce::String layoutText;
+    juce::Image demoPicture2;
+    juce::TextButton addButton { "Add camera" }, removeButton { "Remove" }, forwardButton { "Forward" }, backButton { "Back" };
     std::shared_ptr<shred::VideoRecorder> recorder;
     State state = State::Idle;
     int cameraIndex = 0;
-    bool videoMode = false, hd = true, cameraAttempted = false, demo = false, errorText = false;
+    bool videoMode = false, hd = true, demo = false, errorText = false;
     int startId = 2, openingTicks = 0;
     double countdownEnd = 0.0, lastSeconds = 0.0, syncMs = 0.0;
     juce::int64 lastBytes = 0;
