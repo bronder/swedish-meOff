@@ -1,0 +1,50 @@
+<!doctype html><meta charset="utf-8"><title>shred-meOff icon options</title>
+<style>
+@font-face{font-family:'ArchivoX';font-weight:800;src:url('../../../Source/UI/fonts/ArchivoExpanded-ExtraBold.ttf')}
+html,body{margin:0;background:transparent}
+.tile{position:relative;width:1024px;height:1024px;border-radius:226px;overflow:hidden;
+ background:radial-gradient(120% 90% at 50% 0%,#3a2a22 0%,#16130f 38%,#0a0a0b 100%);
+ box-shadow:inset 0 0 0 6px rgba(255,255,255,.08),inset 0 -40px 80px rgba(255,106,43,.12)}
+.tile:before{content:"";position:absolute;inset:0;background:repeating-linear-gradient(90deg,rgba(255,255,255,.035) 0 2px,rgba(0,0,0,0) 2px 5px)}
+/* A: knob */
+.arc{position:absolute;left:110px;top:110px;width:804px;height:804px;border-radius:50%;
+ background:conic-gradient(from 225deg,#ff6a2b 0 195deg,#34363c 195deg 270deg,transparent 270deg);
+ -webkit-mask:radial-gradient(circle,transparent 0 394px,#000 395px 401px,transparent 402px);mask:radial-gradient(circle,transparent 0 394px,#000 395px 401px,transparent 402px);
+ filter:drop-shadow(0 0 22px rgba(255,106,43,.8))}
+.arc2{position:absolute;left:140px;top:140px;width:744px;height:744px;border-radius:50%;
+ background:conic-gradient(from 225deg,#ff6a2b 0 195deg,#34363c 195deg 270deg,transparent 270deg);
+ -webkit-mask:radial-gradient(circle,transparent 0 332px,#000 333px 372px,transparent 373px);mask:radial-gradient(circle,transparent 0 332px,#000 333px 372px,transparent 373px);
+ filter:drop-shadow(0 0 26px rgba(255,106,43,.85))}
+.metal{position:absolute;left:212px;top:212px;width:600px;height:600px;border-radius:50%;
+ background:conic-gradient(from 25deg,#5c5f66,#e0e3e8 10%,#55585f 22%,#202226 38%,#43464d 50%,#cfd2d8 62%,#4a4d54 76%,#1d1f23 90%,#5c5f66);
+ box-shadow:0 30px 50px rgba(0,0,0,.8),inset 0 0 0 4px rgba(255,255,255,.16)}
+.cap{position:absolute;left:312px;top:312px;width:400px;height:400px;border-radius:50%;
+ background:radial-gradient(circle at 40% 30%,#4a4d54,#1b1c20 70%);box-shadow:inset 0 0 0 5px #0b0b0c,inset 0 8px 14px rgba(255,255,255,.12)}
+.ptr{position:absolute;left:497px;top:262px;width:30px;height:250px;border-radius:15px;background:linear-gradient(#fff0e6,#ff6a2b);
+ transform-origin:15px 250px;transform:rotate(60deg);filter:drop-shadow(0 0 14px #ff6a2b)}
+.ptr{left:497px;top:332px;width:34px;height:180px;transform-origin:17px 180px;border-radius:17px}
+/* B: wave */
+.wave{position:absolute;inset:0}
+/* C: monogram */
+.mono{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-family:'ArchivoX';font-weight:800;font-size:880px;line-height:1;padding-bottom:90px;
+ background:linear-gradient(180deg,#f4f5f7 0%,#9da1a9 46%,#e7e9ed 52%,#4a4d54 100%);-webkit-background-clip:text;background-clip:text;color:transparent;
+ filter:drop-shadow(0 26px 24px rgba(0,0,0,.8))}
+.lamp{position:absolute;left:728px;top:176px;width:96px;height:96px;border-radius:50%;background:radial-gradient(circle at 38% 32%,#ffe7d8,#ff6a2b 45%,#8a2a08);box-shadow:0 0 70px 24px rgba(255,106,43,.75),0 0 0 8px #0b0b0c}
+.bar{position:absolute;left:210px;top:810px;width:604px;height:30px;border-radius:15px;background:linear-gradient(90deg,#ff6a2b,#ffb08a,#ff6a2b);box-shadow:0 0 50px rgba(255,106,43,.9)}
+</style>
+<div id="root"></div>
+<script>
+const o=(location.hash||'#a').slice(1);
+const small=o.endsWith('-small');const O=o.replace('-small','');
+if(small)document.write(`<style>.tile{border-radius:190px}.tile:before{display:none}.arc2{left:60px;top:60px;width:904px;height:904px;-webkit-mask:radial-gradient(circle,transparent 0 372px,#000 373px 452px,transparent 453px);mask:radial-gradient(circle,transparent 0 372px,#000 373px 452px,transparent 453px)}.metal{left:150px;top:150px;width:724px;height:724px}.cap{left:262px;top:262px;width:500px;height:500px;background:radial-gradient(circle at 40% 30%,#6a6d75,#2b2d32 75%)}.ptr{left:488px;top:262px;width:48px;height:250px;transform-origin:24px 250px;border-radius:24px}</style>`);
+const T={
+a:`<div class="tile"><div class="arc2"></div><div class="metal"></div><div class="cap"></div><div class="ptr"></div></div>`,
+b:`<div class="tile"><svg class="wave" viewBox="0 0 1024 1024"><defs><filter id="g" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="22" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>
+<path d="M120 640 C 220 640 250 330 330 330 L 430 330 C 520 330 540 700 620 700 L 700 700 C 780 700 800 330 904 330" fill="none" stroke="#2a2c31" stroke-width="0"/>
+<path d="M110 512 C 200 512 240 470 280 350 C 295 305 330 292 370 292 L 440 292 C 490 292 500 400 540 640 C 560 730 590 740 640 740 L 690 740 C 740 740 760 600 790 420 C 800 340 840 300 920 292" fill="none" stroke="#ff6a2b" stroke-width="70" stroke-linecap="round" stroke-linejoin="round" filter="url(#g)"/>
+<path d="M110 512 C 200 512 240 470 280 350 C 295 305 330 292 370 292 L 440 292 C 490 292 500 400 540 640 C 560 730 590 740 640 740 L 690 740 C 740 740 760 600 790 420 C 800 340 840 300 920 292" fill="none" stroke="#ffd9c4" stroke-width="22" stroke-linecap="round" stroke-linejoin="round"/>
+</svg></div>`,
+c:`<div class="tile"><div class="mono">s</div><div class="lamp"></div><div class="bar"></div></div>`
+};
+document.getElementById('root').innerHTML=T[O];
+</script>

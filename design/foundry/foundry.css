@@ -1,4 +1,4 @@
-/* AmpSim Foundry: shared styles for reference.html and the art sheet. Paths are relative to this file. */
+/* shred-meOff Foundry: shared styles for reference.html and the art sheet. Paths are relative to this file. */
 @font-face{font-family:'Archivo';font-weight:500;src:url('../../Source/UI/fonts/Archivo-Medium.ttf')}
 @font-face{font-family:'Archivo';font-weight:600;src:url('../../Source/UI/fonts/Archivo-SemiBold.ttf')}
 @font-face{font-family:'Archivo';font-weight:700;src:url('../../Source/UI/fonts/Archivo-Bold.ttf')}
@@ -51,7 +51,7 @@ html,body{margin:0;height:100%;background:#000;color:#ddd;font-family:'Archivo',
 .glass{position:relative;border-radius:14px;background:linear-gradient(#050608,#0a0b0e);box-shadow:inset 0 3px 12px #000,inset 0 0 0 1px #000,0 1px 0 rgba(255,255,255,.1);overflow:hidden}
 .glass::after{content:"";position:absolute;inset:0;background:linear-gradient(115deg,rgba(255,255,255,.06),transparent 38%);pointer-events:none}
 .glass .cap2{position:absolute;left:16px;top:12px;font-size:12.5px;font-weight:600;color:var(--mute);z-index:1}
-.logoplate{position:absolute;right:34px;bottom:12px;font-family:'ArchivoX';font-size:11px;letter-spacing:.34em;color:#4a4d54}
+.logoplate{position:absolute;right:34px;bottom:12px;font-family:'ArchivoX';font-size:11px;letter-spacing:.14em;color:#4a4d54}
 
 /* ---- buttons, pads, chips, selects ---- */
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:38px;padding:0 18px;border-radius:9px;font-size:14px;font-weight:600;color:#c9c8c5;background:linear-gradient(#272a30,#16181c);box-shadow:inset 0 1px 0 rgba(255,255,255,.14),inset 0 0 0 1px #000,0 4px 8px rgba(0,0,0,.5);white-space:nowrap}
@@ -71,8 +71,8 @@ html,body{margin:0;height:100%;background:#000;color:#ddd;font-family:'Archivo',
 
 /* ---- top bar ---- */
 .top{position:absolute;left:30px;right:30px;top:12px;height:60px;display:flex;align-items:center;gap:12px;z-index:2}
-.brand{display:flex;align-items:center;gap:12px;font-family:'ArchivoX';font-size:21px;letter-spacing:.16em;margin-right:14px}
-.brand i{width:26px;height:26px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#ffd2b8,#ff6a2b 40%,#7a2208 100%);box-shadow:0 0 18px rgba(255,106,43,.75),inset 0 0 0 2px rgba(0,0,0,.35)}
+.brand{display:flex;align-items:center;gap:12px;font-family:'ArchivoX';font-size:18px;letter-spacing:.03em;margin-right:0;white-space:nowrap}
+.brand i{flex:none;width:26px;height:26px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#ffd2b8,#ff6a2b 40%,#7a2208 100%);box-shadow:0 0 18px rgba(255,106,43,.75),inset 0 0 0 2px rgba(0,0,0,.35)}
 .top .sp{flex:1}
 .io{display:flex;align-items:center;gap:10px;margin-left:14px}
 .io .kn{flex-direction:row;gap:0}
