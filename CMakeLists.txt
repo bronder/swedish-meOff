@@ -4,6 +4,14 @@ cmake_minimum_required (VERSION 3.22)
 # manufacturer and plugin codes below (not from the name), so the name can change
 # without breaking a saved DAW session. The CMake target stays AmpSim, which no
 # one sees. Company name is still a placeholder: settle it before giving builds out.
+# Release builds for other people's PCs: link the C runtime in, so no Visual C++ redistributable is needed.
+# Off by default; tools/release/package.ps1 turns it on.
+option (SHRED_STATIC_RUNTIME "Link the MSVC runtime statically" OFF)
+if (SHRED_STATIC_RUNTIME)
+    set (CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+endif ()
+set (SHRED_COMPANY "YourName" CACHE STRING "Company name written into the app and plugin metadata")
+
 project (AmpSim VERSION 0.1.0 LANGUAGES C CXX)
 
 # JUCE: a checkout in third_party/JUCE is used if present (pinned, works
@@ -21,7 +29,7 @@ FetchContent_MakeAvailable (JUCE)
 
 # One set of sources, two products: a standalone app and a VST3.
 juce_add_plugin (AmpSim
-    COMPANY_NAME                 "YourName"
+    COMPANY_NAME                 "${SHRED_COMPANY}"
     PRODUCT_NAME                 "shred-meOff"
     ICON_BIG                     "${CMAKE_CURRENT_SOURCE_DIR}/Source/UI/icon/shred-meoff-512.png"
     ICON_SMALL                   "${CMAKE_CURRENT_SOURCE_DIR}/Source/UI/icon/shred-meoff-32.png"
