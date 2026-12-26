@@ -51,6 +51,7 @@ target_sources (AmpSim PRIVATE
     Source/UI/Pages.cpp
     Source/UI/Foundry.cpp
     Source/UI/TopBar.cpp
+    Source/UI/RecordWindow.cpp
     Source/dsp/AmpDSP.cpp)
 
 target_compile_definitions (AmpSim PUBLIC

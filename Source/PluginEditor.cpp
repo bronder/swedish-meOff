@@ -113,6 +113,7 @@ AmpEditor::~AmpEditor()
         saveWidth (getWidth());
 
     stopTimer();
+    recordWindow.reset();
 
     content.setLookAndFeel (nullptr);
 }
@@ -150,26 +151,11 @@ void AmpEditor::showTool (juce::Component* panel)
 
 void AmpEditor::toggleRecording()
 {
-    if (! processor.isRecording())
-    {
-        if (processor.startRecording() == juce::File())
-            juce::AlertWindow::showAsync (juce::MessageBoxOptions().withTitle ("shred-meOff").withMessage ("Couldn't start recording. Is there room to write in " + AmpProcessor::recordingFolder().getFullPathName() + "?").withButton ("OK", 0), [] (int) {});
+    // The Record button opens the recording window; recording starts and stops there.
+    if (recordWindow == nullptr)
+        recordWindow = std::make_unique<ui::RecordWindow> (processor);
 
-        return;
-    }
-
-    processor.stopRecording();
-    const auto file = processor.getLastRecording();
-    toolBar.recButton.setToggleState (false, juce::dontSendNotification);
-    toolBar.recButton.setButtonText ("Record");
-
-    juce::AlertWindow::showAsync (juce::MessageBoxOptions()
-                                      .withIconType (juce::MessageBoxIconType::InfoIcon)
-                                      .withTitle ("Recording saved")
-                                      .withMessage (file.getFullPathName())
-                                      .withButton ("Show in folder", 1)
-                                      .withButton ("OK", 0),
-                                  [file] (int result) { if (result == 1) file.revealToUser(); });
+    recordWindow->bringUp (this);
 }
 
 void AmpEditor::timerCallback()
@@ -204,6 +190,9 @@ void AmpEditor::timerCallback()
     inputLevel  = juce::jmax (meterPosition (processor.takeInputPeak()),  inputLevel  - fall);
     outputLevel = juce::jmax (meterPosition (processor.takeOutputPeak()), outputLevel - fall);
     topBar.setLevels (inputLevel, outputLevel);
+
+    if (recordWindow != nullptr)
+        recordWindow->setLevel (outputLevel);
 }
 
 void AmpEditor::paint (juce::Graphics& g)

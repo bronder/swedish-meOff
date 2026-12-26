@@ -80,6 +80,18 @@ int main (int argc, char** argv)
         juce::PNGImageFormat().writeImageToStream (image, out);
     }
 
+    // The recording window.
+    {
+        auto& window = amp->recordingWindow();
+        window.setLevel (0.7f);
+        juce::MessageManager::getInstance()->runDispatchLoopUntil (300);
+        const auto image = window.snapshot();
+        juce::FileOutputStream out (folder.getChildFile ("record.png"));
+        out.setPosition (0);
+        out.truncate();
+        juce::PNGImageFormat().writeImageToStream (image, out);
+    }
+
     amp->openTool (2);
     processor.setMetronomeRunning (false);
     amp->openTool (0);
