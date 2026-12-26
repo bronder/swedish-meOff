@@ -31,7 +31,7 @@ juce::String VideoRecorder::start (const juce::File& mp4, int canvasWidth, int c
     sourceRate = processor.currentSampleRate();
     outRate = juce::approximatelyEqual (sourceRate, 44100.0) ? 44100 : 48000;
 
-    const auto error = writer.open (mp4, canvasWidth, canvasHeight, framesPerSecond, outRate);
+    const auto error = writer.open (mp4, canvasWidth, canvasHeight, frameRate, outRate);
 
     if (error.isNotEmpty())
         return error;
@@ -39,6 +39,8 @@ juce::String VideoRecorder::start (const juce::File& mp4, int canvasWidth, int c
     {
         const juce::ScopedLock lock (frameLock);
         frames.clear();
+        lastShown.clear();
+        statDrawn = statRepeated = statSkipped = 0;
         layout = placements;
         canvas = juce::Image (juce::Image::RGB, canvasWidth, canvasHeight, true);
 
@@ -125,9 +127,21 @@ void VideoRecorder::compose (double t)
             auto& list = found->second;
 
             while (list.size() > 1 && list[1].time <= t)
+            {
+                statSkipped += list.front().shown ? 0 : 1;
                 list.pop_front();
+            }
 
-            toDraw.push_back ({ p, list.front().image });
+            auto& chosen = list.front();
+            const void* id = chosen.image.getPixelData().get();
+            ++statDrawn;
+
+            if (lastShown.count (p.camera) != 0 && lastShown[p.camera] == id)
+                ++statRepeated;
+
+            lastShown[p.camera] = id;
+            chosen.shown = true;
+            toDraw.push_back ({ p, chosen.image });
         }
     }
 
@@ -143,9 +157,9 @@ void VideoRecorder::compose (double t)
 
 void VideoRecorder::emitVideo (double untilSeconds)
 {
-    while ((double) nextFrame / (double) framesPerSecond <= untilSeconds)
+    while ((double) nextFrame / (double) frameRate <= untilSeconds)
     {
-        compose ((double) nextFrame / (double) framesPerSecond);
+        compose ((double) nextFrame / (double) frameRate);
         convertAndWrite (canvas, nextFrame);
         ++nextFrame;
     }

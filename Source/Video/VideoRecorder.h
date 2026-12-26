@@ -24,7 +24,10 @@ public:
     explicit VideoRecorder (AmpProcessor&);
     ~VideoRecorder() override;
 
-    static constexpr int framesPerSecond = 30;
+    static constexpr int framesPerSecond = 30;   // the default; setFrameRate() before start() changes it
+
+    void setFrameRate (int fps) { frameRate = juce::jlimit (15, 120, fps); }
+    int getFrameRate() const { return frameRate; }
 
     /** Opens the file. The canvas is the picture size; `layout` says where each camera sits (last in front); each seed is a
         camera's first picture, which the file shows until that camera delivers the next one. Returns an error text, or empty. */
@@ -47,10 +50,16 @@ public:
     void setPictureDelay (double seconds) { pictureDelay.store (seconds); }
 
     bool hasFailed() const { return failed.load(); }
+
+    /** How the cameras' pictures were used, for checking a take: `drawn` pictures put on the canvas (one per camera per tick),
+        `repeated` of those the same picture as the tick before (the camera was late), `skipped` pictures that arrived but were
+        never shown (the camera was faster than the file, or bunched up). */
+    struct Stats { int drawn = 0, repeated = 0, skipped = 0; };
+    Stats getStats() const { return { statDrawn.load(), statRepeated.load(), statSkipped.load() }; }
     juce::File getFile() const { return file; }
 
 private:
-    struct Frame { juce::Image image; double time; };
+    struct Frame { juce::Image image; double time; bool shown = false; };
 
     void run() override;
     void emitVideo (double untilSeconds);
@@ -60,11 +69,14 @@ private:
     AmpProcessor& processor;
     Mp4Writer writer;
     juce::File file;
+    int frameRate = framesPerSecond;
     double sourceRate = 48000.0;
     int outRate = 48000;
     juce::int64 audioWritten = 0, nextFrame = 0;
     std::atomic<bool> finishing { false }, failed { false };
     std::atomic<double> pictureDelay { 0.1 };
+    std::atomic<int> statDrawn { 0 }, statRepeated { 0 }, statSkipped { 0 };
+    std::map<int, const void*> lastShown;
 
     juce::CriticalSection frameLock;
     std::map<int, std::deque<Frame>> frames;   // by camera

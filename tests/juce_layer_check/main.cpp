@@ -1502,9 +1502,13 @@ int main()
             q.stopRecording();
             q.getLastRecording().deleteFile();
 
+            const int loadFps = juce::jmax (30, juce::SystemStats::getEnvironmentVariable ("SHRED_LOAD_FPS", "30").getIntValue());
+            const int loadCameras = juce::SystemStats::getEnvironmentVariable ("SHRED_LOAD_CAMERAS", "2").getIntValue() == 1 ? 1 : 2;
+            std::cout << "   ---- " << loadCameras << " camera(s) at " << loadFps << " fps ----\n";
             shred::CameraFeed cameraA, cameraB;
-            const auto ea = cameraA.open (0, true), eb = cameraB.open (1, true);
-            check (ea.isEmpty() && eb.isEmpty(), "both cameras open together");
+            const auto ea = cameraA.open (0, true, loadFps), eb = loadCameras == 2 ? cameraB.open (1, true, loadFps) : juce::String();
+            check (ea.isEmpty() && eb.isEmpty(), "the cameras open together");
+            check (cameraA.fpsInUse() == loadFps && (loadCameras == 1 || cameraB.fpsInUse() == loadFps), "the cameras really run at the asked rate");
             juce::Thread::sleep (2500);
             std::cout << "   pictures so far: camera 0 " << cameraA.framesSeen() << ", camera 1 " << cameraB.framesSeen() << "\n";
             measure ("both cameras streaming (preview only)  ", phase);
@@ -1513,21 +1517,47 @@ int main()
             const auto mp4 = wav.withFileExtension ("mp4");
             auto recorder = std::make_shared<shred::VideoRecorder> (q);
             shred::Placement back, front = shred::cornerPlacement (1);
-            const auto startError = recorder->start (mp4, 1280, 720, { back, front }, { { 0, cameraA.newest() }, { 1, cameraB.newest() } });
+            recorder->setFrameRate (loadFps);
+            std::vector<shred::Placement> layout { back };
+            std::vector<std::pair<int, juce::Image>> seeds { { 0, cameraA.newest() } };
+
+            if (loadCameras == 2)
+            {
+                layout.push_back (front);
+                seeds.push_back ({ 1, cameraB.newest() });
+            }
+
+            const auto startError = recorder->start (mp4, 1280, 720, layout, seeds);
             check (startError.isEmpty(), "the recorder starts with both cameras" + (startError.isEmpty() ? std::string() : " (" + startError.toStdString() + ")"));
             cameraA.setCallback ([recorder] (const juce::Image& image) { recorder->pushFrame (0, image, recorder->tapSeconds()); });
-            cameraB.setCallback ([recorder] (const juce::Image& image) { recorder->pushFrame (1, image, recorder->tapSeconds()); });
+            if (loadCameras == 2)
+                cameraB.setCallback ([recorder] (const juce::Image& image) { recorder->pushFrame (1, image, recorder->tapSeconds()); });
+
             const int aBefore = cameraA.framesSeen(), bBefore = cameraB.framesSeen();
             const int bad = measure ("both cameras composed into one MP4   ", phase);
             cameraA.setCallback ({});
             cameraB.setCallback ({});
             q.stopRecording();
+            const auto stats = recorder->getStats();
             const auto stopError = recorder->stop();
+            std::cout << "   canvas pictures drawn " << stats.drawn << ", camera picture repeated " << stats.repeated << " times, camera pictures never used " << stats.skipped << "\n";
             std::cout << "   pictures in the take: camera 0 " << (cameraA.framesSeen() - aBefore) / phase << "/s, camera 1 " << (cameraB.framesSeen() - bBefore) / phase
                       << "/s; file " << mp4.getSize() / 1024 << " KB\n";
-            check (stopError.isEmpty() && ! recorder->hasFailed(), "the two-camera take is written without an error");
+            check (stopError.isEmpty() && ! recorder->hasFailed(), "the take is written without an error");
+
+            {
+                juce::ChildProcess probe;
+                const auto probePath = juce::SystemStats::getEnvironmentVariable ("SHRED_FFPROBE", "ffprobe");
+
+                if (probe.start (juce::StringArray { probePath, "-v", "error", "-count_frames", "-select_streams", "v:0", "-show_entries",
+                                                     "stream=nb_read_frames,avg_frame_rate,r_frame_rate,width,height,duration", "-of", "default=nw=1", mp4.getFullPathName() }))
+                    std::cout << "   saved file, as ffprobe reads it:\n" << probe.readAllProcessOutput().replace ("\n", "\n      ").toStdString() << "\n";
+                else
+                    std::cout << "   (ffprobe not found; set SHRED_FFPROBE)\n";
+            }
+
             check (! q.tapOverflowed(), "the audio tap never overflowed");
-            check (bad == 0, "no audio callback was delayed by more than three buffers while recording both cameras");
+            check (bad == 0, "no audio callback was delayed by more than three buffers while recording");
             mp4.deleteFile();
             q.getLastRecording().deleteFile();
             manager.removeAudioCallback (&callback);
@@ -1609,6 +1639,95 @@ int main()
         MFShutdown();
     }
 #endif
+
+    if (juce::SystemStats::getEnvironmentVariable ("SHRED_CAMERA_RATE", {}) == "1")
+    {
+        std::cout << "\nHow fast each camera delivers (30 through JUCE, 60 through Media Foundation); pictures are only counted and compared as numbers\n";
+
+        // A tiny grey thumbnail, to compare two pictures of the same scene without looking at them.
+        const auto thumb = [] (const juce::Image& im)
+        {
+            std::vector<double> t (32 * 18);
+
+            for (int y = 0; y < 18; ++y)
+                for (int x = 0; x < 32; ++x)
+                {
+                    double sum = 0.0;
+                    int n = 0;
+
+                    for (int yy = y * im.getHeight() / 18; yy < (y + 1) * im.getHeight() / 18; yy += 4)
+                        for (int xx = x * im.getWidth() / 32; xx < (x + 1) * im.getWidth() / 32; xx += 4, ++n)
+                            sum += (double) im.getPixelAt (xx, yy).getBrightness();
+
+                    t[(size_t) (y * 32 + x)] = n > 0 ? sum / n : 0.0;
+                }
+
+            return t;
+        };
+        const auto correlation = [] (const std::vector<double>& a, const std::vector<double>& b, bool flipV, bool flipH)
+        {
+            double ma = 0, mb = 0;
+
+            for (auto v : a) ma += v;
+            for (auto v : b) mb += v;
+            ma /= (double) a.size();
+            mb /= (double) b.size();
+            double ab = 0, aa = 0, bb = 0;
+
+            for (int y = 0; y < 18; ++y)
+                for (int x = 0; x < 32; ++x)
+                {
+                    const double va = a[(size_t) (y * 32 + x)] - ma;
+                    const double vb = b[(size_t) ((flipV ? 17 - y : y) * 32 + (flipH ? 31 - x : x))] - mb;
+                    ab += va * vb;
+                    aa += va * va;
+                    bb += vb * vb;
+                }
+
+            return ab / std::sqrt (aa * bb + 1.0e-12);
+        };
+
+        for (int i = 0; i < 2; ++i)
+        {
+            std::vector<double> reference;
+            {
+                shred::CameraFeed f;
+                const auto e = f.open (i, true, 30);
+                juce::Thread::sleep (3000);
+                const int a0 = f.framesSeen();
+                juce::Thread::sleep (4000);
+                std::cout << "   camera " << i << " at 30: " << (e.isEmpty() ? std::to_string ((f.framesSeen() - a0) / 4.0) + " pictures a second, " + std::to_string (f.newest().getWidth()) + " x " + std::to_string (f.newest().getHeight()) : e.toStdString()) << "\n";
+
+                if (f.newest().isValid())
+                    reference = thumb (f.newest());
+
+                f.close();
+            }
+            juce::Thread::sleep (2500);
+
+            {
+                shred::CameraFeed f;
+                const auto e = f.open (i, true, 60);
+                juce::Thread::sleep (3000);
+                const int a0 = f.framesSeen();
+                juce::Thread::sleep (5000);
+                std::cout << "   camera " << i << " at 60: " << (e.isEmpty() ? std::to_string ((f.framesSeen() - a0) / 5.0) + " pictures a second, " + std::to_string (f.newest().getWidth()) + " x " + std::to_string (f.newest().getHeight()) + ", camera says " + std::to_string (f.fpsInUse()) + " fps" : e.toStdString()) << "\n";
+                check (e.isEmpty() && f.fpsInUse() == 60, "camera " + std::to_string (i) + " opens at 60 pictures a second");
+
+                if (f.newest().isValid() && ! reference.empty())
+                {
+                    const auto t60 = thumb (f.newest());
+                    std::cout << "   same scene, 60 fps picture against the 30 fps one: as is " << correlation (reference, t60, false, false)
+                              << ", upside down " << correlation (reference, t60, true, false) << ", mirrored " << correlation (reference, t60, false, true) << "\n";
+                    check (correlation (reference, t60, false, false) > correlation (reference, t60, true, false)
+                           && correlation (reference, t60, false, false) > correlation (reference, t60, false, true), "the 60 fps picture is the same way up and round as the 30 fps one");
+                }
+
+                f.close();
+            }
+            juce::Thread::sleep (2500);
+        }
+    }
 
     std::cout << "\nCamera controls (read only: what each camera says it can do)\n";
     {
@@ -1704,6 +1823,9 @@ int main()
             // Every listed camera opens in turn (they can be switched between in the recording window).
             for (int i = 0; i < cameras.size(); ++i)
             {
+                if (cameras[i].containsIgnoreCase ("virtual"))
+                    continue;   // software cameras (OBS, Insta360's) can grab the real camera behind them
+
                 shred::CameraFeed other;
                 const auto e = other.open (i, false);
                 const auto t = juce::Time::getMillisecondCounterHiRes();
@@ -1716,6 +1838,7 @@ int main()
             }
 
             shred::CameraFeed feed;
+            juce::Thread::sleep (3000);   // a camera that was just closed needs a moment before it can start again
             const auto openError = feed.open (0, true);
             check (openError.isEmpty(), "the camera opens" + (openError.isEmpty() ? std::string() : " (" + openError.toStdString() + ")"));
 

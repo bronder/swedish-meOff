@@ -145,6 +145,13 @@ public:
         qualityChoice.onChange = [this] { hd = qualityChoice.getSelectedId() == 1; cameraChanged(); };
         qualityChoice.setTooltip ("The picture size asked of the camera. Standard makes smaller files.");
 
+        rateChoice.addItem ("30 fps", 1);
+        rateChoice.addItem ("60 fps", 2);
+        rateChoice.setSelectedId (fps >= 60 ? 2 : 1, juce::dontSendNotification);
+        rateChoice.onChange = [this] { fps = rateChoice.getSelectedId() == 2 ? 60 : 30; cameraChanged(); };
+        rateChoice.setTooltip ("Pictures a second. 60 shows quick playing more clearly but needs a camera set to 60 (for the Insta360 Link 2, "
+                               "turn on High Frame Rate in Link Controller) and a faster PC. A camera that can't do it stays at 30.");
+
         syncSlider.setSliderStyle (juce::Slider::LinearHorizontal);
         syncSlider.setTextBoxStyle (juce::Slider::NoTextBox, true, 0, 0);
         syncSlider.setRange (-200.0, 300.0, 5.0);
@@ -185,7 +192,7 @@ public:
         for (auto* c : { (juce::Component*) &recordButton, (juce::Component*) &audioChip, (juce::Component*) &videoChip,
                          (juce::Component*) &startChoice, (juce::Component*) &tempoDown, (juce::Component*) &tempoUp,
                          (juce::Component*) &tapButton, (juce::Component*) &folderButton, (juce::Component*) &showButton,
-                         (juce::Component*) &playButton, (juce::Component*) &cameraChoice, (juce::Component*) &qualityChoice,
+                         (juce::Component*) &playButton, (juce::Component*) &cameraChoice, (juce::Component*) &qualityChoice, (juce::Component*) &rateChoice,
                          (juce::Component*) &syncSlider, (juce::Component*) &bpmSlider, (juce::Component*) &normalizeChip })
             addAndMakeVisible (c);
 
@@ -287,8 +294,9 @@ public:
         playButton.setBounds (300, panelHeight - 54, 116, 32);
 
         const int rx = leftWidth + 12;
-        cameraChoice.setBounds (rx + 12, 52, 286, 32);
-        qualityChoice.setBounds (rx + 306, 52, rightWidth - 36 - 306, 32);
+        cameraChoice.setBounds (rx + 12, 52, 206, 32);
+        qualityChoice.setBounds (rx + 224, 52, 138, 32);
+        rateChoice.setBounds (rx + 368, 52, rightWidth - 48 - 356, 32);
         previewArea = { rx + 12, 96, rightWidth - 48, 254 };
         addButton.setBounds (rx + 12, 358, 112, 30);
         removeButton.setBounds (rx + 130, 358, 96, 30);
@@ -425,10 +433,18 @@ private:
 
         g.setColour (fd::dim());
         g.setFont (fd::font (fd::Face::Medium, 12.5f));
-        g.drawFittedText ("Drag a picture on the canvas to move it, or a corner to resize it. The picture and the sound are tied to one clock: "
-                          "if the picture runs late or early, clap once in front of a camera, check the take, and nudge Sync. "
-                          "Cameras are on only while this window is open.",
-                          { rx + 12, 444, rightWidth - 48, 72 }, juce::Justification::topLeft, 5);
+        const auto note = rateNote();
+
+        if (note.isNotEmpty())
+        {
+            g.setColour (fd::emberText());
+            g.drawText (note, juce::Rectangle<int> (rx + 12, 440, rightWidth - 48, 18), juce::Justification::centredLeft, false);
+            g.setColour (fd::dim());
+        }
+
+        g.drawFittedText ("Drag a picture on the canvas to move it, or a corner to resize it. The picture and the sound share one clock: "
+                          "if the picture runs late or early, clap once in front of a camera, check the take, and nudge Sync.",
+                          { rx + 12, 462, rightWidth - 48, 56 }, juce::Justification::topLeft, 4);
 
         if (controlsShown)
         {
@@ -488,6 +504,7 @@ private:
         cameraName = values["camera"];
         layoutText = values["cameras"];
         hd = values["quality"] != "standard";
+        fps = values["fps"].getIntValue() >= 60 ? 60 : 30;
         syncMs = juce::jlimit (-200.0, 300.0, values["sync"].getDoubleValue());
     }
 
@@ -498,7 +515,7 @@ private:
 
         settingsFile().getParentDirectory().createDirectory();
         settingsFile().replaceWithText ("mode=" + juce::String (videoMode ? "video" : "audio") + "\nnormalize=" + juce::String (normalize ? 1 : 0) + "\nstart=" + juce::String (startId)
-                                        + "\ncamera=" + cameraName + "\ncameras=" + layoutText + "\nquality=" + (hd ? "hd" : "standard")
+                                        + "\ncamera=" + cameraName + "\ncameras=" + layoutText + "\nquality=" + (hd ? "hd" : "standard") + "\nfps=" + juce::String (fps)
                                         + "\nsync=" + juce::String (syncMs) + "\n");
     }
 
@@ -563,7 +580,7 @@ private:
 
     void applyMode()
     {
-        for (auto* c : { (juce::Component*) &cameraChoice, (juce::Component*) &qualityChoice, (juce::Component*) &syncSlider,
+        for (auto* c : { (juce::Component*) &cameraChoice, (juce::Component*) &qualityChoice, (juce::Component*) &rateChoice, (juce::Component*) &syncSlider,
                          (juce::Component*) &addButton, (juce::Component*) &removeButton, (juce::Component*) &forwardButton,
                          (juce::Component*) &backButton })
             c->setVisible (videoMode);
@@ -1043,7 +1060,7 @@ private:
         const bool idle = state == State::Idle;
 
         for (auto* c : { (juce::Component*) &audioChip, (juce::Component*) &videoChip, (juce::Component*) &startChoice,
-                         (juce::Component*) &cameraChoice, (juce::Component*) &qualityChoice, (juce::Component*) &normalizeChip })
+                         (juce::Component*) &cameraChoice, (juce::Component*) &qualityChoice, (juce::Component*) &rateChoice, (juce::Component*) &normalizeChip })
             c->setEnabled (idle && (c != &cameraChoice || shred::CameraFeed::cameras().size() > 0));
 
         updateCanvasButtons();
@@ -1095,6 +1112,38 @@ private:
         refreshButtons();
     }
 
+    // The pictures a second the file is made at: what was asked, but never more than the slowest camera on the canvas really sends.
+    int recordingRate() const
+    {
+        int rate = fps;
+
+        for (const auto& src : sources)
+            if (src->feed->isOpen())
+                rate = juce::jmin (rate, src->feed->fpsInUse());
+
+        return juce::jmax (30, rate);
+    }
+
+    // Under the canvas: what the take will be recorded at, and which camera holds it back.
+    juce::String rateNote() const
+    {
+        if (fps <= 30 || demo)
+            return {};
+
+        const auto labels = cameraLabels();
+
+        for (const auto& src : sources)
+            if (src->feed->isOpen() && src->feed->fpsInUse() < fps)
+                return (juce::isPositiveAndBelow (src->place.camera, labels.size()) ? labels[src->place.camera] : juce::String ("A camera"))
+                       + " can't do " + juce::String (fps) + " here, so the take is " + juce::String (recordingRate()) + " fps.";
+
+        for (const auto& src : sources)
+            if (src->feed->isOpen())
+                return "Recording at " + juce::String (recordingRate()) + " pictures a second.";
+
+        return {};
+    }
+
     // Empty when every camera on the canvas is sending pictures; otherwise what is wrong.
     juce::String videoNotReady()
     {
@@ -1137,6 +1186,7 @@ private:
             const auto mp4 = wav.withFileExtension ("mp4");
             auto rec = std::make_shared<shred::VideoRecorder> (processor);
             rec->setPictureDelay (0.1 + syncMs / 1000.0);
+            rec->setFrameRate (recordingRate());
             std::vector<std::pair<int, juce::Image>> seeds;
 
             for (auto& src : sources)
@@ -1353,7 +1403,7 @@ private:
                 if (names.isEmpty())
                     src->message = "No camera found.";
                 else
-                    src->message = src->feed->open (juce::jlimit (0, names.size() - 1, src->place.camera), hd);
+                    src->message = src->feed->open (juce::jlimit (0, names.size() - 1, src->place.camera), hd, fps);
 
                 if (src->feed->isOpen())
                 {
@@ -1383,7 +1433,8 @@ private:
     juce::TextButton recordButton { "Record" }, audioChip { "Audio only" }, videoChip { "Video + audio" },
                      tempoDown { "-" }, tempoUp { "+" }, tapButton { "Tap" }, folderButton { "Open folder" },
                      showButton { "Show take" }, playButton { "Play take" };
-    juce::ComboBox startChoice, cameraChoice, qualityChoice;
+    juce::ComboBox startChoice, cameraChoice, qualityChoice, rateChoice;
+    int fps = 30;
     juce::Slider bpmSlider, syncSlider, moveSlider[3];
     juce::TextButton centreButton { "Centre" };
     shred::CameraControls controls;
