@@ -138,6 +138,10 @@ void AmpEditor::showTool (juce::Component* panel)
     topBar.tunerButton.setToggleState (panel == &tunerPanel, juce::dontSendNotification);
     topBar.metroButton.setToggleState (panel == &metronomePanel, juce::dontSendNotification);
 
+    // The tuner and the metronome belong to no block, so the block presets step aside while one is open.
+    blockPresets.setEnabled (panel == nullptr);
+    blockPresets.setAlpha (panel == nullptr ? 1.0f : 0.4f);
+
     if (panel != nullptr)
         panel->toFront (false);
 }
