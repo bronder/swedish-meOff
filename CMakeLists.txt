@@ -12,7 +12,7 @@ if (SHRED_STATIC_RUNTIME)
 endif ()
 set (SHRED_COMPANY "YourName" CACHE STRING "Company name written into the app and plugin metadata")
 
-project (AmpSim VERSION 0.1.0 LANGUAGES C CXX)
+project (AmpSim VERSION 0.2.0 LANGUAGES C CXX)
 
 # JUCE: a checkout in third_party/JUCE is used if present (pinned, works
 # offline); otherwise the tagged release is fetched.
@@ -66,6 +66,17 @@ target_compile_definitions (AmpSim PUBLIC
     # ASIO drivers for low-latency monitoring in the standalone. The build then
     # depends on the terms of Steinberg's ASIO SDK.
     JUCE_ASIO=1)
+
+# Media Foundation (the MP4 writer and JUCE's camera class) is loaded only when a video is recorded, so the app
+# still starts on a Windows "N" edition that lacks it. The delay-load options belong on the targets that link.
+if (MSVC)
+    foreach (t AmpSim_Standalone AmpSim_VST3)
+        if (TARGET ${t})
+            target_link_libraries (${t} PRIVATE delayimp)
+            target_link_options (${t} PRIVATE /DELAYLOAD:mfplat.dll /DELAYLOAD:mfreadwrite.dll /DELAYLOAD:wmvcore.dll)
+        endif ()
+    endforeach ()
+endif ()
 
 include (cmake/FoundryArt.cmake)
 amp_use_foundry_art (AmpSim)

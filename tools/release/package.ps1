@@ -1,6 +1,6 @@
 # Packs a Release build (configured with -DSHRED_STATIC_RUNTIME=ON -DSHRED_COMPANY=meOff) into the download zip.
 #   powershell -File tools/release/package.ps1 -Build <build folder> -Out <folder>
-param([Parameter(Mandatory)][string]$Build, [Parameter(Mandatory)][string]$Out, [string]$Version = '0.1.0')
+param([Parameter(Mandatory)][string]$Build, [Parameter(Mandatory)][string]$Out, [string]$Version = '0.2.0')
 $ErrorActionPreference = 'Stop'
 $root = Resolve-Path "$PSScriptRoot/../.."
 $art = Join-Path $Build 'AmpSim_artefacts/Release'
