@@ -40,7 +40,7 @@ function render(){const st=S.status;$('status').textContent=st.text;$('barfill')
   $('btnMark').textContent=S.calib?'Mark the neck again':'Mark the neck';$('btnMark').disabled=!!marking;drawTab()}
 const lag=()=>S?S.lag:0.05, audioT=()=>v.currentTime-lag();
 // ---------- tab strip
-function fit(c){const r=c.getBoundingClientRect(),d=window.devicePixelRatio||1;if(c.width!==Math.round(r.width*d)){c.width=Math.round(r.width*d);c.height=Math.round(r.height*d)}return d}
+function fit(c){const r=c.getBoundingClientRect(),d=window.devicePixelRatio||1,w=Math.round(r.width*d),h=Math.round(r.height*d);if(c.width!==w||c.height!==h){c.width=w;c.height=h}return d}   // check both: the video's height is only known once it has loaded
 const bendLabel=t=>{const a=t.semis;return a<=1.25?'½':a<=2.25?'full':a<=3.25?'1½':a+''};
 function tags(n){let pre='',post='';(n.tech||[]).forEach(t=>{if(t.type==='bend')post+='b'+bendLabel(t)+(t.release?' r':'');else if(t.type==='vibrato')post+=' ~~~';
   else if(t.type==='slide')pre=t.semis>0?'/':'\\';else if(t.type==='hammer')pre='h';else if(t.type==='pull')pre='p'});return[pre,post]}
