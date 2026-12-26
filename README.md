@@ -9,8 +9,14 @@ The window shows the signal chain as a strip of blocks across the top, in order:
 input, then **Comp, Boost, Drive, Amp, Cab, EQ, Delay, Reverb**, then output. Click a
 block to open its page. Click the light on a block to switch it on or off. Drag an
 effect to move it anywhere in the chain; the amp and the cabinet stay where they are
-(the cabinet is always after the amp). The window can be resized, and the level meters
-in the header show the signal going in and out.
+(the cabinet is always after the amp). The window can be resized (the shape stays 1200 x 880;
+the size is remembered in `AmpSim/window.txt`), and the **In** and **Out** knobs in the top
+bar trim the level going in and out, with a level ladder each.
+
+The top bar also has **Record** (the mixed output to a 24-bit WAV in `AmpSim/Recordings`, the
+click of the metronome left out), **Tuner** (mutes the output while open) and **Metronome**.
+At the bottom, the left preset group saves and loads the page's block, the right one the whole
+rig, as files in `AmpSim/Presets`.
 
 - **Amp** has **Channel 1 (clean)** and **Channel 2 (gain)**, each with its own **Gain**
   and **Volume**, and shared **Bass**, **Mid**, **Treble** and **Presence** (5 is flat).
@@ -25,6 +31,8 @@ in the header show the signal going in and out.
   The settings are remembered between runs. The chooser offers what the build can
   decode: WAV, AIFF, FLAC, Ogg, Opus, MP3, WMA.
 - **EQ** is ten bands from 31 Hz to 16 kHz, plus a level, with the curve drawn above.
+- **Delay** has a **Time** knob or, in **Tempo** mode, a tempo and a note length (**Host**
+  follows the DAW, **Tap** taps one in), and a **Ping-pong** switch (off keeps the repeats centred).
 - **Reverb** is the small room after the cabinet. **Room** is how much, **Decay**, **Size**
   and **Tone** shape it; at 5 each it is the room the amp was voiced with, and Room at 0
   takes it out of the signal path altogether.
@@ -39,7 +47,8 @@ chain, so moving a block never changes what an automation lane controls.
 | --- | --- |
 | `Source/dsp/AmpDSP.*` | The amp model and the built-in cabinet: plain C++17, no framework dependency |
 | `Source/PluginProcessor.*` | JUCE layer: parameters, state, host audio in and out |
-| `Source/PluginEditor.*`, `Source/UI/*` | JUCE layer: the window, the chain strip and the page of each block |
+| `Source/PluginEditor.*`, `Source/UI/*` | JUCE layer: the window, the chain strip and the page of each block. `UI/Foundry.*` has the look (art, fonts, knob, buttons) |
+| `design/foundry/` | The "Foundry" interface design: spec, reference page, layout data. The art is in `Source/UI/art` and the fonts in `Source/UI/fonts`, built into the app |
 | `Source/Blocks.h` | The blocks, their parameters and the chain order rules (no JUCE) |
 | `Source/dsp/fx/*` | The effects and the cabinet simulator, plain C++ (see `docs/effects.md`) |
 | `tests/dsp_tests.cpp` | Checks for the model. Builds with any C++17 compiler |
