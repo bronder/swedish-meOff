@@ -1,0 +1,442 @@
+{
+"page": "delay",
+"designGrid": [
+1200,
+880
+],
+"items": [
+{
+"kind": "knob",
+"x": 614,
+"y": 20,
+"w": 44,
+"h": 44,
+"param": "inTrim"
+},
+{
+"kind": "knob",
+"x": 920,
+"y": 20,
+"w": 44,
+"h": 44,
+"param": "outTrim"
+},
+{
+"kind": "knob",
+"x": 378,
+"y": 372,
+"w": 132,
+"h": 132,
+"param": "dtime"
+},
+{
+"kind": "knob",
+"x": 524,
+"y": 382,
+"w": 96,
+"h": 96,
+"param": "drepeat"
+},
+{
+"kind": "knob",
+"x": 622,
+"y": 382,
+"w": 96,
+"h": 96,
+"param": "dmix"
+},
+{
+"kind": "knob",
+"x": 720,
+"y": 382,
+"w": 96,
+"h": 96,
+"param": "dtone"
+},
+{
+"kind": "button",
+"x": 197,
+"y": 23,
+"w": 101,
+"h": 38
+},
+{
+"kind": "button",
+"x": 310.5,
+"y": 23,
+"w": 74,
+"h": 38,
+"text": "Tuner"
+},
+{
+"kind": "button",
+"x": 396,
+"y": 23,
+"w": 111.5,
+"h": 38,
+"text": "Metronome"
+},
+{
+"kind": "button",
+"x": 373.5,
+"y": 596,
+"w": 108.5,
+"h": 34,
+"text": "Ping-pong"
+},
+{
+"kind": "button",
+"x": 490,
+"y": 596,
+"w": 85.5,
+"h": 34,
+"text": "Tempo"
+},
+{
+"kind": "button",
+"x": 583.5,
+"y": 596,
+"w": 73,
+"h": 34,
+"text": "Host"
+},
+{
+"kind": "button",
+"x": 664.5,
+"y": 596,
+"w": 50,
+"h": 34,
+"text": "Tap"
+},
+{
+"kind": "button",
+"x": 381.5,
+"y": 823,
+"w": 58.5,
+"h": 32,
+"text": "Save"
+},
+{
+"kind": "button",
+"x": 449.5,
+"y": 823,
+"w": 67,
+"h": 32,
+"text": "Delete"
+},
+{
+"kind": "button",
+"x": 1024.5,
+"y": 823,
+"w": 58.5,
+"h": 32,
+"text": "Save"
+},
+{
+"kind": "button",
+"x": 1093,
+"y": 823,
+"w": 67,
+"h": 32,
+"text": "Delete"
+},
+{
+"kind": "select",
+"x": 722.5,
+"y": 596,
+"w": 104,
+"h": 34
+},
+{
+"kind": "select",
+"x": 91.5,
+"y": 822,
+"w": 280,
+"h": 34
+},
+{
+"kind": "select",
+"x": 734.5,
+"y": 822,
+"w": 280,
+"h": 34
+},
+{
+"kind": "glass",
+"x": 380,
+"y": 282,
+"w": 440,
+"h": 70
+},
+{
+"kind": "glass",
+"x": 887,
+"y": 224,
+"w": 285,
+"h": 200
+},
+{
+"kind": "tile",
+"x": 44,
+"y": 97,
+"w": 98,
+"h": 92,
+"text": "Inputmono"
+},
+{
+"kind": "tile",
+"x": 156.5,
+"y": 97,
+"w": 98,
+"h": 92,
+"text": "Compon"
+},
+{
+"kind": "tile",
+"x": 269.5,
+"y": 97,
+"w": 98,
+"h": 92,
+"text": "Boostoff"
+},
+{
+"kind": "tile",
+"x": 382,
+"y": 97,
+"w": 98,
+"h": 92,
+"text": "Driveon"
+},
+{
+"kind": "tile",
+"x": 494.5,
+"y": 97,
+"w": 98,
+"h": 92,
+"text": "Ampch 2"
+},
+{
+"kind": "tile",
+"x": 607.5,
+"y": 97,
+"w": 98,
+"h": 92,
+"text": "Cabon"
+},
+{
+"kind": "tile",
+"x": 720,
+"y": 97,
+"w": 98,
+"h": 92,
+"text": "EQon"
+},
+{
+"kind": "tile",
+"x": 832.5,
+"y": 94,
+"w": 98,
+"h": 92,
+"text": "Delayon"
+},
+{
+"kind": "tile",
+"x": 945.5,
+"y": 97,
+"w": 98,
+"h": 92,
+"text": "Reverbon"
+},
+{
+"kind": "tile",
+"x": 1058,
+"y": 97,
+"w": 98,
+"h": 92,
+"text": "Outputstereo"
+},
+{
+"kind": "knobLabel",
+"x": 428,
+"y": 506,
+"w": 32.5,
+"h": 17,
+"param": "dtime",
+"text": "Time"
+},
+{
+"kind": "knobLabel",
+"x": 546.5,
+"y": 480,
+"w": 50.5,
+"h": 15.5,
+"param": "drepeat",
+"text": "Repeats"
+},
+{
+"kind": "knobLabel",
+"x": 659,
+"y": 480,
+"w": 21.5,
+"h": 15.5,
+"param": "dmix",
+"text": "Mix"
+},
+{
+"kind": "knobLabel",
+"x": 753,
+"y": 480,
+"w": 30,
+"h": 15.5,
+"param": "dtone",
+"text": "Tone"
+},
+{
+"kind": "knobValue",
+"x": 408.5,
+"y": 527,
+"w": 71,
+"h": 22,
+"param": "dtime",
+"text": "285 ms"
+},
+{
+"kind": "knobValue",
+"x": 547,
+"y": 499.5,
+"w": 50,
+"h": 20,
+"param": "drepeat",
+"text": "3.0"
+},
+{
+"kind": "knobValue",
+"x": 645,
+"y": 499.5,
+"w": 50,
+"h": 20,
+"param": "dmix",
+"text": "3.0"
+},
+{
+"kind": "knobValue",
+"x": 743,
+"y": 499.5,
+"w": 50,
+"h": 20,
+"param": "dtone",
+"text": "6.0"
+},
+{
+"kind": "footswitch",
+"x": 551,
+"y": 670,
+"w": 98,
+"h": 98
+},
+{
+"kind": "led",
+"x": 592,
+"y": 632,
+"w": 16,
+"h": 16
+},
+{
+"kind": "pedal",
+"x": 340,
+"y": 220,
+"w": 520,
+"h": 578
+},
+{
+"kind": "presetBar",
+"x": 28,
+"y": 814,
+"w": 1144,
+"h": 50
+},
+{
+"kind": "chainStrip",
+"x": 28,
+"y": 84,
+"w": 1144,
+"h": 118
+},
+{
+"kind": "topBar",
+"x": 30,
+"y": 12,
+"w": 1140,
+"h": 60
+},
+{
+"kind": "chip",
+"x": 373.5,
+"y": 596,
+"w": 108.5,
+"h": 34,
+"text": "Ping-pong"
+},
+{
+"kind": "chip",
+"x": 490,
+"y": 596,
+"w": 85.5,
+"h": 34,
+"text": "Tempo"
+},
+{
+"kind": "chip",
+"x": 583.5,
+"y": 596,
+"w": 73,
+"h": 34,
+"text": "Host"
+},
+{
+"kind": "chip",
+"x": 664.5,
+"y": 596,
+"w": 50,
+"h": 34,
+"text": "Tap"
+},
+{
+"kind": "db",
+"x": 668,
+"y": 31,
+"w": 62,
+"h": 21.5,
+"text": "0.0 dB"
+},
+{
+"kind": "db",
+"x": 974,
+"y": 31,
+"w": 62,
+"h": 21.5,
+"text": "-1.2 dB"
+},
+{
+"kind": "brand",
+"x": 30,
+"y": 29,
+"w": 141,
+"h": 26
+},
+{
+"kind": "sideText",
+"x": 28,
+"y": 224,
+"w": 285,
+"h": 315
+},
+{
+"kind": "sideText",
+"x": 887,
+"y": 224,
+"w": 285,
+"h": 267
+}
+]
+}

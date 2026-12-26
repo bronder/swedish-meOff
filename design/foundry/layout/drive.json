@@ -1,0 +1,338 @@
+{
+"page": "drive",
+"designGrid": [
+1200,
+880
+],
+"items": [
+{
+"kind": "knob",
+"x": 614,
+"y": 20,
+"w": 44,
+"h": 44,
+"param": "inTrim"
+},
+{
+"kind": "knob",
+"x": 920,
+"y": 20,
+"w": 44,
+"h": 44,
+"param": "outTrim"
+},
+{
+"kind": "knob",
+"x": 502,
+"y": 274,
+"w": 196,
+"h": 196,
+"param": "drive"
+},
+{
+"kind": "knob",
+"x": 436,
+"y": 532,
+"w": 112,
+"h": 112,
+"param": "tone"
+},
+{
+"kind": "knob",
+"x": 652,
+"y": 532,
+"w": 112,
+"h": 112,
+"param": "level"
+},
+{
+"kind": "button",
+"x": 197,
+"y": 23,
+"w": 101,
+"h": 38
+},
+{
+"kind": "button",
+"x": 310.5,
+"y": 23,
+"w": 74,
+"h": 38,
+"text": "Tuner"
+},
+{
+"kind": "button",
+"x": 396,
+"y": 23,
+"w": 111.5,
+"h": 38,
+"text": "Metronome"
+},
+{
+"kind": "button",
+"x": 379.5,
+"y": 823,
+"w": 58.5,
+"h": 32,
+"text": "Save"
+},
+{
+"kind": "button",
+"x": 447.5,
+"y": 823,
+"w": 67,
+"h": 32,
+"text": "Delete"
+},
+{
+"kind": "button",
+"x": 1024.5,
+"y": 823,
+"w": 58.5,
+"h": 32,
+"text": "Save"
+},
+{
+"kind": "button",
+"x": 1093,
+"y": 823,
+"w": 67,
+"h": 32,
+"text": "Delete"
+},
+{
+"kind": "select",
+"x": 89.5,
+"y": 822,
+"w": 280,
+"h": 34
+},
+{
+"kind": "select",
+"x": 734.5,
+"y": 822,
+"w": 280,
+"h": 34
+},
+{
+"kind": "glass",
+"x": 842,
+"y": 224,
+"w": 330,
+"h": 236
+},
+{
+"kind": "tile",
+"x": 44,
+"y": 97,
+"w": 98,
+"h": 92,
+"text": "Inputmono"
+},
+{
+"kind": "tile",
+"x": 156.5,
+"y": 97,
+"w": 98,
+"h": 92,
+"text": "Compon"
+},
+{
+"kind": "tile",
+"x": 269.5,
+"y": 97,
+"w": 98,
+"h": 92,
+"text": "Boostoff"
+},
+{
+"kind": "tile",
+"x": 382,
+"y": 94,
+"w": 98,
+"h": 92,
+"text": "Driveon"
+},
+{
+"kind": "tile",
+"x": 494.5,
+"y": 97,
+"w": 98,
+"h": 92,
+"text": "Ampch 2"
+},
+{
+"kind": "tile",
+"x": 607.5,
+"y": 97,
+"w": 98,
+"h": 92,
+"text": "Cabon"
+},
+{
+"kind": "tile",
+"x": 720,
+"y": 97,
+"w": 98,
+"h": 92,
+"text": "EQon"
+},
+{
+"kind": "tile",
+"x": 832.5,
+"y": 97,
+"w": 98,
+"h": 92,
+"text": "Delayon"
+},
+{
+"kind": "tile",
+"x": 945.5,
+"y": 97,
+"w": 98,
+"h": 92,
+"text": "Reverbon"
+},
+{
+"kind": "tile",
+"x": 1058,
+"y": 97,
+"w": 98,
+"h": 92,
+"text": "Outputstereo"
+},
+{
+"kind": "knobLabel",
+"x": 581,
+"y": 472,
+"w": 37.5,
+"h": 18,
+"param": "drive",
+"text": "Drive"
+},
+{
+"kind": "knobLabel",
+"x": 476,
+"y": 646,
+"w": 32.5,
+"h": 17,
+"param": "tone",
+"text": "Tone"
+},
+{
+"kind": "knobLabel",
+"x": 690,
+"y": 646,
+"w": 36,
+"h": 17,
+"param": "level",
+"text": "Level"
+},
+{
+"kind": "knobValue",
+"x": 558,
+"y": 494,
+"w": 84,
+"h": 31,
+"param": "drive",
+"text": "5.0"
+},
+{
+"kind": "knobValue",
+"x": 463,
+"y": 667,
+"w": 58,
+"h": 22,
+"param": "tone",
+"text": "5.5"
+},
+{
+"kind": "knobValue",
+"x": 679,
+"y": 667,
+"w": 58,
+"h": 22,
+"param": "level",
+"text": "6.5"
+},
+{
+"kind": "footswitch",
+"x": 551,
+"y": 670,
+"w": 98,
+"h": 98
+},
+{
+"kind": "led",
+"x": 592,
+"y": 632,
+"w": 16,
+"h": 16
+},
+{
+"kind": "pedal",
+"x": 400,
+"y": 220,
+"w": 400,
+"h": 578
+},
+{
+"kind": "presetBar",
+"x": 28,
+"y": 814,
+"w": 1144,
+"h": 50
+},
+{
+"kind": "chainStrip",
+"x": 28,
+"y": 84,
+"w": 1144,
+"h": 118
+},
+{
+"kind": "topBar",
+"x": 30,
+"y": 12,
+"w": 1140,
+"h": 60
+},
+{
+"kind": "db",
+"x": 668,
+"y": 31,
+"w": 62,
+"h": 21.5,
+"text": "0.0 dB"
+},
+{
+"kind": "db",
+"x": 974,
+"y": 31,
+"w": 62,
+"h": 21.5,
+"text": "-1.2 dB"
+},
+{
+"kind": "brand",
+"x": 30,
+"y": 29,
+"w": 141,
+"h": 26
+},
+{
+"kind": "sideText",
+"x": 28,
+"y": 224,
+"w": 330,
+"h": 295.5
+},
+{
+"kind": "sideText",
+"x": 842,
+"y": 224,
+"w": 330,
+"h": 322.5
+}
+]
+}

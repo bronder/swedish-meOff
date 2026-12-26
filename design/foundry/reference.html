@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>AmpSim Foundry: visual reference (all pages)</title>
+<!--
+  AmpSim "Foundry" visual reference.
+  This file is the source of truth for how every page looks. Open it in a browser
+  (any size: it scales to fit), pick a page from the bar, and drag knobs.
+  Every measurement in design/foundry/SPEC.md is read off this file.
+  Design grid: 1200 x 880 design pixels. The app draws on that grid and scales.
+-->
+<link rel="stylesheet" href="foundry.css">
+</head>
+<body>
+<div id="nav"></div>
+<div id="host"></div>
+
+<script>
+/* ===================================================================
+   STATE
+=================================================================== */
+const $=(s,r=document)=>r.querySelector(s),$$=(s,r=document)=>[...r.querySelectorAll(s)];
+const P={g1:3,v1:7.5,g2:6,v2:6,bass:6.5,mid:4,treble:6.5,pres:5,
+ drive:5,tone:5.5,level:6.5, sustain:5,clevel:5,attack:5,blend:10, boost:2.5,btone:5,
+ dtime:3.5,drepeat:3,dmix:3,dtone:6, room:5,decay:5,size:5,rtone:5,
+ cblend:3.3,clev:5.6,align:5.6,pos:5,dist:5,lcut:2,hcut:8.5, mlev:6,bpm:3.33,beats:2.73,mclick:6,
+ inTrim:5,outTrim:4.5};
+const EQB=[0,1.2,2.4,1.2,0,-1.2,0,2.4,3.6,1.2];
+const EQHZ=['31','63','125','250','500','1k','2k','4k','8k','16k'];
+const f1=v=>v.toFixed(1);
+const FORMAT={ // how each value is shown
+ cblend:v=>Math.round(v*10)+'%', clev:v=>sgn((v-5)*2.4)+' dB', align:v=>sgn((v-5)*.2,2)+' ms', pos:f1, dist:f1,
+ lcut:v=>v<=0?'off':Math.round(20*Math.pow(25,v/10))+' Hz', hcut:v=>v>=10?'off':Math.round(20000*Math.pow(.05,1-v/10))+' Hz',
+ bpm:v=>Math.round(30+v/10*270)+' BPM', beats:v=>String(Math.round(1+v/10*11)), inTrim:v=>sgn((v-5)*2.4)+' dB', outTrim:v=>sgn((v-5)*2.4)+' dB',
+ dtime:v=>Math.round(40+v*70)+' ms'
+};
+function sgn(x,d=1){return (x>0.05?'+':'')+x.toFixed(d)}
+const fmt=(id)=> (FORMAT[id]||f1)(P[id]);
+const CHAIN=[
+ {id:'in',n:'Input',s:'mono',io:1,z:'#8d9199'},
+ {id:'comp',n:'Comp',s:'on',on:1,z:'#ffb23e',page:'comp'},
+ {id:'boost',n:'Boost',s:'off',z:'#ffb23e',page:'boost'},
+ {id:'drive',n:'Drive',s:'on',on:1,z:'#ffb23e',page:'drive'},
+ {id:'amp',n:'Amp',s:'ch 2',on:1,z:'#f2f0ea',page:'amp'},
+ {id:'cab',n:'Cab',s:'on',on:1,z:'#4fd8c4',page:'cab'},
+ {id:'eq',n:'EQ',s:'on',on:1,z:'#9aa4ff',page:'eq'},
+ {id:'delay',n:'Delay',s:'on',on:1,z:'#9aa4ff',page:'delay'},
+ {id:'reverb',n:'Reverb',s:'on',on:1,z:'#9aa4ff',page:'reverb'},
+ {id:'out',n:'Output',s:'stereo',io:1,z:'#8d9199'}
+];
+const ICON={
+ in:'<path d="M3 12h6"/><circle cx="13" cy="12" r="4"/>',
+ out:'<circle cx="11" cy="12" r="4"/><path d="M15 12h6"/>',
+ comp:'<path d="M3 5h18M3 19h18"/><path d="M3 12h4l2-4 3 8 3-8 2 4h4"/>',
+ boost:'<path d="M12 19V6M6 11l6-6 6 6"/>',
+ drive:'<path d="M3 15l3-8h5l2 10h5l3-6"/>',
+ amp:'<circle cx="12" cy="12" r="8"/><path d="M12 12l3-5"/>',
+ cab:'<rect x="5" y="3" width="14" height="18" rx="2"/><circle cx="12" cy="14" r="4"/><circle cx="12" cy="7" r=".8"/>',
+ eq:'<path d="M6 4v16M12 4v16M18 4v16"/><path d="M4 9h4M10 15h4M16 8h4"/>',
+ delay:'<circle cx="6" cy="12" r="2"/><circle cx="12" cy="12" r="2" opacity=".65"/><circle cx="18" cy="12" r="2" opacity=".35"/>',
+ reverb:'<circle cx="12" cy="12" r="2"/><circle cx="12" cy="12" r="6" opacity=".7"/><circle cx="12" cy="12" r="10" opacity=".4"/>'
+};
+const svgI=id=>`<svg viewBox="0 0 24 24" aria-hidden="true">${ICON[id]}</svg>`;
+
+/* ===================================================================
+   COMPONENTS
+=================================================================== */
+const ARC='<svg class="arc" viewBox="0 0 100 100"><circle class="trk" cx="50" cy="50" r="46" pathLength="100"/><circle class="val" cx="50" cy="50" r="46" pathLength="100"/></svg>';
+function knob(id,label,s,cls='',noval=false){return `<div class="kn ${cls}" data-k="${id}" style="--s:${s}px;--v:${P[id]}"><div class="kb">${ARC}<div class="well"></div><div class="metal"><div class="knurl"></div><div class="cap"><div class="ptr"><i></i></div></div></div></div>${label?`<div class="kl">${label}</div>`:''}${noval?'':`<div class="kv" data-val>${fmt(id)}</div>`}</div>`}
+const screws=()=>['left:14px;top:14px','right:14px;top:14px','left:14px;bottom:14px','right:14px;bottom:14px'].map((p,i)=>`<i class="screw" style="${p};--r:${[20,70,-30,50][i]}deg"></i>`).join('');
+const lad=(lit,hotFrom,n=14)=>`<div class="lad">${Array.from({length:n},(_,i)=>`<i class="${i<lit?(i>=hotFrom?'hot':'on'):''}"></i>`).join('')}</div>`;
+
+function topBar(active){
+ const b=(t,id,extra='')=>`<span class="btn ${active===id?'on':''}" data-page="${id}" style="cursor:pointer">${extra}${t}</span>`;
+ return `<div class="top"><div class="brand"><i></i>AMPSIM</div>
+  ${b('Record','rec','<span class="rd"></span>')}${b('Tuner','tuner')}${b('Metronome','metro')}<span class="sp"></span>
+  <div class="io"><span class="lab">In</span>${knob('inTrim','',44,'sm',true)}<span class="db" data-io="inTrim">${fmt('inTrim')}</span>${lad(9,12)}</div>
+  <div class="io"><span class="lab">Out</span>${knob('outTrim','',44,'sm',true)}<span class="db" data-io="outTrim">${fmt('outTrim')}</span>${lad(7,12)}</div></div>`}
+function chain(active){let h='<div class="chain">';
+ CHAIN.forEach((c,i)=>{h+=`<div class="tile ${c.on||c.io?'on':'off'} ${active===c.page?'sel':''}" ${c.page?`data-page="${c.page}"`:''} style="--z:${c.z}">${c.io?'':'<span class="grip"></span>'}<span class="lamp"></span>${svgI(c.id)}<div><b>${c.n}</b><em>${c.s}</em></div></div>`;
+  if(i<CHAIN.length-1)h+=`<div class="wire" style="--d:${(i*.32).toFixed(2)}s"></div>`});return h+'</div>'}
+function presetBar(caption){return `<div class="pbar"><span class="cp">${caption}</span><div class="sel-box ph">Presets<i>▾</i></div><span class="btn sm">Save</span><span class="btn sm dis">Delete</span><span class="div"></span><span class="sp"></span><span class="cp">Whole rig</span><div class="sel-box">Scott<i>▾</i></div><span class="btn sm">Save</span><span class="btn sm">Delete</span></div>`}
+function shell(active,pageHtml,caption,topActive){return `<div class="mock">${topBar(topActive||'')}${chain(active)}${pageHtml}${presetBar(caption)}</div>`}
+
+/* ---- derived graphics ---- */
+const LN20=Math.log(20),LN2K=Math.log(20000);
+const bell=(f,fc,w)=>Math.exp(-Math.pow(Math.log(f/fc),2)/(2*w*w));
+function ampResp(f){const lo=1/(1+Math.pow(f/120,2)),hi=1-1/(1+Math.pow(f/3500,2));return (P.bass-5)*3*lo+(P.mid-5)*2.8*bell(f,700,.75)+(P.treble-5)*3*hi+(P.pres-5)*2.4*bell(f,7000,.5)}
+const EQFC=[31,63,125,250,500,1000,2000,4000,8000,16000];
+function eqResp(f){let s=0;EQFC.forEach((fc,i)=>s+=EQB[i]*bell(f,fc,.5));return s}
+function cabResp(f){const lc=Math.pow(20*Math.pow(25,P.lcut/10),1),hc=20000*Math.pow(.05,1-P.hcut/10);const hp=1/Math.sqrt(1+Math.pow(lc*2.2/f,4)),lp=1/Math.sqrt(1+Math.pow(f/Math.min(hc,7500),4));return 20*Math.log10(Math.max(1e-3,hp*lp))+3*bell(f,2500,.4)+(P.pos-5)*1.2*bell(f,5000,.6)-(P.dist-5)*.8}
+function curvePath(fn,w,h,range,N=140){let d='';for(let i=0;i<=N;i++){const x=i/N,f=Math.exp(LN20+x*(LN2K-LN20)),y=Math.max(2,Math.min(h-2,h/2-fn(f)/range*(h/2)));d+=(i?'L':'M')+(x*w).toFixed(1)+' '+y.toFixed(1)}return d}
+function bars(fn,w,h,n,seed){let o='';for(let i=0;i<n;i++){const x=i/n,f=Math.exp(LN20+x*(LN2K-LN20)),b=Math.max(.04,(.55*Math.exp(-Math.pow(Math.log(f/140),2)/2.2)+.35*Math.exp(-Math.pow(Math.log(f/1200),2)/1.2)+.18)*(.7+.3*Math.sin(i*1.7+seed)+.15*Math.sin(i*4.1))*Math.pow(10,fn(f)/40));const bh=Math.min(.95,b)*h;o+=`<rect x="${(i*w/n+1).toFixed(1)}" y="${(h-bh).toFixed(1)}" width="${(w/n-2).toFixed(1)}" height="${bh.toFixed(1)}" rx="1.5"/>`}return o}
+function curveSvg(fn,w,h,range,seed,labels){const top=34,ph=h-top-30;return `<svg viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" style="display:block"><defs><linearGradient id="gF${seed}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff6a2b" stop-opacity=".45"/><stop offset="1" stop-color="#ff6a2b" stop-opacity="0"/></linearGradient></defs>
+ <g stroke="rgba(255,255,255,.06)">${[1,2,3,4,5].map(i=>`<line x1="0" x2="${w}" y1="${i*h/6}" y2="${i*h/6}"/>`).join('')}${[100,1000,10000].map(f=>{const x=(Math.log(f)-LN20)/(LN2K-LN20)*w;return `<line x1="${x}" x2="${x}" y1="0" y2="${h}"/>`}).join('')}</g>
+ <g fill="rgba(255,255,255,.06)">${bars(fn,w,h,Math.round(w/7.5),seed)}</g>
+ <path d="${curvePath(fn,w,ph,range)} L${w} ${ph} L0 ${ph}Z" transform="translate(0,${top})" fill="url(#gF${seed})"/>
+ <path d="${curvePath(fn,w,ph,range)}" transform="translate(0,${top})" fill="none" stroke="#ff6a2b" stroke-width="2.6" stroke-linejoin="round" style="filter:drop-shadow(0 0 6px rgba(255,106,43,.9))"/>
+ <g fill="#6c6f77" font-family="Archivo" font-size="11.5" font-weight="600">${[[100,'100 Hz'],[1000,'1 kHz'],[10000,'10 kHz']].map(([f,t])=>`<text x="${(Math.log(f)-LN20)/(LN2K-LN20)*w+6}" y="${h-10}">${t}</text>`).join('')}</g></svg>`}
+function waveSvg(w,h){const N=160,k=1+P.drive*1.7,lv=P.level/6.5*.9;let a='',b='';for(let i=0;i<=N;i++){const t=i/N,s=Math.sin(t*Math.PI*4)*.55,out=Math.tanh(k*s*1.5)*lv,x=(t*w).toFixed(1);a+=(i?'L':'M')+x+' '+(h/2-s*h*.45).toFixed(1);b+=(i?'L':'M')+x+' '+(h/2-out*h*.45).toFixed(1)}
+ return `<svg viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" style="display:block"><line x1="0" x2="${w}" y1="${h/2}" y2="${h/2}" stroke="rgba(255,255,255,.07)"/><path d="${a}" fill="none" stroke="rgba(255,255,255,.55)" stroke-width="1.6" stroke-linejoin="round"/><path d="${b}" fill="none" stroke="#ff6a2b" stroke-width="3" stroke-linejoin="round" style="filter:drop-shadow(0 0 7px rgba(255,106,43,.9))"/></svg>`}
+function refreshGraphics(){
+ $$('[data-g=amp]').forEach(e=>e.innerHTML=curveSvg(ampResp,470,220,9,1));
+ $$('[data-g=eq]').forEach(e=>e.innerHTML=curveSvg(eqResp,1144,230,9,3));
+ $$('[data-g=cab]').forEach(e=>e.innerHTML=curveSvg(cabResp,350,150,24,5));
+ $$('[data-g=wave]').forEach(e=>e.innerHTML=waveSvg(300,170));
+}
+
+/* ===================================================================
+   PAGES
+=================================================================== */
+const PAGES={};
+PAGES.amp=()=>shell('amp',`<div class="plate"><div class="brush"></div>${screws()}
+ <div style="position:absolute;left:44px;right:44px;top:28px;display:grid;grid-template-columns:1fr 176px 1fr;gap:34px">
+  <div><div class="gh">Channel 1<small>clean</small></div><div class="row">${knob('g1','Gain',160)}${knob('v1','Volume',160)}</div></div>
+  <div style="display:grid;gap:12px;align-content:center;padding-top:6px"><div class="pad"><b>1</b><small>Clean</small></div><div class="pad sel"><b>2</b><small>Gain</small></div></div>
+  <div><div class="gh">Channel 2<small>gain</small></div><div class="row">${knob('g2','Gain',160)}${knob('v2','Volume',160)}</div></div></div>
+ <div style="position:absolute;left:44px;right:44px;bottom:34px;display:grid;grid-template-columns:470px 1fr;gap:38px;align-items:end">
+  <div class="glass" style="height:220px"><div class="cap2">Tone response</div><div data-g="amp" style="position:absolute;inset:0"></div></div>
+  <div><div class="gh">Tone<small>shared by both channels</small></div><div class="row" style="align-items:flex-end">${knob('bass','Bass',120)}${knob('mid','Mid',120)}${knob('treble','Treble',120)}${knob('pres','Presence',120)}</div></div></div>
+ <div class="logoplate">AMPSIM · TWO CHANNEL</div></div>`,'Amp');
+
+/* pedals */
+const PEDALCOL={comp:'#2d7aa6',boost:'#c2402a',drive:'#e08a1e',delay:'#2f8f60',reverb:'#7a58c4'};
+const FAMILY=['comp','boost','drive','delay','reverb'];
+function pedalPage(id,name,blurb,inner,extra={}){
+ const fam=FAMILY.map(f=>`<i class="${f===id?'me':''}" style="--c:${PEDALCOL[f]}"></i>`).join('');
+ const right=extra.right||`<div class="glass" style="height:236px;width:330px"><div class="cap2">Input and output</div><div data-g="wave" style="position:absolute;left:15px;right:15px;top:46px"></div></div><p style="margin-top:14px">White is what you play. Orange is what comes out. The shape follows the Drive and Level knobs.</p>`;
+ return shell(id,`<div class="stage ${extra.wide?'wide':''}">
+ <div class="side" style="left:0"><h4>${name}</h4><p>${blurb}</p><h4 style="margin-top:22px">The pedal family</h4><div class="fam">${fam}</div><p>Each pedal has its own anodised colour. Knobs and the lamp stay ember.</p></div>
+ <div class="pedal ${extra.wide?'wide':''}" style="--c:${PEDALCOL[id]}"><div class="brush"></div><i class="jack" style="left:${extra.wide?100:80}px"></i><i class="jack" style="right:${extra.wide?100:80}px"></i>
+  <div class="etch">${name.toUpperCase()}</div>${inner}<div class="led"></div><div class="fs"></div></div>
+ ${extra.noRight?'':`<div class="side" style="right:0">${right}</div>`}</div>`,name);}
+const pk=(x,y,k)=>`<div class="pk" style="left:${x}px;top:${y}px">${k}</div>`;
+PAGES.drive=()=>pedalPage('drive','Drive','Sits before the amp, third in the chain. Drag its tile in the strip to move it.',
+ pk(200,54,knob('drive','Drive',196,'xl'))+pk(92,312,knob('tone','Tone',112))+pk(308,312,knob('level','Level',112)));
+PAGES.comp=()=>pedalPage('comp','Comp','Evens out the level before the amp. Sustain is how hard it squeezes; Blend mixes the dry signal back in.',
+ pk(112,56,knob('sustain','Sustain',132))+pk(288,56,knob('clevel','Level',132))+pk(112,264,knob('attack','Attack',132))+pk(288,264,knob('blend','Blend',132)),
+ {right:`<div class="glass" style="height:236px;width:330px"><div class="cap2">Gain reduction</div><div style="position:absolute;left:30px;right:30px;top:60px;display:flex;justify-content:space-between;align-items:flex-end;height:130px">${Array.from({length:12},(_,i)=>`<div class="lad v" style="--n:12">${Array.from({length:10},(_,j)=>`<i class="${j<(i%5+2)?'on':''}" style="width:14px"></i>`).join('')}</div>`).join('')}</div></div><p style="margin-top:14px">Bars show how much the level is being pulled down, live.</p>`});
+PAGES.boost=()=>pedalPage('boost','Boost','Adds clean level in front of the amp. Boost sets how much; Tone sets how bright.',
+ pk(200,54,knob('boost','Boost',196,'xl'))+pk(200,312,knob('btone','Tone',124)),
+ {right:`<div class="glass" style="height:236px;width:330px"><div class="cap2">Input and output</div><div data-g="wave" style="position:absolute;left:15px;right:15px;top:46px"></div></div><p style="margin-top:14px">White is what you play. Orange is what comes out.</p>`});
+PAGES.reverb=()=>pedalPage('reverb','Reverb','The small room after the cabinet. At 5 each it is the room the amp was voiced with; Room at 0 takes it out of the signal path.',
+ pk(200,44,knob('room','Room',156,'xl'))+pk(86,268,knob('decay','Decay',92,'sm'))+pk(200,268,knob('size','Size',92,'sm'))+pk(314,268,knob('rtone','Tone',92,'sm')),
+ {right:`<div class="glass" style="height:236px;width:330px"><div class="cap2">Decay</div><svg viewBox="0 0 300 170" width="300" height="170" style="position:absolute;left:15px;top:46px"><path d="M0 30 ${Array.from({length:60},(_,i)=>`L${i*5} ${30+ (140*(1-Math.exp(-i/(6+P.decay*3.2)))*.9)}`).join(' ')}" fill="none" stroke="#ff6a2b" stroke-width="3" style="filter:drop-shadow(0 0 7px rgba(255,106,43,.9))"/><g fill="rgba(255,255,255,.05)">${Array.from({length:40},(_,i)=>`<rect x="${i*7.4}" y="${150-Math.max(4,(130*Math.exp(-i/(5+P.decay*2.6))*(.6+.4*Math.sin(i*2.3))))}" width="5" height="${Math.max(4,(130*Math.exp(-i/(5+P.decay*2.6))*(.6+.4*Math.sin(i*2.3))))}" rx="1.5"/>`).join('')}</g></svg></div><p style="margin-top:14px">How the room fades after a note. A longer Decay stretches the tail.</p>`});
+PAGES.delay=()=>pedalPage('delay','Delay','Echoes after the cabinet. Set the time by hand, by tapping, or by a note length at the tempo. Host follows your DAW.',
+ `<div class="glass" style="position:absolute;left:40px;right:40px;top:62px;height:70px"><div style="position:absolute;left:22px;top:10px;font-size:12px;font-weight:600;color:var(--mute)">Echo time</div><div style="position:absolute;left:22px;top:26px;font-size:34px;font-weight:700;color:#ffe1d2;text-shadow:0 0 14px rgba(255,106,43,.7)" data-ro>${fmt('dtime')}</div><div style="position:absolute;right:22px;top:12px;text-align:right;font-size:13px;font-weight:600;color:var(--ember-text)">120 BPM<br><span style="color:var(--mute)">eighth note</span></div></div>`+
+ pk(104,152,knob('dtime','Time',132))+pk(232,162,knob('drepeat','Repeats',96,'sm'))+pk(330,162,knob('dmix','Mix',96,'sm'))+pk(428,162,knob('dtone','Tone',96,'sm'))+
+ `<div style="position:absolute;left:24px;right:24px;top:376px;display:flex;gap:8px;align-items:center;justify-content:center"><span class="chip on">Ping-pong</span><span class="chip">Tempo</span><span class="chip">Host</span><span class="chip tap">Tap</span><div class="sel-box" style="height:34px;width:104px;font-size:13px;padding:0 10px">Eighth<i>▾</i></div></div>`,{wide:true,right:`<div class="glass" style="height:200px;width:330px"><div class="cap2">Repeats</div><svg viewBox="0 0 300 130" width="300" height="130" style="position:absolute;left:15px;top:52px"><g>${Array.from({length:7},(_,i)=>{const a=Math.pow(.2+P.drepeat/10*.65,i);return `<rect x="${12+i*42}" y="${120-a*105}" width="14" height="${a*105}" rx="3" fill="#ff6a2b" opacity="${(.35+a*.65).toFixed(2)}" style="filter:drop-shadow(0 0 6px rgba(255,106,43,.8))"/>`}).join('')}</g></svg></div><p style="margin-top:14px">Each echo is quieter than the last. Repeats sets how fast they die away.</p>`,noRight:false});
+
+/* cab */
+PAGES.cab=()=>shell('cab',`<div class="plate"><div class="brush"></div>
+ <div class="front"><div class="spk" style="left:290px;--g:${(1-P.cblend/10).toFixed(2)}"></div><div class="spk-l" style="left:422px">IR 1</div><div class="spk" style="left:700px;--g:${(P.cblend/10).toFixed(2)}"></div><div class="spk-l" style="left:832px">IR 2</div><span class="btn on" style="position:absolute;right:18px;top:16px;z-index:2">On</span></div>
+ <div class="cabpanel"><div style="position:absolute;left:22px;right:22px;top:20px">
+  <div class="irrow"><label>IR 1</label><div class="sel-box">MRSH 1968 4x12 G12M25 75Hz Pulsonic<i>▾</i></div><span class="btn sm">Load…</span><span class="btn sm">Built-in</span></div>
+  <div class="irrow"><label>IR 2</label><div class="sel-box">MRSH 1968 4x12 G12M25 75Hz Pulsonic<i>▾</i></div><span class="btn sm">Load…</span><span class="btn sm">Clear</span></div></div></div>
+ <div style="position:absolute;left:44px;right:44px;top:372px"><div class="gh">Mix and voicing<small>Position and Distance shape the tone; they do not move a real mic</small></div>
+  <div style="display:grid;grid-template-columns:350px 1fr;gap:26px;align-items:center"><div class="glass" style="height:150px"><div class="cap2">Cabinet response</div><div data-g="cab" style="position:absolute;inset:0"></div></div>
+  <div class="row">${knob('cblend','IR 2 blend',84,'sm')}${knob('clev','Level',84,'sm')}${knob('align','Align',84,'sm')}${knob('pos','Position',84,'sm')}${knob('dist','Distance',84,'sm')}${knob('lcut','Low cut',84,'sm')}${knob('hcut','High cut',84,'sm')}</div></div></div>${''}</div>`,'Cabinet');
+
+/* eq */
+const faderHtml=()=>EQHZ.map((hz,i)=>{const g=EQB[i],y=50-g/12*50;return `<div class="fader"><div class="slot"><div class="track">${[0,25,50,75,100].map(p=>`<i class="tick" style="top:${p}%"></i>`).join('')}<div class="thumb" style="top:${y}%"></div></div><div class="lad v">${Array.from({length:14},(_,j)=>`<i class="${j<(4+(i*3)%7)?(j>10?'hot':'on'):''}"></i>`).join('')}</div></div><div class="hz">${hz}</div><div class="kv" style="margin-top:0;min-width:52px;font-size:13px;text-align:center">${sgn(g)}</div></div>`}).join('');
+PAGES.eq=()=>shell('eq',`<div class="plate"><div class="brush"></div>${screws()}
+ <div class="glass" style="position:absolute;left:44px;right:44px;top:28px;height:230px"><div class="cap2">Equaliser response</div><div data-g="eq" style="position:absolute;inset:0"></div></div>
+ <div class="faders">${faderHtml()}</div>
+ <div style="position:absolute;right:44px;top:290px;width:220px;display:grid;justify-items:center;gap:16px"><span class="btn on" style="width:100%">On</span>${knob('level','Level',130)}<span class="btn sm" style="width:100%">Reset</span></div></div>`,'EQ');
+
+/* tuner */
+PAGES.tuner=()=>shell('',`<div class="plate"><div class="brush"></div>${screws()}
+ <div class="glass" style="position:absolute;left:44px;right:44px;top:28px;height:428px"><div class="cap2">Tuner · output is muted while this is open</div>
+  <div class="note">A<sub>2</sub></div>
+  <div class="scale">${Array.from({length:51},(_,i)=>{const c=i-25,x=(c+25)/50*100,big=c%10===0;return `<i class="ln" style="left:${x}%;height:${big?44:20}px;${c===0?'background:#fff;height:56px;':''}"></i>`}).join('')}
+   ${[[-50,'flat'],[-25,'−25'],[0,'in tune'],[25,'+25'],[50,'sharp']].map(([c,t])=>`<span class="lab" style="left:${(c+50)/100*100}%">${t}</span>`).join('')}
+   <i class="needle" style="left:${(-4+50)/100*100}%"></i></div>
+  <div style="position:absolute;left:0;right:0;bottom:22px;display:flex;justify-content:center;align-items:center;gap:30px"><span style="font-size:22px;font-weight:700;color:#ffe1d2" >109.6 Hz</span><div class="lamps"><i></i><i></i><i class="on"></i><i></i><i></i></div><span style="font-size:22px;font-weight:700;color:var(--ember-text)">4 cents flat</span></div></div>
+ <div style="position:absolute;left:44px;right:44px;bottom:30px;display:flex;align-items:center;justify-content:center;gap:16px"><span class="btn" style="width:56px">−</span><div class="glass" style="width:260px;height:54px;display:grid;place-items:center;font-size:20px;font-weight:700;color:#ffe1d2;text-shadow:0 0 12px rgba(255,106,43,.6)">A = 440 Hz</div><span class="btn" style="width:56px">+</span></div></div>`,'Whole rig','tuner');
+
+/* metronome */
+PAGES.metro=()=>shell('',`<div class="plate"><div class="brush"></div>${screws()}
+ <div class="glass" style="position:absolute;left:44px;right:44px;top:28px;height:230px"><div class="cap2">Beat</div><div class="beats" style="position:absolute;left:0;right:0;top:76px"><i class="on acc"></i><i></i><i></i><i></i></div></div>
+ <div style="position:absolute;left:44px;right:44px;top:290px;display:grid;grid-template-columns:1.4fr 1fr 1fr 1fr;gap:20px;align-items:center">
+  <div style="display:grid;justify-items:center">${knob('bpm','Tempo',190,'xl')}</div><div style="display:grid;justify-items:center">${knob('beats','Beats in a bar',130)}</div><div style="display:grid;justify-items:center">${knob('mclick','Click level',130)}</div>
+  <div style="display:grid;gap:12px"><span class="btn on" style="height:56px;font-size:17px">Start</span><span class="btn" style="height:44px">Tap</span><span class="chip on" style="justify-content:center">Accent beat 1</span></div></div></div>`,'Whole rig','metro');
+
+/* ===================================================================
+   RENDER, NAV, DRAGGING
+=================================================================== */
+const ORDER=[['amp','Amp'],['comp','Comp'],['boost','Boost'],['drive','Drive'],['delay','Delay'],['reverb','Reverb'],['cab','Cab'],['eq','EQ'],['tuner','Tuner'],['metro','Metronome']];
+let cur=(location.hash||'#amp').slice(1);if(!PAGES[cur])cur='amp';
+function render(){const host=$('#host');host.innerHTML=PAGES[cur]();refreshGraphics();fit();
+ $$('#nav button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.p===cur));history.replaceState(null,'','#'+cur)}
+function fit(){const m=$('.mock'),h=$('#host');if(!m)return;const s=Math.min(h.clientWidth/1200,h.clientHeight/880);m.style.transform=`scale(${s})`;m.style.left=((h.clientWidth-1200*s)/2)+'px'}
+$('#nav').innerHTML=ORDER.map(([p,n])=>`<button data-p="${p}">${n}</button>`).join('')+'<span>Design grid 1200 × 880. Drag knobs. Click chain tiles or top buttons to change page.</span>';
+$('#nav').onclick=e=>{const b=e.target.closest('button');if(b){cur=b.dataset.p;render()}};
+document.addEventListener('click',e=>{const t=e.target.closest('[data-page]');if(!t||e.target.closest('#nav'))return;const p=t.dataset.page;if(PAGES[p]){cur=p;render()}});
+addEventListener('resize',fit);
+let drag=null;
+document.addEventListener('pointerdown',e=>{const kb=e.target.closest('.kb');if(!kb)return;const kn=kb.parentElement;drag={id:kn.dataset.k,y:e.clientY,v:P[kn.dataset.k],s:$('.mock').getBoundingClientRect().width/1200};e.preventDefault()});
+document.addEventListener('pointermove',e=>{if(!drag)return;setParam(drag.id,Math.max(0,Math.min(10,drag.v+((drag.y-e.clientY)/drag.s)/16)))});
+addEventListener('pointerup',()=>drag=null);
+document.addEventListener('wheel',e=>{const kb=e.target.closest('.kb');if(!kb)return;e.preventDefault();const id=kb.parentElement.dataset.k;setParam(id,Math.max(0,Math.min(10,P[id]-e.deltaY/200)))},{passive:false});
+function setParam(id,v){P[id]=v;$$(`[data-k=${id}]`).forEach(k=>{k.style.setProperty('--v',v);const t=$('[data-val]',k);if(t)t.textContent=fmt(id)});$$(`[data-io=${id}]`).forEach(t=>t.textContent=fmt(id));
+ if(id==='cblend'){$$('.spk').forEach((s,i)=>s.style.setProperty('--g',(i?v/10:1-v/10).toFixed(2)))}
+ if(id==='dtime')$$('[data-ro]').forEach(t=>t.textContent=fmt('dtime'));
+ refreshGraphics()}
+
+/* ---- layout dump: `python design/foundry/dump_layout.py` writes layout/<page>.json from this ---- */
+function collect(){const m=$('.mock'),mr=m.getBoundingClientRect(),s=mr.width/1200,items=[];
+ const R=v=>Math.round(v*2)/2;
+ const kinds=[['knob','.kb'],['button','.btn,.chip'],['pad','.pad'],['select','.sel-box'],['glass','.glass'],['tile','.tile'],['knobLabel','.kl'],['knobValue','.kv'],['heading','.gh'],['footswitch','.fs'],['led','.led'],['pedal','.pedal'],['plate','.plate'],['presetBar','.pbar'],['chainStrip','.chain'],['topBar','.top'],['cabFront','.front'],['cabPanel','.cabpanel'],['speaker','.spk'],['fader','.fader .slot'],['faderCaption','.fader .hz'],['chip','.chip'],['beatLamp','.beats i'],['db','.db'],['brand','.brand'],['sideText','.side']];
+ const seen=new Set();
+ kinds.forEach(([kind,q])=>$$(q,m).forEach(e=>{const r=e.getBoundingClientRect();const o={kind,x:R((r.left-mr.left)/s),y:R((r.top-mr.top)/s),w:R(r.width/s),h:R(r.height/s)};
+  const kn=e.closest('[data-k]');if(kn)o.param=kn.dataset.k;const t=(e.children.length===0?e.textContent:'').trim();if(t)o.text=t;
+  if(e.matches('.tile'))o.text=e.textContent.trim().replace(/\s+/g,' ');const key=JSON.stringify(o);if(!seen.has(key)){seen.add(key);items.push(o)}}));
+ return items}
+if(location.search.includes('dump')){const out={};for(const [p] of ORDER){cur=p;render();out[p]=collect()}document.body.innerHTML='<pre id="layout"></pre>';$('#layout').textContent=JSON.stringify(out)}
+
+document.fonts.ready.then(render);render();
+</script>
+</body>
+</html>

@@ -1,0 +1,503 @@
+{
+"page": "cab",
+"designGrid": [
+1200,
+880
+],
+"items": [
+{
+"kind": "knob",
+"x": 614,
+"y": 20,
+"w": 44,
+"h": 44,
+"param": "inTrim"
+},
+{
+"kind": "knob",
+"x": 920,
+"y": 20,
+"w": 44,
+"h": 44,
+"param": "outTrim"
+},
+{
+"kind": "knob",
+"x": 454.5,
+"y": 634,
+"w": 84,
+"h": 84,
+"param": "cblend"
+},
+{
+"kind": "knob",
+"x": 551.5,
+"y": 634,
+"w": 84,
+"h": 84,
+"param": "clev"
+},
+{
+"kind": "knob",
+"x": 649,
+"y": 634,
+"w": 84,
+"h": 84,
+"param": "align"
+},
+{
+"kind": "knob",
+"x": 746,
+"y": 634,
+"w": 84,
+"h": 84,
+"param": "pos"
+},
+{
+"kind": "knob",
+"x": 843,
+"y": 634,
+"w": 84,
+"h": 84,
+"param": "dist"
+},
+{
+"kind": "knob",
+"x": 940.5,
+"y": 634,
+"w": 84,
+"h": 84,
+"param": "lcut"
+},
+{
+"kind": "knob",
+"x": 1037.5,
+"y": 634,
+"w": 84,
+"h": 84,
+"param": "hcut"
+},
+{
+"kind": "button",
+"x": 197,
+"y": 23,
+"w": 101,
+"h": 38
+},
+{
+"kind": "button",
+"x": 310.5,
+"y": 23,
+"w": 74,
+"h": 38,
+"text": "Tuner"
+},
+{
+"kind": "button",
+"x": 396,
+"y": 23,
+"w": 111.5,
+"h": 38,
+"text": "Metronome"
+},
+{
+"kind": "button",
+"x": 1070.5,
+"y": 260,
+"w": 55.5,
+"h": 38,
+"text": "On"
+},
+{
+"kind": "button",
+"x": 912,
+"y": 442,
+"w": 100,
+"h": 32,
+"text": "Load\u2026"
+},
+{
+"kind": "button",
+"x": 1022,
+"y": 442,
+"w": 100,
+"h": 32,
+"text": "Built-in"
+},
+{
+"kind": "button",
+"x": 912,
+"y": 498,
+"w": 100,
+"h": 32,
+"text": "Load\u2026"
+},
+{
+"kind": "button",
+"x": 1022,
+"y": 498,
+"w": 100,
+"h": 32,
+"text": "Clear"
+},
+{
+"kind": "button",
+"x": 394,
+"y": 823,
+"w": 58.5,
+"h": 32,
+"text": "Save"
+},
+{
+"kind": "button",
+"x": 462,
+"y": 823,
+"w": 67,
+"h": 32,
+"text": "Delete"
+},
+{
+"kind": "button",
+"x": 1024.5,
+"y": 823,
+"w": 58.5,
+"h": 32,
+"text": "Save"
+},
+{
+"kind": "button",
+"x": 1093,
+"y": 823,
+"w": 67,
+"h": 32,
+"text": "Delete"
+},
+{
+"kind": "select",
+"x": 124,
+"y": 436,
+"w": 778,
+"h": 44
+},
+{
+"kind": "select",
+"x": 124,
+"y": 492,
+"w": 778,
+"h": 44
+},
+{
+"kind": "select",
+"x": 104,
+"y": 822,
+"w": 280,
+"h": 34
+},
+{
+"kind": "select",
+"x": 734.5,
+"y": 822,
+"w": 280,
+"h": 34
+},
+{
+"kind": "glass",
+"x": 72,
+"y": 622,
+"w": 350,
+"h": 150
+},
+{
+"kind": "tile",
+"x": 44,
+"y": 97,
+"w": 98,
+"h": 92,
+"text": "Inputmono"
+},
+{
+"kind": "tile",
+"x": 156.5,
+"y": 97,
+"w": 98,
+"h": 92,
+"text": "Compon"
+},
+{
+"kind": "tile",
+"x": 269.5,
+"y": 97,
+"w": 98,
+"h": 92,
+"text": "Boostoff"
+},
+{
+"kind": "tile",
+"x": 382,
+"y": 97,
+"w": 98,
+"h": 92,
+"text": "Driveon"
+},
+{
+"kind": "tile",
+"x": 494.5,
+"y": 97,
+"w": 98,
+"h": 92,
+"text": "Ampch 2"
+},
+{
+"kind": "tile",
+"x": 607.5,
+"y": 94,
+"w": 98,
+"h": 92,
+"text": "Cabon"
+},
+{
+"kind": "tile",
+"x": 720,
+"y": 97,
+"w": 98,
+"h": 92,
+"text": "EQon"
+},
+{
+"kind": "tile",
+"x": 832.5,
+"y": 97,
+"w": 98,
+"h": 92,
+"text": "Delayon"
+},
+{
+"kind": "tile",
+"x": 945.5,
+"y": 97,
+"w": 98,
+"h": 92,
+"text": "Reverbon"
+},
+{
+"kind": "tile",
+"x": 1058,
+"y": 97,
+"w": 98,
+"h": 92,
+"text": "Outputstereo"
+},
+{
+"kind": "knobLabel",
+"x": 465.5,
+"y": 720,
+"w": 62,
+"h": 15.5,
+"param": "cblend",
+"text": "IR 2 blend"
+},
+{
+"kind": "knobLabel",
+"x": 577,
+"y": 720,
+"w": 33.5,
+"h": 15.5,
+"param": "clev",
+"text": "Level"
+},
+{
+"kind": "knobLabel",
+"x": 674.5,
+"y": 720,
+"w": 32.5,
+"h": 15.5,
+"param": "align",
+"text": "Align"
+},
+{
+"kind": "knobLabel",
+"x": 762.5,
+"y": 720,
+"w": 51.5,
+"h": 15.5,
+"param": "pos",
+"text": "Position"
+},
+{
+"kind": "knobLabel",
+"x": 858,
+"y": 720,
+"w": 54,
+"h": 15.5,
+"param": "dist",
+"text": "Distance"
+},
+{
+"kind": "knobLabel",
+"x": 957.5,
+"y": 720,
+"w": 49,
+"h": 15.5,
+"param": "lcut",
+"text": "Low cut"
+},
+{
+"kind": "knobLabel",
+"x": 1053.5,
+"y": 720,
+"w": 52,
+"h": 15.5,
+"param": "hcut",
+"text": "High cut"
+},
+{
+"kind": "knobValue",
+"x": 471.5,
+"y": 739.5,
+"w": 50,
+"h": 20,
+"param": "cblend",
+"text": "33%"
+},
+{
+"kind": "knobValue",
+"x": 559.5,
+"y": 739.5,
+"w": 68.5,
+"h": 20,
+"param": "clev",
+"text": "+1.4 dB"
+},
+{
+"kind": "knobValue",
+"x": 652,
+"y": 739.5,
+"w": 77.5,
+"h": 20,
+"param": "align",
+"text": "+0.12 ms"
+},
+{
+"kind": "knobValue",
+"x": 763,
+"y": 739.5,
+"w": 50,
+"h": 20,
+"param": "pos",
+"text": "5.0"
+},
+{
+"kind": "knobValue",
+"x": 860,
+"y": 739.5,
+"w": 50,
+"h": 20,
+"param": "dist",
+"text": "5.0"
+},
+{
+"kind": "knobValue",
+"x": 954.5,
+"y": 739.5,
+"w": 55.5,
+"h": 20,
+"param": "lcut",
+"text": "38 Hz"
+},
+{
+"kind": "knobValue",
+"x": 1040.5,
+"y": 739.5,
+"w": 78,
+"h": 20,
+"param": "hcut",
+"text": "12761 Hz"
+},
+{
+"kind": "heading",
+"x": 72,
+"y": 590,
+"w": 1056,
+"h": 18
+},
+{
+"kind": "plate",
+"x": 28,
+"y": 218,
+"w": 1144,
+"h": 588
+},
+{
+"kind": "presetBar",
+"x": 28,
+"y": 814,
+"w": 1144,
+"h": 50
+},
+{
+"kind": "chainStrip",
+"x": 28,
+"y": 84,
+"w": 1144,
+"h": 118
+},
+{
+"kind": "topBar",
+"x": 30,
+"y": 12,
+"w": 1140,
+"h": 60
+},
+{
+"kind": "cabFront",
+"x": 56,
+"y": 244,
+"w": 1088,
+"h": 156
+},
+{
+"kind": "cabPanel",
+"x": 56,
+"y": 416,
+"w": 1088,
+"h": 150
+},
+{
+"kind": "speaker",
+"x": 346,
+"y": 262,
+"w": 120,
+"h": 120
+},
+{
+"kind": "speaker",
+"x": 756,
+"y": 262,
+"w": 120,
+"h": 120
+},
+{
+"kind": "db",
+"x": 668,
+"y": 31,
+"w": 62,
+"h": 21.5,
+"text": "0.0 dB"
+},
+{
+"kind": "db",
+"x": 974,
+"y": 31,
+"w": 62,
+"h": 21.5,
+"text": "-1.2 dB"
+},
+{
+"kind": "brand",
+"x": 30,
+"y": 29,
+"w": 141,
+"h": 26
+}
+]
+}

@@ -1,0 +1,196 @@
+{
+ "scale": 2,
+ "designGrid": [
+  1200,
+  880
+ ],
+ "assets": {
+  "knob_body": {
+   "file": "knob_body.png",
+   "w": 256,
+   "h": 256,
+   "pad": 40,
+   "note": "Knob without arc or pointer. Draw the arc ring and the pointer in code on top."
+  },
+  "window_bg": {
+   "file": "window_bg.png",
+   "w": 1200,
+   "h": 880,
+   "pad": 0,
+   "note": "Whole window background: black, the ember glow at top and bottom, fine grain.",
+   "opaque": true
+  },
+  "plate_bg": {
+   "file": "plate_bg.png",
+   "w": 1144,
+   "h": 588,
+   "pad": 60,
+   "note": "The brushed faceplate every page sits on (amp, EQ, tuner, metronome, cab lower half)."
+  },
+  "chain_bg": {
+   "file": "chain_bg.png",
+   "w": 1144,
+   "h": 118,
+   "pad": 24,
+   "note": "The recessed rail behind the chain strip. Tiles and wires are drawn on top."
+  },
+  "tile": {
+   "file": "tile.png",
+   "w": 98,
+   "h": 92,
+   "pad": 24,
+   "note": "Chain tile, normal."
+  },
+  "tile_selected": {
+   "file": "tile_selected.png",
+   "w": 98,
+   "h": 92,
+   "pad": 48,
+   "note": "Chain tile, selected: lifted 3 px, ember rim and glow. Already includes the ember underline."
+  },
+  "preset_bar_bg": {
+   "file": "preset_bar_bg.png",
+   "w": 1144,
+   "h": 50,
+   "pad": 30,
+   "slice": 22
+  },
+  "glass": {
+   "file": "glass.png",
+   "w": 160,
+   "h": 120,
+   "pad": 20,
+   "slice": 26,
+   "note": "Recessed glass window (graphs, readouts, tuner, beat lamps)."
+  },
+  "selbox": {
+   "file": "selbox.png",
+   "w": 160,
+   "h": 44,
+   "pad": 14,
+   "slice": 18,
+   "note": "Drop-down field. Draw text and the small arrow in code."
+  },
+  "button_normal": {
+   "file": "button_normal.png",
+   "w": 120,
+   "h": 38,
+   "pad": 20,
+   "slice": 16,
+   "note": "Text button. Draw the label in code. Also used (shorter, 32 px) for small buttons."
+  },
+  "button_on": {
+   "file": "button_on.png",
+   "w": 120,
+   "h": 38,
+   "pad": 20,
+   "slice": 16,
+   "note": "Text button. Draw the label in code. Also used (shorter, 32 px) for small buttons."
+  },
+  "button_disabled": {
+   "file": "button_disabled.png",
+   "w": 120,
+   "h": 38,
+   "pad": 20,
+   "slice": 16,
+   "note": "Text button. Draw the label in code. Also used (shorter, 32 px) for small buttons."
+  },
+  "pad_normal": {
+   "file": "pad_normal.png",
+   "w": 176,
+   "h": 74,
+   "pad": 28,
+   "slice": 30,
+   "note": "Channel select pad. Draw the number and name in code."
+  },
+  "pad_selected": {
+   "file": "pad_selected.png",
+   "w": 176,
+   "h": 74,
+   "pad": 40,
+   "slice": 30
+  },
+  "screw": {
+   "file": "screw.png",
+   "w": 15,
+   "h": 15,
+   "pad": 8
+  },
+  "brand_orb": {
+   "file": "brand_orb.png",
+   "w": 26,
+   "h": 26,
+   "pad": 28,
+   "note": "The ember orb in the wordmark."
+  },
+  "fader_thumb": {
+   "file": "fader_thumb.png",
+   "w": 36,
+   "h": 44,
+   "pad": 26,
+   "note": "EQ fader cap. The ember line is part of the image."
+  },
+  "cab_front": {
+   "file": "cab_front.png",
+   "w": 1144,
+   "h": 156,
+   "pad": 0,
+   "note": "Grille cloth on the cab page, without speakers."
+  },
+  "cab_panel": {
+   "file": "cab_panel.png",
+   "w": 1144,
+   "h": 150,
+   "pad": 20,
+   "slice": 24
+  },
+  "speaker": {
+   "file": "speaker.png",
+   "w": 120,
+   "h": 120,
+   "pad": 40,
+   "note": "Speaker with no glow. Draw the ember glow behind and on the dust cap in code from the blend knob."
+  },
+  "pedal_comp": {
+   "file": "pedal_comp.png",
+   "w": 400,
+   "h": 578,
+   "pad": 120,
+   "note": "Enclosure only: no title, knobs, LED or footswitch. The title is etched in code (Archivo Expanded ExtraBold 13 px, 0.3 em spacing, #b9bcc3)."
+  },
+  "pedal_boost": {
+   "file": "pedal_boost.png",
+   "w": 400,
+   "h": 578,
+   "pad": 120,
+   "note": "Enclosure only: no title, knobs, LED or footswitch. The title is etched in code (Archivo Expanded ExtraBold 13 px, 0.3 em spacing, #b9bcc3)."
+  },
+  "pedal_drive": {
+   "file": "pedal_drive.png",
+   "w": 400,
+   "h": 578,
+   "pad": 120,
+   "note": "Enclosure only: no title, knobs, LED or footswitch. The title is etched in code (Archivo Expanded ExtraBold 13 px, 0.3 em spacing, #b9bcc3)."
+  },
+  "pedal_delay": {
+   "file": "pedal_delay.png",
+   "w": 520,
+   "h": 578,
+   "pad": 120,
+   "note": "Enclosure only: no title, knobs, LED or footswitch. The title is etched in code (Archivo Expanded ExtraBold 13 px, 0.3 em spacing, #b9bcc3)."
+  },
+  "pedal_reverb": {
+   "file": "pedal_reverb.png",
+   "w": 400,
+   "h": 578,
+   "pad": 120,
+   "note": "Enclosure only: no title, knobs, LED or footswitch. The title is etched in code (Archivo Expanded ExtraBold 13 px, 0.3 em spacing, #b9bcc3)."
+  },
+  "footswitch": {
+   "file": "footswitch.png",
+   "w": 98,
+   "h": 98,
+   "pad": 40
+  }
+ }
+}

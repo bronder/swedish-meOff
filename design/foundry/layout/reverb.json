@@ -1,0 +1,364 @@
+{
+"page": "reverb",
+"designGrid": [
+1200,
+880
+],
+"items": [
+{
+"kind": "knob",
+"x": 614,
+"y": 20,
+"w": 44,
+"h": 44,
+"param": "inTrim"
+},
+{
+"kind": "knob",
+"x": 920,
+"y": 20,
+"w": 44,
+"h": 44,
+"param": "outTrim"
+},
+{
+"kind": "knob",
+"x": 522,
+"y": 264,
+"w": 156,
+"h": 156,
+"param": "room"
+},
+{
+"kind": "knob",
+"x": 440,
+"y": 488,
+"w": 92,
+"h": 92,
+"param": "decay"
+},
+{
+"kind": "knob",
+"x": 554,
+"y": 488,
+"w": 92,
+"h": 92,
+"param": "size"
+},
+{
+"kind": "knob",
+"x": 668,
+"y": 488,
+"w": 92,
+"h": 92,
+"param": "rtone"
+},
+{
+"kind": "button",
+"x": 197,
+"y": 23,
+"w": 101,
+"h": 38
+},
+{
+"kind": "button",
+"x": 310.5,
+"y": 23,
+"w": 74,
+"h": 38,
+"text": "Tuner"
+},
+{
+"kind": "button",
+"x": 396,
+"y": 23,
+"w": 111.5,
+"h": 38,
+"text": "Metronome"
+},
+{
+"kind": "button",
+"x": 390.5,
+"y": 823,
+"w": 58.5,
+"h": 32,
+"text": "Save"
+},
+{
+"kind": "button",
+"x": 459,
+"y": 823,
+"w": 67,
+"h": 32,
+"text": "Delete"
+},
+{
+"kind": "button",
+"x": 1024.5,
+"y": 823,
+"w": 58.5,
+"h": 32,
+"text": "Save"
+},
+{
+"kind": "button",
+"x": 1093,
+"y": 823,
+"w": 67,
+"h": 32,
+"text": "Delete"
+},
+{
+"kind": "select",
+"x": 100.5,
+"y": 822,
+"w": 280,
+"h": 34
+},
+{
+"kind": "select",
+"x": 734.5,
+"y": 822,
+"w": 280,
+"h": 34
+},
+{
+"kind": "glass",
+"x": 842,
+"y": 224,
+"w": 330,
+"h": 236
+},
+{
+"kind": "tile",
+"x": 44,
+"y": 97,
+"w": 98,
+"h": 92,
+"text": "Inputmono"
+},
+{
+"kind": "tile",
+"x": 156.5,
+"y": 97,
+"w": 98,
+"h": 92,
+"text": "Compon"
+},
+{
+"kind": "tile",
+"x": 269.5,
+"y": 97,
+"w": 98,
+"h": 92,
+"text": "Boostoff"
+},
+{
+"kind": "tile",
+"x": 382,
+"y": 97,
+"w": 98,
+"h": 92,
+"text": "Driveon"
+},
+{
+"kind": "tile",
+"x": 494.5,
+"y": 97,
+"w": 98,
+"h": 92,
+"text": "Ampch 2"
+},
+{
+"kind": "tile",
+"x": 607.5,
+"y": 97,
+"w": 98,
+"h": 92,
+"text": "Cabon"
+},
+{
+"kind": "tile",
+"x": 720,
+"y": 97,
+"w": 98,
+"h": 92,
+"text": "EQon"
+},
+{
+"kind": "tile",
+"x": 832.5,
+"y": 97,
+"w": 98,
+"h": 92,
+"text": "Delayon"
+},
+{
+"kind": "tile",
+"x": 945.5,
+"y": 94,
+"w": 98,
+"h": 92,
+"text": "Reverbon"
+},
+{
+"kind": "tile",
+"x": 1058,
+"y": 97,
+"w": 98,
+"h": 92,
+"text": "Outputstereo"
+},
+{
+"kind": "knobLabel",
+"x": 578.5,
+"y": 422,
+"w": 42.5,
+"h": 18,
+"param": "room",
+"text": "Room"
+},
+{
+"kind": "knobLabel",
+"x": 467,
+"y": 582,
+"w": 38.5,
+"h": 15.5,
+"param": "decay",
+"text": "Decay"
+},
+{
+"kind": "knobLabel",
+"x": 587,
+"y": 582,
+"w": 26,
+"h": 15.5,
+"param": "size",
+"text": "Size"
+},
+{
+"kind": "knobLabel",
+"x": 699,
+"y": 582,
+"w": 30,
+"h": 15.5,
+"param": "rtone",
+"text": "Tone"
+},
+{
+"kind": "knobValue",
+"x": 558,
+"y": 444,
+"w": 84,
+"h": 31,
+"param": "room",
+"text": "5.0"
+},
+{
+"kind": "knobValue",
+"x": 461,
+"y": 601.5,
+"w": 50,
+"h": 20,
+"param": "decay",
+"text": "5.0"
+},
+{
+"kind": "knobValue",
+"x": 575,
+"y": 601.5,
+"w": 50,
+"h": 20,
+"param": "size",
+"text": "5.0"
+},
+{
+"kind": "knobValue",
+"x": 689,
+"y": 601.5,
+"w": 50,
+"h": 20,
+"param": "rtone",
+"text": "5.0"
+},
+{
+"kind": "footswitch",
+"x": 551,
+"y": 670,
+"w": 98,
+"h": 98
+},
+{
+"kind": "led",
+"x": 592,
+"y": 632,
+"w": 16,
+"h": 16
+},
+{
+"kind": "pedal",
+"x": 400,
+"y": 220,
+"w": 400,
+"h": 578
+},
+{
+"kind": "presetBar",
+"x": 28,
+"y": 814,
+"w": 1144,
+"h": 50
+},
+{
+"kind": "chainStrip",
+"x": 28,
+"y": 84,
+"w": 1144,
+"h": 118
+},
+{
+"kind": "topBar",
+"x": 30,
+"y": 12,
+"w": 1140,
+"h": 60
+},
+{
+"kind": "db",
+"x": 668,
+"y": 31,
+"w": 62,
+"h": 21.5,
+"text": "0.0 dB"
+},
+{
+"kind": "db",
+"x": 974,
+"y": 31,
+"w": 62,
+"h": 21.5,
+"text": "-1.2 dB"
+},
+{
+"kind": "brand",
+"x": 30,
+"y": 29,
+"w": 141,
+"h": 26
+},
+{
+"kind": "sideText",
+"x": 28,
+"y": 224,
+"w": 330,
+"h": 315
+},
+{
+"kind": "sideText",
+"x": 842,
+"y": 224,
+"w": 330,
+"h": 303
+}
+]
+}
