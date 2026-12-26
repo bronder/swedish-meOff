@@ -78,14 +78,9 @@ AmpEditor::AmpEditor (AmpProcessor& p)
 
         pages[(size_t) b] = ui::makePage (processor, b);
 
-        if (b == blocks::Cab || b == blocks::Eq)
-            pages[(size_t) b]->setLookAndFeel (&legacyLook);
-
         content.addChildComponent (*pages[(size_t) b]);
     }
 
-    tunerPanel.setLookAndFeel (&legacyLook);
-    metronomePanel.setLookAndFeel (&legacyLook);
     content.addChildComponent (tunerPanel);
     content.addChildComponent (metronomePanel);
 
@@ -117,12 +112,6 @@ AmpEditor::~AmpEditor()
 
     stopTimer();
 
-    for (auto& page : pages)
-        if (page != nullptr)
-            page->setLookAndFeel (nullptr);
-
-    tunerPanel.setLookAndFeel (nullptr);
-    metronomePanel.setLookAndFeel (nullptr);
     content.setLookAndFeel (nullptr);
 }
 

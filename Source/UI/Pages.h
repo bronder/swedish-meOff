@@ -142,27 +142,34 @@ private:
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> onAttachment;
 };
 
-/** The ten-band equaliser: a fader a band, a curve above them, and an output level knob. */
+/** The ten-band equaliser: a fader a band with its level meter, the response curve above them, and an output level knob. */
 class EqPage : public Page,
                private juce::Timer
 {
 public:
     explicit EqPage (AmpProcessor&);
+    ~EqPage() override;
 
     void paint (juce::Graphics&) override;
     void resized() override;
 
 private:
+    struct FaderLook : public juce::LookAndFeel_V4   // the faders only take the mouse; the page draws them
+    {
+        void drawLinearSlider (juce::Graphics&, int, int, int, int, float, float, float, juce::Slider::SliderStyle, juce::Slider&) override {}
+        int getSliderThumbRadius (juce::Slider&) override { return 0; }
+    };
+
+    void timerCallback() override;
+    juce::Rectangle<float> slotBounds (size_t band) const;
+
     AmpProcessor& processor;
-    juce::Rectangle<int> curveArea, panelArea;
-    juce::ToggleButton onButton { "On" };
-    juce::TextButton resetButton { "Reset" };
+    FaderLook faderLook;
+    juce::Rectangle<float> curveGlass;
+    juce::TextButton onButton { "On" }, resetButton { "Reset" };
     std::array<juce::Slider, 10> faders;
     std::array<float, 10> bandLevel {};   // smoothed band peaks, 0..1 on a decibel scale
-    void timerCallback() override;
-    juce::Rectangle<float> meterBounds (size_t band) const;
-    std::array<juce::Label, 10> bandLabels;
-    std::unique_ptr<Knob> level;
+    std::unique_ptr<fd::Knob> level;
     std::vector<std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment>> attachments;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> onAttachment;
 };
@@ -189,23 +196,25 @@ private:
         // Ten times a second the speakers follow the blend knob; every two seconds the IR folder is looked at again.
         const float blend = processor.apvts.getRawParameterValue ("cab.blend")->load();
 
-        if (blend != shownBlend) { shownBlend = blend; repaint (front); }
+        if (blend != shownBlend) { shownBlend = blend; repaint (front.toNearestInt()); }
         if (++ticks >= 20)       { ticks = 0; scanIrFolder(); }
     }
     float shownBlend = -1.0f;
     int ticks = 0;
-    void changeListenerCallback (juce::ChangeBroadcaster*) override { scanIrFolder(); repaint (front); }
+    void changeListenerCallback (juce::ChangeBroadcaster*) override { scanIrFolder(); repaint (front.toNearestInt()); }
 
     AmpProcessor& processor;
-    juce::ToggleButton onButton { "On" };
+    juce::TextButton onButton { "On" };
     juce::TextButton loadIr1 { "Load..." }, builtinIr { "Built-in" }, loadIr2 { "Load..." }, clearIr2 { "Clear" };
     juce::ComboBox irList1, irList2;
-    GroupPanel mix { "Mix and voicing   position and distance are tone shaping, not a real mic move", ui::accentFor (blocks::Cab) };
+    std::vector<std::unique_ptr<fd::Knob>> knobs;
+    juce::Rectangle<float> curveGlass;
     juce::Array<juce::File> irFiles;   // what the lists offer, in order; item ids are index + firstFileId
     bool updatingIrList = false;
     std::unique_ptr<juce::FileChooser> fileChooser;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> onAttachment;
-    juce::Rectangle<int> panelArea, front;
+    juce::Rectangle<int> panelArea;
+    juce::Rectangle<float> front;
 };
 
 /** The tuner: the note being played and how far off it is. Opening it mutes the output; closing it restores it. */
@@ -225,12 +234,12 @@ private:
     void setReference (float hz);
 
     AmpProcessor& processor;
-    juce::TextButton lower { "-" }, higher { "+" };
+    juce::TextButton lower { juce::String::fromUTF8 ("\xe2\x88\x92") }, higher { "+" };
     float referenceHz = 440.0f;
     amp::fx::TunerReading reading;
     float shownCents = 0.0f;
     int missed = 0;
-    juce::Rectangle<int> panelArea, referenceArea;
+    juce::Rectangle<float> glass, referenceArea;
 };
 
 /** The metronome: start and stop, tempo, beats in a bar, loudness, and a light that follows the beat. */
@@ -249,13 +258,12 @@ private:
     void tap();
 
     AmpProcessor& processor;
-    juce::TextButton startButton { "Start" }, tapButton { "Tap" };
-    juce::ToggleButton accentButton { "Accent beat 1" };
-    std::unique_ptr<Knob> bpmKnob, beatsKnob, levelKnob;
+    juce::TextButton startButton { "Start" }, tapButton { "Tap" }, accentButton { "Accent beat 1" };
+    std::unique_ptr<fd::Knob> bpmKnob, beatsKnob, levelKnob;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> accentAttachment;
     std::vector<double> taps;
     int beat = 0, beatsInBar = 4;
-    juce::Rectangle<int> panelArea, lights;
+    juce::Rectangle<float> glass;
 };
 
 /** A preset picker: a list, Save and Delete. For the whole rig (block -1) or one block (setBlock changes which). */

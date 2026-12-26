@@ -48,6 +48,11 @@ void drawIcon (juce::Graphics&, const juce::String& name, juce::Point<float> cen
 /** A recessed readout: glass with text in ember. */
 void drawReadout (juce::Graphics&, juce::Rectangle<float> area, const juce::String& text, float fontPx);
 
+/** A glass window holding a frequency curve: grid, faint spectrum-like bars, the curve in ember with a glow and a fill under it,
+    and the 100 Hz / 1 kHz / 10 kHz marks. `response` gives dB at a frequency; `range` is the dB at the top and bottom edge. */
+void drawCurveGlass (juce::Graphics&, juce::Rectangle<float> area, const juce::String& caption,
+                     const std::function<double (double)>& response, double range, int seed);
+
 /** Strokes a path with a soft ember glow under it. */
 void strokeGlow (juce::Graphics&, const juce::Path&, juce::Colour, float width, float glow = 6.0f);
 

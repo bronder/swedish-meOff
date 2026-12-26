@@ -42,7 +42,6 @@ private:
 
     AmpProcessor& processor;
     ui::fd::Look foundryLook;
-    ui::Look legacyLook;                 // the pages not yet redrawn in the Foundry style keep the earlier look
     Content content;
     ui::TopBar topBar;
     ui::ChainStrip strip;

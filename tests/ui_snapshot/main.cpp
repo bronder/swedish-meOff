@@ -54,6 +54,34 @@ int main (int argc, char** argv)
         juce::PNGImageFormat().writeImageToStream (image, out);
     }
 
+    // The tuner with a note playing: a low A, a little sharp, fed through the processor.
+    amp->openTool (1);
+    {
+        juce::AudioBuffer<float> buffer (2, 256);
+        juce::MidiBuffer midi;
+        double phase = 0.0;
+
+        for (int block = 0; block < 400; ++block)
+        {
+            for (int i = 0; i < 256; ++i, phase += 2.0 * juce::MathConstants<double>::pi * 110.8 / 48000.0)
+                buffer.setSample (0, i, 0.3f * (float) std::sin (phase));
+
+            buffer.clear (1, 0, 256);
+            processor.processBlock (buffer, midi);
+        }
+
+        juce::MessageManager::getInstance()->runDispatchLoopUntil (400);
+        editor->resized();
+        const auto image = editor->createComponentSnapshot (editor->getLocalBounds(), true, 1.0f);
+        const auto file = folder.getChildFile ("tuner_live.png");
+        juce::FileOutputStream out (file);
+        out.setPosition (0);
+        out.truncate();
+        juce::PNGImageFormat().writeImageToStream (image, out);
+    }
+
+    amp->openTool (2);
+    processor.setMetronomeRunning (false);
     amp->openTool (0);
     return 0;
 }

@@ -3,6 +3,7 @@
 #include <BinaryData.h>
 
 #include <array>
+#include <cmath>
 #include <map>
 
 namespace ui::fd
@@ -153,10 +154,73 @@ void drawReadout (juce::Graphics& g, juce::Rectangle<float> area, const juce::St
 void strokeGlow (juce::Graphics& g, const juce::Path& path, juce::Colour colour, float width, float glow)
 {
     const juce::PathStrokeType wide (width + glow, juce::PathStrokeType::curved, juce::PathStrokeType::rounded);
-    g.setColour (colour.withAlpha (0.22f));
+    g.setColour (colour.withAlpha (0.3f));
     g.strokePath (path, wide);
     g.setColour (colour);
     g.strokePath (path, juce::PathStrokeType (width, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+}
+
+void drawCurveGlass (juce::Graphics& g, juce::Rectangle<float> area, const juce::String& caption,
+                     const std::function<double (double)>& response, double range, int seed)
+{
+    drawNineSlice (g, "glass", area);
+    juce::Graphics::ScopedSaveState state (g);
+    g.reduceClipRegion (area.reduced (3.0f).toNearestInt());
+    g.setOrigin (area.getPosition().toInt());
+
+    const float w = area.getWidth(), h = area.getHeight(), top = 34.0f, ph = h - top - 30.0f;
+    const double ln20 = std::log (20.0), ln20k = std::log (20000.0);
+    const auto xOf = [&] (double f) { return (float) ((std::log (f) - ln20) / (ln20k - ln20)) * w; };
+
+    g.setColour (juce::Colours::white.withAlpha (0.06f));
+
+    for (int i = 1; i <= 5; ++i)
+        g.drawHorizontalLine ((int) ((float) i * h / 6.0f), 0.0f, w);
+
+    for (double f : { 100.0, 1000.0, 10000.0 })
+        g.drawVerticalLine ((int) xOf (f), 0.0f, h);
+
+    // Faint bars, as a spectrum would sit behind the curve: a fixed shape that leans with the curve.
+    {
+        const int n = juce::roundToInt (w / 7.5f);
+
+        for (int i = 0; i < n; ++i)
+        {
+            const double x = (double) i / n, f = std::exp (ln20 + x * (ln20k - ln20)), lf = std::log (f);
+            const double b = juce::jmax (0.04, (0.55 * std::exp (-std::pow (lf - std::log (140.0), 2.0) / 2.2) + 0.35 * std::exp (-std::pow (lf - std::log (1200.0), 2.0) / 1.2) + 0.18)
+                                                * (0.7 + 0.3 * std::sin (i * 1.7 + seed) + 0.15 * std::sin (i * 4.1)) * std::pow (10.0, response (f) / 40.0));
+            const float bh = (float) juce::jmin (0.95, b) * h;
+            g.setColour (juce::Colours::white.withAlpha (0.06f));
+            g.fillRoundedRectangle ((float) i * w / (float) n + 1.0f, h - bh, w / (float) n - 2.0f, bh, 1.5f);
+        }
+    }
+
+    juce::Path line, fill;
+    const int steps = 140;
+
+    for (int i = 0; i <= steps; ++i)
+    {
+        const double x = (double) i / steps, f = std::exp (ln20 + x * (ln20k - ln20));
+        const float y = top + juce::jlimit (2.0f, ph - 2.0f, ph * 0.5f - (float) (response (f) / range) * ph * 0.5f);
+        if (i == 0) line.startNewSubPath ((float) x * w, y); else line.lineTo ((float) x * w, y);
+    }
+
+    fill = line;
+    fill.lineTo (w, top + ph);
+    fill.lineTo (0.0f, top + ph);
+    fill.closeSubPath();
+    g.setGradientFill (juce::ColourGradient (ember().withAlpha (0.45f), 0.0f, top, ember().withAlpha (0.0f), 0.0f, top + ph, false));
+    g.fillPath (fill);
+    strokeGlow (g, line, ember(), 2.6f, 7.0f);
+
+    g.setColour (juce::Colour (0xff7b7e86));
+    g.setFont (font (Face::SemiBold, 12.5f));
+    g.drawText (caption, juce::Rectangle<float> (16.0f, 8.0f, 300.0f, 20.0f), juce::Justification::centredLeft, false);
+    g.setColour (juce::Colour (0xff6c6f77));
+    g.setFont (font (Face::SemiBold, 11.5f));
+
+    for (const auto& mark : { std::pair<double, const char*> { 100.0, "100 Hz" }, { 1000.0, "1 kHz" }, { 10000.0, "10 kHz" } })
+        g.drawText (mark.second, juce::Rectangle<float> (xOf (mark.first) + 6.0f, h - 24.0f, 80.0f, 16.0f), juce::Justification::centredLeft, false);
 }
 
 //==============================================================================
@@ -172,7 +236,7 @@ Look::Look()
 void Look::drawButtonBackground (juce::Graphics& g, juce::Button& button, const juce::Colour&, bool highlighted, bool down)
 {
     const auto area = button.getLocalBounds().toFloat();
-    const bool on = button.getToggleState();
+    const bool on = button.getToggleState() || button.getProperties().contains ("accent");
     const juce::String art = ! button.isEnabled() ? "button_disabled" : on ? "button_on" : "button_normal";
 
     drawNineSlice (g, art, area);
@@ -186,12 +250,12 @@ void Look::drawButtonBackground (juce::Graphics& g, juce::Button& button, const 
 
 juce::Font Look::getTextButtonFont (juce::TextButton& button, int)
 {
-    return font (Face::SemiBold, button.getHeight() < 36 ? 13.0f : 14.0f, 0.02f);
+    return font (Face::SemiBold, button.getHeight() < 36 ? 13.0f : button.getHeight() >= 50 ? 17.0f : 14.0f, 0.02f);
 }
 
 void Look::drawButtonText (juce::Graphics& g, juce::TextButton& button, bool, bool)
 {
-    const bool on = button.getToggleState();
+    const bool on = button.getToggleState() || button.getProperties().contains ("accent");
     auto area = button.getLocalBounds();
 
     // A button with a "dot" property (Record) shows a red lamp before its text.
