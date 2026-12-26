@@ -41,9 +41,10 @@ class Fuser:
             fs = self.state(n["start"]); cs = cands(n["midi"])
             if not cs: out.append(dict(n, string=0, fret=0, decided=False, alts=[], evidence="no playable place")); continue
             if fs is None:
-                out.append(dict(n, string=cs[0][0], fret=cs[0][1], decided=False, alts=[list(c) for c in cs], evidence="hand not on the neck")); continue
+                out.append(dict(n, string=cs[0][0], fret=cs[0][1], decided=len(cs) == 1, alts=[list(c) for c in cs], evidence="hand not on the neck")); continue
             sc = sorted(((self.cost(c, fs), c) for c in cs), key=lambda x: x[0]); b = sc[0]; margin = (sc[1][0] - b[0]) if len(sc) > 1 else 9.0
-            out.append(dict(n, string=b[1][0], fret=b[1][1], decided=bool(b[0] <= 0.8 and margin >= 0.4 and b[1][1] > 0),
+            only = len(cs) == 1       # the pitch fits just one place on the neck, so the sound alone settles it
+            out.append(dict(n, string=b[1][0], fret=b[1][1], decided=bool(only or (b[0] <= 0.8 and margin >= 0.4 and b[1][1] > 0)),
                             score=round(float(b[0]), 2), margin=round(float(margin), 2), alts=[[c[1][0], c[1][1], round(float(c[0]), 2)] for c in sc],
                             evidence="camera"))
         return out
