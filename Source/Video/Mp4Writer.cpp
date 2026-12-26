@@ -98,7 +98,7 @@ juce::String Mp4Writer::open (const juce::File& file, int width, int height, int
     MFCreateMediaType (&vOut);
     vOut->SetGUID (MF_MT_MAJOR_TYPE, MFMediaType_Video);
     vOut->SetGUID (MF_MT_SUBTYPE, MFVideoFormat_H264);
-    vOut->SetUINT32 (MF_MT_AVG_BITRATE, (UINT32) juce::jlimit (1500000.0, 12000000.0, (double) w * h * fps * 0.12));
+    vOut->SetUINT32 (MF_MT_AVG_BITRATE, (UINT32) juce::jlimit (1500000.0, 24000000.0, (double) w * h * fps * 0.12));
     vOut->SetUINT32 (MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive);
     MFSetAttributeSize (vOut.Get(), MF_MT_FRAME_SIZE, (UINT32) w, (UINT32) h);
     MFSetAttributeRatio (vOut.Get(), MF_MT_FRAME_RATE, (UINT32) fps, 1);

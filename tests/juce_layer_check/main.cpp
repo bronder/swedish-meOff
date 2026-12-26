@@ -1504,12 +1504,15 @@ int main()
 
             const int loadFps = juce::jmax (30, juce::SystemStats::getEnvironmentVariable ("SHRED_LOAD_FPS", "30").getIntValue());
             const int loadCameras = juce::SystemStats::getEnvironmentVariable ("SHRED_LOAD_CAMERAS", "2").getIntValue() == 1 ? 1 : 2;
-            std::cout << "   ---- " << loadCameras << " camera(s) at " << loadFps << " fps ----\n";
+            const int loadQuality = juce::SystemStats::getEnvironmentVariable ("SHRED_LOAD_QUALITY", "1").getIntValue();
+            const int canvasW = loadQuality == 2 ? 1920 : 1280, canvasH = loadQuality == 2 ? 1080 : 720;
+            std::cout << "   ---- " << loadCameras << " camera(s) at " << loadFps << " fps, canvas " << canvasW << "x" << canvasH << " ----\n";
             shred::CameraFeed cameraA, cameraB;
-            const auto ea = cameraA.open (0, true, loadFps), eb = loadCameras == 2 ? cameraB.open (1, true, loadFps) : juce::String();
+            const auto ea = cameraA.open (0, loadQuality, loadFps), eb = loadCameras == 2 ? cameraB.open (1, loadQuality, loadFps) : juce::String();
             check (ea.isEmpty() && eb.isEmpty(), "the cameras open together");
             check (cameraA.fpsInUse() == loadFps && (loadCameras == 1 || cameraB.fpsInUse() == loadFps), "the cameras really run at the asked rate");
             juce::Thread::sleep (2500);
+            std::cout << "   picture sizes: camera 0 " << cameraA.newest().getWidth() << "x" << cameraA.newest().getHeight() << "\n";
             std::cout << "   pictures so far: camera 0 " << cameraA.framesSeen() << ", camera 1 " << cameraB.framesSeen() << "\n";
             measure ("both cameras streaming (preview only)  ", phase);
 
@@ -1527,7 +1530,7 @@ int main()
                 seeds.push_back ({ 1, cameraB.newest() });
             }
 
-            const auto startError = recorder->start (mp4, 1280, 720, layout, seeds);
+            const auto startError = recorder->start (mp4, canvasW, canvasH, layout, seeds);
             check (startError.isEmpty(), "the recorder starts with both cameras" + (startError.isEmpty() ? std::string() : " (" + startError.toStdString() + ")"));
             cameraA.setCallback ([recorder] (const juce::Image& image) { recorder->pushFrame (0, image, recorder->tapSeconds()); });
             if (loadCameras == 2)
@@ -1540,7 +1543,9 @@ int main()
             q.stopRecording();
             const auto stats = recorder->getStats();
             const auto stopError = recorder->stop();
-            std::cout << "   canvas pictures drawn " << stats.drawn << ", camera picture repeated " << stats.repeated << " times, camera pictures never used " << stats.skipped << "\n";
+            std::cout << "   canvas pictures drawn " << stats.drawn << ", camera picture repeated " << stats.repeated << " times, camera pictures never used " << stats.skipped
+                      << "; frames written when stopped " << stats.ticks << " of " << (int) (phase * loadFps) << "; per frame: compose " << (stats.ticks > 0 ? stats.composeMs / stats.ticks : 0.0)
+                      << " ms, convert+encode " << (stats.ticks > 0 ? stats.writeMs / stats.ticks : 0.0) << " ms (budget " << 1000.0 / loadFps << " ms)\n";
             std::cout << "   pictures in the take: camera 0 " << (cameraA.framesSeen() - aBefore) / phase << "/s, camera 1 " << (cameraB.framesSeen() - bBefore) / phase
                       << "/s; file " << mp4.getSize() / 1024 << " KB\n";
             check (stopError.isEmpty() && ! recorder->hasFailed(), "the take is written without an error");

@@ -69,7 +69,7 @@ class RecordPanel : public juce::Component,
                     private juce::Timer
 {
 public:
-    std::function<void (int, int)> onWantsSize;
+    std::function<void (int, int, bool)> onWantsSize;   // width, height, video
 
     explicit RecordPanel (AmpProcessor& p) : processor (p)
     {
@@ -139,10 +139,16 @@ public:
         for (auto* b : { &addButton, &removeButton, &forwardButton, &backButton })
             addChildComponent (b);
 
-        qualityChoice.addItem ("HD (up to 720p)", 1);
-        qualityChoice.addItem ("Standard (up to 480p)", 2);
-        qualityChoice.setSelectedId (hd ? 1 : 2, juce::dontSendNotification);
-        qualityChoice.onChange = [this] { hd = qualityChoice.getSelectedId() == 1; cameraChanged(); };
+        qualityChoice.addItem ("Full HD (1080p)", 3);
+        qualityChoice.addItem ("HD (720p)", 1);
+        qualityChoice.addItem ("Standard (480p)", 2);
+        qualityChoice.setSelectedId (quality == 2 ? 3 : quality == 1 ? 1 : 2, juce::dontSendNotification);
+        qualityChoice.onChange = [this]
+        {
+            const int id = qualityChoice.getSelectedId();
+            quality = id == 3 ? 2 : id == 1 ? 1 : 0;
+            cameraChanged();
+        };
         qualityChoice.setTooltip ("The picture size asked of the camera. Standard makes smaller files.");
 
         rateChoice.addItem ("30 fps", 1);
@@ -289,27 +295,40 @@ public:
         tapButton.setBounds (316, 502, 100, 34);
         bpmArea = { 144, 502, 116, 34 };
         normalizeChip.setBounds (24, 548, 200, 30);
-        folderButton.setBounds (24, panelHeight - 54, 128, 32);
-        showButton.setBounds (162, panelHeight - 54, 128, 32);
-        playButton.setBounds (300, panelHeight - 54, 116, 32);
+        folderButton.setBounds (24, getHeight() - 54, 128, 32);
+        showButton.setBounds (162, getHeight() - 54, 128, 32);
+        playButton.setBounds (300, getHeight() - 54, 116, 32);
+
+        // The picture takes all the room the window gives it (16:9, as the canvas is); the controls under it move down with it.
+        rw = videoMode ? juce::jmax (rightWidth, getWidth() - leftWidth) : rightWidth;
+        const int availW = rw - 48, availH = juce::jmax (254, getHeight() - (panelHeight - 254));
+        const int pw = juce::jmin (availW, availH * 16 / 9), ph = pw * 9 / 16;
+        dy = ph - 254;
 
         const int rx = leftWidth + 12;
-        cameraChoice.setBounds (rx + 12, 52, 206, 32);
-        qualityChoice.setBounds (rx + 224, 52, 138, 32);
-        rateChoice.setBounds (rx + 368, 52, rightWidth - 48 - 356, 32);
-        previewArea = { rx + 12, 96, rightWidth - 48, 254 };
-        addButton.setBounds (rx + 12, 358, 112, 30);
-        removeButton.setBounds (rx + 130, 358, 96, 30);
-        forwardButton.setBounds (rx + 232, 358, 96, 30);
-        backButton.setBounds (rx + 334, 358, 96, 30);
-        syncSlider.setBounds (rx + 80, 402, rightWidth - 48 - 68 - 70, 28);
-        syncArea = { rx + 12, 396, rightWidth - 48, 40 };
+        const int rateW = 96, qualityW = 150, right = rx + rw - 36;
+        rateChoice.setBounds (right - rateW, 52, rateW, 32);
+        qualityChoice.setBounds (right - rateW - 6 - qualityW, 52, qualityW, 32);
+        cameraChoice.setBounds (rx + 12, 52, right - rateW - 6 - qualityW - 6 - (rx + 12), 32);
+        previewArea = { rx + 12 + (availW - pw) / 2, 96, pw, ph };
+        addButton.setBounds (rx + 12, 358 + dy, 112, 30);
+        removeButton.setBounds (rx + 130, 358 + dy, 96, 30);
+        forwardButton.setBounds (rx + 232, 358 + dy, 96, 30);
+        backButton.setBounds (rx + 334, 358 + dy, 96, 30);
+        syncSlider.setBounds (rx + 80, 402 + dy, rw - 48 - 68 - 70, 28);
+        syncArea = { rx + 12, 396 + dy, rw - 48, 40 };
 
         for (int a = 0; a < shred::CameraControls::numAxes; ++a)
-            moveSlider[a].setBounds (rx + 80, 616 + a * 32, rightWidth - 48 - 68 - 70, 28);
+            moveSlider[a].setBounds (rx + 80, 616 + dy + a * 32, rw - 48 - 68 - 70, 28);
 
-        centreButton.setBounds (rx + rightWidth - 36 - 90, 580, 90, 26);
-        moveArea = { rx + 12, 576, rightWidth - 48, 130 };
+        centreButton.setBounds (rx + rw - 36 - 90, 580 + dy, 90, 26);
+        moveArea = { rx + 12, 576 + dy, rw - 48, 130 };
+
+        if (videoMode && ! demo && getWidth() > 0)
+        {
+            videoSize = { getWidth(), getHeight() };
+            sizeDirty = true;
+        }
     }
 
     bool keyPressed (const juce::KeyPress& key) override
@@ -416,7 +435,7 @@ private:
 
     void paintCamera (juce::Graphics& g)
     {
-        drawPlate (g, juce::Rectangle<float> ((float) leftWidth + 0.0f, 12.0f, (float) rightWidth - 12.0f, (float) getHeight() - 24.0f));
+        drawPlate (g, juce::Rectangle<float> ((float) leftWidth + 0.0f, 12.0f, (float) rw - 12.0f, (float) getHeight() - 24.0f));
         const int rx = leftWidth + 12;
 
         g.setColour (fd::ink());
@@ -425,11 +444,11 @@ private:
 
         paintCanvas (g);
 
-        caption (g, "SYNC", rx + 12, 408);
+        caption (g, "SYNC", rx + 12, 408 + dy);
         g.setColour (fd::emberText());
         g.setFont (fd::font (fd::Face::SemiBold, 13.0f));
         g.drawText ((syncMs > 0 ? "+" : "") + juce::String (juce::roundToInt (syncMs)) + " ms",
-                    juce::Rectangle<int> (rx + rightWidth - 48 - 62 + 12, 402, 62, 28), juce::Justification::centredRight, false);
+                    juce::Rectangle<int> (rx + rw - 48 - 62 + 12, 402 + dy, 62, 28), juce::Justification::centredRight, false);
 
         g.setColour (fd::dim());
         g.setFont (fd::font (fd::Face::Medium, 12.5f));
@@ -438,17 +457,17 @@ private:
         if (note.isNotEmpty())
         {
             g.setColour (fd::emberText());
-            g.drawText (note, juce::Rectangle<int> (rx + 12, 440, rightWidth - 48, 18), juce::Justification::centredLeft, false);
+            g.drawText (note, juce::Rectangle<int> (rx + 12, 440 + dy, rw - 48, 18), juce::Justification::centredLeft, false);
             g.setColour (fd::dim());
         }
 
         g.drawFittedText ("Drag a picture on the canvas to move it, or a corner to resize it. The picture and the sound share one clock: "
                           "if the picture runs late or early, clap once in front of a camera, check the take, and nudge Sync.",
-                          { rx + 12, 462, rightWidth - 48, 56 }, juce::Justification::topLeft, 4);
+                          { rx + 12, 462 + dy, rw - 48, 56 }, juce::Justification::topLeft, 4);
 
         if (controlsShown)
         {
-            caption (g, "POSITION", rx + 12, 586);
+            caption (g, "POSITION", rx + 12, 586 + dy);
             static const char* const names[] = { "PAN", "TILT", "ZOOM" };
 
             for (int a = 0; a < shred::CameraControls::numAxes; ++a)
@@ -456,21 +475,21 @@ private:
                 if (! demo && ! controls.range ((shred::CameraControls::Axis) a).supported)
                     continue;
 
-                const int y = 616 + a * 32;
+                const int y = 616 + dy + a * 32;
                 caption (g, names[a], rx + 12, y + 6);
                 const auto v = juce::roundToInt (moveSlider[a].getValue());
                 const auto text = a == shred::CameraControls::zoom ? (moveSlider[a].getMinimum() == 100.0 ? juce::String (v / 100.0, 1) + "x" : juce::String (v))
                                                                    : juce::String (v) + juce::String::fromUTF8 ("\xc2\xb0");
                 g.setColour (fd::emberText());
                 g.setFont (fd::font (fd::Face::SemiBold, 13.0f));
-                g.drawText (text, juce::Rectangle<int> (rx + rightWidth - 48 - 62 + 12, y, 62, 28), juce::Justification::centredRight, false);
+                g.drawText (text, juce::Rectangle<int> (rx + rw - 48 - 62 + 12, y, 62, 28), juce::Justification::centredRight, false);
             }
         }
 
         g.setColour (fd::label());
         g.drawFittedText ("The video is saved as an MP4 (H.264 video, AAC sound) with the amp's sound as the soundtrack, "
                           "and a lossless 24-bit WAV of the same take is kept next to it.",
-                          { rx + 12, 522, rightWidth - 48, 52 }, juce::Justification::topLeft, 3);
+                          { rx + 12, 522 + dy, rw - 48, 52 }, juce::Justification::topLeft, 3);
     }
 
     void drawLadder (juce::Graphics& g, juce::Rectangle<float> r)
@@ -503,9 +522,10 @@ private:
         normalize = values["normalize"] != "0";
         cameraName = values["camera"];
         layoutText = values["cameras"];
-        hd = values["quality"] != "standard";
+        quality = values["quality"] == "fullhd" ? 2 : values["quality"] == "standard" ? 0 : 1;
         fps = values["fps"].getIntValue() >= 60 ? 60 : 30;
         syncMs = juce::jlimit (-200.0, 300.0, values["sync"].getDoubleValue());
+        videoSize = { values["width"].getIntValue(), values["height"].getIntValue() };
     }
 
     void saveSettings()
@@ -515,8 +535,8 @@ private:
 
         settingsFile().getParentDirectory().createDirectory();
         settingsFile().replaceWithText ("mode=" + juce::String (videoMode ? "video" : "audio") + "\nnormalize=" + juce::String (normalize ? 1 : 0) + "\nstart=" + juce::String (startId)
-                                        + "\ncamera=" + cameraName + "\ncameras=" + layoutText + "\nquality=" + (hd ? "hd" : "standard") + "\nfps=" + juce::String (fps)
-                                        + "\nsync=" + juce::String (syncMs) + "\n");
+                                        + "\ncamera=" + cameraName + "\ncameras=" + layoutText + "\nquality=" + (quality == 2 ? "fullhd" : quality == 1 ? "hd" : "standard") + "\nfps=" + juce::String (fps)
+                                        + "\nsync=" + juce::String (syncMs) + "\nwidth=" + juce::String (videoSize.x) + "\nheight=" + juce::String (videoSize.y) + "\n");
     }
 
     void fillCameraList()
@@ -578,6 +598,20 @@ private:
         applyMode();
     }
 
+    // Audio only stays compact. Video opens with a big picture (or the size it was last given), kept within the screen.
+    juce::Point<int> wantedSize() const
+    {
+        if (! videoMode)
+            return { leftWidth, panelHeight };
+
+        auto area = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay() != nullptr
+                      ? juce::Desktop::getInstance().getDisplays().getPrimaryDisplay()->userArea : juce::Rectangle<int> (0, 0, 1600, 900);
+        const int maxW = juce::jmax (leftWidth + rightWidth, area.getWidth() - 40), maxH = juce::jmax (panelHeight, area.getHeight() - 80);
+        juce::Point<int> size = videoSize.x >= leftWidth + rightWidth && videoSize.y >= panelHeight ? videoSize
+                                                                                                     : juce::Point<int> (leftWidth + 820, panelHeight + 180);
+        return { juce::jmin (size.x, maxW), juce::jmin (size.y, maxH) };
+    }
+
     void applyMode()
     {
         for (auto* c : { (juce::Component*) &cameraChoice, (juce::Component*) &qualityChoice, (juce::Component*) &rateChoice, (juce::Component*) &syncSlider,
@@ -590,10 +624,12 @@ private:
 
         updateMoveWidgets();
 
-        if (onWantsSize != nullptr)
-            onWantsSize (videoMode ? leftWidth + rightWidth : leftWidth, panelHeight);
+        const auto size = wantedSize();
 
-        setSize (videoMode ? leftWidth + rightWidth : leftWidth, panelHeight);
+        if (onWantsSize != nullptr)
+            onWantsSize (size.x, size.y, videoMode);
+
+        setSize (size.x, size.y);
         refreshButtons();
     }
 
@@ -1193,7 +1229,7 @@ private:
                 seeds.push_back ({ src->place.camera, src->feed->newest() });
 
             const auto error = mp4.existsAsFile() ? juce::String ("A file with that name exists.")
-                                                  : rec->start (mp4, hd ? 1280 : 960, hd ? 720 : 540, currentLayout(), seeds);
+                                                  : rec->start (mp4, quality == 2 ? 1920 : quality == 1 ? 1280 : 960, quality == 2 ? 1080 : quality == 1 ? 720 : 540, currentLayout(), seeds);
 
             if (error.isEmpty())
             {
@@ -1308,6 +1344,12 @@ private:
 
     void timerCallback() override
     {
+        if (sizeDirty && ! juce::Desktop::getInstance().getMainMouseSource().isDragging())
+        {
+            sizeDirty = false;
+            saveSettings();
+        }
+
         shown = juce::jmax (level, shown - 0.034f);
 
         if (state == State::Countdown && (double) juce::Time::getMillisecondCounter() >= countdownEnd)
@@ -1403,7 +1445,7 @@ private:
                 if (names.isEmpty())
                     src->message = "No camera found.";
                 else
-                    src->message = src->feed->open (juce::jlimit (0, names.size() - 1, src->place.camera), hd, fps);
+                    src->message = src->feed->open (juce::jlimit (0, names.size() - 1, src->place.camera), quality, fps);
 
                 if (src->feed->isOpen())
                 {
@@ -1459,7 +1501,11 @@ private:
     std::shared_ptr<shred::VideoRecorder> recorder;
     State state = State::Idle;
     int cameraIndex = 0;
-    bool videoMode = false, hd = true, demo = false, errorText = false;
+    bool videoMode = false, demo = false, errorText = false;
+    int rw = rightWidth, dy = 0;   // the right plate's width and how far the picture has pushed the controls below it down
+    juce::Point<int> videoSize;   // the window size last used in video mode, kept in record.txt
+    bool sizeDirty = false;
+    int quality = 1;   // 0 standard (480p), 1 HD (720p), 2 Full HD (1080p)
     int startId = 2, openingTicks = 0;
     double countdownEnd = 0.0, lastSeconds = 0.0, syncMs = 0.0;
     juce::int64 lastBytes = 0;
@@ -1481,7 +1527,16 @@ RecordWindow::RecordWindow (AmpProcessor& p)
     panel->setLookAndFeel (&look);
     setContentOwned (panel, true);
     setResizable (false, false);
-    panel->onWantsSize = [this] (int w, int h) { setContentComponentSize (w, h); };
+    panel->onWantsSize = [this] (int w, int h, bool video)
+    {
+        // Audio only is a fixed size; with video the window can be dragged bigger and the picture grows with it.
+        setResizable (video, false);
+        setContentComponentSize (w, h);
+
+        // The limits are for the whole window, title bar and frame included.
+        if (video)
+            setResizeLimits (leftWidth + rightWidth + (getWidth() - w), panelHeight + (getHeight() - h), 6000, 6000);
+    };
 }
 
 RecordWindow::~RecordWindow()
@@ -1506,9 +1561,13 @@ void RecordWindow::bringUp (juce::Component* nearTo)
     toFront (true);
 }
 
-juce::Image RecordWindow::snapshot (bool video, int startChoice)
+juce::Image RecordWindow::snapshot (bool video, int startChoice, int width, int height)
 {
     panel->showDemo (video, startChoice);
+
+    if (width > 0 && height > 0)
+        panel->setSize (width, height);
+
     return panel->createComponentSnapshot (panel->getLocalBounds(), true, 1.0f);
 }
 

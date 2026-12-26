@@ -27,7 +27,7 @@ public:
     void closeButtonPressed() override;
 
     /** For the screenshot tool: the window's contents as a picture. `demo` fills it with a test camera picture and the video options. */
-    juce::Image snapshot (bool video = false, int startChoice = 0);
+    juce::Image snapshot (bool video = false, int startChoice = 0, int width = 0, int height = 0);
 
 private:
     fd::Look look;

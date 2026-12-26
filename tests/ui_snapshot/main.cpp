@@ -94,6 +94,16 @@ int main (int argc, char** argv)
             out.truncate();
             juce::PNGImageFormat().writeImageToStream (image, out);
         }
+
+        // The window dragged to other sizes: the smallest, a wide one and a tall one.
+        for (const auto& [name, w, h] : { std::tuple<const char*, int, int> { "record_video_small.png", 940, 744 }, { "record_video_wide.png", 1700, 900 }, { "record_video_tall.png", 1100, 1000 } })
+        {
+            const auto image = window.snapshot (true, 3, w, h);
+            juce::FileOutputStream out (folder.getChildFile (name));
+            out.setPosition (0);
+            out.truncate();
+            juce::PNGImageFormat().writeImageToStream (image, out);
+        }
     }
 
     amp->openTool (2);

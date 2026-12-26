@@ -54,8 +54,8 @@ public:
     /** How the cameras' pictures were used, for checking a take: `drawn` pictures put on the canvas (one per camera per tick),
         `repeated` of those the same picture as the tick before (the camera was late), `skipped` pictures that arrived but were
         never shown (the camera was faster than the file, or bunched up). */
-    struct Stats { int drawn = 0, repeated = 0, skipped = 0; };
-    Stats getStats() const { return { statDrawn.load(), statRepeated.load(), statSkipped.load() }; }
+    struct Stats { int drawn = 0, repeated = 0, skipped = 0; double composeMs = 0.0, writeMs = 0.0; int ticks = 0; };
+    Stats getStats() const { return { statDrawn.load(), statRepeated.load(), statSkipped.load(), statComposeUs.load() / 1000.0, statWriteUs.load() / 1000.0, statTicks.load() }; }
     juce::File getFile() const { return file; }
 
 private:
@@ -75,7 +75,8 @@ private:
     juce::int64 audioWritten = 0, nextFrame = 0;
     std::atomic<bool> finishing { false }, failed { false };
     std::atomic<double> pictureDelay { 0.1 };
-    std::atomic<int> statDrawn { 0 }, statRepeated { 0 }, statSkipped { 0 };
+    std::atomic<int> statDrawn { 0 }, statRepeated { 0 }, statSkipped { 0 }, statTicks { 0 };
+    std::atomic<double> statComposeUs { 0.0 }, statWriteUs { 0.0 };
     std::map<int, const void*> lastShown;
 
     juce::CriticalSection frameLock;

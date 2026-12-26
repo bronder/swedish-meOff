@@ -289,7 +289,7 @@ private:
             scan0 = pitch < 0 ? data + (ptrdiff_t) (height - 1) * (-pitch) : data;
         }
 
-        juce::Image image (juce::Image::RGB, width, height, false);
+        juce::Image image (juce::Image::RGB, width, height, false, juce::SoftwareImageType());
         {
             juce::Image::BitmapData out (image, juce::Image::BitmapData::writeOnly);
 

@@ -24,10 +24,10 @@ public:
 
     static juce::StringArray cameras() { return juce::CameraDevice::getAvailableDevices(); }
 
-    /** Opens camera `index`; `hd` asks for up to 1280 x 720, otherwise up to 640 x 480. Returns an error text, or empty.
+    /** Opens camera `index`; `quality` 2 asks for up to 1920 x 1080, 1 for up to 1280 x 720, 0 for up to 640 x 480. Returns an error text, or empty.
         `fps` above 30 goes through Windows' Media Foundation (JUCE's camera class can't choose a rate); if the camera
         can't do it, it is opened at its usual rate instead and fpsInUse() says so. */
-    juce::String open (int index, bool hd, int fps = 30)
+    juce::String open (int index, int quality, int fps = 30)
     {
         close();
         rateInUse = 30;
@@ -41,7 +41,7 @@ public:
             if (key.isNotEmpty())
             {
                 mf.Attach (new MfCapture());
-                const auto error = mf->open (key, hd ? 1280 : 960, hd ? 720 : 540, fps, [this] (const juce::Image& image) { deliver (image); });
+                const auto error = mf->open (key, quality >= 2 ? 1920 : quality == 1 ? 1280 : 960, quality >= 2 ? 1080 : quality == 1 ? 720 : 540, fps, [this] (const juce::Image& image) { deliver (image); });
 
                 if (error.isEmpty())
                 {
@@ -57,8 +57,9 @@ public:
 #endif
         // Cameras differ in the sizes they offer, so each wish falls back to something wider rather than failing.
         struct Range { int minW, minH, maxW, maxH; };
-        const Range wishes[] = { hd ? Range { 640, 360, 1280, 720 } : Range { 320, 240, 640, 480 },
-                                 hd ? Range { 1, 1, 1280, 720 }     : Range { 1, 1, 960, 540 },
+        const bool hd = quality >= 1;
+        const Range wishes[] = { quality >= 2 ? Range { 1280, 720, 1920, 1080 } : hd ? Range { 640, 360, 1280, 720 } : Range { 320, 240, 640, 480 },
+                                 quality >= 2 ? Range { 1, 1, 1920, 1080 }      : hd ? Range { 1, 1, 1280, 720 }     : Range { 1, 1, 960, 540 },
                                  Range { 1, 1, 1280, 720 },
                                  Range { 1, 1, 1920, 1080 },
                                  Range { 1, 1, 4096, 4096 } };

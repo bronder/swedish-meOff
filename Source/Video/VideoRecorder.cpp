@@ -40,9 +40,10 @@ juce::String VideoRecorder::start (const juce::File& mp4, int canvasWidth, int c
         const juce::ScopedLock lock (frameLock);
         frames.clear();
         lastShown.clear();
-        statDrawn = statRepeated = statSkipped = 0;
+        statDrawn = statRepeated = statSkipped = statTicks = 0;
+        statComposeUs = statWriteUs = 0.0;
         layout = placements;
-        canvas = juce::Image (juce::Image::RGB, canvasWidth, canvasHeight, true);
+        canvas = juce::Image (juce::Image::RGB, canvasWidth, canvasHeight, true, juce::SoftwareImageType());
 
         for (const auto& s : seeds)
             if (s.second.isValid())
@@ -145,22 +146,68 @@ void VideoRecorder::compose (double t)
         }
     }
 
-    juce::Graphics g (canvas);
-    g.fillAll (juce::Colours::black);
-    g.setImageResamplingQuality (juce::Graphics::lowResamplingQuality);
     const auto area = canvas.getBounds().toFloat();
+
+    // A picture that lands on the canvas at its own size (the usual case for the big back picture) is copied row by row:
+    // JUCE's general drawing is many times slower, too slow at 1080p and 60 pictures a second.
+    const auto copyExact = [this] (const juce::Image& src, juce::Rectangle<int> r)
+    {
+        if (r.getWidth() != src.getWidth() || r.getHeight() != src.getHeight() || ! canvas.getBounds().contains (r))
+            return false;
+
+        const juce::Image::BitmapData from (src, juce::Image::BitmapData::readOnly);
+        juce::Image::BitmapData to (canvas, r.getX(), r.getY(), r.getWidth(), r.getHeight(), juce::Image::BitmapData::readWrite);
+
+        if (from.pixelStride != to.pixelStride || (from.pixelStride != 3 && from.pixelStride != 4))
+            return false;
+
+        for (int y = 0; y < r.getHeight(); ++y)
+            memcpy (to.getLinePointer (y), from.getLinePointer (y), (size_t) r.getWidth() * (size_t) from.pixelStride);
+
+        return true;
+    };
+
+    bool covered = false;   // the first picture fills the whole canvas, so there is nothing to clear
+
+    if (! toDraw.empty() && toDraw.front().second.isValid())
+    {
+        const auto& d = toDraw.front();
+        const auto r = placementRect (d.first, (float) d.second.getWidth() / (float) d.second.getHeight(), area).toNearestInt();
+        covered = r == canvas.getBounds() && copyExact (d.second, r);
+
+        if (covered)
+            toDraw.erase (toDraw.begin());
+    }
+
+    juce::Graphics g (canvas);
+
+    if (! covered)
+        g.fillAll (juce::Colours::black);
+
+    g.setImageResamplingQuality (juce::Graphics::lowResamplingQuality);
 
     for (const auto& d : toDraw)
         if (d.second.isValid())
-            g.drawImage (d.second, placementRect (d.first, (float) d.second.getWidth() / (float) d.second.getHeight(), area), juce::RectanglePlacement::stretchToFit);
+        {
+            const auto r = placementRect (d.first, (float) d.second.getWidth() / (float) d.second.getHeight(), area);
+
+            if (! copyExact (d.second, r.toNearestInt()))
+                g.drawImage (d.second, r, juce::RectanglePlacement::stretchToFit);
+        }
 }
 
 void VideoRecorder::emitVideo (double untilSeconds)
 {
     while ((double) nextFrame / (double) frameRate <= untilSeconds)
     {
+        const double a = juce::Time::getMillisecondCounterHiRes();
         compose ((double) nextFrame / (double) frameRate);
+        const double b = juce::Time::getMillisecondCounterHiRes();
         convertAndWrite (canvas, nextFrame);
+        const double c = juce::Time::getMillisecondCounterHiRes();
+        statComposeUs = statComposeUs.load() + (b - a) * 1000.0;
+        statWriteUs = statWriteUs.load() + (c - b) * 1000.0;
+        ++statTicks;
         ++nextFrame;
     }
 }
