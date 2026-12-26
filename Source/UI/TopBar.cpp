@@ -67,11 +67,19 @@ void TopBar::setLevels (float input, float output)
     repaint (560, 20, 640, 44);
 }
 
+namespace
+{
+// The wordmark: shred-meOff, exact case, 18 px, 0.03 em. It starts at x 68.
+juce::Font wordmarkFont() { return fd::font (fd::Face::Display, 18.0f, 0.03f); }
+}
+
 void TopBar::resized()
 {
-    recButton.setBounds (juce::Rectangle<float> (197.0f, 23.0f, 101.0f, 38.0f).toNearestInt());
-    tunerButton.setBounds (juce::Rectangle<float> (310.5f, 23.0f, 74.0f, 38.0f).toNearestInt());
-    metroButton.setBounds (juce::Rectangle<float> (396.0f, 23.0f, 111.5f, 38.0f).toNearestInt());
+    // The buttons start 12 px after the wordmark (at x 177.5 when it is as narrow as in the reference).
+    const float x0 = juce::jmax (177.5f, 68.0f + fd::textWidth (wordmarkFont(), "shred-meOff") + 12.0f);
+    recButton.setBounds (juce::Rectangle<float> (x0, 23.0f, 101.0f, 38.0f).toNearestInt());
+    tunerButton.setBounds (juce::Rectangle<float> (x0 + 113.5f, 23.0f, 74.0f, 38.0f).toNearestInt());
+    metroButton.setBounds (juce::Rectangle<float> (x0 + 199.0f, 23.0f, 111.5f, 38.0f).toNearestInt());
     inKnob.setBox ({ 614.0f, 20.0f, 44.0f, 44.0f });
     outKnob.setBox ({ 920.0f, 20.0f, 44.0f, 44.0f });
 }
@@ -80,17 +88,10 @@ void TopBar::paint (juce::Graphics& g)
 {
     // Logo.
     fd::drawArt (g, "brand_orb", { 30.0f, 29.0f, 26.0f, 26.0f });
-    // The wordmark, spelled exactly shred-meOff: 18 px, spacing 0.03 em, 12 px before the Record button (which starts at x 198).
-    const juce::String brand ("shred-meOff");
-    float brandSize = 18.0f;
-    const float brandRoom = 198.0f - 12.0f - 68.0f;
-
-    if (const float w = fd::textWidth (fd::font (fd::Face::Display, brandSize, 0.03f), brand); w > brandRoom)
-        brandSize *= brandRoom / w;      // a guard: never reaches the button
-
+    // The wordmark, spelled exactly shred-meOff, one line, centred on the orb.
     g.setColour (juce::Colour (0xffe7e5e0));
-    g.setFont (fd::font (fd::Face::Display, brandSize, 0.03f));
-    g.drawText (brand, juce::Rectangle<float> (68.0f, 24.0f, brandRoom + 8.0f, 36.0f), juce::Justification::centredLeft, false);
+    g.setFont (wordmarkFont());
+    g.drawText ("shred-meOff", juce::Rectangle<float> (68.0f, 24.0f, 200.0f, 36.0f), juce::Justification::centredLeft, false);
 
     // In and out: name, readout, ladder.
     const auto name = fd::font (fd::Face::Bold, 11.5f);
