@@ -9,9 +9,13 @@
 #include "dsp/fx/Eq10.h"
 #include "dsp/fx/Delay.h"
 #include "dsp/fx/CabSim.h"
+#include "dsp/fx/EqMeter.h"
+#include "dsp/fx/Tuner.h"
+#include "dsp/fx/Metronome.h"
 
 #include <cstdio>
 #include <random>
+#include <string>
 #include <tuple>
 #include <vector>
 
@@ -817,6 +821,351 @@ void testReverbControls()
     check (ht1 > hi5 * 3.0 && ht0 < hi5 * 0.1, "tone moves the brightness");
     check (info (1.0f, 1.0f, 1.0f) == info (1.0f, 1.0f, 1.0f), "deterministic");
 }
+
+// ---------------------------------------------------------------------------------------------------
+void testBandMeter()
+{
+    std::printf ("EqMeter\n");
+    auto feed = [] (amp::fx::EqMeter& m, const std::vector<float>& x, size_t block = 256) {
+        for (size_t i = 0; i < x.size(); i += block) { const float* p = x.data() + i; m.push (&p, 1, (int) std::min<size_t> (block, x.size() - i)); }
+    };
+    for (double rate : { 44100.0, 48000.0, 96000.0 })
+    {
+        amp::fx::EqMeter m;
+        m.prepare (rate, 512, 1);
+        double worstCentre = 0.0, worstOct = 99.0, worstTwo = 99.0, top16 = 0.0;
+        for (int b = 0; b < 10; ++b)
+        {
+            m.reset();
+            float lv[10];
+            const auto tone = sine (amp::fx::eqCentreHz[b], 0.25f, (int) (rate * 2.5), rate);
+            const size_t cut = (size_t) (rate * 1.5);
+            feed (m, std::vector<float> (tone.begin(), tone.begin() + (long) cut));
+            m.take (lv);   // the first second and a half includes the filters starting up
+            feed (m, std::vector<float> (tone.begin() + (long) cut, tone.end()));
+            m.take (lv);
+            if (b < 8) worstCentre = std::max (worstCentre, std::abs (20.0 * std::log10 ((double) lv[b] / 0.25)));
+            else       top16 = std::max (top16, std::abs (20.0 * std::log10 ((double) lv[b] / 0.25)));   // 8 and 16 kHz have only 3 to 6 samples per cycle
+            const auto down = [&] (int o) { return 20.0 * std::log10 (0.25 / std::max ((double) lv[o], 1e-9)); };
+            if (b + 1 < 10) worstOct = std::min (worstOct, down (b + 1));
+            if (b > 0)      worstOct = std::min (worstOct, down (b - 1));
+            if (b + 2 < 10) worstTwo = std::min (worstTwo, down (b + 2));
+            if (b > 1)      worstTwo = std::min (worstTwo, down (b - 2));
+        }
+        std::printf ("  %.0f Hz: own band within %.2f dB of the true peak, neighbours down >= %.1f dB, two bands away >= %.1f dB\n",
+                     rate, worstCentre, worstOct, worstTwo);
+        std::printf ("    8 and 16 kHz bands: sample peak is %.2f dB under the true peak (only a few samples per cycle)\n", top16);
+        check (worstCentre < 0.5, "a sine at a band centre reads its own peak (bands up to 4 kHz)");
+        check (top16 < 1.5, "8 and 16 kHz bands read within 1.5 dB");
+        check (worstOct > 5.0, "the next band is at least 5 dB lower");
+        check (worstTwo > 12.0, "two bands away is at least 12 dB lower");
+    }
+
+    // take() starts again from zero; peaks are kept between takes; silence reads zero
+    {
+        amp::fx::EqMeter m; m.prepare (48000.0, 512, 1);
+        float lv[10];
+        feed (m, sine (1000.0, 0.5f, 48000));
+        m.take (lv);
+        check (lv[5] > 0.49f && lv[5] < 0.51f, "1 kHz sine of 0.5 reads 0.5 in the 1 kHz band");
+        feed (m, std::vector<float> (4800, 0.0f));
+        m.take (lv);   // includes the filter ringing down
+        feed (m, std::vector<float> (4800, 0.0f));
+        m.take (lv);
+        check (lv[5] < 0.005f, "a few milliseconds after the sound stops the band is quiet");
+        feed (m, std::vector<float> (48000, 0.0f));
+        m.take (lv);
+        check (lv[5] < 1e-4f && lv[0] < 1e-4f, "silence reads zero");
+
+        // a short burst between two takes is not lost
+        std::vector<float> x (48000, 0.0f);
+        for (int i = 20000; i < 21000; ++i) x[(size_t) i] = 0.4f * (float) std::sin (amp::twoPi * 2000.0 * i / 48000.0);
+        feed (m, x);
+        m.take (lv);
+        check (lv[6] > 0.3f, "a burst inside one take interval shows up as its peak");
+        m.take (lv);
+        check (lv[6] == 0.0f, "and take() has reset it");
+    }
+
+    // stereo is averaged; identical channels read the same as mono
+    {
+        amp::fx::EqMeter a, b; a.prepare (48000.0, 512, 2); b.prepare (48000.0, 512, 2);
+        const auto x = sine (250.0, 0.3f, 48000);
+        const float* mono = x.data(); const float* both[2] = { x.data(), x.data() };
+        a.push (&mono, 1, (int) x.size());
+        b.push (both, 2, (int) x.size());
+        float la[10], lb[10]; a.take (la); b.take (lb);
+        check (la[3] == lb[3], "identical stereo reads the same as mono");
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------
+/** A plucked-string-like signal: harmonics with the given amplitudes, decaying, plus optional noise. */
+std::vector<float> pluck (double f, int n, double rate, const std::vector<double>& harmonics, double decaySeconds, double noise, unsigned seed = 7)
+{
+    std::mt19937 rng (seed);
+    std::normal_distribution<double> g (0.0, 1.0);
+    std::vector<float> v ((size_t) n);
+    for (int i = 0; i < n; ++i)
+    {
+        const double t = (double) i / rate;
+        double s = 0.0;
+        for (size_t h = 0; h < harmonics.size(); ++h)
+            s += harmonics[h] * std::sin (amp::twoPi * f * (double) (h + 1) * t + 0.4 * (double) h);
+        v[(size_t) i] = (float) (0.2 * s * std::exp (-t / decaySeconds) + noise * g (rng));
+    }
+    return v;
+}
+
+struct TunerResult { bool valid; int note; float cents; float midiNote; float frequencyHz; };
+
+TunerResult toResult (const amp::fx::TunerReading& r)
+{
+    return { r.valid, r.midiNote, r.cents, (float) r.midiNote + r.cents / 100.0f, r.frequencyHz };
+}
+
+TunerResult tuneOf (amp::fx::Tuner& t, const std::vector<float>& x, size_t block = 100)
+{
+    for (size_t i = 0; i < x.size(); i += block)
+        t.push (x.data() + i, (int) std::min<size_t> (block, x.size() - i));
+    return toResult (t.read());
+}
+
+void testTuner()
+{
+    std::printf ("Tuner\n");
+    const double strings[] = { 82.4069, 110.0, 146.8324, 195.9977, 246.9417, 329.6276 };   // E A D G B E
+    for (double rate : { 44100.0, 48000.0, 96000.0 })
+    {
+        amp::fx::Tuner t; t.prepare (rate, 512);
+        double worstPure = 0.0, worstRich = 0.0, worstWeak = 0.0;
+        bool names = true;
+
+        for (double f : strings)
+        {
+            t.reset();
+            auto r = tuneOf (t, sine (f, 0.3f, (int) (rate * 0.6), rate));
+            const double ideal = 69.0 + 12.0 * std::log2 (f / 440.0);
+            worstPure = std::max (worstPure, std::abs (100.0 * ((double) r.midiNote - ideal)) + (r.valid ? 0.0 : 999.0));
+
+            t.reset();
+            r = tuneOf (t, pluck (f, (int) (rate * 0.6), rate, { 1.0, 0.7, 0.5, 0.35, 0.25, 0.15 }, 0.5, 0.0), 37);
+            worstRich = std::max (worstRich, std::abs (100.0 * ((double) r.midiNote - ideal)) + (r.valid ? 0.0 : 999.0));
+
+            // low strings on a small speaker: the second harmonic is the loudest, the fundamental is weak
+            t.reset();
+            r = tuneOf (t, pluck (f, (int) (rate * 0.6), rate, { 0.3, 1.0, 0.8, 0.4, 0.2 }, 0.5, 0.0005), 211);
+            worstWeak = std::max (worstWeak, std::abs (100.0 * ((double) r.midiNote - ideal)) + (r.valid ? 0.0 : 999.0));
+            if (std::abs (r.cents) > 3.0f) names = false;
+        }
+        std::printf ("  %.0f Hz: open strings within %.2f cents (sine), %.2f (full pluck), %.2f (weak fundamental, a little noise)\n",
+                     rate, worstPure, worstRich, worstWeak);
+        check (worstPure < 1.0, "sine within 1 cent");
+        check (worstRich < 1.0, "plucked tone within 1 cent");
+        check (worstWeak < 2.0, "weak fundamental still reads the right octave, within 2 cents");
+        check (names, "cents small for an in-tune note");
+    }
+
+    // every semitone from the lowest to the high strings, and note naming
+    {
+        amp::fx::Tuner t; t.prepare (48000.0, 512);
+        double worst = 0.0; int bad = 0;
+        for (int n = 28; n <= 76; ++n)      // E1 (41 Hz) .. E5 (659 Hz)
+        {
+            const double f = 440.0 * std::pow (2.0, (n - 69) / 12.0);
+            t.reset();
+            const auto r = tuneOf (t, pluck (f, 48000, 48000.0, { 1.0, 0.6, 0.4, 0.2 }, 0.6, 0.0), 128);
+            if (! r.valid || r.note != n) { ++bad; continue; }
+            worst = std::max (worst, (double) std::abs (r.cents));
+        }
+        std::printf ("  semitones E1..E5: %d wrong, worst %.2f cents\n", bad, worst);
+        check (bad == 0, "every note from E1 to E5 is found and named right");
+        check (worst < 1.5, "all within 1.5 cents");
+        check (std::string (amp::fx::Tuner::noteName (40)) == "E" && amp::fx::Tuner::noteOctave (40) == 2, "note 40 is E2");
+        check (std::string (amp::fx::Tuner::noteName (61)) == "C#" && amp::fx::Tuner::noteOctave (61) == 4, "note 61 is C#4");
+        check (amp::fx::Tuner::noteOctave (23) == 0 && amp::fx::Tuner::noteOctave (11) == -1, "octave numbering");
+    }
+
+    // detune: sharp and flat read with the right sign and size
+    {
+        amp::fx::Tuner t; t.prepare (48000.0, 512);
+        double worst = 0.0;
+        for (double c : { -40.0, -23.0, -8.0, 0.0, 6.0, 19.0, 45.0 })
+        {
+            t.reset();
+            const double f = 110.0 * std::pow (2.0, c / 1200.0);
+            const auto r = tuneOf (t, pluck (f, 48000, 48000.0, { 1.0, 0.5, 0.3 }, 0.8, 0.0));
+            worst = std::max (worst, std::abs ((double) r.cents - c) + (r.valid && r.note == 45 ? 0.0 : 999.0));
+        }
+        std::printf ("  A2 detuned -40..+45 cents: worst error %.2f cents\n", worst);
+        check (worst < 1.5, "detune read within 1.5 cents, right sign");
+    }
+
+    // reference pitch
+    {
+        amp::fx::Tuner t; t.prepare (48000.0, 512); t.setReferenceHz (432.0f);
+        const auto r = tuneOf (t, sine (432.0, 0.3f, 24000));
+        check (r.valid && r.note == 69 && std::abs (r.cents) < 1.0f, "432 Hz reference: 432 Hz is A4 in tune");
+    }
+
+    // quiet, silence and noise are not a pitch
+    {
+        amp::fx::Tuner t; t.prepare (48000.0, 512);
+        check (! tuneOf (t, std::vector<float> (24000, 0.0f)).valid, "silence is not a note");
+        t.reset();
+        check (! tuneOf (t, sine (110.0, 1.0e-4f, 24000)).valid, "a tone at -80 dBFS is below the gate");
+        t.reset();
+        std::mt19937 rng (3); std::normal_distribution<float> g (0.0f, 0.1f);
+        std::vector<float> noise (48000); for (auto& s : noise) s = g (rng);
+        int hits = 0, frames = 0;
+        for (size_t i = 0; i < noise.size(); i += 256)
+        {
+            t.push (noise.data() + i, 256);
+            ++frames; if (t.read().valid) ++hits;
+        }
+        std::printf ("  white noise: %d of %d readings valid\n", hits, frames);
+        check (hits * 10 <= frames, "white noise is rarely read as a note");
+    }
+
+    // noise on a real note, and lock time
+    {
+        amp::fx::Tuner t; t.prepare (48000.0, 512);
+        const auto r = tuneOf (t, pluck (82.41, 48000, 48000.0, { 1.0, 0.6, 0.3 }, 0.8, 0.02), 64);   // about 20 dB signal-to-noise
+        std::printf ("  low E with noise: %.2f Hz, %.2f cents, (%.0f)\n", r.frequencyHz, r.cents, 0.0f);
+        check (r.valid && r.note == 40 && std::abs (r.cents) < 3.0f, "low E in noise within 3 cents");
+
+        t.reset();
+        const auto x = pluck (82.41, 48000, 48000.0, { 1.0, 0.6, 0.3 }, 0.8, 0.0);
+        size_t lockedAt = 0;
+        for (size_t i = 0; i < x.size(); i += 64)
+        {
+            t.push (x.data() + i, 64);
+            if (t.read().valid) { lockedAt = i; break; }
+        }
+        std::printf ("  low E locks %.0f ms after the pick\n", 1000.0 * (double) lockedAt / 48000.0);
+        check (lockedAt > 0 && lockedAt < 14400, "locks within 300 ms");
+    }
+
+    // stereo input and odd block sizes give the same answer as mono
+    {
+        amp::fx::Tuner a, b; a.prepare (48000.0, 512); b.prepare (48000.0, 512);
+        const auto x = pluck (196.0, 24000, 48000.0, { 1.0, 0.5 }, 0.5, 0.0);
+        const auto ra = tuneOf (a, x, 100), rb = tuneOf (b, x, 333);
+        check (ra.frequencyHz == rb.frequencyHz && ra.valid, "block size does not change the reading");
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------
+struct MetT
+{
+    amp::fx::Metronome m; amp::fx::MetronomeParams p;
+    void prepare (double rate, int block) { m.prepare (rate, block, 2); }
+    void setTempo (float v) { p.bpm = v; } void setBeatsPerBar (int v) { p.beatsPerBar = v; } void setLevel (float v) { p.level = v; }
+    void start() { p.running = true; } void stop() { p.running = false; } bool isRunning() const { return p.running; }
+    int getCurrentBeat() const { return m.getBeat(); }
+    void process (float* const* ch, int n, int len) { m.setParams (p); m.process (ch, n, len); }
+};
+
+void testMetronome()
+{
+    std::printf ("Metronome\n");
+    auto render = [] (MetT& m, int total, int block) {
+        std::vector<float> l ((size_t) total, 0.0f), r ((size_t) total, 0.0f);
+        for (int i = 0; i < total; i += block)
+        {
+            float* ch[2] = { l.data() + i, r.data() + i };
+            m.process (ch, 2, std::min (block, total - i));
+        }
+        return std::make_pair (l, r);
+    };
+    auto onsets = [] (const std::vector<float>& v) {
+        std::vector<int> o; int quiet = 1000000;
+        for (size_t i = 0; i < v.size(); ++i)
+        {
+            if (std::abs (v[i]) > 1.0e-6f) { if (quiet > 2000) o.push_back ((int) i - 1); quiet = 0; }
+            else ++quiet;
+        }
+        return o;
+    };
+
+    for (double rate : { 44100.0, 48000.0, 96000.0 })
+        for (float bpm : { 40.0f, 100.0f, 120.0f, 133.0f, 207.0f })
+        {
+            MetT m; m.prepare (rate, 512); m.setTempo (bpm); m.start();
+            const int total = (int) (rate * 60.0);
+            const auto out = render (m, total, 477);
+            const auto o = onsets (out.first);
+            const double spb = 60.0 * rate / (double) bpm;
+            double worst = 0.0;
+            for (size_t k = 0; k < o.size(); ++k)
+                worst = std::max (worst, std::abs ((double) o[k] - std::ceil ((double) k * spb)));
+            const bool countOk = (int) o.size() == (int) std::ceil ((double) total / spb);
+            if (rate == 48000.0)
+                std::printf ("  %.0f Hz, %.0f bpm: %zu clicks in a minute, worst position error %.0f samples\n", rate, bpm, o.size(), worst);
+            check (worst <= 1.0 && countOk, "clicks land on the beat, no drift over a minute");
+            check (out.first == out.second, "same click on both channels");
+        }
+
+    // accent, bar length, level, no pop, adds to existing audio
+    {
+        MetT m; m.prepare (48000.0, 512); m.setTempo (120.0f); m.setBeatsPerBar (3); m.setLevel (0.5f); m.start();
+        const auto out = render (m, 48000 * 4, 256).first;
+        const auto o = onsets (out);
+        auto peakAt = [&] (int at) { float p = 0; for (int i = at; i < at + 1500; ++i) p = std::max (p, std::abs (out[(size_t) i])); return p; };
+        check (o.size() == 8, "eight clicks in four seconds at 120 bpm");
+        check (peakAt (o[0]) > peakAt (o[1]) * 1.4f && std::abs (peakAt (o[3]) - peakAt (o[0])) < 1e-4f && std::abs (peakAt (o[2]) - peakAt (o[1])) < 1e-4f, "first beat of each 3-beat bar is accented");
+        std::printf ("  accent peak %.3f, other beats %.3f\n", peakAt (o[0]), peakAt (o[1]));
+        check (peakAt (o[0]) <= 0.21f && peakAt (o[0]) > 0.1f, "default level is moderate");
+        float jump = 0; for (size_t i = 1; i < out.size(); ++i) jump = std::max (jump, std::abs (out[i] - out[i - 1]));
+        check (jump < 0.12f, "no pop at the start of a click");
+        check (out[(size_t) o[0]] == 0.0f, "starts from zero");
+
+        MetT q; q.prepare (48000.0, 512); q.setLevel (1.0f); q.start();
+        float peak = 0; for (float s : render (q, 48000, 512).first) peak = std::max (peak, std::abs (s));
+        check (peak <= 0.81f && peak > 0.5f, "full level peaks below 0.81");
+        MetT z; z.prepare (48000.0, 512); z.setLevel (0.0f); z.start();
+        check (onsets (render (z, 48000, 512).first).empty(), "level 0 is silent");
+
+        MetT a; a.prepare (48000.0, 512); a.start();
+        std::vector<float> buf (4800, 0.25f); float* ch = buf.data(); a.process (&ch, 1, 4800);
+        check (buf[0] == 0.25f && std::abs (buf[10] - 0.25f) > 1e-4f, "adds to the audio that is there");
+    }
+
+    // start, stop, restart; idle costs nothing
+    {
+        MetT m; m.prepare (48000.0, 512); m.setTempo (120.0f);
+        check (onsets (render (m, 48000, 512).first).empty() && ! m.isRunning() && m.getCurrentBeat() == 0, "silent until started");
+        m.start();
+        render (m, 30000, 512);
+        const unsigned count = 0;
+        (void) count;
+        check (m.getCurrentBeat() == 2, "the beat light shows beat 2 after 0.625 s at 120 bpm (clicks at 0 and 0.5 s)");
+        m.stop();
+        const auto tail = render (m, 48000, 512).first;
+        check (onsets (tail).empty() || onsets (tail)[0] < 100, "stop lets the current click finish and starts no more");
+        float late = 0; for (size_t i = 6000; i < tail.size(); ++i) late = std::max (late, std::abs (tail[i]));
+        check (late == 0.0f, "nothing after the click has rung out");
+        m.start();
+        const auto again = render (m, 48000, 512).first;
+        check (! onsets (again).empty() && onsets (again)[0] == 0 && m.getCurrentBeat() == 2, "restarts on a downbeat at the first sample");
+    }
+
+    // tempo change takes effect from the next beat; out of range is clamped
+    {
+        MetT m; m.prepare (48000.0, 512); m.setTempo (60.0f); m.start();
+        auto first = render (m, 24000, 512).first;
+        m.setTempo (240.0f);
+        auto rest = render (m, 48000, 512).first;
+        first.insert (first.end(), rest.begin(), rest.end());
+        const auto o = onsets (first);
+        // beat 0 at 0; beat 1 was scheduled at the old tempo (48000); then 12000 apart
+        std::printf ("  tempo change 60 -> 240 bpm at 0.5 s: clicks at"); for (int v : o) std::printf (" %d", v); std::printf ("\n");
+        check (o.size() >= 3 && o[1] == 48000 && std::abs ((o[2] - o[1]) - 12000) <= 1, "a tempo change applies from the next beat");
+        MetT c; c.prepare (48000.0, 512); c.setTempo (5000.0f); c.start();
+        const auto fast = onsets (render (c, 48000, 512).first);
+        check (fast.size() == 5, "tempo limited to 300 bpm");
+    }
+}
 } // namespace
 
 int main()
@@ -828,6 +1177,9 @@ int main()
     testDelay();
     testCab();
     testReverbControls();
+    testBandMeter();
+    testTuner();
+    testMetronome();
     std::printf (failures == 0 ? "\nAll checks passed.\n" : "\n%d check(s) FAILED.\n", failures);
     return failures == 0 ? 0 : 1;
 }
