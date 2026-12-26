@@ -46,7 +46,7 @@ juce::String VideoRecorder::start (const juce::File& mp4, const juce::Image& see
     nextFrame = 0;
     finishing.store (false);
     failed.store (false);
-    startThread();
+    startThread (juce::Thread::Priority::low);   // behind the audio; the picture is tied to the audio clock, so a late write costs nothing
     return {};
 }
 

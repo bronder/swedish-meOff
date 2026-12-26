@@ -1,5 +1,6 @@
 #include "RecordWindow.h"
 
+#include "../Normalize.h"
 #include "../Video/CameraFeed.h"
 #include "../Video/VideoRecorder.h"
 
@@ -7,12 +8,48 @@ namespace ui
 {
 namespace
 {
-constexpr int leftWidth = 440, rightWidth = 500, panelHeight = 664;
+constexpr int leftWidth = 440, rightWidth = 500, panelHeight = 704;
 
 juce::String sizeText (double bytes)
 {
     return bytes < 1024.0 * 1024.0 * 1000.0 ? juce::String (bytes / (1024.0 * 1024.0), 1) + " MB"
                                             : juce::String (bytes / (1024.0 * 1024.0 * 1024.0), 2) + " GB";
+}
+
+// Turns a finished take up (see Normalize.h): the WAV, and the video's soundtrack if there is a video. Runs on a worker thread.
+// Returns what to tell the user; `gainDb` is how much it was turned up (0 if not).
+juce::String normalizeTake (const juce::File& wav, const juce::File& mp4, double& gainDb)
+{
+    gainDb = 0.0;
+    const auto measured = shred::measureTake (wav);
+
+    if (measured.gainDb <= 0.0)
+        return measured.note;
+
+    juce::String videoProblem;
+
+    if (mp4.existsAsFile())
+    {
+        const auto louder = mp4.getSiblingFile (mp4.getFileNameWithoutExtension() + " (louder).mp4");
+        louder.deleteFile();
+        const auto error = shred::Mp4Writer::remuxWithSound (mp4, wav, measured.gainDb, louder);
+
+        if (error.isEmpty() && louder.getSize() > 0 && mp4.deleteFile() && louder.moveFileTo (mp4))
+            videoProblem = {};
+        else
+        {
+            louder.deleteFile();
+            videoProblem = "The video's sound couldn't be turned up (" + (error.isEmpty() ? juce::String ("the file couldn't be replaced") : error) + "), so the video is as it was recorded.";
+        }
+    }
+
+    const auto wavError = shred::applyGainToWav (wav, measured.gainDb);
+
+    if (wavError.isNotEmpty())
+        return wavError + " " + videoProblem;
+
+    gainDb = measured.gainDb;
+    return videoProblem;
 }
 
 juce::File settingsFile() { return AmpProcessor::recordingFolder().getParentDirectory().getChildFile ("record.txt"); }
@@ -39,6 +76,13 @@ public:
         recordButton.getProperties().set ("dot", true);
         recordButton.onClick = [this] { recordPressed(); };
         recordButton.setTooltip ("Start or stop recording (Space)");
+
+        normalizeChip.getProperties().set ("chip", true);
+        normalizeChip.setClickingTogglesState (true);
+        normalizeChip.setToggleState (normalize, juce::dontSendNotification);
+        normalizeChip.onClick = [this] { normalize = normalizeChip.getToggleState(); saveSettings(); };
+        normalizeChip.setTooltip ("After the take, turn it up to a good listening level with one fixed gain (never clipping, never turning it down). "
+                                  "Your Output knob and what you hear are not touched.");
 
         for (auto* chip : { &audioChip, &videoChip })
         {
@@ -79,7 +123,7 @@ public:
         playButton.onClick = [this] { lastTake.startAsProcess(); };
         folderButton.setTooltip ("Open the folder where recordings are kept");
 
-        cameraChoice.onChange = [this] { cameraName = cameraChoice.getText(); cameraChanged(); };
+        cameraChoice.onChange = [this] { cameraIndex = juce::jmax (0, cameraChoice.getSelectedId() - 1); cameraName = cameraChoice.getText(); cameraChanged(); };
         qualityChoice.addItem ("HD (up to 720p)", 1);
         qualityChoice.addItem ("Standard (up to 480p)", 2);
         qualityChoice.setSelectedId (hd ? 1 : 2, juce::dontSendNotification);
@@ -101,7 +145,7 @@ public:
                          (juce::Component*) &startChoice, (juce::Component*) &tempoDown, (juce::Component*) &tempoUp,
                          (juce::Component*) &tapButton, (juce::Component*) &folderButton, (juce::Component*) &showButton,
                          (juce::Component*) &playButton, (juce::Component*) &cameraChoice, (juce::Component*) &qualityChoice,
-                         (juce::Component*) &syncSlider, (juce::Component*) &bpmSlider })
+                         (juce::Component*) &syncSlider, (juce::Component*) &bpmSlider, (juce::Component*) &normalizeChip })
             addAndMakeVisible (c);
 
         bpmSlider.setVisible (false);
@@ -128,7 +172,7 @@ public:
     }
 
     void setLevel (float v) { level = v; }
-    bool busy() const { return state != State::Idle; }
+    bool busy() const { return state != State::Idle && state != State::Processing; }
 
     void stopNow()
     {
@@ -176,9 +220,10 @@ public:
         tempoUp.setBounds (264, 502, 40, 34);
         tapButton.setBounds (316, 502, 100, 34);
         bpmArea = { 144, 502, 116, 34 };
-        folderButton.setBounds (24, 610, 128, 32);
-        showButton.setBounds (162, 610, 128, 32);
-        playButton.setBounds (300, 610, 116, 32);
+        normalizeChip.setBounds (24, 548, 200, 30);
+        folderButton.setBounds (24, 650, 128, 32);
+        showButton.setBounds (162, 650, 128, 32);
+        playButton.setBounds (300, 650, 116, 32);
 
         const int rx = leftWidth + 12;
         cameraChoice.setBounds (rx + 12, 52, 286, 32);
@@ -273,14 +318,14 @@ public:
         g.setFont (fd::font (fd::Face::Medium, 12.5f));
         g.setColour (errorText ? juce::Colour (0xffff7a6b) : fd::label());
         g.drawFittedText (statusText.isEmpty() ? "Recordings are kept in " + AmpProcessor::recordingFolder().getFullPathName() : statusText,
-                          { 24, 552, leftWidth - 48, 36 }, juce::Justification::topLeft, 2);
+                          { 24, 592, leftWidth - 48, 46 }, juce::Justification::topLeft, 2);
 
         if (videoMode)
             paintCamera (g);
     }
 
 private:
-    enum class State { Idle, Countdown, CountIn, Recording };
+    enum class State { Idle, Countdown, CountIn, Recording, Processing };
 
     void drawPlate (juce::Graphics& g, juce::Rectangle<float> r)
     {
@@ -365,6 +410,7 @@ private:
 
         videoMode = values["mode"] == "video";
         startId = juce::jlimit (1, 3, values.containsKey ("start") ? values["start"].getIntValue() : 2);
+        normalize = values["normalize"] != "0";
         cameraName = values["camera"];
         hd = values["quality"] != "standard";
         syncMs = juce::jlimit (-200.0, 300.0, values["sync"].getDoubleValue());
@@ -373,7 +419,7 @@ private:
     void saveSettings()
     {
         settingsFile().getParentDirectory().createDirectory();
-        settingsFile().replaceWithText ("mode=" + juce::String (videoMode ? "video" : "audio") + "\nstart=" + juce::String (startId)
+        settingsFile().replaceWithText ("mode=" + juce::String (videoMode ? "video" : "audio") + "\nnormalize=" + juce::String (normalize ? 1 : 0) + "\nstart=" + juce::String (startId)
                                         + "\ncamera=" + cameraName + "\nquality=" + (hd ? "hd" : "standard")
                                         + "\nsync=" + juce::String (syncMs) + "\n");
     }
@@ -381,7 +427,7 @@ private:
     void fillCameraList()
     {
         cameraChoice.clear (juce::dontSendNotification);
-        const auto names = shred::CameraFeed::cameras();
+        const auto names = cameraLabels();
 
         for (int i = 0; i < names.size(); ++i)
             cameraChoice.addItem (names[i], i + 1);
@@ -394,8 +440,29 @@ private:
         }
 
         const int saved = names.indexOf (cameraName);
-        cameraChoice.setSelectedId ((saved >= 0 ? saved : 0) + 1, juce::dontSendNotification);
-        cameraName = names[saved >= 0 ? saved : 0];
+        cameraIndex = saved >= 0 ? saved : 0;
+        cameraChoice.setSelectedId (cameraIndex + 1, juce::dontSendNotification);
+        cameraName = names[cameraIndex];
+    }
+
+    // Two cameras can have the same name (a webcam often lists itself twice), so a later one gets a number.
+    static juce::StringArray cameraLabels()
+    {
+        const auto raw = shred::CameraFeed::cameras();
+        juce::StringArray labels;
+
+        for (int i = 0; i < raw.size(); ++i)
+        {
+            int sameBefore = 0;
+
+            for (int j = 0; j < i; ++j)
+                if (raw[j] == raw[i])
+                    ++sameBefore;
+
+            labels.add (sameBefore == 0 ? raw[i] : raw[i] + " (" + juce::String (sameBefore + 1) + ")");
+        }
+
+        return labels;
     }
 
     void setVideoMode (bool video)
@@ -463,13 +530,14 @@ private:
 
     void refreshButtons()
     {
-        recordButton.setButtonText (state == State::Recording ? "Stop" : state != State::Idle ? "Cancel" : "Record");
+        recordButton.setButtonText (state == State::Recording ? "Stop" : (state == State::Countdown || state == State::CountIn) ? "Cancel" : "Record");
+        recordButton.setEnabled (state != State::Processing);
         recordButton.setToggleState (state == State::Recording, juce::dontSendNotification);
 
         const bool idle = state == State::Idle;
 
         for (auto* c : { (juce::Component*) &audioChip, (juce::Component*) &videoChip, (juce::Component*) &startChoice,
-                         (juce::Component*) &cameraChoice, (juce::Component*) &qualityChoice })
+                         (juce::Component*) &cameraChoice, (juce::Component*) &qualityChoice, (juce::Component*) &normalizeChip })
             c->setEnabled (idle && (c != &cameraChoice || shred::CameraFeed::cameras().size() > 0));
 
         const bool haveTake = lastTake != juce::File() && lastTake.existsAsFile();
@@ -480,7 +548,11 @@ private:
 
     void recordPressed()
     {
-        if (state == State::Recording)
+        if (state == State::Processing)
+        {
+            return;
+        }
+        else if (state == State::Recording)
         {
             finishRecording();
         }
@@ -608,6 +680,38 @@ private:
         }
 
         lastBytes = lastTake.getSize();
+
+        if (normalize && wav.existsAsFile() && lastSeconds > 0.5)
+            startNormalizing (wav, hadVideo && error.isEmpty() ? mp4 : juce::File());
+    }
+
+    void startNormalizing (const juce::File& wav, const juce::File& mp4)
+    {
+        state = State::Processing;
+        statusText = "Turning the take up to a good level...";
+        errorText = false;
+        std::weak_ptr<int> alive = life;
+
+        juce::Thread::launch ([this, alive, wav, mp4]
+        {
+            double gain = 0.0;
+            const auto message = normalizeTake (wav, mp4, gain);
+
+            juce::MessageManager::callAsync ([this, alive, wav, mp4, gain, message]
+            {
+                if (alive.lock() == nullptr)
+                    return;   // the window has gone; the files are finished either way
+
+                const auto keep = mp4.existsAsFile() ? mp4 : wav;
+                lastBytes = keep.getSize();
+                state = State::Idle;
+                errorText = message.containsIgnoreCase ("couldn't");
+                statusText = "Saved: " + keep.getFileName() + (mp4.existsAsFile() ? "  (and the WAV)" : "")
+                             + (gain > 0.0 ? "  \xc2\xb7  turned up " + juce::String (gain, 1) + " dB" : juce::String())
+                             + (message.isNotEmpty() ? "\n" + message : juce::String());
+                refreshButtons();
+            });
+        });
     }
 
     void timerCallback() override
@@ -684,12 +788,11 @@ private:
 
             cameraAttempted = true;
             const auto names = shred::CameraFeed::cameras();
-            const int index = names.indexOf (cameraName);
 
             if (names.isEmpty())
                 cameraMessage = "No camera found. Plug one in and switch to Audio only and back.";
             else
-                cameraMessage = feed.open (juce::jmax (0, index), hd);
+                cameraMessage = feed.open (juce::jlimit (0, names.size() - 1, cameraIndex), hd);
 
             if (feed.isOpen())
                 cameraMessage = "Waiting for the camera's first picture...";
@@ -705,9 +808,13 @@ private:
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> bpmAttachment;
     juce::Rectangle<int> bpmArea, previewArea, syncArea;
 
+    std::shared_ptr<int> life = std::make_shared<int> (0);
+    juce::TextButton normalizeChip { "Normalize the take" };
+    bool normalize = true;
     shred::CameraFeed feed;
     std::shared_ptr<shred::VideoRecorder> recorder;
     State state = State::Idle;
+    int cameraIndex = 0;
     bool videoMode = false, hd = true, cameraAttempted = false, demo = false, errorText = false;
     int startId = 2, openingTicks = 0;
     double countdownEnd = 0.0, lastSeconds = 0.0, syncMs = 0.0;

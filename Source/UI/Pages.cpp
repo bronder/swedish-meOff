@@ -1841,6 +1841,58 @@ PresetBar::PresetBar (AmpProcessor& p, int blockId, const juce::String& caption)
     addAndMakeVisible (deleteButton);
 
     refill();
+
+    // The whole-rig bar shows the preset the rig came from, and whether it has been changed since.
+    if (block < 0)
+    {
+        showRigState();
+        startTimerHz (2);
+    }
+}
+
+void PresetBar::timerCallback()
+{
+    if (block < 0 && ! list.isPopupActive())
+        showRigState();
+}
+
+void PresetBar::showRigState()
+{
+    const auto name = processor.currentRigPreset();
+    const auto names = processor.listPresets (-1);
+    const int index = names.indexOf (name);
+    filling = true;
+
+    if (index < 0)
+    {
+        list.setSelectedId (0, juce::dontSendNotification);   // never saved, or since deleted
+        deleteButton.setEnabled (false);
+    }
+    else
+    {
+        const bool edited = processor.rigPresetEdited (name);
+        const auto shown = edited ? name + " (edited)" : name;
+
+        if (list.getNumItems() != names.size())
+            refill (name);
+
+        if (list.getText() != shown)
+        {
+            if (edited)
+            {
+                list.setSelectedId (0, juce::dontSendNotification);   // so choosing the preset again reloads it, undoing the edits
+                list.setText (shown, juce::dontSendNotification);
+            }
+            else
+            {
+                list.setSelectedId (index + 1, juce::dontSendNotification);
+            }
+        }
+
+        deleteButton.setEnabled (true);
+    }
+
+    filling = false;
 }
 
 void PresetBar::setBlock (int newBlock, const juce::String& caption)
@@ -1911,9 +1963,9 @@ void PresetBar::save (const juce::String& name)
 
 void PresetBar::confirmDelete()
 {
-    const auto name = list.getText();
+    const auto name = list.getSelectedId() > 0 ? list.getText() : (block < 0 ? processor.currentRigPreset() : juce::String());
 
-    if (list.getSelectedId() <= 0)
+    if (name.isEmpty() || ! processor.listPresets (block).contains (name))
         return;
 
     juce::Component::SafePointer<PresetBar> safe (this);

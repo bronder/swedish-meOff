@@ -4,6 +4,7 @@
 // stereo, files that can't be used, and saved state. The IR files it needs are
 // written to a folder named AmpSimJuceCheck in the temporary directory.
 #include "PluginProcessor.h"
+#include "Normalize.h"
 #include "Video/CameraFeed.h"
 #include "Video/VideoRecorder.h"
 
@@ -1008,8 +1009,11 @@ int main()
                 {
                     juce::Image picture (juce::Image::RGB, 640, 360, true);
                     juce::Graphics g (picture);
-                    g.fillAll (juce::Colours::darkslategrey);
-                    g.setColour (juce::Colours::orange);
+                    g.setColour (juce::Colour (0xffff0000));   // the top half red, the bottom half blue
+                    g.fillRect (0, 0, 640, 180);
+                    g.setColour (juce::Colour (0xff0000ff));
+                    g.fillRect (0, 180, 640, 180);
+                    g.setColour (juce::Colours::white);
                     g.fillRect (frame * 5 % 600, 100, 40, 160);
                     recorder.pushFrame (picture, recorder.tapSeconds());
                     ++frame;
@@ -1031,7 +1035,10 @@ int main()
             using Microsoft::WRL::ComPtr;
             MFStartup (MF_VERSION);
             ComPtr<IMFSourceReader> reader;
-            const bool opened = SUCCEEDED (MFCreateSourceReaderFromURL (mp4.getFullPathName().toWideCharPointer(), nullptr, &reader));
+            ComPtr<IMFAttributes> readerAttributes;
+            MFCreateAttributes (&readerAttributes, 1);
+            readerAttributes->SetUINT32 (MF_SOURCE_READER_ENABLE_VIDEO_PROCESSING, TRUE);   // lets the reader convert to RGB
+            const bool opened = SUCCEEDED (MFCreateSourceReaderFromURL (mp4.getFullPathName().toWideCharPointer(), readerAttributes.Get(), &reader));
             check (opened, "Windows opens the MP4 for reading");
 
             if (opened)
@@ -1067,12 +1074,111 @@ int main()
                 MFCreateMediaType (&want);
                 want->SetGUID (MF_MT_MAJOR_TYPE, MFMediaType_Video);
                 want->SetGUID (MF_MT_SUBTYPE, MFVideoFormat_RGB32);
-                reader->SetCurrentMediaType ((DWORD) MF_SOURCE_READER_FIRST_VIDEO_STREAM, nullptr, want.Get());
+                check (SUCCEEDED (reader->SetCurrentMediaType ((DWORD) MF_SOURCE_READER_FIRST_VIDEO_STREAM, nullptr, want.Get())), "the reader converts the picture to RGB");
                 DWORD flags = 0;
                 ComPtr<IMFSample> sample;
                 const bool decoded = SUCCEEDED (reader->ReadSample ((DWORD) MF_SOURCE_READER_FIRST_VIDEO_STREAM, 0, nullptr, &flags, nullptr, &sample)) && sample != nullptr;
                 check (decoded, "its first picture decodes");
+
+                if (decoded)
+                {
+                    // Which way up is it? A 2D buffer gives the top row and a signed pitch (negative for bottom-up memory).
+                    ComPtr<IMFMediaType> current;
+                    reader->GetCurrentMediaType ((DWORD) MF_SOURCE_READER_FIRST_VIDEO_STREAM, &current);
+                    UINT32 width = 0, height = 0;
+                    MFGetAttributeSize (current.Get(), MF_MT_FRAME_SIZE, &width, &height);
+                    // RGB32 rows are bottom-up in memory unless the type says otherwise (the default stride is negative).
+                    LONG defaultStride = 0;
+                    MFGetStrideForBitmapInfoHeader (MFVideoFormat_RGB32.Data1, width, &defaultStride);
+                    const LONG stride = (LONG) MFGetAttributeUINT32 (current.Get(), MF_MT_DEFAULT_STRIDE, (UINT32) defaultStride);
+                    ComPtr<IMFMediaBuffer> buffer;
+                    sample->ConvertToContiguousBuffer (&buffer);
+                    BYTE* data = nullptr;
+                    const bool locked = SUCCEEDED (buffer->Lock (&data, nullptr, nullptr));
+                    check (locked, "the decoded picture can be read back");
+
+                    if (locked)
+                    {
+                        const ptrdiff_t rowBytes = (ptrdiff_t) width * 4;
+                        const BYTE* firstInMemory = data + (width / 2) * 4;
+                        const BYTE* lastInMemory = data + (ptrdiff_t) 359 * rowBytes + (width / 2) * 4;   // the decoder pads 360 rows to 368
+                        const BYTE* topPixel = stride < 0 ? lastInMemory : firstInMemory;
+                        const BYTE* bottomPixel = stride < 0 ? firstInMemory : lastInMemory;
+                        std::cout << "   decoded " << width << " x " << height << ", stride " << stride << "; top pixel (b,g,r) "
+                                  << (int) topPixel[0] << "," << (int) topPixel[1] << "," << (int) topPixel[2]
+                                  << ", bottom pixel " << (int) bottomPixel[0] << "," << (int) bottomPixel[1] << "," << (int) bottomPixel[2] << "\n";
+                        check (topPixel[2] > 150 && topPixel[0] < 100 && bottomPixel[0] > 150 && bottomPixel[2] < 100,
+                               "the saved video is the right way up: red on top, blue underneath");
+                        buffer->Unlock();
+                    }
+                }
             }
+
+            // The take's soundtrack turned up: the picture is copied as it is, the sound comes from the WAV with the gain.
+            const auto louder = mp4.getSiblingFile (mp4.getFileNameWithoutExtension() + " (louder).mp4");
+            const auto remuxError = shred::Mp4Writer::remuxWithSound (mp4, q.getLastRecording(), 6.0, louder);
+            check (remuxError.isEmpty(), "a louder soundtrack can be put under the same picture" + (remuxError.isEmpty() ? std::string() : " (" + remuxError.toStdString() + ")"));
+
+            const auto audioPeak = [] (const juce::File& file, double& lengthSeconds)
+            {
+                ComPtr<IMFAttributes> attrs;
+                MFCreateAttributes (&attrs, 1);
+                ComPtr<IMFSourceReader> r;
+
+                if (FAILED (MFCreateSourceReaderFromURL (file.getFullPathName().toWideCharPointer(), attrs.Get(), &r)))
+                    return -1;
+
+                r->SetStreamSelection ((DWORD) MF_SOURCE_READER_ALL_STREAMS, FALSE);
+                r->SetStreamSelection ((DWORD) MF_SOURCE_READER_FIRST_AUDIO_STREAM, TRUE);
+                ComPtr<IMFMediaType> want;
+                MFCreateMediaType (&want);
+                want->SetGUID (MF_MT_MAJOR_TYPE, MFMediaType_Audio);
+                want->SetGUID (MF_MT_SUBTYPE, MFAudioFormat_PCM);
+                want->SetUINT32 (MF_MT_AUDIO_BITS_PER_SAMPLE, 16);
+
+                if (FAILED (r->SetCurrentMediaType ((DWORD) MF_SOURCE_READER_FIRST_AUDIO_STREAM, nullptr, want.Get())))
+                    return -2;
+
+                int peak = 0;
+                LONGLONG end = 0;
+
+                for (;;)
+                {
+                    DWORD flags = 0;
+                    LONGLONG t = 0;
+                    ComPtr<IMFSample> smp;
+
+                    if (FAILED (r->ReadSample ((DWORD) MF_SOURCE_READER_FIRST_AUDIO_STREAM, 0, nullptr, &flags, &t, &smp)) || (flags & MF_SOURCE_READERF_ENDOFSTREAM) != 0)
+                        break;
+
+                    if (smp == nullptr)
+                        continue;
+
+                    LONGLONG d = 0;
+                    smp->GetSampleDuration (&d);
+                    end = t + d;
+                    ComPtr<IMFMediaBuffer> b;
+                    smp->ConvertToContiguousBuffer (&b);
+                    BYTE* data = nullptr;
+                    DWORD len = 0;
+                    b->Lock (&data, nullptr, &len);
+
+                    for (DWORD i = 0; i + 1 < len; i += 2)
+                        peak = std::max (peak, std::abs ((int) *reinterpret_cast<short*> (data + i)));
+
+                    b->Unlock();
+                }
+
+                lengthSeconds = (double) end / 1.0e7;
+                return peak;
+            };
+
+            double originalLength = 0.0, louderLength = 0.0;
+            const int originalPeak = audioPeak (mp4, originalLength), louderPeak = audioPeak (louder, louderLength);
+            std::cout << "   sound peak " << originalPeak << " -> " << louderPeak << " (6 dB should about double it); length " << originalLength << " s -> " << louderLength << " s\n";
+            check (originalPeak > 500 && louderPeak > originalPeak * 1.7 && louderPeak < originalPeak * 2.3, "the new soundtrack is 6 dB louder");
+            check (std::abs (louderLength - originalLength) < 0.1, "and the same length as before");
+            louder.deleteFile();
 
             MFShutdown();
 #endif
@@ -1094,6 +1200,20 @@ int main()
             AmpProcessor q;
             prepare (q);
             setClean (q);
+
+            // Every listed camera opens in turn (they can be switched between in the recording window).
+            for (int i = 0; i < cameras.size(); ++i)
+            {
+                shred::CameraFeed other;
+                const auto e = other.open (i, false);
+                const auto t = juce::Time::getMillisecondCounterHiRes();
+
+                while (e.isEmpty() && other.framesSeen() < 3 && juce::Time::getMillisecondCounterHiRes() - t < 4000.0)
+                    juce::Thread::sleep (20);
+
+                std::cout << "   camera " << i << " (" << cameras[i].toStdString() << "): "
+                          << (e.isEmpty() ? std::to_string (other.framesSeen()) + " pictures, " + std::to_string (other.newest().getWidth()) + " x " + std::to_string (other.newest().getHeight()) : e.toStdString()) << "\n";
+            }
 
             shred::CameraFeed feed;
             const auto openError = feed.open (0, true);
@@ -1150,6 +1270,91 @@ int main()
 
             feed.close();
         }
+    }
+
+
+    //----------------------------------------------------------------------------------------------------
+    std::cout << "\nThe whole-rig preset last used comes back after a restart\n";
+    {
+        AmpProcessor q;
+        prepare (q);
+        const auto name = juce::String ("zz-check-rig");
+        q.apvts.getParameter ("drive.drive")->setValueNotifyingHost (q.apvts.getParameter ("drive.drive")->convertTo0to1 (6.0f));
+        check (q.savePreset (-1, name).ok, "a rig preset saves");
+        check (q.currentRigPreset() == name && ! q.rigPresetEdited (name), "the rig names it as its preset and is not 'edited'");
+        q.apvts.getParameter ("drive.drive")->setValueNotifyingHost (q.apvts.getParameter ("drive.drive")->convertTo0to1 (2.0f));
+        check (q.rigPresetEdited (name), "a knob turned afterwards makes it 'edited'");
+
+        juce::MemoryBlock saved;
+        q.getStateInformation (saved);
+        AmpProcessor r;
+        prepare (r);
+        r.setStateInformation (saved.getData(), (int) saved.getSize());
+        check (r.currentRigPreset() == name, "a restart (state restored) still knows the preset");
+        check (r.rigPresetEdited (name), "and that it was edited, with the edit kept");
+        check (r.loadPreset (-1, name).ok && ! r.rigPresetEdited (name), "choosing the preset again undoes the edit");
+        check (r.deletePreset (-1, name), "(the check's preset is removed again)");
+    }
+
+
+    //----------------------------------------------------------------------------------------------------
+    std::cout << "\nNormalizing a take\n";
+    {
+        const auto makeTake = [&] (const juce::String& name, double amplitude, double seconds, bool withPause)
+        {
+            auto file = dir.getChildFile (name);
+            file.deleteFile();
+            juce::WavAudioFormat format;
+            std::unique_ptr<juce::AudioFormatWriter> writer (format.createWriterFor (file.createOutputStream().release(), rate, 2, 24, {}, 0));
+            const int total = (int) (seconds * rate);
+            juce::AudioBuffer<float> buffer (2, total);
+            double phase = 0.0;
+
+            for (int i = 0; i < total; ++i, phase += 2.0 * juce::MathConstants<double>::pi * 196.0 / rate)
+            {
+                const bool silent = withPause && (i / (int) rate) % 2 == 1;   // every other second is a pause
+                const float v = silent ? 0.0f : (float) (amplitude * std::sin (phase) * (1.0 + 0.5 * std::sin (phase * 0.01)));
+                buffer.setSample (0, i, v);
+                buffer.setSample (1, i, v);
+            }
+
+            writer->writeFromAudioSampleBuffer (buffer, 0, total);
+            return file;
+        };
+
+        const auto peakOfFile = [&] (const juce::File& f)
+        {
+            juce::AudioFormatManager m;
+            m.registerBasicFormats();
+            std::unique_ptr<juce::AudioFormatReader> r (m.createReaderFor (f));
+            juce::AudioBuffer<float> b (2, (int) r->lengthInSamples);
+            r->read (&b, 0, (int) r->lengthInSamples, 0, true, true);
+            return b.getMagnitude (0, (int) r->lengthInSamples);
+        };
+
+        const auto quiet = makeTake ("quiet.wav", 0.02, 4.0, true);
+        const auto measured = shred::measureTake (quiet);
+        std::cout << "   quiet take: peak " << measured.peakDb << " dB, playing loudness " << measured.loudnessDb << " dB, gain " << measured.gainDb << " dB\n";
+        check (measured.measured && measured.gainDb > 15.0, "a quiet take (peak about -34 dB) gets a large boost");
+        const float before = peakOfFile (quiet);
+        check (shred::applyGainToWav (quiet, measured.gainDb).isEmpty(), "the gain is applied to the WAV");
+        const float after = peakOfFile (quiet);
+        std::cout << "   peak " << before << " -> " << after << "\n";
+        check (after < 0.9f && after > before * 5.0f, "it is louder and nowhere near clipping");
+        check (std::abs (20.0 * std::log10 (after / before) - measured.gainDb) < 0.05, "by the one fixed gain");
+        const auto again = shred::measureTake (quiet);
+        check (again.gainDb < 0.5, "a second pass leaves it alone");
+
+        const auto loud = makeTake ("loud.wav", 0.8, 3.0, false);
+        check (shred::measureTake (loud).gainDb == 0.0, "a take that is already loud is not touched");
+
+        const auto silent = makeTake ("silent.wav", 0.00005, 3.0, false);
+        const auto silentResult = shred::measureTake (silent);
+        check (! silentResult.measured && silentResult.gainDb == 0.0, "a nearly silent take is not boosted into hiss");
+
+        quiet.deleteFile();
+        loud.deleteFile();
+        silent.deleteFile();
     }
 
     std::cout << "\n" << (failures == 0 ? "All checks passed." : std::to_string (failures) + " check(s) FAILED.") << "\n";

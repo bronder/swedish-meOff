@@ -106,6 +106,7 @@ std::unique_ptr<juce::AudioBuffer<float>> readIrFile (const juce::File& file, do
 const juce::Identifier AmpProcessor::cabIrProperty { "cabIrFile" };
 const juce::Identifier AmpProcessor::cabIr2Property { "cabIr2File" };
 const juce::Identifier AmpProcessor::chainOrderProperty { "chainOrder" };
+const juce::Identifier AmpProcessor::rigPresetProperty { "rigPreset" };
 
 //==============================================================================
 AmpProcessor::AmpProcessor()
@@ -1096,6 +1097,7 @@ AmpProcessor::PresetResult AmpProcessor::savePreset (int block, const juce::Stri
 
     if (block < 0)
     {
+        apvts.state.setProperty (rigPresetProperty, clean, nullptr);
         xml = apvts.copyState().createXml();
     }
     else
@@ -1124,6 +1126,32 @@ AmpProcessor::PresetResult AmpProcessor::savePreset (int block, const juce::Stri
     return { true, {} };
 }
 
+bool AmpProcessor::rigPresetEdited (const juce::String& name) const
+{
+    auto xml = juce::XmlDocument::parse (presetFolder (-1).getChildFile (juce::File::createLegalFileName (name) + ".ampsimpreset"));
+
+    if (xml == nullptr)
+        return false;
+
+    const auto saved = juce::ValueTree::fromXml (*xml);
+
+    for (const auto& child : saved)
+    {
+        if (! child.hasProperty ("id"))
+            continue;
+
+        if (auto* now = apvts.getRawParameterValue (child.getProperty ("id").toString()))
+            if (std::abs ((double) now->load() - (double) child.getProperty ("value")) > 0.002)
+                return true;
+    }
+
+    for (const auto& property : { cabIrProperty, cabIr2Property, chainOrderProperty })
+        if (saved.getProperty (property).toString() != apvts.state.getProperty (property).toString())
+            return true;
+
+    return false;
+}
+
 AmpProcessor::PresetResult AmpProcessor::loadPreset (int block, const juce::String& name)
 {
     const auto file = presetFolder (block).getChildFile (juce::File::createLegalFileName (name) + ".ampsimpreset");
@@ -1150,6 +1178,7 @@ AmpProcessor::PresetResult AmpProcessor::loadPreset (int block, const juce::Stri
         }
 
         applyState (tree);   // a missing IR file falls back to the built-in cabinet, or an empty second slot
+        apvts.state.setProperty (rigPresetProperty, juce::File::createLegalFileName (name), nullptr);
     }
     else
     {

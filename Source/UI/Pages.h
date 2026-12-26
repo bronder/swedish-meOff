@@ -273,7 +273,8 @@ private:
 };
 
 /** A preset picker: a list, Save and Delete. For the whole rig (block -1) or one block (setBlock changes which). */
-class PresetBar : public juce::Component
+class PresetBar : public juce::Component,
+                  private juce::Timer
 {
 public:
     PresetBar (AmpProcessor&, int block, const juce::String& caption);
@@ -283,6 +284,8 @@ public:
     void paint (juce::Graphics&) override;
 
 private:
+    void timerCallback() override;
+    void showRigState();
     void refill (const juce::String& select = {});
     void load (const juce::String& name);
     void askNameAndSave();

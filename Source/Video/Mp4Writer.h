@@ -21,7 +21,7 @@ public:
     int width() const { return w; }
     int height() const { return h; }
 
-    /** One picture, `frameIndex` frames after the start. `pixels` is top-down, 3 (BGR) or 4 (BGRA) bytes a pixel. */
+    /** One picture, `frameIndex` frames after the start. `pixels` is top-down (the picture right way up), 3 (BGR) or 4 (BGRA) bytes a pixel. */
     bool writeVideo (const juce::uint8* pixels, int bytesPerPixel, int rowBytes, int sourceHeight, juce::int64 frameIndex);
 
     /** Interleaved 16-bit stereo, the first frame being `firstFrame` samples after the start. */
@@ -29,6 +29,10 @@ public:
 
     /** Writes the end of the file. Returns an error text, or empty. */
     juce::String finish();
+
+    /** Makes `dest` from `source`'s picture (copied as it is, not re-encoded) and the sound of `wav` turned up by `gainDb`.
+        Used to give a take its louder soundtrack. Returns an error text, or empty. */
+    static juce::String remuxWithSound (const juce::File& source, const juce::File& wav, double gainDb, const juce::File& dest);
 
 private:
     struct Impl;

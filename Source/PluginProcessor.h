@@ -83,6 +83,11 @@ public:
     void setChainOrder (const blocks::Order&);
     juce::ChangeBroadcaster chainBroadcaster;
     static const juce::Identifier chainOrderProperty;
+    static const juce::Identifier rigPresetProperty;   // the whole-rig preset last loaded or saved, so it can be shown as selected after a restart
+
+    juce::String currentRigPreset() const { return apvts.state.getProperty (rigPresetProperty).toString(); }
+    /** True when the rig no longer matches the saved preset of that name (knobs, cabinet files or chain order changed). */
+    bool rigPresetEdited (const juce::String& name) const;
 
     // Loudest sample since the editor last asked, for its level meters.
     float takeInputPeak()  { return inputPeak.exchange (0.0f); }

@@ -22,8 +22,21 @@ public:
     juce::String open (int index, bool hd)
     {
         close();
-        const int maxW = hd ? 1280 : 640, maxH = hd ? 720 : 480;
-        camera.reset (juce::CameraDevice::openDevice (index, 320, 240, maxW, maxH));
+        // Cameras differ in the sizes they offer, so each wish falls back to something wider rather than failing.
+        struct Range { int minW, minH, maxW, maxH; };
+        const Range wishes[] = { hd ? Range { 640, 360, 1280, 720 } : Range { 320, 240, 640, 480 },
+                                 hd ? Range { 1, 1, 1280, 720 }     : Range { 1, 1, 960, 540 },
+                                 Range { 1, 1, 1280, 720 },
+                                 Range { 1, 1, 1920, 1080 },
+                                 Range { 1, 1, 4096, 4096 } };
+
+        for (const auto& w : wishes)
+        {
+            camera.reset (juce::CameraDevice::openDevice (index, w.minW, w.minH, w.maxW, w.maxH));
+
+            if (camera != nullptr)
+                break;
+        }
 
         if (camera == nullptr)
             return "The camera couldn't be opened. Another program may be using it.";

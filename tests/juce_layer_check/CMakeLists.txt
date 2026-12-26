@@ -33,6 +33,7 @@ target_sources (AmpSimJuceCheck PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/../../Source/UI/Foundry.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../../Source/UI/TopBar.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../../Source/UI/RecordWindow.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../Source/Normalize.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../../Source/Video/Mp4Writer.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../../Source/Video/VideoRecorder.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../../Source/dsp/AmpDSP.cpp)
