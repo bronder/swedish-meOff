@@ -661,6 +661,58 @@ int main()
     }
 
     //--------------------------------------------------------------------------
+    std::cout << "\nRecording and tuner\n";
+    {
+        const auto signal = testSignal();
+        AmpProcessor p;
+        prepare (p);
+        setClean (p);
+
+        const auto file = p.startRecording();
+        check (file != juce::File() && p.isRecording(), "recording starts and names a file");
+        const Stereo played = run (p, signal);
+        p.stopRecording();
+        check (! p.isRecording() && file.existsAsFile(), "it stops, and the file is there");
+
+        juce::AudioFormatManager manager;
+        manager.registerBasicFormats();
+        std::unique_ptr<juce::AudioFormatReader> reader (manager.createReaderFor (file));
+        check (reader != nullptr && reader->numChannels == 2 && reader->bitsPerSample == 24, "the file is a 24-bit stereo WAV");
+
+        if (reader != nullptr)
+        {
+            juce::AudioBuffer<float> back (2, (int) reader->lengthInSamples);
+            reader->read (&back, 0, (int) reader->lengthInSamples, 0, true, true);
+            const int offset = (int) warmup;   // the warm-up blocks were recorded too
+            check ((size_t) back.getNumSamples() >= played[0].size() + warmup, "everything that was played is in it");
+            double worst = 0.0;
+
+            for (size_t i = 0; i < played[0].size() && (int) i + offset < back.getNumSamples(); ++i)
+                worst = std::max (worst, (double) std::abs (back.getSample (0, (int) i + offset) - played[0][i]));
+
+            std::cout << "   largest difference from what was played: " << worst << " (24-bit rounding)\n";
+            check (worst < 2.0e-6, "and it is what was played, after the output level");
+        }
+
+        const auto second = p.startRecording();
+        p.stopRecording();
+        check (second != file, "a second take never overwrites the first");
+        file.deleteFile();
+        second.deleteFile();
+
+        // While the tuner is open the output is silent; closing it brings the sound back.
+        p.setTunerOpen (true);
+        run (p, std::vector<float> (4096, 0.0f));
+        const Stereo muted = run (p, signal);
+        p.setTunerOpen (false);
+        run (p, std::vector<float> (4096, 0.0f));
+        const Stereo back2 = run (p, signal);
+        const auto peakOf = [] (const Stereo& st) { float m = 0; for (auto& c : st) for (float v : c) m = std::max (m, std::abs (v)); return m; };
+        check (peakOf (muted) == 0.0f, "the output is silent while the tuner is open");
+        check (peakOf (back2) > 0.0f, "and comes back when it closes");
+    }
+
+    //--------------------------------------------------------------------------
     std::cout << "\nEffect chain\n";
     {
         auto raw = [] (AmpProcessor& p, const char* id) { return p.apvts.getRawParameterValue (id)->load(); };

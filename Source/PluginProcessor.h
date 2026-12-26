@@ -13,9 +13,13 @@
 #include "dsp/fx/Delay.h"
 #include "dsp/fx/Drive.h"
 #include "dsp/fx/Eq10.h"
+#include "dsp/fx/EqMeter.h"
+#include "dsp/fx/Metronome.h"
+#include "dsp/fx/Tuner.h"
 
 #include <atomic>
 
+#include <juce_audio_formats/juce_audio_formats.h>
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_dsp/juce_dsp.h>
 
@@ -98,6 +102,28 @@ public:
     bool deletePreset (int block, const juce::String& name);
     juce::ChangeBroadcaster presetBroadcaster;   // a preset was loaded: pages that hold values outside the parameters may refresh
 
+    // The EQ page's band meters: ten peaks since the last call.
+    void takeEqBandPeaks (float (&out)[amp::fx::eqBands]) { eqMeter.take (out); }
+
+    // The tuner listens to the raw guitar while it is open, and the output is muted meanwhile.
+    void setTunerOpen (bool open) { tunerOpen.store (open); }
+    amp::fx::TunerReading getTuner() const { return tuner.read(); }
+    void setTunerReferenceHz (float hz) { tuner.setReferenceHz (hz); }
+
+    // The metronome: tempo, beats and level are parameters (metro.*); it runs only when started here, and is never saved as running.
+    void setMetronomeRunning (bool run) { metroRunning.store (run); }
+    bool isMetronomeRunning() const { return metroRunning.load(); }
+    int getMetronomeBeat() const { return metronome.getBeat(); }
+
+    // Recording the mixed output (after the output level, without the metronome) to a WAV file, written off the audio thread.
+    // startRecording returns the file, or an empty File if it couldn't start. Never overwrites an earlier take.
+    static juce::File recordingFolder();
+    juce::File startRecording();
+    void stopRecording();
+    bool isRecording() const { return recording.load(); }
+    double getRecordedSeconds() const { return rate > 0.0 ? (double) recordedSamples.load() / rate : 0.0; }
+    juce::File getLastRecording() const { const juce::ScopedLock lock (recordingInfoLock); return lastRecordingFile; }
+
     float takeOutputPeak() { return outputPeak.exchange (0.0f); }
 
     static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
@@ -161,6 +187,22 @@ private:
     std::unique_ptr<juce::AudioBuffer<float>> pendingRoom;
     std::atomic<double> roomRate { 0.0 };
     std::atomic<float> roomApplied[3] { 0.5f, 0.5f, 0.5f };   // the knob values (0..1) the loaded impulse was built for
+
+    amp::fx::EqMeter eqMeter;
+    amp::fx::Tuner tuner;
+    amp::fx::Metronome metronome;
+    std::atomic<bool> tunerOpen { false }, metroRunning { false };
+    std::atomic<float>* metroBpm = nullptr, * metroBeats = nullptr, * metroLevel = nullptr, * metroAccent = nullptr;
+    juce::SmoothedValue<float> tunerMute { 1.0f };
+
+    juce::TimeSliceThread recordThread { "AmpSim recorder" };
+    std::unique_ptr<juce::AudioFormatWriter::ThreadedWriter> writer;
+    juce::SpinLock writerLock;
+    std::atomic<bool> recording { false };
+    std::atomic<juce::int64> recordedSamples { 0 };
+    double rate = 0.0;
+    mutable juce::CriticalSection recordingInfoLock;
+    juce::File lastRecordingFile;
 
     amp::Amp engine;
     amp::fx::Compressor compressor;

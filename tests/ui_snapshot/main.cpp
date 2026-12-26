@@ -38,5 +38,20 @@ int main (int argc, char** argv)
         std::cout << file.getFullPathName() << '\n';
     }
 
+    amp->selectBlock (blocks::Amp);
+
+    for (int tool = 1; tool <= 2; ++tool)
+    {
+        amp->openTool (tool);
+        editor->resized();
+        const auto image = editor->createComponentSnapshot (editor->getLocalBounds(), true, 1.0f);
+        const auto file = folder.getChildFile (tool == 1 ? "tuner.png" : "metronome.png");
+        juce::FileOutputStream out (file);
+        out.setPosition (0);
+        out.truncate();
+        juce::PNGImageFormat().writeImageToStream (image, out);
+    }
+
+    amp->openTool (0);
     return 0;
 }

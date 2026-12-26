@@ -17,7 +17,9 @@ AmpEditor::AmpEditor (AmpProcessor& p)
       processor (p),
       strip (p),
       rigPresets (p, -1, "Whole rig"),
-      blockPresets (p, blocks::Amp, "Amp")
+      blockPresets (p, blocks::Amp, "Amp"),
+      tunerPanel (p),
+      metronomePanel (p)
 {
     setOpaque (true);
     setLookAndFeel (&look);
@@ -49,6 +51,23 @@ AmpEditor::AmpEditor (AmpProcessor& p)
     outputAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (processor.apvts, "output.level", outputKnob);
     inputKnob.updateText();
     outputKnob.updateText();
+
+    addChildComponent (tunerPanel);
+    addChildComponent (metronomePanel);
+
+    for (auto* button : { &recButton, &tunerButton, &metroButton })
+    {
+        button->setClickingTogglesState (button != &recButton ? true : false);
+        addAndMakeVisible (*button);
+    }
+
+    recButton.setTooltip ("Record the mixed output to a WAV file in AmpSim/Recordings");
+    recButton.setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xffb5472f));
+    recButton.onClick = [this] { toggleRecording(); };
+    tunerButton.setTooltip ("Tuner (mutes the output while open)");
+    tunerButton.onClick = [this] { showTool (tunerButton.getToggleState() ? &tunerPanel : nullptr); };
+    metroButton.setTooltip ("Metronome");
+    metroButton.onClick = [this] { showTool (metroButton.getToggleState() ? &metronomePanel : nullptr); };
 
     addAndMakeVisible (rigPresets);
     addAndMakeVisible (blockPresets);
@@ -87,8 +106,56 @@ void AmpEditor::selectBlock (int block)
     resized();
 }
 
+void AmpEditor::showTool (juce::Component* panel)
+{
+    tunerPanel.setVisible (panel == &tunerPanel);
+    metronomePanel.setVisible (panel == &metronomePanel);
+    tunerButton.setToggleState (panel == &tunerPanel, juce::dontSendNotification);
+    metroButton.setToggleState (panel == &metronomePanel, juce::dontSendNotification);
+
+    if (panel != nullptr)
+        panel->toFront (false);
+}
+
+void AmpEditor::toggleRecording()
+{
+    if (! processor.isRecording())
+    {
+        if (processor.startRecording() == juce::File())
+            juce::AlertWindow::showAsync (juce::MessageBoxOptions().withTitle ("AmpSim").withMessage ("Couldn't start recording. Is there room to write in " + AmpProcessor::recordingFolder().getFullPathName() + "?").withButton ("OK", 0), [] (int) {});
+
+        return;
+    }
+
+    processor.stopRecording();
+    const auto file = processor.getLastRecording();
+    recButton.setToggleState (false, juce::dontSendNotification);
+    recButton.setButtonText ("Rec");
+
+    juce::AlertWindow::showAsync (juce::MessageBoxOptions()
+                                      .withIconType (juce::MessageBoxIconType::InfoIcon)
+                                      .withTitle ("Recording saved")
+                                      .withMessage (file.getFullPathName())
+                                      .withButton ("Show in folder", 1)
+                                      .withButton ("OK", 0),
+                                  [file] (int result) { if (result == 1) file.revealToUser(); });
+}
+
 void AmpEditor::timerCallback()
 {
+    const bool recording = processor.isRecording();
+
+    if (recButton.getToggleState() != recording)
+        recButton.setToggleState (recording, juce::dontSendNotification);
+
+    if (recording)
+    {
+        const int seconds = (int) processor.getRecordedSeconds();
+        recButton.setButtonText (juce::String::formatted ("Rec %d:%02d", seconds / 60, seconds % 60));
+    }
+    else if (recButton.getButtonText() != "Rec")
+        recButton.setButtonText ("Rec");
+
     // Meters rise at once and fall at about 20 dB a second.
     const float fall = 0.034f;
     inputLevel  = juce::jmax (meterPosition (processor.takeInputPeak()),  inputLevel  - fall);
@@ -159,6 +226,16 @@ void AmpEditor::resized()
     place (inputMeter, inputKnob);
 
 
+    // Rec, Tuner and Metro sit between the title and the level controls.
+    {
+        auto tools = headerArea.withTrimmedLeft ((int) (104 * s)).withTrimmedRight ((int) (404 * s)).withSizeKeepingCentre ((int) (230 * s), (int) (24 * s));
+        recButton.setBounds (tools.removeFromLeft ((int) (88 * s)));
+        tools.removeFromLeft ((int) (6 * s));
+        tunerButton.setBounds (tools.removeFromLeft ((int) (62 * s)));
+        tools.removeFromLeft ((int) (6 * s));
+        metroButton.setBounds (tools.removeFromLeft ((int) (62 * s)));
+    }
+
     area.removeFromTop ((int) (6 * s));
 
     strip.setBounds (area.removeFromTop ((int) (74 * s)));
@@ -170,6 +247,10 @@ void AmpEditor::resized()
     const int barWidth = (bottom.getWidth() - (int) (24 * s)) / 2;
     blockPresets.setBounds (bottom.removeFromLeft (barWidth));
     rigPresets.setBounds (bottom.removeFromRight (barWidth));
+
+    pageArea = area;
+    tunerPanel.setBounds (area);
+    metronomePanel.setBounds (area);
 
     for (auto& page : pages)
         if (page != nullptr)

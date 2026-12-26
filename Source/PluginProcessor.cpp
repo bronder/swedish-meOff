@@ -133,6 +133,10 @@ AmpProcessor::AmpProcessor()
     delayHost = apvts.getRawParameterValue ("delay.host");
     delayTempo = apvts.getRawParameterValue ("delay.tempo");
     delayDivision = apvts.getRawParameterValue ("delay.division");
+    metroBpm = apvts.getRawParameterValue ("metro.bpm");
+    metroBeats = apvts.getRawParameterValue ("metro.beats");
+    metroLevel = apvts.getRawParameterValue ("metro.level");
+    metroAccent = apvts.getRawParameterValue ("metro.accent");
     inputLevelDb = apvts.getRawParameterValue ("input.level");
     outputLevelDb = apvts.getRawParameterValue ("output.level");
 
@@ -142,6 +146,9 @@ AmpProcessor::AmpProcessor()
 
 AmpProcessor::~AmpProcessor()
 {
+    stopRecording();
+    recordThread.stopThread (2000);
+
     if (roomBuilder != nullptr)
         roomBuilder->stopThread (3000);
 }
@@ -203,6 +210,13 @@ juce::AudioProcessorValueTreeState::ParameterLayout AmpProcessor::createParamete
 
     layout.add (std::make_unique<juce::AudioParameterChoice> (withVersionHint ("delay.division", 2), "Delay Note", divisions, 1));
 
+    // The metronome: tempo, beats in a bar, loudness and the accent on beat 1.
+    layout.add (std::make_unique<juce::AudioParameterFloat> (withVersionHint ("metro.bpm", 2), "Metronome Tempo",
+                                                             juce::NormalisableRange<float> (30.0f, 300.0f, 0.1f), 100.0f));
+    layout.add (std::make_unique<juce::AudioParameterInt> (withVersionHint ("metro.beats", 2), "Metronome Beats", 1, 12, 4));
+    layout.add (makeKnob ("metro.level", "Metronome Level", 5.0f, 2));
+    layout.add (std::make_unique<juce::AudioParameterBool> (withVersionHint ("metro.accent", 2), "Metronome Accent", true));
+
     // The whole rig's input level (before the first block) and output level (after the last), in dB. 0 dB leaves the tone alone.
     const auto levelText = [] (float v, int) { return juce::String (v, 1) + " dB"; };
     layout.add (std::make_unique<juce::AudioParameterFloat> (withVersionHint ("input.level", 2), "Input Level",
@@ -261,6 +275,13 @@ void AmpProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     dryCopy.clear();
     cabinetMix.reset (sampleRate, 0.02);
 
+    rate = sampleRate;
+    stopRecording();   // a new sample rate would make a mess of a file that is half written
+    eqMeter.prepare (sampleRate, maxBlock, 2);
+    tuner.prepare (sampleRate, maxBlock);
+    metronome.prepare (sampleRate, maxBlock, 2);
+    tunerMute.reset (sampleRate, 0.03);
+    tunerMute.setCurrentAndTargetValue (1.0f);
     inputGain.reset (sampleRate, 0.02);
     inputGain.setCurrentAndTargetValue (juce::Decibels::decibelsToGain (inputLevelDb->load()));
     outputGain.reset (sampleRate, 0.02);
@@ -458,6 +479,12 @@ void AmpProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuf
     float* channels[2] = { buffer.getWritePointer (0), numChannels > 1 ? buffer.getWritePointer (1) : nullptr };
     int active = 1;
 
+    // The tuner hears the raw guitar, before the input level knob.
+    const bool tuning = tunerOpen.load();
+
+    if (tuning)
+        tuner.push (channels[0], numSamples);
+
     // The input level, before everything else; the meter shows what reaches the chain.
     inputGain.setTargetValue (juce::Decibels::decibelsToGain (inputLevelDb->load()));
 
@@ -525,6 +552,7 @@ void AmpProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuf
 
                 eqParams.level = knobValue (blocks::Eq, amp::fx::eqBands);
                 eq.setParams (eqParams);
+                eqMeter.push (channels, active, numSamples);
                 runEffect (slots[b], eq, blockOn (blocks::Eq), channels, active, numSamples);
                 break;
             }
@@ -592,6 +620,42 @@ void AmpProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuf
                 buffer.getWritePointer (channel)[n] *= gain;
         }
     }
+
+    // While the tuner is open the output goes quiet.
+    tunerMute.setTargetValue (tuning ? 0.0f : 1.0f);
+
+    if (tunerMute.isSmoothing() || tunerMute.getTargetValue() != 1.0f)
+    {
+        for (int n = 0; n < numSamples; ++n)
+        {
+            const float gain = tunerMute.getNextValue();
+
+            for (int channel = 0; channel < numChannels; ++channel)
+                buffer.getWritePointer (channel)[n] *= gain;
+        }
+    }
+
+    // The recording takes the mix as it is here: after the output level, before the metronome's click.
+    if (recording.load())
+    {
+        const juce::SpinLock::ScopedTryLockType lock (writerLock);
+
+        if (lock.isLocked() && writer != nullptr)
+        {
+            const float* source[2] = { buffer.getReadPointer (0), buffer.getReadPointer (numChannels > 1 ? 1 : 0) };
+            writer->write (source, numSamples);
+            recordedSamples += numSamples;
+        }
+    }
+
+    amp::fx::MetronomeParams metro;
+    metro.running = metroRunning.load();
+    metro.bpm = metroBpm->load();
+    metro.beatsPerBar = juce::roundToInt (metroBeats->load());
+    metro.level = metroLevel->load() * 0.1f;
+    metro.accent = metroAccent->load() > 0.5f;
+    metronome.setParams (metro);
+    metronome.process (buffer.getArrayOfWritePointers(), numChannels, numSamples);
 
     float peak = 0.0f;
 
@@ -782,6 +846,74 @@ void AmpProcessor::applyState (const juce::ValueTree& loaded)
     // is no sample rate to load it at; prepareToPlay does that instead.
     if (getSampleRate() > 0.0)
         useSavedIr (getSampleRate());
+}
+
+//==============================================================================
+// Recording
+juce::File AmpProcessor::recordingFolder()
+{
+    return juce::File::getSpecialLocation (juce::File::userHomeDirectory).getChildFile ("AmpSim").getChildFile ("Recordings");
+}
+
+juce::File AmpProcessor::startRecording()
+{
+    if (recording.load() || rate <= 0.0)
+        return {};
+
+    const auto folder = recordingFolder();
+
+    if (! folder.createDirectory())
+        return {};
+
+    // A name from the time; a second take within the same second gets a number. Nothing is ever overwritten.
+    const auto stamp = juce::Time::getCurrentTime().formatted ("AmpSim %Y-%m-%d %H-%M-%S");
+    auto file = folder.getChildFile (stamp + ".wav");
+
+    for (int n = 2; file.exists(); ++n)
+        file = folder.getChildFile (stamp + " (" + juce::String (n) + ").wav");
+
+    juce::WavAudioFormat wav;
+    auto stream = file.createOutputStream();
+
+    if (stream == nullptr)
+        return {};
+
+    std::unique_ptr<juce::AudioFormatWriter> fileWriter (wav.createWriterFor (stream.get(), rate, 2, 24, {}, 0));
+
+    if (fileWriter == nullptr)
+        return {};
+
+    stream.release();   // the writer owns it now
+
+    if (! recordThread.isThreadRunning())
+        recordThread.startThread();
+
+    {
+        const juce::SpinLock::ScopedLockType lock (writerLock);
+        writer = std::make_unique<juce::AudioFormatWriter::ThreadedWriter> (fileWriter.release(), recordThread, 65536);
+        recordedSamples.store (0);
+    }
+
+    {
+        const juce::ScopedLock lock (recordingInfoLock);
+        lastRecordingFile = file;
+    }
+
+    recording.store (true);
+    return file;
+}
+
+void AmpProcessor::stopRecording()
+{
+    recording.store (false);
+
+    // Destroying the writer flushes what is queued and closes the file (on this thread; the audio thread only try-locks).
+    std::unique_ptr<juce::AudioFormatWriter::ThreadedWriter> old;
+
+    {
+        const juce::SpinLock::ScopedLockType lock (writerLock);
+        old = std::move (writer);
+    }
 }
 
 //==============================================================================

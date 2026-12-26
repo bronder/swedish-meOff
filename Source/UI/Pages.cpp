@@ -626,6 +626,41 @@ EqPage::EqPage (AmpProcessor& p)
 
     for (auto& fader : faders)
         fader.setDoubleClickReturnValue (true, 5.0);
+
+    startTimerHz (30);
+}
+
+// The slot beside each fader where its band's level shows.
+juce::Rectangle<float> EqPage::meterBounds (size_t band) const
+{
+    const auto b = faders[band].getBounds();
+    return { (float) b.getCentreX() + 16.0f, (float) b.getY() + 10.0f, 6.0f, (float) b.getHeight() - 10.0f - 26.0f };
+}
+
+void EqPage::timerCallback()
+{
+    float peaks[amp::fx::eqBands];
+    processor.takeEqBandPeaks (peaks);
+
+    // Rise at once, fall at about 40 dB a second, on a -60..0 dB scale.
+    const float fall = 0.022f;
+    bool changed = false;
+
+    for (size_t i = 0; i < bandLevel.size(); ++i)
+    {
+        const float position = juce::jlimit (0.0f, 1.0f, (juce::Decibels::gainToDecibels (peaks[i], -60.0f) + 60.0f) / 60.0f);
+        const float next = juce::jmax (position, bandLevel[i] - fall);
+
+        if (next != bandLevel[i])
+        {
+            bandLevel[i] = next;
+            changed = true;
+        }
+    }
+
+    if (changed)
+        for (size_t i = 0; i < bandLevel.size(); ++i)
+            repaint (meterBounds (i).expanded (1.0f).toNearestInt());
 }
 
 void EqPage::paint (juce::Graphics& g)
@@ -670,6 +705,25 @@ void EqPage::paint (juce::Graphics& g)
     const bool on = onButton.getToggleState();
     g.setColour (accentFor (blocks::Eq).withAlpha (on ? 1.0f : 0.4f));
     g.strokePath (curve, juce::PathStrokeType (2.0f, juce::PathStrokeType::curved));
+
+    // Band meters: the level of the signal in each band, as it reaches the EQ.
+    for (size_t i = 0; i < bandLevel.size(); ++i)
+    {
+        const auto m = meterBounds (i);
+        g.setColour (juce::Colour (0xff0c0d0f));
+        g.fillRoundedRectangle (m, 2.0f);
+
+        const auto lit = m.withTop (m.getBottom() - m.getHeight() * bandLevel[i]);
+        g.saveState();
+        g.reduceClipRegion (lit.toNearestInt());
+        g.setColour (juce::Colour (0xff5cc3b2));
+        g.fillRoundedRectangle (m, 2.0f);
+        g.setColour (juce::Colour (0xffe0a63c));
+        g.fillRect (m.withBottom (m.getY() + m.getHeight() * 0.25f));
+        g.setColour (juce::Colour (0xffe0654f));
+        g.fillRect (m.withBottom (m.getY() + m.getHeight() * 0.1f));
+        g.restoreState();
+    }
 }
 
 void EqPage::resized()
@@ -949,6 +1003,236 @@ std::unique_ptr<Page> makePage (AmpProcessor& processor, int block)
         case blocks::Eq:   return std::make_unique<EqPage> (processor);
         default:           return std::make_unique<PedalPage> (processor, block);
     }
+}
+
+//==============================================================================
+TunerPanel::TunerPanel (AmpProcessor& p) : processor (p)
+{
+    lower.onClick = [this] { setReference (referenceHz - 1.0f); };
+    higher.onClick = [this] { setReference (referenceHz + 1.0f); };
+    lower.setTooltip ("Concert pitch down 1 Hz");
+    higher.setTooltip ("Concert pitch up 1 Hz");
+    addAndMakeVisible (lower);
+    addAndMakeVisible (higher);
+    startTimerHz (30);
+}
+
+TunerPanel::~TunerPanel()
+{
+    stopTimer();
+    processor.setTunerOpen (false);
+}
+
+void TunerPanel::visibilityChanged()
+{
+    processor.setTunerOpen (isVisible());
+    reading = {};
+    missed = 0;
+}
+
+void TunerPanel::setReference (float hz)
+{
+    referenceHz = juce::jlimit (415.0f, 466.0f, hz);
+    processor.setTunerReferenceHz (referenceHz);
+    repaint (referenceArea);
+}
+
+void TunerPanel::timerCallback()
+{
+    if (! isVisible())
+        return;
+
+    const auto now = processor.getTuner();
+
+    // A note is held on screen for a moment after it fades, so the display doesn't flicker between strings.
+    if (now.valid)
+    {
+        reading = now;
+        missed = 0;
+        shownCents += (now.cents - shownCents) * 0.5f;
+    }
+    else if (++missed > 15)
+    {
+        reading.valid = false;
+        reading.level = now.level;
+    }
+
+    repaint();
+}
+
+void TunerPanel::paint (juce::Graphics& g)
+{
+    const auto accent = juce::Colour (0xffe0a63c);
+    paintPanel (g, panelArea, "Tuner   the output is muted while this is open", accent, 20.0f);
+
+    auto area = panelArea.reduced (20, 40);
+    auto meterRow = area.removeFromBottom (area.getHeight() / 3).reduced (10, 0);
+    const bool inTune = reading.valid && std::abs (reading.cents) < 5.0f;
+
+    g.setFont (font ((float) area.getHeight() * 0.62f, true));
+    g.setColour (reading.valid ? (inTune ? juce::Colour (0xff5cc3b2) : textColour()) : mutedColour());
+    g.drawText (reading.valid ? juce::String (amp::fx::Tuner::noteName (reading.midiNote)) : juce::String(), area, juce::Justification::centred);
+
+    g.setFont (font (16.0f));
+    g.setColour (mutedColour());
+    g.drawText (reading.valid ? juce::String (reading.frequencyHz, 1) + " Hz   " + (reading.cents < -0.5f ? "flat" : reading.cents > 0.5f ? "sharp" : "")
+                              : juce::String ("Play a string"),
+                area.removeFromBottom (24), juce::Justification::centred);
+
+    // The cents scale: -50 to +50, a needle, and a green zone in the middle.
+    const auto bar = meterRow.withSizeKeepingCentre (meterRow.getWidth(), 14).toFloat();
+    g.setColour (juce::Colour (0xff0c0d0f));
+    g.fillRoundedRectangle (bar, 4.0f);
+    g.setColour (juce::Colour (0xff5cc3b2).withAlpha (0.3f));
+    g.fillRect (bar.withSizeKeepingCentre (bar.getWidth() * 0.1f, bar.getHeight()));
+
+    g.setColour (edgeColour());
+
+    for (int c = -50; c <= 50; c += 10)
+    {
+        const float x = bar.getCentreX() + bar.getWidth() * (float) c / 100.0f;
+        g.drawVerticalLine ((int) x, bar.getY() - (c == 0 ? 8.0f : 4.0f), bar.getBottom() + (c == 0 ? 8.0f : 4.0f));
+    }
+
+    if (reading.valid)
+    {
+        const float x = bar.getCentreX() + bar.getWidth() * juce::jlimit (-50.0f, 50.0f, shownCents) / 100.0f;
+        g.setColour (inTune ? juce::Colour (0xff5cc3b2) : accent);
+        g.fillRoundedRectangle (x - 3.0f, bar.getY() - 10.0f, 6.0f, bar.getHeight() + 20.0f, 3.0f);
+    }
+
+    g.setColour (mutedColour());
+    g.setFont (font (13.0f, true));
+    g.drawText ("FLAT", meterRow.withY (meterRow.getBottom() - 6).withHeight (20), juce::Justification::centredLeft);
+    g.drawText ("SHARP", meterRow.withY (meterRow.getBottom() - 6).withHeight (20), juce::Justification::centredRight);
+    g.drawText ("A = " + juce::String (juce::roundToInt (referenceHz)) + " Hz", referenceArea, juce::Justification::centredRight);
+}
+
+void TunerPanel::resized()
+{
+    panelArea = getLocalBounds().withHeight (juce::jmin (getHeight(), (int) ((float) getWidth() * 0.62f)));
+    auto title = panelArea.reduced (12, 8).removeFromTop (24);
+    higher.setBounds (title.removeFromRight (28));
+    title.removeFromRight (4);
+    referenceArea = title.removeFromRight (80);
+    title.removeFromRight (4);
+    lower.setBounds (title.removeFromRight (28));
+}
+
+//==============================================================================
+MetronomePanel::MetronomePanel (AmpProcessor& p) : processor (p)
+{
+    const auto accent = juce::Colour (0xff5cc3b2);
+    bpmKnob = std::make_unique<Knob> (p.apvts, "metro.bpm", "Tempo", accent, [] (double v) { return juce::String (juce::roundToInt (v)) + " BPM"; });
+    beatsKnob = std::make_unique<Knob> (p.apvts, "metro.beats", "Beats in a bar", accent, [] (double v) { return juce::String (juce::roundToInt (v)); });
+    levelKnob = std::make_unique<Knob> (p.apvts, "metro.level", "Click level", accent);
+
+    for (auto* knob : { bpmKnob.get(), beatsKnob.get(), levelKnob.get() })
+        addAndMakeVisible (*knob);
+
+    bpmKnob->slider.setDoubleClickReturnValue (true, 100.0);
+    beatsKnob->slider.setDoubleClickReturnValue (true, 4.0);
+
+    startButton.setClickingTogglesState (true);
+    startButton.onClick = [this] { processor.setMetronomeRunning (startButton.getToggleState()); startButton.setButtonText (startButton.getToggleState() ? "Stop" : "Start"); };
+    startButton.setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xffb5472f));
+    addAndMakeVisible (startButton);
+
+    tapButton.onClick = [this] { tap(); };
+    tapButton.setTooltip ("Tap the beat to set the tempo");
+    addAndMakeVisible (tapButton);
+
+    accentButton.setColour (juce::ToggleButton::tickColourId, accent);
+    accentAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (p.apvts, "metro.accent", accentButton);
+    addAndMakeVisible (accentButton);
+
+    startButton.setToggleState (processor.isMetronomeRunning(), juce::dontSendNotification);
+    startButton.setButtonText (processor.isMetronomeRunning() ? "Stop" : "Start");
+    startTimerHz (30);
+}
+
+MetronomePanel::~MetronomePanel() { stopTimer(); }
+
+void MetronomePanel::tap()
+{
+    const double now = juce::Time::getMillisecondCounterHiRes();
+
+    if (! taps.empty() && now - taps.back() > 2000.0)
+        taps.clear();
+
+    taps.push_back (now);
+
+    if (taps.size() > 6)
+        taps.erase (taps.begin());
+
+    if (taps.size() < 2)
+        return;
+
+    const double interval = (taps.back() - taps.front()) / (double) (taps.size() - 1);
+
+    if (auto* tempo = processor.apvts.getParameter ("metro.bpm"))
+        tempo->setValueNotifyingHost (tempo->convertTo0to1 ((float) juce::jlimit (30.0, 300.0, 60000.0 / interval)));
+}
+
+void MetronomePanel::timerCallback()
+{
+    const int b = processor.isMetronomeRunning() ? processor.getMetronomeBeat() : 0;
+    const int inBar = juce::roundToInt (processor.apvts.getRawParameterValue ("metro.beats")->load());
+
+    if (b != beat || inBar != beatsInBar)
+    {
+        beat = b;
+        beatsInBar = inBar;
+        repaint (lights);
+    }
+
+    if (startButton.getToggleState() != processor.isMetronomeRunning())
+    {
+        startButton.setToggleState (processor.isMetronomeRunning(), juce::dontSendNotification);
+        startButton.setButtonText (processor.isMetronomeRunning() ? "Stop" : "Start");
+    }
+}
+
+void MetronomePanel::paint (juce::Graphics& g)
+{
+    const auto accent = juce::Colour (0xff5cc3b2);
+    paintPanel (g, panelArea, "Metronome   the click bypasses the amp and effects", accent, 20.0f);
+
+    const int count = juce::jmax (1, beatsInBar);
+    const float d = juce::jmin (26.0f, (float) lights.getWidth() / (float) count - 8.0f);
+    const float total = (d + 8.0f) * (float) count - 8.0f;
+    float x = (float) lights.getCentreX() - total * 0.5f;
+
+    for (int i = 1; i <= count; ++i, x += d + 8.0f)
+    {
+        const bool lit = beat == i;
+        const auto colour = i == 1 ? juce::Colour (0xffe0a63c) : accent;
+        g.setColour (lit ? colour : juce::Colour (0xff0c0d0f));
+        g.fillEllipse (x, (float) lights.getCentreY() - d * 0.5f, d, d);
+        g.setColour (lit ? colour.brighter (0.4f) : edgeColour());
+        g.drawEllipse (x, (float) lights.getCentreY() - d * 0.5f, d, d, 1.5f);
+    }
+}
+
+void MetronomePanel::resized()
+{
+    panelArea = getLocalBounds().withHeight (juce::jmin (getHeight(), (int) ((float) getWidth() * 0.62f)));
+    auto area = panelArea.reduced (20, 40);
+    lights = area.removeFromTop (50);
+    area.removeFromTop (10);
+
+    auto row = area.removeFromTop (area.getHeight() - 60);
+    const int w = row.getWidth() / 3;
+    bpmKnob->setBounds (row.removeFromLeft (w));
+    beatsKnob->setBounds (row.removeFromLeft (w));
+    levelKnob->setBounds (row);
+
+    area.removeFromTop (10);
+    startButton.setBounds (area.removeFromLeft (140).reduced (0, 6));
+    area.removeFromLeft (10);
+    tapButton.setBounds (area.removeFromLeft (90).reduced (0, 6));
+    area.removeFromLeft (16);
+    accentButton.setBounds (area.removeFromLeft (170).reduced (0, 10));
 }
 
 //==============================================================================

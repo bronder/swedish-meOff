@@ -138,7 +138,8 @@ private:
 };
 
 /** The ten-band equaliser: a fader a band, a curve above them, and an output level knob. */
-class EqPage : public Page
+class EqPage : public Page,
+               private juce::Timer
 {
 public:
     explicit EqPage (AmpProcessor&);
@@ -152,6 +153,9 @@ private:
     juce::ToggleButton onButton { "On" };
     juce::TextButton resetButton { "Reset" };
     std::array<juce::Slider, 10> faders;
+    std::array<float, 10> bandLevel {};   // smoothed band peaks, 0..1 on a decibel scale
+    void timerCallback() override;
+    juce::Rectangle<float> meterBounds (size_t band) const;
     std::array<juce::Label, 10> bandLabels;
     std::unique_ptr<Knob> level;
     std::vector<std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment>> attachments;
@@ -188,6 +192,56 @@ private:
     std::unique_ptr<juce::FileChooser> fileChooser;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> onAttachment;
     juce::Rectangle<int> panelArea;
+};
+
+/** The tuner: the note being played and how far off it is. Opening it mutes the output; closing it restores it. */
+class TunerPanel : public Page,
+                   private juce::Timer
+{
+public:
+    explicit TunerPanel (AmpProcessor&);
+    ~TunerPanel() override;
+
+    void paint (juce::Graphics&) override;
+    void resized() override;
+    void visibilityChanged() override;
+
+private:
+    void timerCallback() override;
+    void setReference (float hz);
+
+    AmpProcessor& processor;
+    juce::TextButton lower { "-" }, higher { "+" };
+    float referenceHz = 440.0f;
+    amp::fx::TunerReading reading;
+    float shownCents = 0.0f;
+    int missed = 0;
+    juce::Rectangle<int> panelArea, referenceArea;
+};
+
+/** The metronome: start and stop, tempo, beats in a bar, loudness, and a light that follows the beat. */
+class MetronomePanel : public Page,
+                       private juce::Timer
+{
+public:
+    explicit MetronomePanel (AmpProcessor&);
+    ~MetronomePanel() override;
+
+    void paint (juce::Graphics&) override;
+    void resized() override;
+
+private:
+    void timerCallback() override;
+    void tap();
+
+    AmpProcessor& processor;
+    juce::TextButton startButton { "Start" }, tapButton { "Tap" };
+    juce::ToggleButton accentButton { "Accent beat 1" };
+    std::unique_ptr<Knob> bpmKnob, beatsKnob, levelKnob;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> accentAttachment;
+    std::vector<double> taps;
+    int beat = 0, beatsInBar = 4;
+    juce::Rectangle<int> panelArea, lights;
 };
 
 /** A preset picker: a list, Save and Delete. For the whole rig (block -1) or one block (setBlock changes which). */

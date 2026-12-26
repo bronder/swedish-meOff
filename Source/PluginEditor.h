@@ -24,6 +24,7 @@ public:
 
     // For the screenshot tool and tests: open the page of a block.
     void selectBlock (int block);
+    void openTool (int tool) { showTool (tool == 1 ? static_cast<juce::Component*> (&tunerPanel) : tool == 2 ? &metronomePanel : nullptr); }   // 0 none, 1 tuner, 2 metronome
 
 private:
     void timerCallback() override;
@@ -33,6 +34,12 @@ private:
     ui::Look look;
     ui::ChainStrip strip;
     ui::PresetBar rigPresets, blockPresets;
+    ui::TunerPanel tunerPanel;
+    ui::MetronomePanel metronomePanel;
+    juce::TextButton recButton { "Rec" }, tunerButton { "Tuner" }, metroButton { "Metro" };
+    void showTool (juce::Component* panel);   // opens the tuner or the metronome over the page, or closes it
+    void toggleRecording();
+    juce::Rectangle<int> pageArea;
     std::array<std::unique_ptr<ui::Page>, blocks::Count> pages;
     int selected = blocks::Amp;
 
