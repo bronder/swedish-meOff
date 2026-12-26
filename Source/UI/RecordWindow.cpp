@@ -1212,7 +1212,7 @@ private:
         if (hadVideo && error.isEmpty() && mp4.existsAsFile())
         {
             lastTake = mp4;
-            statusText = "Saved: " + mp4.getFileName() + "  (and the WAV)";
+            statusText = "Saved: " + mp4.getFileName() + "  (and the WAV and clean guitar)";
         }
         else
         {
@@ -1248,7 +1248,7 @@ private:
                 lastBytes = keep.getSize();
                 state = State::Idle;
                 errorText = message.containsIgnoreCase ("couldn't");
-                statusText = "Saved: " + keep.getFileName() + (mp4.existsAsFile() ? "  (and the WAV)" : "")
+                statusText = "Saved: " + keep.getFileName() + (mp4.existsAsFile() ? "  (and the WAV and clean guitar)" : "")
                              + (gain > 0.0 ? "  \xc2\xb7  turned up " + juce::String (gain, 1) + " dB" : juce::String())
                              + (message.isNotEmpty() ? "\n" + message : juce::String());
                 refreshButtons();

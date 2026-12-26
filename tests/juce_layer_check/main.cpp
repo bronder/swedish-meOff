@@ -228,6 +228,7 @@ void writeWav (const juce::File& file, const std::vector<std::vector<float>>& ch
 
 int main()
 {
+    const auto testStarted = juce::Time::getCurrentTime();
     juce::ScopedJuceInitialiser_GUI juceInit;
 
     const auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("AmpSimJuceCheck");
@@ -975,6 +976,66 @@ int main()
     }
 
     //----------------------------------------------------------------------------------------------------
+    std::cout << "\nThe raw guitar is saved beside each take\n";
+    {
+        AmpProcessor q;
+        prepare (q);
+        setClean (q);
+        auto* inputLevel = q.apvts.getParameter ("input.level");
+        inputLevel->setValueNotifyingHost (inputLevel->convertTo0to1 (-12.0f));   // the saved guitar is before this knob
+
+        const auto wav = q.startRecording (1, false);
+        const auto guitar = q.getLastGuitarRecording();
+        check (guitar != juce::File() && guitar.getFileName() == wav.getFileNameWithoutExtension() + " (clean guitar).wav", "the guitar file is named after its take");
+
+        const auto input = [] (juce::int64 n) { return 0.05f * (float) std::sin (1.0e-7 * (double) n * (double) n); };
+        juce::MidiBuffer midi;
+        juce::int64 processed = 0;
+        const double bpm = q.apvts.getRawParameterValue ("metro.bpm")->load();
+        const juce::int64 countIn = (juce::int64) std::llround (60.0 * rate / (double) juce::jlimit (30.0, 300.0, bpm));
+
+        while (processed < countIn + 30000)
+        {
+            juce::AudioBuffer<float> buffer (2, blockSize);
+            buffer.clear();
+
+            for (int i = 0; i < blockSize; ++i)
+                buffer.setSample (0, i, input (processed + i));
+
+            q.processBlock (buffer, midi);
+            processed += blockSize;
+        }
+
+        q.stopRecording();
+
+        juce::WavAudioFormat format;
+        std::unique_ptr<juce::AudioFormatReader> takeReader (format.createReaderFor (wav.createInputStream().release(), true));
+        std::unique_ptr<juce::AudioFormatReader> guitarReader (format.createReaderFor (guitar.createInputStream().release(), true));
+        check (takeReader != nullptr && guitarReader != nullptr, "both files can be read back");
+
+        if (takeReader != nullptr && guitarReader != nullptr)
+        {
+            std::cout << "   take " << takeReader->lengthInSamples << " samples, guitar " << guitarReader->lengthInSamples << " samples, "
+                      << guitarReader->numChannels << " channel, " << guitarReader->bitsPerSample << " bit\n";
+            check (guitarReader->lengthInSamples == takeReader->lengthInSamples, "the guitar file is exactly as long as the take");
+            check (guitarReader->numChannels == 1 && guitarReader->bitsPerSample == 24 && guitarReader->sampleRate == takeReader->sampleRate, "mono, 24-bit, at the take's sample rate");
+
+            juce::AudioBuffer<float> got (1, (int) guitarReader->lengthInSamples);
+            guitarReader->read (&got, 0, got.getNumSamples(), 0, true, false);
+            float worst = 0.0f;
+
+            for (int j = 0; j < got.getNumSamples(); ++j)
+                worst = std::max (worst, std::abs (got.getSample (0, j) - input (countIn + j)));
+
+            std::cout << "   largest difference from the raw input, starting on the take's first sample: " << worst << "\n";
+            check (worst < 1.0e-5f, "it is the raw guitar (before the input level), starting on the same sample as the take");
+        }
+
+        wav.deleteFile();
+        guitar.deleteFile();
+    }
+
+    //----------------------------------------------------------------------------------------------------
     std::cout << "\nVideo file (H.264 + AAC) from a test picture and the amp's sound\n";
     {
         AmpProcessor q;
@@ -1717,6 +1778,12 @@ int main()
         loud.deleteFile();
         silent.deleteFile();
     }
+
+    // The checks remove the takes they make; sweep up the raw-guitar files they leave when a take's WAV was deleted (only files made during this run).
+    for (const auto& f : AmpProcessor::recordingFolder().findChildFiles (juce::File::findFiles, false, "* (clean guitar).wav"))
+        if (f.getLastModificationTime() >= testStarted - juce::RelativeTime::seconds (2)
+            && ! f.getSiblingFile (f.getFileNameWithoutExtension().upToLastOccurrenceOf (" (clean guitar)", false, false) + ".wav").existsAsFile())
+            f.deleteFile();
 
     std::cout << "\n" << (failures == 0 ? "All checks passed." : std::to_string (failures) + " check(s) FAILED.") << "\n";
 

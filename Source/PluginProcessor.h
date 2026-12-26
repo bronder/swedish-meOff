@@ -141,6 +141,10 @@ public:
     double getRecordedSeconds() const { return rate > 0.0 ? (double) recordedSamples.load() / rate : 0.0; }
     juce::File getLastRecording() const { const juce::ScopedLock lock (recordingInfoLock); return lastRecordingFile; }
 
+    // Every take also keeps the raw guitar (before the input level, the effects and the amp) as "<take> (clean guitar).wav":
+    // mono, 24-bit, same sample rate, starting and ending on the same samples as the take. Empty if it couldn't be made.
+    juce::File getLastGuitarRecording() const { const juce::ScopedLock lock (recordingInfoLock); return lastGuitarFile; }
+
     float takeOutputPeak() { return outputPeak.exchange (0.0f); }
 
     static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
@@ -213,7 +217,7 @@ private:
     juce::SmoothedValue<float> tunerMute { 1.0f };
 
     juce::TimeSliceThread recordThread { "shred-meOff recorder" };
-    std::unique_ptr<juce::AudioFormatWriter::ThreadedWriter> writer;
+    std::unique_ptr<juce::AudioFormatWriter::ThreadedWriter> writer, guitarWriter;
     juce::SpinLock writerLock;
     std::atomic<bool> recording { false };
     std::atomic<bool> countInActive { false }, countInRestart { false }, tapArmed { false }, tapOn { false }, tapOverflow { false };
@@ -225,7 +229,8 @@ private:
     std::atomic<juce::int64> recordedSamples { 0 };
     double rate = 0.0;
     mutable juce::CriticalSection recordingInfoLock;
-    juce::File lastRecordingFile;
+    juce::File lastRecordingFile, lastGuitarFile;
+    juce::AudioBuffer<float> guitarCopy;           // the raw input of this block, for the take's guitar file
 
     amp::Amp engine;
     amp::fx::Compressor compressor;

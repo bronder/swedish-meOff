@@ -274,6 +274,8 @@ void AmpProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 
     dryCopy.setSize (2, maxBlock);
     dryCopy.clear();
+    guitarCopy.setSize (1, maxBlock);
+    guitarCopy.clear();
     cabinetMix.reset (sampleRate, 0.02);
 
     rate = sampleRate;
@@ -486,6 +488,10 @@ void AmpProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuf
     if (tuning)
         tuner.push (channels[0], numSamples);
 
+    // A take also keeps the raw guitar (before the input level and everything else), for work on the playing itself.
+    if (recording.load() || countInActive.load())
+        guitarCopy.copyFrom (0, 0, channels[0], numSamples);
+
     // The input level, before everything else; the meter shows what reaches the chain.
     inputGain.setTargetValue (juce::Decibels::decibelsToGain (inputLevelDb->load()));
 
@@ -679,6 +685,13 @@ void AmpProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuf
             {
                 writer->write (source, count);
                 recordedSamples += count;
+
+                // The same samples, the same moment: the guitar file is exactly as long as the take and starts on the same sample.
+                if (guitarWriter != nullptr)
+                {
+                    const float* guitar[1] = { guitarCopy.getReadPointer (0) + captureFrom };
+                    guitarWriter->write (guitar, count);
+                }
             }
         }
 
@@ -951,6 +964,7 @@ juce::File AmpProcessor::startRecording (int countInBeats, bool withTap)
 
     juce::WavAudioFormat wav;
     auto stream = file.createOutputStream();
+    const auto guitarFile = file.getSiblingFile (file.getFileNameWithoutExtension() + " (clean guitar).wav");
 
     if (stream == nullptr)
         return {};
@@ -965,15 +979,31 @@ juce::File AmpProcessor::startRecording (int countInBeats, bool withTap)
     if (! recordThread.isThreadRunning())
         recordThread.startThread();
 
+    // The raw guitar, mono and 24-bit, beside the take. If it can't be made the take is still recorded.
+    std::unique_ptr<juce::AudioFormatWriter> guitarFileWriter;
+
+    if (auto guitarStream = guitarFile.createOutputStream())
+    {
+        guitarFileWriter.reset (wav.createWriterFor (guitarStream.get(), rate, 1, 24, {}, 0));
+
+        if (guitarFileWriter != nullptr)
+            guitarStream.release();
+    }
+
     {
         const juce::SpinLock::ScopedLockType lock (writerLock);
         writer = std::make_unique<juce::AudioFormatWriter::ThreadedWriter> (fileWriter.release(), recordThread, 65536);
+
+        if (guitarFileWriter != nullptr)
+            guitarWriter = std::make_unique<juce::AudioFormatWriter::ThreadedWriter> (guitarFileWriter.release(), recordThread, 65536);
+
         recordedSamples.store (0);
     }
 
     {
         const juce::ScopedLock lock (recordingInfoLock);
         lastRecordingFile = file;
+        lastGuitarFile = guitarWriter != nullptr ? guitarFile : juce::File();
     }
 
     // Whatever the tap held from an earlier take is dropped.
@@ -1007,6 +1037,7 @@ void AmpProcessor::cancelCountIn()
 
     stopRecording();
     getLastRecording().deleteFile();
+    getLastGuitarRecording().deleteFile();
 }
 
 int AmpProcessor::pullAudioTap (float* left, float* right, int maxSamples)
@@ -1035,11 +1066,12 @@ void AmpProcessor::stopRecording()
     tapArmed.store (false);
 
     // Destroying the writer flushes what is queued and closes the file (on this thread; the audio thread only try-locks).
-    std::unique_ptr<juce::AudioFormatWriter::ThreadedWriter> old;
+    std::unique_ptr<juce::AudioFormatWriter::ThreadedWriter> old, oldGuitar;
 
     {
         const juce::SpinLock::ScopedLockType lock (writerLock);
         old = std::move (writer);
+        oldGuitar = std::move (guitarWriter);
     }
 }
 

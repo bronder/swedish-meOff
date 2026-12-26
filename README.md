@@ -26,7 +26,9 @@ can type, nudge or tap there; the take starts on the beat after the fourth click
 recorded). It records the mixed output to a 24-bit WAV in `AmpSim/Recordings`, or with **Video + audio** the webcam to an
 MP4 (H.264 and AAC, through Windows' own encoders) with the amp's sound, not the camera's microphone, as the soundtrack.
 The two are tied to the same sample clock; a Sync control nudges the picture against the sound. The camera is open only
-while the recording window is showing it, and the take's WAV is kept next to the MP4. The window's choices are in `AmpSim/record.txt`.
+while the recording window is showing it, and the take's WAV is kept next to the MP4.
+Every take, audio or video, also keeps the raw guitar (before the input level, effects and amp) as `<take> (clean guitar).wav`: mono, 24-bit,
+starting and ending on the same samples as the take. Normalizing leaves it alone. The window's choices are in `AmpSim/record.txt`.
 Video + audio works like a small OBS: **Add camera** puts another camera on the canvas as a small picture; drag a picture to move it,
 drag a corner to resize it, **Forward** and **Back** change which is in front, **Remove** takes it off. The take is one MP4 that looks like
 the canvas, and the arrangement is remembered. The selected picture is the one the camera choice, Pan, Tilt and Zoom act on.
