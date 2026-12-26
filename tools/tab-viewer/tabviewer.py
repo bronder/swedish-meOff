@@ -19,7 +19,7 @@ class Job:
         self.lock = threading.Lock(); self.status = {"stage": "starting", "text": "Starting…", "progress": 0.0}; self.busy = False
         self.notes = self._load("notes.json"); self.hands = self._load("hands.json"); self.reg = self._load("reg.json")
         self.calib = None; c = self._load("calib.json")
-        if c: self.calib = Calib(c["pts"], c["ref_time"])
+        if c: self.calib = Calib(c["pts"], c["ref_time"], c.get("fan_fret"))
         self.result = self._load("result.json"); self.tech = self._load("tech.json"); self.corr = self._load("corrections.json") or {}
     def p(self, n): return os.path.join(self.work, n)
     def _load(self, n):
@@ -62,8 +62,8 @@ class Job:
         except Exception as e:
             traceback.print_exc(); self.set("error", f"{type(e).__name__}: {e}", 0.0)
         finally: self.busy = False
-    def calibrate(self, pts, t):
-        self.calib = Calib(pts, t); self._save("calib.json", {"pts": pts, "ref_time": t})
+    def calibrate(self, pts, t, fan_fret=None):
+        self.calib = Calib(pts, t, fan_fret); self._save("calib.json", {"pts": pts, "ref_time": t, "fan_fret": fan_fret})
         for n in ("reg.json", "result.json"):
             try: os.remove(self.p(n))
             except OSError: pass
@@ -84,7 +84,7 @@ class Job:
         return out
     def state(self):
         with self.lock: st = dict(self.status)
-        return {"status": st, "notes": self.merged(), "calib": ({"pts": self.calib.pts, "ref_time": self.calib.ref_time, "vE": self.calib.vE, "ve": self.calib.ve, "H": self.calib.H.tolist()} if self.calib else None),
+        return {"status": st, "notes": self.merged(), "calib": ({"pts": self.calib.pts, "ref_time": self.calib.ref_time, "vE": self.calib.vE, "ve": self.calib.ve, "H": self.calib.H.tolist(), "cb": self.calib.cb, "ct": self.calib.ct} if self.calib else None),
                 "fps": self.fps, "size": self.size, "lag": self.lag, "busy": self.busy}
 
 JOB = None
@@ -128,7 +128,7 @@ class H(BaseHTTPRequestHandler):
         if self.path == "/api/calibrate":
             pts = body["pts"]
             if len(pts) < 4: return self._send(400, json.dumps({"error": "need at least 4 points"}))
-            JOB.calibrate(pts, float(body["t"])); return self._send(200, "{}")
+            JOB.calibrate(pts, float(body["t"]), body.get("fan_fret")); return self._send(200, "{}")
         if self.path == "/api/correct":
             k = f"{float(body['start']):.3f}"
             c = JOB.corr.setdefault(k, {})

@@ -24,7 +24,7 @@ class Fuser:
         for j in (8, 12, 16, 20):
             u, v = best[1][j]
             if not (-0.05 <= u < 0.74): return None            # off the neck (beyond the 24th fret or past the nut)
-            out.append((float(fret_of_u(u)), float(self.c.string_coord(v))))
+            out.append((float(self.c.fret_of(u, v)), float(self.c.string_coord(v))))
         return out
     def state(self, t):
         f0 = int(round((t + self.lag) * self.fps)); sets = [s for s in (self.fingertips(f) for f in (f0 - 1, f0, f0 + 1)) if s]
