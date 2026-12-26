@@ -89,7 +89,8 @@ private:
     juce::Rectangle<float> glass;
 };
 
-/** A stomp box: a coloured enclosure with its knobs across the top, a name plate, an LED and a footswitch. */
+/** A stomp box (comp, boost, drive, delay, reverb) in the Foundry design: the enclosure, its knobs, a lamp and a footswitch that
+    bypasses it, a column of text on the left and a live picture of what it does on the right. Delay adds tempo controls. */
 class PedalPage : public Page,
                   private juce::Timer
 {
@@ -101,27 +102,31 @@ public:
     void resized() override;
 
 private:
-    // The delay's extras: ping-pong, tempo mode with a note division, tap tempo and following the host.
+    class FootSwitch;
+
     void setUpDelayControls();
     void updateDelayControls();
     void tapTempo();
     void timerCallback() override;
+    void paintSideText (juce::Graphics&, juce::Rectangle<float> column, bool right);
+    void paintPicture (juce::Graphics&, juce::Rectangle<float> glass);
+    double knobValue (int index) const;
 
     AmpProcessor& processor;
-    std::unique_ptr<Knob> tempoKnob;
-    juce::ToggleButton pingButton { "Ping-pong" }, syncButton { "Tempo" }, hostButton { "Host" };
-    juce::TextButton tapButton { "Tap" };
+    int block;
+    bool wide = false;
+    juce::Rectangle<float> pedal, glass, echoGlass;
+    std::vector<std::unique_ptr<fd::Knob>> knobs;
+    std::unique_ptr<fd::Knob> tempoKnob;
+    std::unique_ptr<FootSwitch> foot;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> onAttachment;
+
+    juce::TextButton pingButton { "Ping-pong" }, syncButton { "Tempo" }, hostButton { "Host" }, tapButton { "Tap" };
     juce::ComboBox divisionBox;
     std::vector<std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment>> buttonAttachments;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> divisionAttachment;
     std::vector<double> taps;
-    juce::Rectangle<int> readout;
-    juce::String lastReadout;
-    int block;
-    juce::ToggleButton foot;
-    juce::Rectangle<int> pedal, led, plate;
-    std::vector<std::unique_ptr<Knob>> knobs;
-    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> onAttachment;
+    juce::String lastReadout, lastSide;
 };
 
 /** A block made of one panel of knobs and an on/off switch: the pedals, the delay and the reverb. */

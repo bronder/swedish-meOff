@@ -108,7 +108,7 @@ void ChainStrip::paint (juce::Graphics& g)
     {
         const float y = (float) items[i].bounds.getCentreY();
         const float x0 = (float) items[i].bounds.getRight(), x1 = (float) items[i + 1].bounds.getX();
-        g.setColour (juce::Colour (0xff24272d));
+        g.setColour (juce::Colour (0xff2a2c31));
         g.fillRect (x0, y - 1.0f, x1 - x0, 2.0f);
 
         const auto active = [this] (const Item& item) { return item.block < 0 || isOn (item.block); };
@@ -155,7 +155,7 @@ void ChainStrip::paint (juce::Graphics& g)
 
             const juce::String iconName = ! isBlock ? (item.block == inputItem ? "in" : "out") : juce::String (blocks::info (item.block).key);
             const auto iconColour = sel ? fd::ember() : (on ? juce::Colour (0xffc9ccd2) : juce::Colour (0xff6d7078));
-            fd::drawIcon (g, iconName, { r.getCentreX(), r.getY() + 25.0f }, 26.0f, iconColour);
+            fd::drawIcon (g, iconName, { r.getCentreX(), r.getY() + 22.0f }, 21.0f, iconColour);
 
             const juce::String name = isBlock ? juce::String (blocks::info (item.block).shortName) : (item.block == inputItem ? "Input" : "Output");
             g.setColour (sel ? juce::Colour (0xffffd6c2) : fd::ink());

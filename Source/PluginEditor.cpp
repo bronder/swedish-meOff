@@ -78,7 +78,7 @@ AmpEditor::AmpEditor (AmpProcessor& p)
 
         pages[(size_t) b] = ui::makePage (processor, b);
 
-        if (b != blocks::Amp)
+        if (b == blocks::Cab || b == blocks::Eq)
             pages[(size_t) b]->setLookAndFeel (&legacyLook);
 
         content.addChildComponent (*pages[(size_t) b]);
@@ -132,7 +132,7 @@ void AmpEditor::selectBlock (int block)
         return;
 
     selected = block;
-    blockPresets.setBlock (block, blocks::info (block).name);
+    blockPresets.setBlock (block, blocks::info (block).shortName);
 
     for (int b = 0; b < blocks::Count; ++b)
         if (pages[(size_t) b] != nullptr)
@@ -230,8 +230,8 @@ void AmpEditor::resized()
     strip.setBounds (28, 84, 1144, 118);
 
     // The preset bar's two halves: the block's presets on the left, the whole rig's on the right.
-    blockPresets.setBounds (40, 822, 471, 34);
-    rigPresets.setBounds (631, 822, 529, 34);
+    blockPresets.setBounds (28, 822, 491, 34);
+    rigPresets.setBounds (620, 822, 540, 34);
 
     for (auto& page : pages)
         if (page != nullptr)

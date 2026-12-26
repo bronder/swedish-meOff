@@ -94,9 +94,10 @@ void drawNineSlice (juce::Graphics& g, const juce::String& name, juce::Rectangle
     const float k = (float) img.getWidth() / (float) (info.w + 2 * info.pad);   // image px per design px (2)
     const float edge = (float) (info.pad + info.slice);                        // from the image's edge to the stretchable middle
     const auto dest = object.expanded ((float) info.pad);
+    const float ex = juce::jmin (edge, dest.getWidth() * 0.5f), ey = juce::jmin (edge, dest.getHeight() * 0.5f);   // squeezed when the object is small
 
-    const float dx[4] = { dest.getX(), dest.getX() + edge, dest.getRight() - edge, dest.getRight() };
-    const float dy[4] = { dest.getY(), dest.getY() + edge, dest.getBottom() - edge, dest.getBottom() };
+    const float dx[4] = { dest.getX(), dest.getX() + ex, dest.getRight() - ex, dest.getRight() };
+    const float dy[4] = { dest.getY(), dest.getY() + ey, dest.getBottom() - ey, dest.getBottom() };
     const int sxs[4] = { 0, juce::roundToInt (edge * k), img.getWidth() - juce::roundToInt (edge * k), img.getWidth() };
     const int sys[4] = { 0, juce::roundToInt (edge * k), img.getHeight() - juce::roundToInt (edge * k), img.getHeight() };
 
@@ -206,6 +207,28 @@ void Look::drawButtonText (juce::Graphics& g, juce::TextButton& button, bool, bo
         area.removeFromLeft (14);
     }
 
+    // A chip (the delay's switches) shows a small lamp before its text: lit when on.
+    if (button.getProperties().contains ("chip"))
+    {
+        const auto font13 = font (Face::SemiBold, 13.0f);
+        const float textW = textWidth (font13, button.getButtonText()), total = 8.0f + 8.0f + textW;
+        const float x0 = (float) area.getCentreX() - total * 0.5f;
+        const auto lamp = juce::Rectangle<float> (8.0f, 8.0f).withCentre ({ x0 + 4.0f, (float) area.getCentreY() });
+
+        if (on)
+        {
+            g.setColour (ember().withAlpha (0.35f));
+            g.fillEllipse (lamp.expanded (3.0f));
+        }
+
+        g.setColour (on ? ember() : juce::Colour (0xff2a2d33));
+        g.fillEllipse (lamp);
+        g.setFont (font13);
+        g.setColour (! button.isEnabled() ? juce::Colour (0xff5a5d64) : on ? juce::Colour (0xffffe1d2) : juce::Colour (0xffc9c8c5));
+        g.drawText (button.getButtonText(), juce::Rectangle<float> (x0 + 16.0f, (float) area.getY(), textW + 4.0f, (float) area.getHeight()), juce::Justification::centredLeft, false);
+        return;
+    }
+
     g.setFont (getTextButtonFont (button, button.getHeight()));
     g.setColour (! button.isEnabled() ? juce::Colour (0xff5a5d64) : on ? juce::Colour (0xffffe1d2) : juce::Colour (0xffc9c8c5));
     g.drawText (button.getButtonText(), area, juce::Justification::centred, false);
@@ -260,7 +283,7 @@ void Knob::setBox (juce::Rectangle<float> box)
 {
     // Room round the knob for the glow and the shadow, and under it for the label and the value.
     const float m = juce::jmax (24.0f, box.getWidth() * 0.22f);
-    const float below = (showLabel ? 20.0f : 0.0f) + (showValue ? 30.0f : 0.0f) + 8.0f;
+    const float below = (showLabel ? 24.0f : 0.0f) + (showValue ? 36.0f : 0.0f) + 8.0f;
     const auto bounds = juce::Rectangle<float> (box.getX() - m - 20.0f, box.getY() - m, box.getWidth() + 2.0f * m + 40.0f, box.getHeight() + 2.0f * m + below);
     setBounds (bounds.toNearestInt());
     boxInside = box.translated (-(float) getX(), -(float) getY());
@@ -307,20 +330,25 @@ void Knob::paint (juce::Graphics& g)
         g.fillPath (core, t);
     }
 
+    const bool sm = ! xl && d <= 100.0f;
+    const float labelH = xl ? 18.0f : sm ? 15.5f : 17.0f, labelPx = xl ? 15.0f : sm ? 12.5f : 14.0f;
+    const float valueDy = xl ? 22.0f : sm ? 19.5f : 21.0f, valueH = xl ? 31.0f : sm ? 20.0f : 22.0f;
+    const float valueW = xl ? 84.0f : sm ? 50.0f : 58.0f, valuePx = xl ? 21.0f : sm ? 13.5f : 15.0f;
     float y = boxInside.getBottom() + 2.0f;
 
     if (showLabel)
     {
         g.setColour (labelColour);
-        g.setFont (font (Face::SemiBold, xl ? 15.0f : (d < 100.0f ? 13.0f : 14.0f), 0.02f));
-        g.drawText (labelText, juce::Rectangle<float> (boxInside.getX() - 30.0f, y, d + 60.0f, 18.0f), juce::Justification::centred, false);
-        y += 21.0f;
+        g.setFont (font (Face::SemiBold, labelPx, 0.02f));
+        g.drawText (labelText, juce::Rectangle<float> (boxInside.getX() - 30.0f, y, d + 60.0f, labelH), juce::Justification::centred, false);
     }
 
     if (showValue)
     {
-        const float w = xl ? 84.0f : (d < 100.0f ? 50.0f : 58.0f), h = xl ? 28.0f : 22.0f;
-        drawReadout (g, juce::Rectangle<float> (w, h).withCentre ({ c.x, y + h * 0.5f }), getTextFromValue (getValue()), xl ? 21.0f : (d < 100.0f ? 13.5f : 15.0f));
+        const auto text = getTextFromValue (getValue());
+        const float w = juce::jmax (valueW, textWidth (font (Face::Bold, valuePx), text) + (xl ? 28.0f : 20.0f));
+        const float vy = showLabel ? y + valueDy : y + 2.0f;
+        drawReadout (g, juce::Rectangle<float> (w, valueH).withCentre ({ c.x, vy + valueH * 0.5f }), text, valuePx);
     }
 }
 }

@@ -296,6 +296,21 @@ void AmpPage::paint (juce::Graphics& g)
         return (bass - 5.0) * 3.0 * lo + (mid - 5.0) * 2.8 * bellShape (f, 700.0, 0.75) + (treble - 5.0) * 3.0 * hi + (pres - 5.0) * 2.4 * bellShape (f, 7000.0, 0.5);
     };
 
+    // Faint bars behind the curve, as a spectrum would sit: a fixed shape that leans with the curve.
+    {
+        const int n = juce::roundToInt (w / 7.5f);
+        g.setColour (juce::Colours::white.withAlpha (0.06f));
+
+        for (int i = 0; i < n; ++i)
+        {
+            const double x = (double) i / n, f = std::exp (ln20 + x * (ln20k - ln20)), lf = std::log (f);
+            const double b = juce::jmax (0.04, (0.55 * std::exp (-std::pow (lf - std::log (140.0), 2.0) / 2.2) + 0.35 * std::exp (-std::pow (lf - std::log (1200.0), 2.0) / 1.2) + 0.18)
+                                                * (0.7 + 0.3 * std::sin (i * 1.7 + 1.0) + 0.15 * std::sin (i * 4.1)) * std::pow (10.0, response (f) / 40.0));
+            const float bh = (float) juce::jmin (0.95, b) * h;
+            g.fillRoundedRectangle ((float) i * w / (float) n + 1.0f, h - bh, w / (float) n - 2.0f, bh, 1.5f);
+        }
+    }
+
     juce::Path line, fill;
     const int steps = 140;
 
@@ -342,44 +357,55 @@ void AmpPage::resized()
 }
 
 //==============================================================================
+//==============================================================================
+// The footswitch: the big chrome button that bypasses the pedal. Its lamp is drawn by the page.
+class PedalPage::FootSwitch : public juce::Button
+{
+public:
+    FootSwitch() : juce::Button ({}) { setClickingTogglesState (true); setMouseCursor (juce::MouseCursor::PointingHandCursor); }
+
+    void paintButton (juce::Graphics& g, bool, bool) override   // the page draws it, so the art's shadow is not clipped
+    {
+        juce::ignoreUnused (g);
+    }
+};
+
 PedalPage::~PedalPage() { stopTimer(); }
 
 PedalPage::PedalPage (AmpProcessor& p, int blockId)
-    : processor (p), block (blockId)
+    : processor (p), block (blockId), wide (blockId == blocks::Delay)
 {
     const auto& info = blocks::info (block);
-    const auto ink = juce::Colour (0xfff5efe4);
 
     for (int i = 0; i < info.numKnobs; ++i)
     {
-        knobs.push_back (std::make_unique<Knob> (p.apvts, info.knobs[i].id, info.knobs[i].label, ink, formatFor (info.knobs[i].id)));
-        knobs.back()->setSkin (juce::Colour (0xff17181b), ink);
+        knobs.push_back (std::make_unique<fd::Knob> (p.apvts, info.knobs[i].id, info.knobs[i].label, formatFor (info.knobs[i].id)));
+        knobs.back()->onValueChange = [this] { repaint(); };
         addAndMakeVisible (*knobs.back());
     }
 
     if (block == blocks::Delay)
         setUpDelayControls();
 
-    foot.getProperties().set ("footswitch", true);
-    foot.setTitle (juce::String (info.name) + " on or off");
-    onAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (p.apvts, info.onId, foot);
-    foot.onStateChange = [this] { repaint (led.expanded (30)); };
-    addAndMakeVisible (foot);
+    foot = std::make_unique<FootSwitch>();
+    foot->setTitle (juce::String (info.name) + " on or off");
+    foot->setTooltip ("Switch " + juce::String (info.name) + " on or off");
+    onAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (p.apvts, info.onId, *foot);
+    foot->onStateChange = [this] { repaint(); };
+    addAndMakeVisible (*foot);
 }
 
 void PedalPage::setUpDelayControls()
 {
-    const auto ink = juce::Colour (0xfff5efe4);
     auto& apvts = processor.apvts;
 
-    tempoKnob = std::make_unique<Knob> (apvts, "delay.tempo", "Tempo", ink,
-                                        [] (double v) { return juce::String (juce::roundToInt (v)) + " BPM"; });
-    tempoKnob->setSkin (juce::Colour (0xff17181b), ink);
+    tempoKnob = std::make_unique<fd::Knob> (apvts, "delay.tempo", "Tempo", [] (double v) { return juce::String (juce::roundToInt (v)) + " BPM"; });
     addChildComponent (*tempoKnob);
 
     for (auto* button : { &pingButton, &syncButton, &hostButton })
     {
-        button->setColour (juce::ToggleButton::tickColourId, ink);
+        button->setClickingTogglesState (true);
+        button->getProperties().set ("chip", true);
         addAndMakeVisible (*button);
     }
 
@@ -398,6 +424,7 @@ void PedalPage::setUpDelayControls()
     divisionBox.setTitle ("Delay note");
     addAndMakeVisible (divisionBox);
 
+    tapButton.getProperties().set ("chip", true);
     tapButton.onClick = [this] { tapTempo(); };
     tapButton.setTooltip ("Tap the beat. Switches the delay to tempo mode.");
     addAndMakeVisible (tapButton);
@@ -406,6 +433,7 @@ void PedalPage::setUpDelayControls()
         b->onStateChange = [this] { updateDelayControls(); };
 
     updateDelayControls();
+    timerCallback();
     startTimerHz (8);
 }
 
@@ -447,105 +475,371 @@ void PedalPage::tapTempo()
 
 void PedalPage::timerCallback()
 {
-    juce::String text = juce::String (juce::roundToInt (processor.getDelayMs())) + " ms";
+    const juce::String text = juce::String (juce::roundToInt (processor.getDelayMs())) + " ms";
+    juce::String side;
 
-    if (syncButton.getToggleState() && hostButton.getToggleState())
-        text += processor.getHostBpm() > 0.0 ? "   host " + juce::String (juce::roundToInt (processor.getHostBpm())) + " BPM" : "   no host tempo";
+    if (syncButton.getToggleState())
+        side = hostButton.getToggleState() ? (processor.getHostBpm() > 0.0 ? juce::String (juce::roundToInt (processor.getHostBpm())) + " BPM (host)" : juce::String ("no host tempo"))
+                                           : juce::String (juce::roundToInt (tempoKnob->getValue())) + " BPM";
 
-    if (text != lastReadout)
+    side += "|" + (syncButton.getToggleState() ? divisionBox.getText() : juce::String ("set by hand"));
+
+    if (text != lastReadout || side != lastSide)
     {
         lastReadout = text;
-        repaint (readout);
+        lastSide = side;
+        repaint (echoGlass.toNearestInt());
     }
 
     updateDelayControls();
 }
 
-void PedalPage::paint (juce::Graphics& g)
+double PedalPage::knobValue (int index) const
 {
-    const auto body = pedalBody (block);
-    const auto r = pedal.toFloat();
+    return index < (int) knobs.size() ? knobs[(size_t) index]->getValue() : 0.0;
+}
 
-    g.setColour (juce::Colours::black.withAlpha (0.5f));
-    g.fillRoundedRectangle (r.translated (0.0f, 5.0f), 14.0f);
-    g.setGradientFill (juce::ColourGradient (body.brighter (0.15f), r.getX(), r.getY(), body.darker (0.45f), r.getX(), r.getBottom(), false));
-    g.fillRoundedRectangle (r, 14.0f);
+namespace
+{
+const juce::Colour pedalTint[] = { juce::Colour (0xff2d7aa6), juce::Colour (0xffc2402a), juce::Colour (0xffe08a1e), juce::Colour (0xff000000),
+                                   juce::Colour (0xff000000), juce::Colour (0xff000000), juce::Colour (0xff2f8f60), juce::Colour (0xff7a58c4) };
 
-    // A soft sheen along the top edge, and a dark rim.
-    g.setColour (juce::Colours::white.withAlpha (0.12f));
-    g.drawRoundedRectangle (r.reduced (1.5f), 13.0f, 1.5f);
-    g.setColour (juce::Colours::black.withAlpha (0.55f));
-    g.drawRoundedRectangle (r.reduced (0.5f), 14.0f, 1.5f);
+// Wraps text to a width and draws it; returns the y after the last line.
+float drawWrapped (juce::Graphics& g, const juce::String& text, float x, float y, float maxW, const juce::Font& font, float lineH)
+{
+    g.setFont (font);
+    juce::StringArray words;
+    words.addTokens (text, " ", "");
+    juce::String line;
 
-    for (auto corner : { r.getTopLeft() + juce::Point<float> (14.0f, 14.0f), r.getTopRight() + juce::Point<float> (-14.0f, 14.0f),
-                         r.getBottomLeft() + juce::Point<float> (14.0f, -14.0f), r.getBottomRight() + juce::Point<float> (-14.0f, -14.0f) })
-        paintScrew (g, corner, 4.0f);
+    for (const auto& word : words)
+    {
+        const auto trial = line.isEmpty() ? word : line + " " + word;
 
-    // The name plate: big lettering, and what it is underneath.
-    const auto ink = juce::Colour (0xfff5efe4);
-    g.setColour (ink);
-    g.setFont (font ((float) plate.getHeight() * 0.42f, true));
-    g.drawText (juce::String (blocks::info (block).name).toUpperCase(), plate.removeFromTop (plate.getHeight() * 2 / 3), juce::Justification::bottomLeft);
-    g.setColour (ink.withAlpha (0.7f));
-    g.setFont (font ((float) plate.getHeight() * 0.5f * 0.5f));
-    static const char* subtitle[blocks::Count] = { "SUSTAIN COMPRESSOR", "CLEAN BOOST", "OVERDRIVE", "", "", "10 BAND EQ", "ECHO", "ROOM REVERB" };
-    g.drawText (subtitle[block], plate, juce::Justification::topLeft);
+        if (! line.isEmpty() && fd::textWidth (font, trial) > maxW)
+        {
+            g.drawText (line, juce::Rectangle<float> (x, y, maxW + 20.0f, lineH), juce::Justification::centredLeft, false);
+            y += lineH;
+            line = word;
+        }
+        else
+            line = trial;
+    }
+
+    if (line.isNotEmpty())
+    {
+        g.drawText (line, juce::Rectangle<float> (x, y, maxW + 20.0f, lineH), juce::Justification::centredLeft, false);
+        y += lineH;
+    }
+
+    return y;
+}
+}
+
+void PedalPage::paintSideText (juce::Graphics& g, juce::Rectangle<float> column, bool right)
+{
+    const auto& info = blocks::info (block);
+    const float x = column.getX(), maxW = wide ? 232.0f : 258.0f, lineH = 19.6f;
+    const auto bodyFont = fd::font (fd::Face::Medium, 13.5f);
+    const auto body = juce::Colour (0xff8d9097);
+
+    if (! right)
+    {
+        static const char* blurb[blocks::Count] = {
+            "Evens out the level before the amp. Sustain is how hard it squeezes; Blend mixes the dry signal back in.",
+            "Adds clean level in front of the amp. Boost sets how much; Tone sets how bright.",
+            "Sits before the amp, third in the chain. Drag its tile in the strip to move it.",
+            "", "", "",
+            "Echoes after the cabinet. Set the time by hand, by tapping, or by a note length at the tempo. Host follows your DAW.",
+            "The small room after the cabinet. At 5 each it is the room the amp was voiced with; Room at 0 takes it out of the signal path." };
+
+        float y = column.getY() + 6.0f;
+        g.setColour (fd::ink());
+        g.setFont (fd::font (fd::Face::Bold, 15.0f));
+        g.drawText (info.shortName, juce::Rectangle<float> (x, y, 260.0f, 18.0f), juce::Justification::centredLeft, false);
+        y += 28.0f;
+        g.setColour (body);
+        y = drawWrapped (g, blurb[block], x, y, maxW, bodyFont, lineH) + 14.0f - 3.0f;
+
+        y += 22.0f - 7.0f;
+        g.setColour (fd::ink());
+        g.setFont (fd::font (fd::Face::Bold, 15.0f));
+        g.drawText ("The pedal family", juce::Rectangle<float> (x, y, 260.0f, 18.0f), juce::Justification::centredLeft, false);
+        y += 28.0f + 6.0f;
+
+        // The five pedals, each in its own colour; this one outlined in ember.
+        const int family[5] = { blocks::Comp, blocks::Boost, blocks::Drive, blocks::Delay, blocks::Reverb };
+
+        for (int i = 0; i < 5; ++i)
+        {
+            const auto r = juce::Rectangle<float> (x + (float) i * 54.0f, y, 44.0f, 68.0f);
+            const auto tint = pedalTint[family[i]];
+            g.setColour (juce::Colours::black.withAlpha (0.45f));
+            g.fillRoundedRectangle (r.translated (0.0f, 6.0f).expanded (1.0f, 0.0f), 10.0f);
+            g.setGradientFill (juce::ColourGradient (tint, r.getX(), r.getY(), juce::Colour (0xff0c0d0f), r.getRight(), r.getBottom() + 14.0f, false));
+            g.fillRoundedRectangle (r, 9.0f);
+            g.setColour (juce::Colours::white.withAlpha (0.22f));
+            g.drawHorizontalLine ((int) r.getY() + 1, r.getX() + 8.0f, r.getRight() - 8.0f);
+            g.setColour (juce::Colours::black.withAlpha (0.6f));
+            g.drawRoundedRectangle (r.reduced (0.5f), 9.0f, 1.0f);
+            const auto knob = juce::Rectangle<float> (16.0f, 16.0f).withCentre ({ r.getCentreX(), r.getY() + 18.0f });
+            g.setGradientFill (juce::ColourGradient (juce::Colour (0xffb0b0b0), knob.getX() + 5.0f, knob.getY() + 4.0f, juce::Colour (0xff222222), knob.getRight(), knob.getBottom(), true));
+            g.fillEllipse (knob);
+
+            if (family[i] == block)
+            {
+                g.setColour (fd::ember().withAlpha (0.25f));
+                g.drawRoundedRectangle (r.expanded (5.0f), 12.0f, 4.0f);
+                g.setColour (fd::ember());
+                g.drawRoundedRectangle (r.expanded (3.0f), 11.0f, 1.5f);
+            }
+        }
+
+        y += 68.0f + 18.0f;
+        g.setColour (body);
+        drawWrapped (g, "Each pedal has its own anodised colour. Knobs and the lamp stay ember.", x, y, maxW, bodyFont, lineH);
+    }
+    else
+    {
+        static const char* note[blocks::Count] = {
+            "White is what you play. Orange is what comes out, evened out by Sustain and Blend.",
+            "White is what you play. Orange is what comes out.",
+            "White is what you play. Orange is what comes out. The shape follows the Drive and Level knobs.",
+            "", "", "",
+            "Each echo is quieter than the last. Repeats sets how fast they die away.",
+            "How the room fades after a note. A longer Decay stretches the tail." };
+
+        g.setColour (body);
+        drawWrapped (g, note[block], x, glass.getBottom() + 14.0f - 3.0f, maxW, bodyFont, lineH);
+    }
+}
+
+void PedalPage::paintPicture (juce::Graphics& g, juce::Rectangle<float> area)
+{
+    fd::drawNineSlice (g, "glass", area);
+    juce::Graphics::ScopedSaveState state (g);
+    g.reduceClipRegion (area.reduced (3.0f).toNearestInt());
+    g.setOrigin (area.getPosition().toInt());
+
+    static const char* caption[blocks::Count] = { "Input and output", "Input and output", "Input and output", "", "", "", "Repeats", "Decay" };
+    g.setColour (juce::Colour (0xff7b7e86));
+    g.setFont (fd::font (fd::Face::SemiBold, 12.5f));
+    g.drawText (caption[block], juce::Rectangle<float> (16.0f, 8.0f, 200.0f, 20.0f), juce::Justification::centredLeft, false);
+
+    const float pw = area.getWidth() - 30.0f, ph = block == blocks::Delay ? 130.0f : 170.0f, px = 15.0f, py = block == blocks::Delay ? 52.0f : 46.0f;
 
     if (block == blocks::Delay)
     {
-        g.setColour (ink.withAlpha (0.8f));
-        g.setFont (font (13.0f, true));
-        g.drawText (lastReadout, readout, juce::Justification::centredRight);
+        // Seven echoes, each quieter than the one before.
+        const double repeats = knobValue (1);
+
+        for (int i = 0; i < 7; ++i)
+        {
+            const float a = (float) std::pow (0.2 + repeats / 10.0 * 0.65, (double) i);
+            const auto bar = juce::Rectangle<float> (px + 12.0f + (float) i * (pw / 7.15f), py + 120.0f - a * 105.0f, 14.0f, juce::jmax (1.5f, a * 105.0f));
+            g.setColour (fd::ember().withAlpha (0.12f + a * 0.2f));
+            g.fillRoundedRectangle (bar.expanded (3.0f), 5.0f);
+            g.setColour (fd::ember().withAlpha (0.35f + a * 0.65f));
+            g.fillRoundedRectangle (bar, 3.0f);
+        }
+
+        return;
     }
 
-    paintJewel (g, led, juce::Colour (0xffff4a2e), foot.getToggleState());
-    g.setColour (ink.withAlpha (0.6f));
-    g.setFont (font (10.5f, true));
-    g.drawText (foot.getToggleState() ? "ON" : "BYPASS", led.translated (led.getWidth() + 8, 0).withWidth (60), juce::Justification::centredLeft);
+    if (block == blocks::Reverb)
+    {
+        const double decay = knobValue (1);
+        g.setColour (juce::Colours::white.withAlpha (0.05f));
+
+        for (int i = 0; i < 40; ++i)
+        {
+            const double e = std::exp (-i / (5.0 + decay * 2.6)) * 130.0;
+            const float h = (float) juce::jmax (4.0, e * (0.6 + 0.4 * std::sin (i * 2.3)));
+            g.fillRoundedRectangle (px + (float) i * 7.4f, py + 150.0f - h, 5.0f, h, 1.5f);
+        }
+
+        juce::Path path;
+
+        for (int i = 0; i < 60; ++i)
+        {
+            const float x = px + (float) i * 5.0f, y = py + 30.0f + (float) (140.0 * (1.0 - std::exp (-i / (6.0 + decay * 3.2))) * 0.9);
+            if (i == 0) path.startNewSubPath (x, y); else path.lineTo (x, y);
+        }
+
+        fd::strokeGlow (g, path, fd::ember(), 3.0f, 7.0f);
+        return;
+    }
+
+    // Comp, boost and drive: the same sine in and what comes out of the pedal.
+    g.setColour (juce::Colours::white.withAlpha (0.07f));
+    g.drawHorizontalLine ((int) (py + ph * 0.5f), px, px + pw);
+
+    const double sustain = knobValue (0), level = knobValue (block == blocks::Drive ? 2 : 1), tone = knobValue (1);
+    juce::ignoreUnused (tone);
+    juce::Path in, out;
+    const int steps = 160;
+
+    for (int i = 0; i <= steps; ++i)
+    {
+        const double t = (double) i / steps, x = px + t * pw;
+        double s = std::sin (t * juce::MathConstants<double>::pi * 4.0) * 0.55, o;
+
+        if (block == blocks::Drive)
+            o = std::tanh ((1.0 + sustain * 1.7) * s * 1.5) * (level / 6.5 * 0.9);
+        else if (block == blocks::Boost)
+        {
+            const double gain = 1.0 + sustain / 10.0 * 2.2;
+            o = std::tanh (s * gain * 1.2) / std::tanh (1.2) * 0.75;
+        }
+        else   // comp: a note that dies away, and the same note evened out
+        {
+            const double envelope = std::exp (-2.4 * t);
+            s = std::sin (t * juce::MathConstants<double>::pi * 9.0) * 0.92 * (0.12 + 0.88 * envelope);
+            const double squeeze = sustain / 10.0 * 4.5;
+            o = s / (1.0 + squeeze * envelope) * (1.0 + squeeze * 0.5);
+        }
+
+        const float yIn = py + (float) ph * 0.5f - (float) s * ph * 0.45f, yOut = py + (float) ph * 0.5f - (float) o * ph * 0.45f;
+        if (i == 0) { in.startNewSubPath ((float) x, yIn); out.startNewSubPath ((float) x, yOut); }
+        else        { in.lineTo ((float) x, yIn); out.lineTo ((float) x, yOut); }
+    }
+
+    g.setColour (juce::Colours::white.withAlpha (0.55f));
+    g.strokePath (in, juce::PathStrokeType (1.6f, juce::PathStrokeType::curved));
+    fd::strokeGlow (g, out, fd::ember(), 3.0f, 7.0f);
+}
+
+void PedalPage::paint (juce::Graphics& g)
+{
+    const auto& info = blocks::info (block);
+
+    // The side columns.
+    paintSideText (g, juce::Rectangle<float> (0.0f, 6.0f, wide ? 285.0f : 330.0f, 300.0f), false);
+    paintPicture (g, glass);
+    paintSideText (g, glass.withHeight (0.0f), true);
+
+    // The enclosure, its jacks and its etched title.
+    static const char* art[blocks::Count] = { "pedal_comp", "pedal_boost", "pedal_drive", "", "", "", "pedal_delay", "pedal_reverb" };
+    fd::drawArt (g, art[block], pedal);
+
+    g.setColour (juce::Colour (0xffb9bcc3));
+    g.setFont (fd::font (fd::Face::Display, 12.0f, 0.3f));
+    g.drawText (juce::String (info.shortName).toUpperCase(), juce::Rectangle<float> (pedal.getX(), pedal.getY() + 26.0f, pedal.getWidth(), 16.0f), juce::Justification::centred, false);
+
+    fd::drawArt (g, "footswitch", foot->getBounds().toFloat().reduced (foot->isDown() ? 1.5f : 0.0f));
+
+    // The lamp above the footswitch.
+    const bool on = foot->getToggleState();
+    const auto led = juce::Rectangle<float> (16.0f, 16.0f).withCentre ({ pedal.getCentreX(), pedal.getBottom() - 150.0f + 8.0f });
+    g.setColour (juce::Colour (0xff0a0a0b));
+    g.fillEllipse (led.expanded (3.0f));
+
+    if (on)
+    {
+        juce::ColourGradient glow (fd::ember().withAlpha (0.6f), led.getCentreX(), led.getCentreY(), fd::ember().withAlpha (0.0f), led.getCentreX() + 30.0f, led.getCentreY(), true);
+        g.setGradientFill (glow);
+        g.fillEllipse (led.expanded (30.0f));
+    }
+
+    g.setGradientFill (on ? juce::ColourGradient (juce::Colour (0xfffff1e8), led.getX() + 6.0f, led.getY() + 5.0f, juce::Colour (0xff9a2f0a), led.getRight(), led.getBottom(), true)
+                          : juce::ColourGradient (juce::Colour (0xff555555), led.getX() + 6.0f, led.getY() + 5.0f, juce::Colour (0xff222222), led.getRight(), led.getBottom(), true));
+    g.fillEllipse (led);
+
+    if (on)
+    {
+        g.setColour (fd::ember().withAlpha (0.75f));
+        g.fillEllipse (led.reduced (3.5f));
+        g.setColour (juce::Colour (0xfffff1e8).withAlpha (0.9f));
+        g.fillEllipse (led.reduced (5.5f).translated (-1.0f, -1.0f));
+    }
+
+    // The delay's echo-time window.
+    if (block == blocks::Delay)
+    {
+        fd::drawNineSlice (g, "glass", echoGlass);
+        g.setColour (juce::Colour (0xff7b7e86));
+        g.setFont (fd::font (fd::Face::SemiBold, 12.0f));
+        g.drawText ("Echo time", juce::Rectangle<float> (echoGlass.getX() + 22.0f, echoGlass.getY() + 10.0f, 200.0f, 16.0f), juce::Justification::centredLeft, false);
+
+        const auto big = fd::font (fd::Face::Bold, 34.0f);
+        g.setFont (big);
+        g.setColour (fd::ember().withAlpha (0.3f));
+        g.drawText (lastReadout, juce::Rectangle<float> (echoGlass.getX() + 22.0f, echoGlass.getY() + 25.0f, 240.0f, 40.0f).expanded (1.0f), juce::Justification::centredLeft, false);
+        g.setColour (juce::Colour (0xffffe1d2));
+        g.drawText (lastReadout, juce::Rectangle<float> (echoGlass.getX() + 22.0f, echoGlass.getY() + 25.0f, 240.0f, 40.0f), juce::Justification::centredLeft, false);
+
+        const auto parts = juce::StringArray::fromTokens (lastSide, "|", "");
+
+        if (parts.size() == 2)
+        {
+            g.setColour (fd::emberText());
+            g.setFont (fd::font (fd::Face::SemiBold, 13.0f));
+            g.drawText (parts[0], juce::Rectangle<float> (echoGlass.getRight() - 222.0f, echoGlass.getY() + 12.0f, 200.0f, 17.0f), juce::Justification::centredRight, false);
+            g.setColour (juce::Colour (0xff7b7e86));
+            g.drawText (parts[1], juce::Rectangle<float> (echoGlass.getRight() - 222.0f, echoGlass.getY() + 29.0f, 200.0f, 17.0f), juce::Justification::centredRight, false);
+        }
+    }
 }
 
 void PedalPage::resized()
 {
-    const int width = juce::jmin (getWidth(), (int) ((float) getHeight() * 1.9f));
-    pedal = getLocalBounds().withSizeKeepingCentre (width, getHeight()).reduced (0, 4).withTrimmedBottom (4);
-    auto area = pedal.reduced (juce::jmax (14, pedal.getWidth() / 28), 18);
+    // Positions come from design/foundry/layout/<page>.json, in window coordinates; this page starts at (28, 218).
+    const auto at = [] (float x, float y, float w, float h) { return juce::Rectangle<float> (x - 28.0f, y - 218.0f, w, h); };
 
-    auto top = area.removeFromTop ((int) ((float) area.getHeight() * 0.56f));
-    const int slots = juce::jmax (3, (int) knobs.size());
-    const int slotW = top.getWidth() / slots;
-    const int offset = (top.getWidth() - slotW * (int) knobs.size()) / 2;
+    pedal = at (wide ? 340.0f : 400.0f, 220.0f, wide ? 520.0f : 400.0f, 578.0f);
+    glass = wide ? at (887.0f, 224.0f, 285.0f, 200.0f) : at (842.0f, 224.0f, 330.0f, 236.0f);
 
-    for (size_t i = 0; i < knobs.size(); ++i)
-        knobs[i]->setBounds (top.getX() + offset + (int) i * slotW, top.getY(), slotW, top.getHeight());
-
-    if (tempoKnob != nullptr)
-        tempoKnob->setBounds (knobs[0]->getBounds());
-
-    area.removeFromTop (6);
-    plate = area.removeFromLeft (block == blocks::Delay ? area.getWidth() * 3 / 10 : area.getWidth() / 2 - 40).withTrimmedBottom (4);
-
-    const int footSize = juce::jmin (area.getHeight() - 34, 88);
-    foot.setBounds (juce::Rectangle<int> (footSize, footSize).withCentre ({ block == blocks::Delay ? pedal.getX() + pedal.getWidth() * 43 / 100 : pedal.getCentreX() + pedal.getWidth() / 7, area.getBottom() - footSize / 2 - 4 }));
-    if (block == blocks::Delay)
+    switch (block)
     {
-        // Right of the footswitch: two rows of small controls, and the time as it plays.
-        auto side = area.withTrimmedLeft (foot.getRight() + 24 - area.getX()).withTrimmedRight (6);
-        const int rowH = juce::jlimit (22, 30, side.getHeight() / 4);
-        auto row1 = side.removeFromTop (rowH);
-        pingButton.setBounds (row1.removeFromLeft (row1.getWidth() * 3 / 5).withTrimmedRight (4));
-        syncButton.setBounds (row1);
-        side.removeFromTop (6);
-        auto row2 = side.removeFromTop (rowH);
-        hostButton.setBounds (row2.removeFromRight (row2.getWidth() * 3 / 10));
-        row2.removeFromRight (4);
-        tapButton.setBounds (row2.removeFromRight (row2.getWidth() * 4 / 10));
-        row2.removeFromRight (4);
-        divisionBox.setBounds (row2);
-        side.removeFromTop (6);
-        readout = side.removeFromTop (rowH);
+        case blocks::Comp:
+            knobs[0]->setBox (at (446.0f, 276.0f, 132.0f, 132.0f));
+            knobs[1]->setBox (at (622.0f, 276.0f, 132.0f, 132.0f));
+            knobs[2]->setBox (at (446.0f, 484.0f, 132.0f, 132.0f));
+            knobs[3]->setBox (at (622.0f, 484.0f, 132.0f, 132.0f));
+            break;
+
+        case blocks::Boost:
+            knobs[0]->setXL (true);
+            // The design's boost layout put the Tone label under the footswitch, so the knobs are a little smaller and higher.
+            knobs[0]->setBox (at (525.0f, 268.0f, 150.0f, 150.0f));
+            knobs[1]->setBox (at (554.0f, 488.0f, 92.0f, 92.0f));
+            break;
+
+        case blocks::Drive:
+            knobs[0]->setXL (true);
+            knobs[0]->setBox (at (502.0f, 274.0f, 196.0f, 196.0f));
+            knobs[1]->setBox (at (436.0f, 532.0f, 112.0f, 112.0f));
+            knobs[2]->setBox (at (652.0f, 532.0f, 112.0f, 112.0f));
+            break;
+
+        case blocks::Reverb:
+            knobs[0]->setXL (true);
+            knobs[0]->setBox (at (522.0f, 264.0f, 156.0f, 156.0f));
+            knobs[1]->setBox (at (440.0f, 488.0f, 92.0f, 92.0f));
+            knobs[2]->setBox (at (554.0f, 488.0f, 92.0f, 92.0f));
+            knobs[3]->setBox (at (668.0f, 488.0f, 92.0f, 92.0f));
+            break;
+
+        case blocks::Delay:
+        {
+            echoGlass = at (380.0f, 282.0f, 440.0f, 70.0f);
+            knobs[0]->setBox (at (378.0f, 372.0f, 132.0f, 132.0f));
+            tempoKnob->setBox (at (378.0f, 372.0f, 132.0f, 132.0f));
+            knobs[1]->setBox (at (524.0f, 382.0f, 96.0f, 96.0f));
+            knobs[2]->setBox (at (622.0f, 382.0f, 96.0f, 96.0f));
+            knobs[3]->setBox (at (720.0f, 382.0f, 96.0f, 96.0f));
+            pingButton.setBounds (at (373.5f, 596.0f, 108.5f, 34.0f).toNearestInt());
+            syncButton.setBounds (at (490.0f, 596.0f, 85.5f, 34.0f).toNearestInt());
+            hostButton.setBounds (at (583.5f, 596.0f, 73.0f, 34.0f).toNearestInt());
+            tapButton.setBounds (at (664.5f, 596.0f, 50.0f, 34.0f).toNearestInt());
+            divisionBox.setBounds (at (722.5f, 596.0f, 104.0f, 34.0f).toNearestInt());
+            break;
+        }
+
+        default: break;
     }
 
-    led = juce::Rectangle<int> (14, 14).withCentre ({ foot.getBounds().getCentreX(), foot.getY() - 14 });
+    foot->setBounds (at (551.0f, 670.0f, 98.0f, 98.0f).toNearestInt());
 }
 
 //==============================================================================
