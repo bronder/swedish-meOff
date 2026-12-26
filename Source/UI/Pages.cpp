@@ -1094,9 +1094,17 @@ CabPage::CabPage (AmpProcessor& p)
     builtinIr.onClick = [this] { processor.requestBuiltinCab(); };
     loadIr1.onClick = [this] { chooseIrFile (0); };
     loadIr2.onClick = [this] { chooseIrFile (1); };
+    addIr1.onClick = [this] { addIrFiles (0); };
+    addIr2.onClick = [this] { addIrFiles (1); };
+
+    for (auto* button : { &addIr1, &addIr2 })
+        button->setTooltip ("Copy IR files into " + AmpProcessor::irFolder().getFullPathName()
+                            + " and use the first one. The copy keeps working when the drive it came from is offline.");
+    for (auto* button : { &loadIr1, &loadIr2 })
+        button->setTooltip ("Use an IR file where it is. It stops working if that drive goes offline; Add... keeps a copy instead.");
     clearIr2.onClick = [this] { processor.clearSecondIr(); };
 
-    for (auto* button : { &builtinIr, &loadIr1, &loadIr2, &clearIr2 })
+    for (auto* button : { &builtinIr, &loadIr1, &loadIr2, &clearIr2, &addIr1, &addIr2 })
         addAndMakeVisible (button);
 
     irList1.setTitle ("Cabinet IR 1");
@@ -1256,6 +1264,96 @@ void CabPage::chooseIrFile (int slot)
                               });
 }
 
+// Copies the chosen IR files into the IR folder, so they stay available when a network drive or USB stick is gone, and puts
+// the first one in the slot. An existing file of the same name is never overwritten: if it has the same content it is simply
+// used, otherwise the copy gets a number ("name 2.wav").
+void CabPage::addIrFiles (int slot)
+{
+    fileChooser = std::make_unique<juce::FileChooser> ("Add impulse responses to the IR folder", juce::File {}, AmpProcessor::irFilePatterns());
+    juce::Component::SafePointer<CabPage> safeThis (this);
+
+    fileChooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles | juce::FileBrowserComponent::canSelectMultipleItems,
+                              [safeThis, slot] (const juce::FileChooser& chooser)
+                              {
+                                  if (safeThis == nullptr)
+                                      return;
+
+                                  auto folder = AmpProcessor::irFolder();
+                                  folder.createDirectory();
+
+                                  juce::StringArray added, renamed, failed;
+                                  bool usedOne = false;
+
+                                  for (const auto& source : chooser.getResults())
+                                  {
+                                      if (! source.existsAsFile())
+                                          continue;
+
+                                      auto target = folder.getChildFile (source.getFileName());
+                                      bool copied = false;
+
+                                      if (source.getParentDirectory() == folder)
+                                          target = source;
+                                      else if (target.existsAsFile() && target.hasIdenticalContentTo (source))
+                                          ;   // already in the library
+                                      else
+                                      {
+                                          for (int n = 2; target.exists(); ++n)
+                                              target = folder.getChildFile (source.getFileNameWithoutExtension() + " " + juce::String (n) + source.getFileExtension());
+
+                                          copied = source.copyFileTo (target) && target.getSize() == source.getSize();
+
+                                          if (! copied)
+                                          {
+                                              target.deleteFile();
+                                              failed.add (source.getFileName() + " (couldn't copy it)");
+                                              continue;
+                                          }
+                                      }
+
+                                      if (! usedOne)
+                                      {
+                                          if (safeThis->processor.requestIrFile (target, slot))
+                                              usedOne = true;
+                                          else
+                                          {
+                                              if (copied)
+                                                  target.deleteFile();   // not an IR we can use: don't leave it in the library
+
+                                              failed.add (source.getFileName() + " (not readable as an impulse response)");
+                                              continue;
+                                          }
+                                      }
+
+                                      if (copied)
+                                      {
+                                          added.add (target.getFileName());
+
+                                          if (target.getFileName() != source.getFileName())
+                                              renamed.add (source.getFileName() + " is now " + target.getFileName() + ", because a different file of that name was already there");
+                                      }
+                                  }
+
+                                  safeThis->scanIrFolder();
+
+                                  if (renamed.isEmpty() && failed.isEmpty())
+                                      return;
+
+                                  juce::String message;
+
+                                  if (! added.isEmpty())
+                                      message << "Added " + juce::String (added.size()) + " file(s) to the IR folder.\n";
+
+                                  if (! renamed.isEmpty())
+                                      message << "\n" << renamed.joinIntoString ("\n") << "\nNothing was overwritten.\n";
+
+                                  if (! failed.isEmpty())
+                                      message << "\nNot added:\n" << failed.joinIntoString ("\n");
+
+                                  juce::AlertWindow::showAsync (juce::MessageBoxOptions().withTitle ("shred-meOff").withMessage (message).withButton ("OK", 0), [] (int) {});
+                              });
+}
+
 namespace
 {
 // A speaker seen from the front: a basket ring, the cone's ridges and a dust cap.
@@ -1362,12 +1460,14 @@ void CabPage::resized()
     curveGlass = at (72.0f, 622.0f, 350.0f, 150.0f);
     onButton.setBounds (at (1070.5f, 260.0f, 55.5f, 38.0f).toNearestInt());
 
+    addIr1.setBounds (at (802.0f, 442.0f, 100.0f, 32.0f).toNearestInt());
+    addIr2.setBounds (at (802.0f, 498.0f, 100.0f, 32.0f).toNearestInt());
     loadIr1.setBounds (at (912.0f, 442.0f, 100.0f, 32.0f).toNearestInt());
     builtinIr.setBounds (at (1022.0f, 442.0f, 100.0f, 32.0f).toNearestInt());
     loadIr2.setBounds (at (912.0f, 498.0f, 100.0f, 32.0f).toNearestInt());
     clearIr2.setBounds (at (1022.0f, 498.0f, 100.0f, 32.0f).toNearestInt());
-    irList1.setBounds (at (124.0f, 436.0f, 778.0f, 44.0f).toNearestInt());
-    irList2.setBounds (at (124.0f, 492.0f, 778.0f, 44.0f).toNearestInt());
+    irList1.setBounds (at (124.0f, 436.0f, 668.0f, 44.0f).toNearestInt());
+    irList2.setBounds (at (124.0f, 492.0f, 668.0f, 44.0f).toNearestInt());
 
     const float xs[7] = { 454.5f, 551.5f, 649.0f, 746.0f, 843.0f, 940.5f, 1037.5f };
 

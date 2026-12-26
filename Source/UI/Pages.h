@@ -193,6 +193,7 @@ public:
 
 private:
     void chooseIrFile (int slot);
+    void addIrFiles (int slot);        // copies the chosen files into the IR folder, then uses the first
     void showIrNames();
     void scanIrFolder();               // refills the lists when files have come or gone
     void irListChanged (int slot);
@@ -210,7 +211,7 @@ private:
 
     AmpProcessor& processor;
     juce::TextButton onButton { "On" };
-    juce::TextButton loadIr1 { "Load..." }, builtinIr { "Built-in" }, loadIr2 { "Load..." }, clearIr2 { "Clear" };
+    juce::TextButton loadIr1 { "Load..." }, builtinIr { "Built-in" }, loadIr2 { "Load..." }, clearIr2 { "Clear" }, addIr1 { "Add..." }, addIr2 { "Add..." };
     juce::ComboBox irList1, irList2;
     std::vector<std::unique_ptr<fd::Knob>> knobs;
     juce::Rectangle<float> curveGlass;
