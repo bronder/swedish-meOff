@@ -4,6 +4,7 @@
 #pragma once
 
 #include "../PluginProcessor.h"
+#include "Foundry.h"
 #include "Look.h"
 
 #include <array>
@@ -70,7 +71,7 @@ public:
     virtual ~Page() = default;
 };
 
-/** The amp as a head: a grille above, a control panel below with the knobs in one row. */
+/** The amp page: two channels, the tone stack and a live tone curve, on the faceplate. Laid out on the design grid (see Foundry.h). */
 class AmpPage : public Page
 {
 public:
@@ -80,13 +81,12 @@ public:
     void resized() override;
 
 private:
-    void refreshChannelButtons();
+    class ChannelPad;
 
-    juce::AudioProcessorValueTreeState& params;
-    std::vector<std::unique_ptr<Knob>> knobs;   // gain1 volume1 | gain2 volume2 | bass mid treble presence
-    juce::ToggleButton pick1, pick2;
-    std::unique_ptr<juce::ParameterAttachment> channelAttachment;
-    juce::Rectangle<int> head, grille, panel, lamp, groupLabel[3];
+    AmpProcessor& processor;
+    std::vector<std::unique_ptr<fd::Knob>> knobs;   // gain1 volume1 | gain2 volume2 | bass mid treble presence
+    std::unique_ptr<ChannelPad> pad1, pad2;
+    juce::Rectangle<float> glass;
 };
 
 /** A stomp box: a coloured enclosure with its knobs across the top, a name plate, an LED and a footswitch. */

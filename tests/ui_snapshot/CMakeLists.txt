@@ -22,7 +22,9 @@ juce_add_console_app (AmpSimShots)
 set (SRC ${CMAKE_CURRENT_SOURCE_DIR}/../../Source)
 target_sources (AmpSimShots PRIVATE
     main.cpp
-    ${SRC}/PluginProcessor.cpp ${SRC}/PluginEditor.cpp ${SRC}/UI/ChainStrip.cpp ${SRC}/UI/Pages.cpp ${SRC}/dsp/AmpDSP.cpp)
+    ${SRC}/PluginProcessor.cpp ${SRC}/PluginEditor.cpp ${SRC}/UI/ChainStrip.cpp ${SRC}/UI/Pages.cpp ${SRC}/UI/Foundry.cpp ${SRC}/UI/TopBar.cpp ${SRC}/dsp/AmpDSP.cpp)
+include (${CMAKE_CURRENT_SOURCE_DIR}/../../cmake/FoundryArt.cmake)
+amp_use_foundry_art (AmpSimShots)
 target_include_directories (AmpSimShots PRIVATE ${SRC})
 target_compile_definitions (AmpSimShots PUBLIC JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
 target_link_libraries (AmpSimShots PRIVATE

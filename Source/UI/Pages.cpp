@@ -160,151 +160,185 @@ void paintScrew (juce::Graphics& g, juce::Point<float> c, float radius)
 }
 }
 
-AmpPage::AmpPage (AmpProcessor& p)
-    : params (p.apvts)
+//==============================================================================
+// The channel pads: "1 Clean" and "2 Gain". The lit one is the channel in use.
+class AmpPage::ChannelPad : public juce::Component
 {
-    const struct { const char* id; const char* label; } list[] = {
-        { "gain1", "Gain" }, { "volume1", "Volume" }, { "gain2", "Gain" }, { "volume2", "Volume" },
-        { "bass", "Bass" }, { "mid", "Mid" }, { "treble", "Treble" }, { "presence", "Presence" } };
+public:
+    ChannelPad (juce::AudioProcessorValueTreeState& apvts, int channelIndex, const juce::String& number, const juce::String& name)
+        : index (channelIndex), numberText (number), nameText (name),
+          attachment (*apvts.getParameter ("channel"), [this] (float v) { selected = (v > 0.5f) == (index == 1); repaint(); })
+    {
+        setTitle ("Channel " + number);
+        attachment.sendInitialUpdate();
+    }
+
+    void mouseDown (const juce::MouseEvent&) override { attachment.setValueAsCompleteGesture (index == 1 ? 1.0f : 0.0f); }
+    void mouseEnter (const juce::MouseEvent&) override { setMouseCursor (juce::MouseCursor::PointingHandCursor); }
+
+    void paint (juce::Graphics& g) override
+    {
+        const auto area = getLocalBounds().toFloat();
+        fd::drawNineSlice (g, selected ? "pad_selected" : "pad_normal", area);
+        g.setColour (selected ? juce::Colour (0xffffe1d2) : juce::Colour (0xff8a8d95));
+        g.setFont (fd::font (fd::Face::Bold, 20.0f));
+        g.drawText (numberText, juce::Rectangle<float> (area.getX() + 16.0f, area.getY() + 10.0f, 60.0f, 26.0f), juce::Justification::centredLeft, false);
+        g.setFont (fd::font (fd::Face::Medium, 12.5f));
+        g.setColour ((selected ? juce::Colour (0xffffe1d2) : juce::Colour (0xff8a8d95)).withAlpha (0.8f));
+        g.drawText (nameText, juce::Rectangle<float> (area.getX() + 16.0f, area.getY() + 36.0f, 100.0f, 18.0f), juce::Justification::centredLeft, false);
+
+        const auto dot = juce::Rectangle<float> (9.0f, 9.0f).withCentre ({ area.getRight() - 18.5f, area.getY() + 18.5f });
+
+        if (selected)
+        {
+            g.setColour (fd::ember().withAlpha (0.35f));
+            g.fillEllipse (dot.expanded (5.0f));
+        }
+
+        g.setColour (selected ? fd::ember() : juce::Colour (0xff26292e));
+        g.fillEllipse (dot);
+    }
+
+private:
+    int index;
+    juce::String numberText, nameText;
+    bool selected = false;
+    juce::ParameterAttachment attachment;
+};
+
+AmpPage::AmpPage (AmpProcessor& p)
+    : processor (p)
+{
+    const struct { const char* id; const char* label; bool xl; } list[] = {
+        { "gain1", "Gain", true }, { "volume1", "Volume", true }, { "gain2", "Gain", true }, { "volume2", "Volume", true },
+        { "bass", "Bass", false }, { "mid", "Mid", false }, { "treble", "Treble", false }, { "presence", "Presence", false } };
 
     for (auto& item : list)
     {
-        knobs.push_back (std::make_unique<Knob> (params, item.id, item.label, brass));
-        knobs.back()->setSkin (blackCap, cream);
+        knobs.push_back (std::make_unique<fd::Knob> (p.apvts, item.id, item.label));
+        knobs.back()->setXL (item.xl);
+        knobs.back()->onValueChange = [this] { repaint (glass.toNearestInt()); };
         addAndMakeVisible (*knobs.back());
     }
 
-    for (auto* button : { &pick1, &pick2 })
-        button->setColour (juce::ToggleButton::tickColourId, brass);
-
-    pick1.onClick = [this] { channelAttachment->setValueAsCompleteGesture (0.0f); refreshChannelButtons(); };
-    pick2.onClick = [this] { channelAttachment->setValueAsCompleteGesture (1.0f); refreshChannelButtons(); };
-
-    addAndMakeVisible (pick1);
-    addAndMakeVisible (pick2);
-
-    channelAttachment = std::make_unique<juce::ParameterAttachment> (*params.getParameter ("channel"),
-                                                                     [this] (float) { refreshChannelButtons(); });
-    channelAttachment->sendInitialUpdate();
+    pad1 = std::make_unique<ChannelPad> (p.apvts, 0, "1", "Clean");
+    pad2 = std::make_unique<ChannelPad> (p.apvts, 1, "2", "Gain");
+    addAndMakeVisible (*pad1);
+    addAndMakeVisible (*pad2);
 }
 
-void AmpPage::refreshChannelButtons()
+namespace
 {
-    const bool second = params.getRawParameterValue ("channel")->load() > 0.5f;
-    pick1.setToggleState (! second, juce::dontSendNotification);
-    pick2.setToggleState (second, juce::dontSendNotification);
-    pick1.setButtonText (second ? "Select" : "Active");
-    pick2.setButtonText (second ? "Active" : "Select");
+// What the tone stack does, in dB, at a frequency: a low shelf, two bells and a high shelf, as in design/foundry/reference.html.
+double bellShape (double f, double centre, double width)
+{
+    const double l = std::log (f / centre);
+    return std::exp (-l * l / (2.0 * width * width));
+}
+
+void drawHeading (juce::Graphics& g, juce::Rectangle<float> area, const juce::String& title, const juce::String& small)
+{
+    g.setColour (juce::Colour (0xffe9e7e2));
+    g.setFont (fd::font (fd::Face::Bold, 15.0f));
+    const float w = fd::textWidth (fd::font (fd::Face::Bold, 15.0f), title);
+    g.drawText (title, area.withWidth (w + 2.0f), juce::Justification::centredLeft, false);
+
+    g.setColour (juce::Colour (0xff7b7e86));
+    g.setFont (fd::font (fd::Face::Medium, 12.5f));
+    const float w2 = fd::textWidth (fd::font (fd::Face::Medium, 12.5f), small);
+    g.drawText (small, juce::Rectangle<float> (area.getX() + w + 10.0f, area.getY() + 1.0f, w2 + 2.0f, area.getHeight()), juce::Justification::centredLeft, false);
+
+    const float x = area.getX() + w + 10.0f + w2 + 16.0f;
+    g.setGradientFill (juce::ColourGradient (juce::Colours::white.withAlpha (0.14f), x, area.getCentreY(), juce::Colours::transparentWhite, area.getRight(), area.getCentreY(), false));
+    g.fillRect (x, area.getCentreY(), area.getRight() - x, 1.0f);
+}
 }
 
 void AmpPage::paint (juce::Graphics& g)
 {
-    const auto h = head.toFloat();
+    fd::drawArt (g, "plate_bg", getLocalBounds().toFloat());
 
-    // The cabinet covering round the whole head.
-    g.setColour (juce::Colour (0xff0b0b0c));
-    g.fillRoundedRectangle (h, 12.0f);
-    g.setColour (juce::Colour (0xff2a2b2e));
-    g.drawRoundedRectangle (h.reduced (0.5f), 12.0f, 1.5f);
+    const juce::Point<float> screws[] = { { 14.0f, 14.0f }, { (float) getWidth() - 29.0f, 14.0f }, { 14.0f, (float) getHeight() - 29.0f }, { (float) getWidth() - 29.0f, (float) getHeight() - 29.0f } };
 
-    // The grille: dark cloth with a weave, in a trimmed window.
-    const auto cloth = grille.toFloat();
-    g.setColour (juce::Colour (0xff1c1712));
-    g.fillRoundedRectangle (cloth, 6.0f);
+    for (const auto& s : screws)
+        fd::drawArt (g, "screw", juce::Rectangle<float> (s.x, s.y, 15.0f, 15.0f));
+
+    drawHeading (g, { 44.0f, 28.0f, 406.0f, 18.0f }, "Channel 1", "clean");
+    drawHeading (g, { 694.0f, 28.0f, 406.0f, 18.0f }, "Channel 2", "gain");
+    drawHeading (g, { 552.0f, 357.0f, 548.0f, 18.0f }, "Tone", "shared by both channels");
+
+    g.setColour (juce::Colour (0xff4a4d54));
+    g.setFont (fd::font (fd::Face::Display, 11.0f, 0.34f));
+    g.drawText (juce::String::fromUTF8 ("AMPSIM \xc2\xb7 TWO CHANNEL"), juce::Rectangle<float> ((float) getWidth() - 480.0f, (float) getHeight() - 36.0f, 446.0f, 20.0f), juce::Justification::centredRight, false);
+
+    // The tone curve window.
+    fd::drawNineSlice (g, "glass", glass);
+    juce::Graphics::ScopedSaveState state (g);
+    g.reduceClipRegion (glass.reduced (3.0f).toNearestInt());
+    g.setOrigin (glass.getPosition().toInt());
+
+    const float w = glass.getWidth(), h = glass.getHeight(), top = 34.0f, ph = h - top - 30.0f;
+    g.setColour (juce::Colours::white.withAlpha (0.06f));
+
+    for (int i = 1; i <= 5; ++i)
+        g.drawHorizontalLine ((int) ((float) i * h / 6.0f), 0.0f, w);
+
+    const double ln20 = std::log (20.0), ln20k = std::log (20000.0);
+
+    for (double f : { 100.0, 1000.0, 10000.0 })
+        g.drawVerticalLine ((int) ((std::log (f) - ln20) / (ln20k - ln20) * w), 0.0f, h);
+
+    const auto v = [this] (int i) { return (double) knobs[(size_t) i]->getValue(); };
+    const double bass = v (4), mid = v (5), treble = v (6), pres = v (7);
+    const auto response = [&] (double f)
     {
-        juce::Graphics::ScopedSaveState save (g);
-        g.reduceClipRegion (grille);
-        g.setColour (juce::Colours::white.withAlpha (0.05f));
-        for (float xx = cloth.getX(); xx < cloth.getRight(); xx += 4.0f) g.drawVerticalLine ((int) xx, cloth.getY(), cloth.getBottom());
-        for (float yy = cloth.getY(); yy < cloth.getBottom(); yy += 4.0f) g.drawHorizontalLine ((int) yy, cloth.getX(), cloth.getRight());
-    }
-    g.setColour (brass.withAlpha (0.8f));
-    g.drawRoundedRectangle (cloth.reduced (0.5f), 6.0f, 1.5f);
+        const double lo = 1.0 / (1.0 + (f / 120.0) * (f / 120.0)), hi = 1.0 - 1.0 / (1.0 + (f / 3500.0) * (f / 3500.0));
+        return (bass - 5.0) * 3.0 * lo + (mid - 5.0) * 2.8 * bellShape (f, 700.0, 0.75) + (treble - 5.0) * 3.0 * hi + (pres - 5.0) * 2.4 * bellShape (f, 7000.0, 0.5);
+    };
 
-    // Name plate and pilot lamp, over the grille.
-    const auto plateArea = juce::Rectangle<float> (cloth.getCentreX() - cloth.getWidth() * 0.13f, cloth.getCentreY() - cloth.getHeight() * 0.2f,
-                                                   cloth.getWidth() * 0.26f, cloth.getHeight() * 0.4f);
-    g.setGradientFill (juce::ColourGradient (juce::Colour (0xffd8b66a), plateArea.getX(), plateArea.getY(), juce::Colour (0xff8f7236), plateArea.getX(), plateArea.getBottom(), false));
-    g.fillRoundedRectangle (plateArea, 4.0f);
-    g.setColour (juce::Colour (0xff2a2110));
-    g.setFont (font (plateArea.getHeight() * 0.5f, true));
-    g.drawText ("AMPSIM", plateArea.toNearestInt(), juce::Justification::centred);
+    juce::Path line, fill;
+    const int steps = 140;
 
-    paintJewel (g, lamp, juce::Colour (0xffff4a2e), true);
-    g.setColour (cream.withAlpha (0.7f));
-    g.setFont (font ((float) lamp.getHeight() * 0.8f, true));
-    g.drawText ("POWER", lamp.translated (-lamp.getWidth() * 4, 0).withWidth (lamp.getWidth() * 3 + lamp.getWidth() / 2), juce::Justification::centredRight);
-
-    // The control panel: brushed dark metal with brass edges.
-    const auto pnl = panel.toFloat();
-    g.setGradientFill (juce::ColourGradient (juce::Colour (0xff35373c), pnl.getX(), pnl.getY(), juce::Colour (0xff222327), pnl.getX(), pnl.getBottom(), false));
-    g.fillRoundedRectangle (pnl, 6.0f);
+    for (int i = 0; i <= steps; ++i)
     {
-        juce::Graphics::ScopedSaveState save (g);
-        g.reduceClipRegion (panel);
-        g.setColour (juce::Colours::white.withAlpha (0.025f));
-        for (float yy = pnl.getY(); yy < pnl.getBottom(); yy += 2.0f) g.drawHorizontalLine ((int) yy, pnl.getX(), pnl.getRight());
+        const double x = (double) i / steps, f = std::exp (ln20 + x * (ln20k - ln20));
+        const float y = top + juce::jlimit (2.0f, ph - 2.0f, ph * 0.5f - (float) (response (f) / 9.0) * ph * 0.5f);
+        if (i == 0) line.startNewSubPath ((float) x * w, y); else line.lineTo ((float) x * w, y);
     }
-    g.setColour (brass.withAlpha (0.8f));
-    g.drawRoundedRectangle (pnl.reduced (0.5f), 6.0f, 1.5f);
 
-    paintScrew (g, { pnl.getX() + 10.0f, pnl.getY() + 10.0f }, 3.5f);
-    paintScrew (g, { pnl.getRight() - 10.0f, pnl.getY() + 10.0f }, 3.5f);
-    paintScrew (g, { pnl.getX() + 10.0f, pnl.getBottom() - 10.0f }, 3.5f);
-    paintScrew (g, { pnl.getRight() - 10.0f, pnl.getBottom() - 10.0f }, 3.5f);
+    fill = line;
+    fill.lineTo (w, top + ph);
+    fill.lineTo (0.0f, top + ph);
+    fill.closeSubPath();
+    g.setGradientFill (juce::ColourGradient (fd::ember().withAlpha (0.45f), 0.0f, top, fd::ember().withAlpha (0.0f), 0.0f, top + ph, false));
+    g.fillPath (fill);
+    fd::strokeGlow (g, line, fd::ember(), 2.6f, 7.0f);
 
-    // Group names with a rule under each.
-    const char* names[] = { "CH 1  CLEAN", "CH 2  GAIN", "TONE" };
-    g.setFont (font (11.5f, true));
+    g.setColour (juce::Colour (0xff7b7e86));
+    g.setFont (fd::font (fd::Face::SemiBold, 12.5f));
+    g.drawText ("Tone response", juce::Rectangle<float> (16.0f, 8.0f, 200.0f, 20.0f), juce::Justification::centredLeft, false);
+    g.setColour (juce::Colour (0xff6c6f77));
+    g.setFont (fd::font (fd::Face::SemiBold, 11.5f));
 
-    for (int i = 0; i < 3; ++i)
-    {
-        const auto r = groupLabel[i];
-        g.setColour (cream.withAlpha (0.85f));
-        g.drawText (names[i], r.withTrimmedRight (i < 2 ? 68 : 0), juce::Justification::centredLeft);
-        g.setColour (brass.withAlpha (0.55f));
-        g.drawHorizontalLine (r.getBottom(), (float) r.getX(), (float) r.getRight());
-    }
+    for (const auto& label : { std::pair<double, const char*> { 100.0, "100 Hz" }, { 1000.0, "1 kHz" }, { 10000.0, "10 kHz" } })
+        g.drawText (label.second, juce::Rectangle<float> ((float) ((std::log (label.first) - ln20) / (ln20k - ln20)) * w + 6.0f, h - 24.0f, 80.0f, 16.0f), juce::Justification::centredLeft, false);
 }
 
 void AmpPage::resized()
 {
-    head = getLocalBounds().withHeight (juce::jmin (getHeight(), (int) ((float) getWidth() * 0.62f)));
-    auto inner = head.reduced (juce::jmax (8, head.getWidth() / 70));
-    grille = inner.removeFromTop ((int) ((float) inner.getHeight() * 0.33f));
-    inner.removeFromTop (juce::jmax (6, inner.getHeight() / 24));
-    panel = inner;
+    // Positions come from design/foundry/layout/amp.json, which is in window coordinates; this page starts at (28, 218).
+    const auto at = [] (float x, float y, float w, float h) { return juce::Rectangle<float> (x - 28.0f, y - 218.0f, w, h); };
+    const float xs[4] = { 93.5f, 296.5f, 743.5f, 946.5f }, tx[4] = { 588.5f, 725.5f, 862.5f, 999.5f };
 
-    lamp = juce::Rectangle<int> (16, 16).withCentre ({ grille.getRight() - 40, grille.getCentreY() });
-
-    auto area = panel.reduced (panel.getWidth() / 40, panel.getHeight() / 12);
-    const float gapUnits = 0.5f;
-    const float unit = (float) area.getWidth() / (8.0f + 2.0f * gapUnits);
-    const int headerH = 22;
-    const int knobTop = area.getY() + headerH + 6;
-    const int knobH = area.getBottom() - knobTop;
-    const int size = juce::jmin ((int) unit, knobH);
-
-    float xPos = (float) area.getX();
-    int index = 0;
-
-    for (int group = 0; group < 3; ++group)
+    for (int i = 0; i < 4; ++i)
     {
-        const int count = group < 2 ? 2 : 4;
-        const int groupWidth = (int) (unit * (float) count);
-        groupLabel[group] = { (int) xPos + 4, area.getY(), groupWidth - 8, headerH };
-
-        for (int k = 0; k < count; ++k, ++index)
-            knobs[(size_t) index]->setBounds ((int) (xPos + unit * (float) k), knobTop, (int) unit, knobH);
-
-        xPos += unit * ((float) count + gapUnits);
+        knobs[(size_t) i]->setBox (at (xs[i], 278.0f, 160.0f, 160.0f));
+        knobs[(size_t) i + 4]->setBox (at (tx[i], 607.0f, 120.0f, 120.0f));
     }
 
-    (void) size;
-    pick1.setBounds (groupLabel[0].removeFromRight (60).withTrimmedTop (1).withTrimmedBottom (1).translated (0, 0));
-    pick2.setBounds (groupLabel[1].removeFromRight (60).withTrimmedTop (1).withTrimmedBottom (1));
-    groupLabel[0] = { (int) (area.getX()) + 4, area.getY(), (int) (unit * 2.0f) - 8, headerH };
-    groupLabel[1] = { (int) ((float) area.getX() + unit * (2.0f + gapUnits)) + 4, area.getY(), (int) (unit * 2.0f) - 8, headerH };
+    pad1->setBounds (at (512.0f, 287.5f, 176.0f, 74.0f).toNearestInt());
+    pad2->setBounds (at (512.0f, 373.5f, 176.0f, 74.0f).toNearestInt());
+    glass = at (72.0f, 552.0f, 470.0f, 220.0f);
 }
 
 //==============================================================================
@@ -1335,6 +1369,7 @@ void showMessage (const juce::String& text)
 PresetBar::PresetBar (AmpProcessor& p, int blockId, const juce::String& caption)
     : processor (p), block (blockId), captionText (caption)
 {
+    list.setJustificationType (juce::Justification::centredLeft);
     list.setTextWhenNothingSelected ("Presets");
     list.setTextWhenNoChoicesAvailable ("No presets yet");
     list.setTitle ("Presets");
@@ -1448,28 +1483,23 @@ void PresetBar::confirmDelete()
 
 void PresetBar::paint (juce::Graphics& g)
 {
-    g.setColour (mutedColour());
-    g.setFont (font (juce::jmin (13.0f, (float) getHeight() * 0.5f), true));
-    g.drawText (captionText.toUpperCase(), captionArea, juce::Justification::centredRight);
+    g.setColour (juce::Colour (0xff8a8d95));
+    g.setFont (fd::font (fd::Face::SemiBold, 12.5f));
+    g.drawText (captionText, captionArea, juce::Justification::centredRight, false);
 }
 
+// Laid out from the right, as in the design: Delete, Save, the 280 px list, then the caption.
 void PresetBar::resized()
 {
     auto area = getLocalBounds();
-    const int h = area.getHeight();
-    deleteButton.setBounds (area.removeFromRight (juce::jmax (44, h * 2 + 8)));
-    area.removeFromRight (4);
-    saveButton.setBounds (area.removeFromRight (juce::jmax (40, h * 2)));
-    area.removeFromRight (6);
+    const auto centred = [&] (juce::Rectangle<int> r, int h) { return r.withSizeKeepingCentre (r.getWidth(), h); };
 
-    if (captionText.isNotEmpty())
-    {
-        captionArea = area.removeFromLeft (juce::jmin (area.getWidth() / 2, (int) (captionText.length() * (float) h * 0.55f + 8)));
-        area.removeFromLeft (6);
-    }
-    else
-        captionArea = {};
-
-    list.setBounds (area);
+    deleteButton.setBounds (centred (area.removeFromRight (67), 32));
+    area.removeFromRight (10);
+    saveButton.setBounds (centred (area.removeFromRight (59), 32));
+    area.removeFromRight (10);
+    list.setBounds (centred (area.removeFromRight (280), 34));
+    area.removeFromRight (10);
+    captionArea = area;
 }
 }

@@ -21,7 +21,8 @@ int main (int argc, char** argv)
     auto* amp = dynamic_cast<AmpEditor*> (editor.get());
     amp->setRememberSize (false);
     const int scale = argc > 3 ? juce::String (argv[3]).getIntValue() : 1;
-    editor->setSize (760 * scale, 560 * scale);
+    const int width = argc > 4 ? juce::String (argv[4]).getIntValue() : 1200 * scale;
+    editor->setSize (width, width * 880 / 1200);
 
     for (int block = 0; block < blocks::Count; ++block)
     {

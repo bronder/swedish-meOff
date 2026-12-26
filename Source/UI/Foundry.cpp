@@ -1,0 +1,326 @@
+#include "Foundry.h"
+
+#include <BinaryData.h>
+
+#include <array>
+#include <map>
+
+namespace ui::fd
+{
+//==============================================================================
+static juce::Typeface::Ptr typefaceFor (Face face)
+{
+    static auto& faces = *new std::array<juce::Typeface::Ptr, 4>();
+    auto& slot = faces[(int) face];
+
+    if (slot == nullptr)
+    {
+        const char* name = face == Face::Medium ? "ArchivoMedium_ttf"
+                         : face == Face::SemiBold ? "ArchivoSemiBold_ttf"
+                         : face == Face::Bold ? "ArchivoBold_ttf" : "ArchivoExpandedExtraBold_ttf";
+        int size = 0;
+        const auto* data = BinaryData::getNamedResource (name, size);
+        jassert (data != nullptr);
+        slot = juce::Typeface::createSystemTypefaceFor (data, (size_t) size);
+    }
+
+    return slot;
+}
+
+juce::Font font (Face face, float px, float spacingEm)
+{
+    juce::Font f (juce::FontOptions (typefaceFor (face)).withPointHeight (px));
+    f.setExtraKerningFactor (spacingEm);
+    return f;
+}
+
+float textWidth (const juce::Font& f, const juce::String& text)
+{
+    juce::GlyphArrangement glyphs;
+    glyphs.addLineOfText (f, text, 0.0f, 0.0f);
+    return glyphs.getBoundingBox (0, -1, true).getWidth();
+}
+
+//==============================================================================
+const juce::Image& image (const juce::String& name)
+{
+    static auto& cache = *new std::map<juce::String, juce::Image>();   // lives to the end of the process, after JUCE has shut down
+    auto found = cache.find (name);
+
+    if (found == cache.end())
+    {
+        int size = 0;
+        const auto* data = BinaryData::getNamedResource ((name + "_png").toRawUTF8(), size);
+        jassert (data != nullptr);
+        found = cache.emplace (name, juce::ImageFileFormat::loadFrom (data, (size_t) size)).first;
+    }
+
+    return found->second;
+}
+
+ArtInfo artInfo (const juce::String& name)
+{
+    static const std::map<juce::String, ArtInfo> table =
+    {
+        { "knob_body", { 256, 256, 40, 0 } },      { "window_bg", { 1200, 880, 0, 0 } },   { "plate_bg", { 1144, 588, 60, 0 } },
+        { "chain_bg", { 1144, 118, 24, 0 } },      { "tile", { 98, 92, 24, 0 } },          { "tile_selected", { 98, 92, 48, 0 } },
+        { "preset_bar_bg", { 1144, 50, 30, 22 } }, { "glass", { 160, 120, 20, 26 } },      { "selbox", { 160, 44, 14, 18 } },
+        { "button_normal", { 120, 38, 20, 16 } },  { "button_on", { 120, 38, 20, 16 } },   { "button_disabled", { 120, 38, 20, 16 } },
+        { "pad_normal", { 176, 74, 28, 30 } },     { "pad_selected", { 176, 74, 40, 30 } }, { "screw", { 15, 15, 8, 0 } },
+        { "brand_orb", { 26, 26, 28, 0 } },        { "fader_thumb", { 36, 44, 26, 0 } },   { "cab_front", { 1144, 156, 0, 0 } },
+        { "cab_panel", { 1144, 150, 20, 24 } },    { "speaker", { 120, 120, 40, 0 } },     { "footswitch", { 98, 98, 40, 0 } },
+        { "pedal_comp", { 400, 578, 120, 0 } },    { "pedal_boost", { 400, 578, 120, 0 } }, { "pedal_drive", { 400, 578, 120, 0 } },
+        { "pedal_delay", { 520, 578, 120, 0 } },   { "pedal_reverb", { 400, 578, 120, 0 } },
+    };
+
+    const auto found = table.find (name);
+    jassert (found != table.end());
+    return found != table.end() ? found->second : ArtInfo { 1, 1, 0, 0 };
+}
+
+void drawArt (juce::Graphics& g, const juce::String& name, juce::Rectangle<float> object)
+{
+    const auto info = artInfo (name);
+    const float sx = object.getWidth() / (float) info.w, sy = object.getHeight() / (float) info.h;
+    const auto dest = juce::Rectangle<float> (object.getX() - (float) info.pad * sx, object.getY() - (float) info.pad * sy,
+                                              (float) (info.w + 2 * info.pad) * sx, (float) (info.h + 2 * info.pad) * sy);
+    g.drawImage (image (name), dest, juce::RectanglePlacement::stretchToFit);
+}
+
+void drawNineSlice (juce::Graphics& g, const juce::String& name, juce::Rectangle<float> object)
+{
+    const auto info = artInfo (name);
+    const auto& img = image (name);
+    const float k = (float) img.getWidth() / (float) (info.w + 2 * info.pad);   // image px per design px (2)
+    const float edge = (float) (info.pad + info.slice);                        // from the image's edge to the stretchable middle
+    const auto dest = object.expanded ((float) info.pad);
+
+    const float dx[4] = { dest.getX(), dest.getX() + edge, dest.getRight() - edge, dest.getRight() };
+    const float dy[4] = { dest.getY(), dest.getY() + edge, dest.getBottom() - edge, dest.getBottom() };
+    const int sxs[4] = { 0, juce::roundToInt (edge * k), img.getWidth() - juce::roundToInt (edge * k), img.getWidth() };
+    const int sys[4] = { 0, juce::roundToInt (edge * k), img.getHeight() - juce::roundToInt (edge * k), img.getHeight() };
+
+    for (int row = 0; row < 3; ++row)
+        for (int col = 0; col < 3; ++col)
+        {
+            const float w = dx[col + 1] - dx[col], h = dy[row + 1] - dy[row];
+
+            if (w <= 0.0f || h <= 0.0f)
+                continue;
+
+            g.drawImage (img, juce::roundToInt (dx[col]), juce::roundToInt (dy[row]), juce::roundToInt (dx[col + 1]) - juce::roundToInt (dx[col]),
+                         juce::roundToInt (dy[row + 1]) - juce::roundToInt (dy[row]), sxs[col], sys[row], sxs[col + 1] - sxs[col], sys[row + 1] - sys[row]);
+        }
+}
+
+void drawIcon (juce::Graphics& g, const juce::String& name, juce::Point<float> centre, float size, juce::Colour colour)
+{
+    static auto& cache = *new std::map<juce::String, std::unique_ptr<juce::Drawable>>();
+    auto found = cache.find (name);
+
+    if (found == cache.end())
+    {
+        int bytes = 0;
+        const auto* data = BinaryData::getNamedResource ((name + "_svg").toRawUTF8(), bytes);
+        found = cache.emplace (name, data != nullptr ? juce::Drawable::createFromImageData (data, (size_t) bytes) : nullptr).first;
+    }
+
+    if (found->second == nullptr)
+        return;
+
+    auto copy = found->second->createCopy();
+    copy->replaceColour (juce::Colours::white, colour);
+    copy->drawWithin (g, juce::Rectangle<float> (size, size).withCentre (centre), juce::RectanglePlacement::centred, 1.0f);
+}
+
+void drawReadout (juce::Graphics& g, juce::Rectangle<float> area, const juce::String& text, float fontPx)
+{
+    const float radius = fontPx > 18.0f ? 8.0f : 6.0f;
+    g.setColour (juce::Colours::white.withAlpha (0.07f));
+    g.fillRoundedRectangle (area.translated (0.0f, 1.0f), radius);
+    g.setColour (juce::Colour (0xff060708));
+    g.fillRoundedRectangle (area, radius);
+    g.setGradientFill (juce::ColourGradient (juce::Colours::black, 0.0f, area.getY(), juce::Colours::transparentBlack, 0.0f, area.getY() + 4.0f, false));
+    g.fillRoundedRectangle (area, radius);
+    g.setFont (font (Face::Bold, fontPx));
+    g.setColour (ember().withAlpha (0.25f));
+    g.drawText (text, area.expanded (1.0f), juce::Justification::centred, false);
+    g.setColour (emberText());
+    g.drawText (text, area, juce::Justification::centred, false);
+}
+
+void strokeGlow (juce::Graphics& g, const juce::Path& path, juce::Colour colour, float width, float glow)
+{
+    const juce::PathStrokeType wide (width + glow, juce::PathStrokeType::curved, juce::PathStrokeType::rounded);
+    g.setColour (colour.withAlpha (0.22f));
+    g.strokePath (path, wide);
+    g.setColour (colour);
+    g.strokePath (path, juce::PathStrokeType (width, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+}
+
+//==============================================================================
+Look::Look()
+{
+    setColour (juce::PopupMenu::backgroundColourId, juce::Colour (0xff101215));
+    setColour (juce::PopupMenu::textColourId, ink());
+    setColour (juce::PopupMenu::highlightedBackgroundColourId, juce::Colour (0xff34261f));
+    setColour (juce::PopupMenu::highlightedTextColourId, juce::Colour (0xffffe1d2));
+    setColour (juce::ComboBox::textColourId, ink());
+}
+
+void Look::drawButtonBackground (juce::Graphics& g, juce::Button& button, const juce::Colour&, bool highlighted, bool down)
+{
+    const auto area = button.getLocalBounds().toFloat();
+    const bool on = button.getToggleState();
+    const juce::String art = ! button.isEnabled() ? "button_disabled" : on ? "button_on" : "button_normal";
+
+    drawNineSlice (g, art, area);
+
+    if (button.isEnabled() && ! on && (highlighted || down))
+    {
+        g.setColour (juce::Colours::white.withAlpha (down ? 0.07f : 0.04f));
+        g.fillRoundedRectangle (area.reduced (1.0f), 9.0f);
+    }
+}
+
+juce::Font Look::getTextButtonFont (juce::TextButton& button, int)
+{
+    return font (Face::SemiBold, button.getHeight() < 36 ? 13.0f : 14.0f, 0.02f);
+}
+
+void Look::drawButtonText (juce::Graphics& g, juce::TextButton& button, bool, bool)
+{
+    const bool on = button.getToggleState();
+    auto area = button.getLocalBounds();
+
+    // A button with a "dot" property (Record) shows a red lamp before its text.
+    if (button.getProperties().contains ("dot"))
+    {
+        const bool recording = on;
+        const auto lamp = juce::Rectangle<float> (9.0f, 9.0f).withCentre ({ (float) area.getX() + 22.0f, (float) area.getCentreY() });
+        const auto red = juce::Colour (0xffff3b30);
+        g.setColour (red.withAlpha (recording ? 0.35f : 0.18f));
+        g.fillEllipse (lamp.expanded (4.0f));
+        g.setColour (red);
+        g.fillEllipse (lamp);
+        area.removeFromLeft (14);
+    }
+
+    g.setFont (getTextButtonFont (button, button.getHeight()));
+    g.setColour (! button.isEnabled() ? juce::Colour (0xff5a5d64) : on ? juce::Colour (0xffffe1d2) : juce::Colour (0xffc9c8c5));
+    g.drawText (button.getButtonText(), area, juce::Justification::centred, false);
+}
+
+void Look::drawComboBox (juce::Graphics& g, int width, int height, bool, int, int, int, int, juce::ComboBox& box)
+{
+    drawNineSlice (g, "selbox", juce::Rectangle<float> (0.0f, 0.0f, (float) width, (float) height));
+    g.setColour (dim());
+    g.setFont (font (Face::Medium, 13.0f));
+    g.drawText (juce::String::fromUTF8 ("\xe2\x96\xbe"), juce::Rectangle<int> (width - 30, 0, 24, height), juce::Justification::centred, false);
+    juce::ignoreUnused (box);
+}
+
+void Look::positionComboBoxText (juce::ComboBox&, juce::Label& text)
+{
+    text.setBounds (14, 1, text.getParentWidth() - 44, text.getParentHeight() - 2);
+    text.setFont (font (Face::Medium, 14.0f));
+}
+
+juce::Font Look::getComboBoxFont (juce::ComboBox&) { return font (Face::Medium, 14.0f); }
+juce::Font Look::getPopupMenuFont()                { return font (Face::Medium, 14.0f); }
+
+void Look::drawPopupMenuBackground (juce::Graphics& g, int width, int height)
+{
+    g.fillAll (findColour (juce::PopupMenu::backgroundColourId));
+    g.setColour (juce::Colour (0xff2a2c31));
+    g.drawRect (0, 0, width, height, 1);
+}
+
+//==============================================================================
+Knob::Knob (juce::AudioProcessorValueTreeState& apvts, const juce::String& parameterId, const juce::String& text,
+            std::function<juce::String (double)> format)
+    : labelText (text)
+{
+    setSliderStyle (juce::Slider::RotaryVerticalDrag);
+    setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
+    setMouseDragSensitivity (160);
+    setTitle (text);
+
+    attachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (apvts, parameterId, *this);
+
+    if (format)
+        textFromValueFunction = std::move (format);
+
+    // The attachment sets the default value to return to; make sure double-click uses it.
+    if (auto* parameter = apvts.getParameter (parameterId))
+        setDoubleClickReturnValue (true, (double) parameter->convertFrom0to1 (parameter->getDefaultValue()));
+}
+
+void Knob::setBox (juce::Rectangle<float> box)
+{
+    // Room round the knob for the glow and the shadow, and under it for the label and the value.
+    const float m = juce::jmax (24.0f, box.getWidth() * 0.22f);
+    const float below = (showLabel ? 20.0f : 0.0f) + (showValue ? 30.0f : 0.0f) + 8.0f;
+    const auto bounds = juce::Rectangle<float> (box.getX() - m - 20.0f, box.getY() - m, box.getWidth() + 2.0f * m + 40.0f, box.getHeight() + 2.0f * m + below);
+    setBounds (bounds.toNearestInt());
+    boxInside = box.translated (-(float) getX(), -(float) getY());
+}
+
+void Knob::paint (juce::Graphics& g)
+{
+    const float d = boxInside.getWidth();
+    const auto c = boxInside.getCentre();
+    const double v = juce::jlimit (0.0, 1.0, valueToProportionOfLength (getValue()));
+    const float a0 = -juce::MathConstants<float>::pi * 0.75f, a1 = juce::MathConstants<float>::pi * 0.75f;
+    const float angle = a0 + (a1 - a0) * (float) v;
+
+    drawArt (g, "knob_body", boxInside.withSizeKeepingCentre (d, d));
+
+    // The ring: a track, and the value in ember with a glow.
+    const float r = d * 0.46f, stroke = juce::jmax (2.5f, d * 0.034f);
+    juce::Path trackArc, valueArc;
+    trackArc.addCentredArc (c.x, c.y, r, r, 0.0f, a0, a1, true);
+    g.setColour (track());
+    g.strokePath (trackArc, juce::PathStrokeType (stroke, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+
+    if (v > 0.002)
+    {
+        valueArc.addCentredArc (c.x, c.y, r, r, 0.0f, a0, angle, true);
+        strokeGlow (g, valueArc, ember(), stroke, 5.0f);
+    }
+
+    // The pointer sits on the cap: from 0.23 d out to 0.07 d from the centre, 3.2 px wide.
+    {
+        const float w = 3.2f, top = d * 0.230f, len = d * 0.157f;
+        juce::Path pointer;
+        pointer.addRoundedRectangle (-w * 0.5f, -top, w, len, 2.0f);
+        const auto t = juce::AffineTransform::rotation (angle).translated (c.x, c.y);
+        juce::Path halo;
+        halo.addRoundedRectangle (-w * 1.4f, -top - 2.0f, w * 2.8f, len + 4.0f, 4.0f);
+        g.setColour (ember().withAlpha (0.22f));
+        g.fillPath (halo, t);
+        g.setColour (ember());
+        g.fillPath (pointer, t);
+        g.setColour (juce::Colours::white.withAlpha (0.5f));
+        juce::Path core;
+        core.addRoundedRectangle (-0.5f, -top + 1.0f, 1.0f, len - 2.0f, 0.5f);
+        g.fillPath (core, t);
+    }
+
+    float y = boxInside.getBottom() + 2.0f;
+
+    if (showLabel)
+    {
+        g.setColour (labelColour);
+        g.setFont (font (Face::SemiBold, xl ? 15.0f : (d < 100.0f ? 13.0f : 14.0f), 0.02f));
+        g.drawText (labelText, juce::Rectangle<float> (boxInside.getX() - 30.0f, y, d + 60.0f, 18.0f), juce::Justification::centred, false);
+        y += 21.0f;
+    }
+
+    if (showValue)
+    {
+        const float w = xl ? 84.0f : (d < 100.0f ? 50.0f : 58.0f), h = xl ? 28.0f : 22.0f;
+        drawReadout (g, juce::Rectangle<float> (w, h).withCentre ({ c.x, y + h * 0.5f }), getTextFromValue (getValue()), xl ? 21.0f : (d < 100.0f ? 13.5f : 15.0f));
+    }
+}
+}

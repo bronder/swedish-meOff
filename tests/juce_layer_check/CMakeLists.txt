@@ -30,8 +30,12 @@ target_sources (AmpSimJuceCheck PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/../../Source/PluginEditor.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../../Source/UI/ChainStrip.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../../Source/UI/Pages.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../Source/UI/Foundry.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../Source/UI/TopBar.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../../Source/dsp/AmpDSP.cpp)
 
+include (${CMAKE_CURRENT_SOURCE_DIR}/../../cmake/FoundryArt.cmake)
+amp_use_foundry_art (AmpSimJuceCheck)
 target_include_directories (AmpSimJuceCheck PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../Source)
 
 target_compile_definitions (AmpSimJuceCheck PUBLIC

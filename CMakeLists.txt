@@ -37,6 +37,8 @@ target_sources (AmpSim PRIVATE
     Source/PluginEditor.cpp
     Source/UI/ChainStrip.cpp
     Source/UI/Pages.cpp
+    Source/UI/Foundry.cpp
+    Source/UI/TopBar.cpp
     Source/dsp/AmpDSP.cpp)
 
 target_compile_definitions (AmpSim PUBLIC
@@ -47,6 +49,9 @@ target_compile_definitions (AmpSim PUBLIC
     # ASIO drivers for low-latency monitoring in the standalone. The build then
     # depends on the terms of Steinberg's ASIO SDK.
     JUCE_ASIO=1)
+
+include (cmake/FoundryArt.cmake)
+amp_use_foundry_art (AmpSim)
 
 target_link_libraries (AmpSim PRIVATE
     juce::juce_audio_utils
