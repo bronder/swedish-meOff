@@ -582,8 +582,8 @@ EqPage::EqPage (AmpProcessor& p)
     {
         auto& fader = faders[i];
         fader.setSliderStyle (juce::Slider::LinearVertical);
-        fader.setColour (juce::Slider::thumbColourId, accent);
-        fader.setColour (juce::Slider::trackColourId, accent.withAlpha (0.5f));
+        fader.setColour (juce::Slider::thumbColourId, brass);
+        fader.setColour (juce::Slider::trackColourId, brass.withAlpha (0.5f));
         fader.setColour (juce::Slider::backgroundColourId, juce::Colour (0xff0c0d0f));
         fader.setColour (juce::Slider::textBoxTextColourId, textColour());
         fader.setTitle (juce::String (info.knobs[i].label) + " Hz");
@@ -665,7 +665,27 @@ void EqPage::timerCallback()
 
 void EqPage::paint (juce::Graphics& g)
 {
-    paintPanel (g, panelArea, "Equaliser  31 Hz to 16 kHz", accentFor (blocks::Eq), 20.0f);
+    // A rack-style panel: brushed metal, brass trim, screws.
+    {
+        const auto pnl = panelArea.toFloat();
+        g.setGradientFill (juce::ColourGradient (juce::Colour (0xff35373c), pnl.getX(), pnl.getY(), juce::Colour (0xff222327), pnl.getX(), pnl.getBottom(), false));
+        g.fillRoundedRectangle (pnl, 8.0f);
+        {
+            juce::Graphics::ScopedSaveState save (g);
+            g.reduceClipRegion (panelArea);
+            g.setColour (juce::Colours::white.withAlpha (0.025f));
+            for (float yy = pnl.getY(); yy < pnl.getBottom(); yy += 2.0f) g.drawHorizontalLine ((int) yy, pnl.getX(), pnl.getRight());
+        }
+        g.setColour (brass.withAlpha (0.8f));
+        g.drawRoundedRectangle (pnl.reduced (0.5f), 8.0f, 1.5f);
+        paintScrew (g, { pnl.getX() + 9.0f, pnl.getY() + 9.0f }, 3.5f);
+        paintScrew (g, { pnl.getRight() - 9.0f, pnl.getY() + 9.0f }, 3.5f);
+        paintScrew (g, { pnl.getX() + 9.0f, pnl.getBottom() - 9.0f }, 3.5f);
+        paintScrew (g, { pnl.getRight() - 9.0f, pnl.getBottom() - 9.0f }, 3.5f);
+        g.setColour (cream.withAlpha (0.85f));
+        g.setFont (font (12.0f, true));
+        g.drawText ("GRAPHIC EQUALISER   31 HZ TO 16 KHZ", panelArea.getX() + 22, panelArea.getY() + 8, 300, 24, juce::Justification::centredLeft);
+    }
 
     // The curve: the faders' gains joined smoothly along a log frequency axis, with the flat line marked.
     const auto area = curveArea.toFloat();
@@ -823,7 +843,7 @@ CabPage::CabPage (AmpProcessor& p)
             mix.addKnob (p.apvts, info.knobs[i].id, info.knobs[i].label, formats[i]);
 
     addAndMakeVisible (mix);
-    startTimer (2000);
+    startTimerHz (10);
 
     // The IR names follow the processor, which announces every change of IR on the message thread.
     processor.irBroadcaster.addChangeListener (this);
@@ -953,11 +973,81 @@ void CabPage::chooseIrFile (int slot)
                               });
 }
 
+namespace
+{
+// A speaker seen from the front: a basket ring, the cone's ridges and a dust cap.
+void paintSpeaker (juce::Graphics& g, juce::Point<float> c, float r, float alpha)
+{
+    g.setColour (juce::Colour (0xff050505).withAlpha (alpha));
+    g.fillEllipse (c.x - r, c.y - r, r * 2.0f, r * 2.0f);
+
+    for (int i = 0; i < 6; ++i)
+    {
+        const float rr = r * (0.92f - 0.11f * (float) i);
+        g.setColour (juce::Colour (i % 2 == 0 ? 0xff2b2723 : 0xff191613).withAlpha (alpha));
+        g.fillEllipse (c.x - rr, c.y - rr, rr * 2.0f, rr * 2.0f);
+    }
+
+    g.setColour (juce::Colour (0xff8a7a5a).withAlpha (alpha * 0.8f));
+    g.drawEllipse (c.x - r, c.y - r, r * 2.0f, r * 2.0f, 1.5f);
+
+    const float cap = r * 0.3f;
+    g.setGradientFill (juce::ColourGradient (juce::Colour (0xff4a4640).withAlpha (alpha), c.x - cap, c.y - cap,
+                                             juce::Colour (0xff12100e).withAlpha (alpha), c.x + cap, c.y + cap, false));
+    g.fillEllipse (c.x - cap, c.y - cap, cap * 2.0f, cap * 2.0f);
+}
+}
+
 void CabPage::paint (juce::Graphics& g)
 {
-    paintPanel (g, panelArea, "Cabinet   two impulse responses", accentFor (blocks::Cab), 20.0f);
+    // The cabinet front: a trimmed case, grille cloth, and a speaker for each IR slot.
+    const auto f = front.toFloat();
+    g.setColour (juce::Colour (0xff0b0b0c));
+    g.fillRoundedRectangle (f, 12.0f);
+    g.setColour (juce::Colour (0xff2a2b2e));
+    g.drawRoundedRectangle (f.reduced (0.5f), 12.0f, 1.5f);
 
-    g.setColour (mutedColour());
+    const auto cloth = f.reduced (10.0f);
+    g.setColour (juce::Colour (0xff1c1712));
+    g.fillRoundedRectangle (cloth, 6.0f);
+    {
+        juce::Graphics::ScopedSaveState save (g);
+        g.reduceClipRegion (cloth.toNearestInt());
+        g.setColour (juce::Colours::white.withAlpha (0.05f));
+        for (float xx = cloth.getX(); xx < cloth.getRight(); xx += 4.0f) g.drawVerticalLine ((int) xx, cloth.getY(), cloth.getBottom());
+        for (float yy = cloth.getY(); yy < cloth.getBottom(); yy += 4.0f) g.drawHorizontalLine ((int) yy, cloth.getX(), cloth.getRight());
+    }
+    g.setColour (brass.withAlpha (0.8f));
+    g.drawRoundedRectangle (cloth.reduced (0.5f), 6.0f, 1.5f);
+
+    const bool cabOn = onButton.getToggleState();
+    const bool second = processor.apvts.state.getProperty (AmpProcessor::cabIr2Property).toString().isNotEmpty();
+    const float blend = processor.apvts.getRawParameterValue ("cab.blend")->load() * 0.1f;
+    const float r = cloth.getHeight() * 0.42f;
+    const float base = cabOn ? 1.0f : 0.4f;
+
+    paintSpeaker (g, { cloth.getWidth() * 0.27f + cloth.getX(), cloth.getCentreY() }, r, base);
+    paintSpeaker (g, { cloth.getWidth() * 0.73f + cloth.getX(), cloth.getCentreY() }, r, base * (second ? 0.35f + 0.65f * blend : 0.2f));
+
+    g.setColour (cream.withAlpha (0.8f));
+    g.setFont (font (12.0f, true));
+    g.drawText ("IR 1", juce::Rectangle<float> (cloth.getWidth() * 0.27f + cloth.getX() + r + 6.0f, cloth.getCentreY() - 8.0f, 40.0f, 16.0f), juce::Justification::centredLeft);
+    g.drawText (second ? "IR 2" : "IR 2  empty", juce::Rectangle<float> (cloth.getWidth() * 0.73f + cloth.getX() + r + 6.0f, cloth.getCentreY() - 8.0f, 70.0f, 16.0f), juce::Justification::centredLeft);
+
+    // The IR panel: brushed metal with brass trim.
+    const auto pnl = panelArea.toFloat();
+    g.setGradientFill (juce::ColourGradient (juce::Colour (0xff35373c), pnl.getX(), pnl.getY(), juce::Colour (0xff222327), pnl.getX(), pnl.getBottom(), false));
+    g.fillRoundedRectangle (pnl, 6.0f);
+    {
+        juce::Graphics::ScopedSaveState save (g);
+        g.reduceClipRegion (panelArea);
+        g.setColour (juce::Colours::white.withAlpha (0.025f));
+        for (float yy = pnl.getY(); yy < pnl.getBottom(); yy += 2.0f) g.drawHorizontalLine ((int) yy, pnl.getX(), pnl.getRight());
+    }
+    g.setColour (brass.withAlpha (0.8f));
+    g.drawRoundedRectangle (pnl.reduced (0.5f), 6.0f, 1.5f);
+
+    g.setColour (cream.withAlpha (0.85f));
     g.setFont (font (13.0f, true));
     g.drawText ("IR 1", irList1.getBounds().translated (-44, 0).withWidth (40), juce::Justification::centredRight);
     g.drawText ("IR 2", irList2.getBounds().translated (-44, 0).withWidth (40), juce::Justification::centredRight);
@@ -966,13 +1056,11 @@ void CabPage::paint (juce::Graphics& g)
 void CabPage::resized()
 {
     const int rowHeight = juce::jmax (28, getHeight() / 13);
-    panelArea = getLocalBounds().withHeight (rowHeight * 2 + 64);
+    front = getLocalBounds().withHeight (juce::jmax (64, getHeight() / 5));
+    onButton.setBounds (front.reduced (18).removeFromRight (56).removeFromTop (24));
+    panelArea = getLocalBounds().withTop (front.getBottom() + 8).withHeight (rowHeight * 2 + 34);
 
-    auto area = panelArea.reduced (12, 8);
-    auto titleRow = area.removeFromTop (24);
-    onButton.setBounds (titleRow.removeFromRight (60));
-    area.removeFromTop (8);
-
+    auto area = panelArea.reduced (12, 10);
     area.removeFromLeft (46);   // the row names, drawn in paint()
 
     auto row1 = area.removeFromTop (rowHeight);

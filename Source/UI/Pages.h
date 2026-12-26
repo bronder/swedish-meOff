@@ -179,8 +179,17 @@ private:
     void showIrNames();
     void scanIrFolder();               // refills the lists when files have come or gone
     void irListChanged (int slot);
-    void timerCallback() override { scanIrFolder(); }
-    void changeListenerCallback (juce::ChangeBroadcaster*) override { scanIrFolder(); }
+    void timerCallback() override
+    {
+        // Ten times a second the speakers follow the blend knob; every two seconds the IR folder is looked at again.
+        const float blend = processor.apvts.getRawParameterValue ("cab.blend")->load();
+
+        if (blend != shownBlend) { shownBlend = blend; repaint (front); }
+        if (++ticks >= 20)       { ticks = 0; scanIrFolder(); }
+    }
+    float shownBlend = -1.0f;
+    int ticks = 0;
+    void changeListenerCallback (juce::ChangeBroadcaster*) override { scanIrFolder(); repaint (front); }
 
     AmpProcessor& processor;
     juce::ToggleButton onButton { "On" };
@@ -191,7 +200,7 @@ private:
     bool updatingIrList = false;
     std::unique_ptr<juce::FileChooser> fileChooser;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> onAttachment;
-    juce::Rectangle<int> panelArea;
+    juce::Rectangle<int> panelArea, front;
 };
 
 /** The tuner: the note being played and how far off it is. Opening it mutes the output; closing it restores it. */
