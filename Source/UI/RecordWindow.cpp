@@ -1160,24 +1160,46 @@ private:
         return juce::jmax (30, rate);
     }
 
-    // Under the canvas: what the take will be recorded at, and which camera holds it back.
+    // Under the canvas: the size and rate the take will really be recorded at, and which camera holds it back.
     juce::String rateNote() const
     {
-        if (fps <= 30 || demo)
+        if (demo)
             return {};
 
         const auto labels = cameraLabels();
-
-        for (const auto& src : sources)
-            if (src->feed->isOpen() && src->feed->fpsInUse() < fps)
-                return (juce::isPositiveAndBelow (src->place.camera, labels.size()) ? labels[src->place.camera] : juce::String ("A camera"))
-                       + " can't do " + juce::String (fps) + " here, so the take is " + juce::String (recordingRate()) + " fps.";
+        const int w = quality == 2 ? 1920 : quality == 1 ? 1280 : 960, h = quality == 2 ? 1080 : quality == 1 ? 720 : 540;
+        bool anyOpen = false;
 
         for (const auto& src : sources)
             if (src->feed->isOpen())
-                return "Recording at " + juce::String (recordingRate()) + " pictures a second.";
+                anyOpen = true;
 
-        return {};
+        if (! anyOpen)
+            return {};
+
+        const auto nameOf = [&] (const Source& src)
+        {
+            return juce::isPositiveAndBelow (src.place.camera, labels.size()) ? labels[src.place.camera] : juce::String ("A camera");
+        };
+
+        const auto head = "Recording " + juce::String (w) + " x " + juce::String (h) + " at " + juce::String (recordingRate()) + " fps";
+
+        for (const auto& src : sources)
+            if (src->feed->isOpen() && fps > 30 && src->feed->fpsInUse() < fps)
+                return head + ". " + nameOf (*src) + " can't do " + juce::String (fps) + " fps here.";
+
+        for (const auto& src : sources)
+        {
+            if (! src->feed->isOpen())
+                continue;
+
+            const auto picture = src->feed->newest();
+
+            if (picture.isValid() && quality > 0 && picture.getHeight() < (quality == 2 ? 1000 : 700))
+                return head + ". " + nameOf (*src) + " is only sending " + juce::String (picture.getWidth()) + " x " + juce::String (picture.getHeight()) + ".";
+        }
+
+        return head + ".";
     }
 
     // Empty when every camera on the canvas is sending pictures; otherwise what is wrong.
@@ -1457,6 +1479,13 @@ private:
             }
         }
 
+        // The note under the canvas names the size and rate really in use; keep it current as cameras open and start sending.
+        if (state == State::Idle && ++noteTicks >= 15)
+        {
+            noteTicks = 0;
+            repaint (juce::Rectangle<int> (leftWidth + 24, 438 + dy, rw - 48, 22));
+        }
+
         // The selected camera can move by itself (tracking), so keep the sliders honest about where it is, about once a second.
         if (selectedFeed() != nullptr && selectedFeed()->isOpen() && controlsShown && ++moveTicks >= 30)
         {
@@ -1505,6 +1534,7 @@ private:
     int rw = rightWidth, dy = 0;   // the right plate's width and how far the picture has pushed the controls below it down
     juce::Point<int> videoSize;   // the window size last used in video mode, kept in record.txt
     bool sizeDirty = false;
+    int noteTicks = 0;
     int quality = 1;   // 0 standard (480p), 1 HD (720p), 2 Full HD (1080p)
     int startId = 2, openingTicks = 0;
     double countdownEnd = 0.0, lastSeconds = 0.0, syncMs = 0.0;
