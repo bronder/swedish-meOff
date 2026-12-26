@@ -19,6 +19,7 @@ int main (int argc, char** argv)
 
     std::unique_ptr<juce::AudioProcessorEditor> editor (processor.createEditor());
     auto* amp = dynamic_cast<AmpEditor*> (editor.get());
+    amp->setRememberSize (false);
     const int scale = argc > 3 ? juce::String (argv[3]).getIntValue() : 1;
     editor->setSize (760 * scale, 560 * scale);
 

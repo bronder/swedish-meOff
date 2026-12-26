@@ -24,6 +24,7 @@ public:
 
     // For the screenshot tool and tests: open the page of a block.
     void selectBlock (int block);
+    void setRememberSize (bool remember) { rememberSize = remember; }   // the tools that render at odd sizes turn this off
     void openTool (int tool) { showTool (tool == 1 ? static_cast<juce::Component*> (&tunerPanel) : tool == 2 ? &metronomePanel : nullptr); }   // 0 none, 1 tuner, 2 metronome
 
 private:
@@ -43,6 +44,8 @@ private:
     std::array<std::unique_ptr<ui::Page>, blocks::Count> pages;
     int selected = blocks::Amp;
 
+    bool rememberSize = true;
+    int lastSavedWidth = 0, lastSeenWidth = 0, sizeStillTicks = 0;
     float inputLevel = 0.0f, outputLevel = 0.0f;   // smoothed peaks, 0..1 on a decibel scale
     juce::Rectangle<int> headerArea, inputMeter, outputMeter;
 

@@ -5,6 +5,26 @@ namespace
 constexpr int baseWidth  = 760;
 constexpr int baseHeight = 560;
 
+// The window's width is remembered between runs in a small file of its own (not in the rig state, so presets never
+// change the window). The height follows from the fixed shape.
+juce::File sizeFile()
+{
+    return juce::File::getSpecialLocation (juce::File::userHomeDirectory).getChildFile ("AmpSim").getChildFile ("window.txt");
+}
+
+int savedWidth()
+{
+    const int w = sizeFile().loadFileAsString().trim().getIntValue();
+    return w >= baseWidth * 3 / 4 && w <= baseWidth * 2 ? w : baseWidth;
+}
+
+void saveWidth (int width)
+{
+    const auto file = sizeFile();
+    file.getParentDirectory().createDirectory();
+    file.replaceWithText (juce::String (width));
+}
+
 // Peak to a 0..1 position on a -60..0 dB scale.
 float meterPosition (float peak)
 {
@@ -78,7 +98,8 @@ AmpEditor::AmpEditor (AmpProcessor& p)
     setResizable (true, true);
     setResizeLimits (baseWidth * 3 / 4, baseHeight * 3 / 4, baseWidth * 2, baseHeight * 2);
     getConstrainer()->setFixedAspectRatio ((double) baseWidth / (double) baseHeight);
-    setSize (baseWidth, baseHeight);
+    const int startWidth = savedWidth();
+    setSize (startWidth, startWidth * baseHeight / baseWidth);
 
     selectBlock (blocks::Amp);
     startTimerHz (30);
@@ -86,6 +107,9 @@ AmpEditor::AmpEditor (AmpProcessor& p)
 
 AmpEditor::~AmpEditor()
 {
+    if (rememberSize && getWidth() != lastSavedWidth)
+        saveWidth (getWidth());
+
     stopTimer();
     setLookAndFeel (nullptr);
 }
@@ -143,6 +167,18 @@ void AmpEditor::toggleRecording()
 
 void AmpEditor::timerCallback()
 {
+    // The size is written a moment after the dragging stops, so a crash or a killed process doesn't lose it.
+    if (rememberSize && getWidth() != lastSavedWidth && getWidth() == lastSeenWidth && ++sizeStillTicks > 15)
+    {
+        saveWidth (getWidth());
+        lastSavedWidth = getWidth();
+    }
+    else if (getWidth() != lastSeenWidth)
+    {
+        lastSeenWidth = getWidth();
+        sizeStillTicks = 0;
+    }
+
     const bool recording = processor.isRecording();
 
     if (recButton.getToggleState() != recording)
