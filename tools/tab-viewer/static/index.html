@@ -19,7 +19,7 @@ aside{background:var(--panel);border-radius:8px;padding:12px;min-height:200px}as
 </style></head><body>
 <header><h1>shred-meOff tab viewer</h1><div id="status">Loading…</div>
 <button id="btnMark" class="primary">Mark the neck</button><label class="dim"><input id="chkGrid" type="checkbox" checked style="width:auto"> show frets</label>
-<button id="btnText">Download tab (.txt)</button></header><div id="bar"><div id="barfill"></div></div>
+<label class="dim"><input id="chkFing" type="checkbox" checked style="width:auto"> finger numbers</label><button id="btnText">Download tab (.txt)</button></header><div id="bar"><div id="barfill"></div></div>
 <main><section>
 <div id="stage"><video id="v" src="/video" controls preload="auto"></video><canvas id="ov"></canvas><canvas id="loupe" width="160" height="160"></canvas></div>
 <canvas id="tab"></canvas>
@@ -40,14 +40,17 @@ function render(){const st=S.status;$('status').textContent=st.text;$('barfill')
 const lag=()=>S?S.lag:0.05, audioT=()=>v.currentTime-lag();
 // ---------- tab strip
 function fit(c){const r=c.getBoundingClientRect(),d=window.devicePixelRatio||1;if(c.width!==Math.round(r.width*d)){c.width=Math.round(r.width*d);c.height=Math.round(r.height*d)}return d}
+const bendLabel=t=>{const a=t.semis;return a<=1.25?'½':a<=2.25?'full':a<=3.25?'1½':a+''};
+function tags(n){let pre='',post='';(n.tech||[]).forEach(t=>{if(t.type==='bend')post+='b'+bendLabel(t)+(t.release?' r':'');else if(t.type==='vibrato')post+=' ~~~';
+  else if(t.type==='slide')pre=t.semis>0?'/':'\\';else if(t.type==='hammer')pre='h';else if(t.type==='pull')pre='p'});return[pre,post]}
 function colour(n){return n.edited?'#6cb6ff':(n.decided?'#7bd88f':'#ffc857')}
 let hit=[];function drawTab(){const d=fit(tab),g=tab.getContext('2d'),W=tab.width,H=tab.height;g.clearRect(0,0,W,H);if(!S)return;
   const win=5,px=W/win,cur=audioT(),top=34*d,gap=(H-60*d)/5;hit=[];g.font=`${14*d}px system-ui`;g.textAlign='center';g.textBaseline='middle';
   for(let i=0;i<6;i++){const y=top+i*gap;g.strokeStyle='#4a525b';g.lineWidth=d;g.beginPath();g.moveTo(0,y);g.lineTo(W,y);g.stroke();g.fillStyle='#9aa3ad';g.textAlign='left';g.fillText(NAMES[i],4*d,y-9*d);g.textAlign='center'}
-  S.notes.forEach((n,k)=>{const x=W/2+(n.start-cur)*px;if(x<-30||x>W+30)return;const y=top+(5-n.string)*gap,t=String(n.fret)+((n.decided||n.edited)?'':'?');
+  S.notes.forEach((n,k)=>{if(n.hidden)return;const x=W/2+(n.start-cur)*px;if(x<-30||x>W+30)return;const y=top+(5-n.string)*gap,[pre,post]=tags(n),t=pre+String(n.fret)+((n.decided||n.edited)?'':'?')+post;
     g.fillStyle='#15171a';const w=g.measureText(t).width+10*d;g.fillRect(x-w/2,y-10*d,w,20*d);
     if(k===sel){g.strokeStyle='#ff9f1c';g.lineWidth=2*d;g.strokeRect(x-w/2-1,y-11*d,w+2,22*d)}
-    g.fillStyle=colour(n);g.fillText(t,x,y);hit.push({k,x,y,w})});
+    g.fillStyle=colour(n);g.fillText(t,x,y);if($('chkFing').checked&&n.finger>0){g.font=`${11*d}px system-ui`;g.fillStyle=n.fok?'#cfd6dd':'#6b737c';g.fillText(String(n.finger)+(n.fok?'':'?'),x,y-17*d);g.font=`${14*d}px system-ui`}hit.push({k,x,y,w})});
   g.strokeStyle='#ff9f1c';g.lineWidth=2*d;g.beginPath();g.moveTo(W/2,10*d);g.lineTo(W/2,H-24*d);g.stroke();
   g.fillStyle='#9aa3ad';g.textAlign='left';g.fillText(cur.toFixed(2)+' s',W/2+6*d,H-12*d)}
 tab.addEventListener('click',e=>{const r=tab.getBoundingClientRect(),d=tab.width/r.width,x=(e.clientX-r.left)*d,y=(e.clientY-r.top)*d;
@@ -58,10 +61,16 @@ function sidebar(){const side=$('side');if(sel<0||!S.notes[sel]){return}const n=
   let h=`<h2>Note ${sel+1}: ${pitch(n.midi)} at ${n.start.toFixed(2)} s</h2><div class="dim">${n.edited?'You set this one.':n.decided?'The camera decided this one.':'Not sure: '+(n.evidence==='camera'?'two places fit your fingers about equally.':n.evidence)}</div><div style="margin-top:8px" class="dim">Places this pitch can be played:</div>`;
   const alts=n.alts&&n.alts.length?n.alts:[[n.string,n.fret,0]];
   alts.forEach(a=>{const cur=a[0]===n.string&&a[1]===n.fret;h+=`<div class="opt ${cur?'cur':''}" data-s="${a[0]}" data-f="${a[1]}"><b>${STR[a[0]]} string, fret ${a[1]}</b><span class="dim">${a[2]?('fingers '+a[2].toFixed(2)+' away'):''}</span></div>`});
+  const tl=(n.tech||[]).map(t=>t.type==='bend'?`bend ${bendLabel(t)} step (${t.semis} semitones)${t.release?', released':''}`:t.type==='vibrato'?`vibrato ${t.depth_cents} cents wide, ${t.rate_hz} per second`:t.type==='slide'?`slide ${t.semis>0?'up':'down'} ${Math.abs(t.semis)} semitones`:`${t.type}-on/off ${t.semis} semitones`);
+  h+=`<div style="margin-top:10px"><b>Technique</b> <span class="dim">${n.conf?'('+n.conf+')':''}${n.tedited?' (you set this)':''}</span><div>${tl.length?tl.join('<br>'):'<span class="dim">none heard</span>'}</div>
+   <div class="row"><select id="selT"><option value="">as measured</option><option value="none">none</option><option value="b1">bend ½ step</option><option value="b2">bend full step</option><option value="b3">bend 1½ steps</option><option value="v">vibrato</option></select><button id="btnT">Set</button></div></div>`;
+  h+=`<div style="margin-top:10px"><b>Finger</b> ${n.finger>0?`<span class="${n.fok?'':'dim'}">${n.finger} (${['index','middle','ring','pinky'][n.finger-1]})${n.fedited?' (you set this)':n.fok?'':' - camera not sure'}</span>`:'<span class="dim">'+(n.finger===0?'open string':'not seen')+'</span>'}
+   <div class="row"><select id="selFg"><option value="-1">choose…</option><option value="0">open</option><option value="1">1 index</option><option value="2">2 middle</option><option value="3">3 ring</option><option value="4">4 pinky</option></select><button id="btnFg">Set</button></div></div>`;
   h+=`<div class="row"><select id="selS">${STR.map((s,i)=>`<option value="${i}" ${i===n.string?'selected':''}>${s}</option>`).join('')}</select><input id="selF" type="number" min="0" max="24" value="${n.fret}"><button id="btnSet">Set</button></div>`;
   if(n.edited)h+=`<div class="row"><button id="btnClear">Undo my change</button></div>`;
   side.innerHTML=h;side.querySelectorAll('.opt').forEach(o=>o.onclick=()=>correct(+o.dataset.s,+o.dataset.f));
-  const bs=$('btnSet');if(bs)bs.onclick=()=>correct(+$('selS').value,+$('selF').value);const bc=$('btnClear');if(bc)bc.onclick=()=>correct(0,0,true)}
+  const bT=$('btnT');if(bT)bT.onclick=()=>{const v=$('selT').value;let t;if(v==='')return tcorr({clear_fields:['tech']});if(v==='none')t=[];else if(v==='v')t=[{type:'vibrato',depth_cents:0,rate_hz:0}];else t=[{type:'bend',semis:(+v[1])*1.0,release:false}];tcorr({tech:t})};const bF=$('btnFg');if(bF)bF.onclick=()=>{const f=+$('selFg').value;if(f>=0)tcorr({finger:f})};const bs=$('btnSet');if(bs)bs.onclick=()=>correct(+$('selS').value,+$('selF').value);const bc=$('btnClear');if(bc)bc.onclick=()=>correct(0,0,true)}
+async function tcorr(b){const n=S.notes[sel];await api('/api/correct',Object.assign({start:n.start},b));S=await api('/api/state');render();sidebar()}
 async function correct(s,f,clear){const n=S.notes[sel];await api('/api/correct',{start:n.start,string:s,fret:f,clear:!!clear});S=await api('/api/state');render();sidebar()}
 document.addEventListener('keydown',e=>{if(['INPUT','SELECT'].includes(e.target.tagName))return;
   if(e.code==='Space'){e.preventDefault();v.paused?v.play():v.pause()}
@@ -93,6 +102,6 @@ ov.addEventListener('mousemove',e=>{if(!marking)return;const r=ov.getBoundingCli
   const g=loupe.getContext('2d');g.imageSmoothingEnabled=false;g.drawImage(v,x-20,y-20,40,40,0,0,160,160);g.strokeStyle='#ff9f1c';g.beginPath();g.moveTo(80,60);g.lineTo(80,100);g.moveTo(60,80);g.lineTo(100,80);g.stroke()});
 ov.style.cursor='crosshair';ov.style.pointerEvents='none';
 const setPE=()=>{ov.style.pointerEvents=marking?'auto':'none'};setInterval(setPE,100);
-$('btnText').onclick=()=>{location.href='/api/tab.txt'};$('chkGrid').onchange=()=>{};
+$('btnText').onclick=()=>{location.href='/api/tab.txt'};$('chkGrid').onchange=()=>{};$('chkFing').onchange=()=>drawTab();
 v.addEventListener('seeked',()=>{if(S)drawTab()});poll();loop();
 </script></body></html>

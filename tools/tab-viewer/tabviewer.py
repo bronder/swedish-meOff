@@ -5,7 +5,7 @@ import argparse, json, os, re, sys, threading, time, webbrowser, traceback
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 import cv2, numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
-from vt import audio, hands as vhands, register, fusion, textab
+from vt import audio, hands as vhands, register, fusion, textab, technique
 from vt.geometry import Calib
 
 class Job:
@@ -20,7 +20,7 @@ class Job:
         self.notes = self._load("notes.json"); self.hands = self._load("hands.json"); self.reg = self._load("reg.json")
         self.calib = None; c = self._load("calib.json")
         if c: self.calib = Calib(c["pts"], c["ref_time"])
-        self.result = self._load("result.json"); self.corr = self._load("corrections.json") or {}
+        self.result = self._load("result.json"); self.tech = self._load("tech.json"); self.corr = self._load("corrections.json") or {}
     def p(self, n): return os.path.join(self.work, n)
     def _load(self, n):
         try: return json.load(open(self.p(n)))
@@ -51,6 +51,12 @@ class Job:
                 self.set("fuse", "Choosing strings and frets from your fingers…", 0.9)
                 f = fusion.Fuser(self.calib, self.hands, self.reg, self.fps, self.size, self.lag)
                 self.result = f.run(self.notes); self._save("result.json", self.result)
+                if self.clean:
+                    self.set("tech", "Measuring bends, vibrato and slides from the pitch…", 0.95)
+                    import soundfile as sf
+                    x, sr = sf.read(self.clean); x = x if x.ndim == 1 else x.mean(1)
+                    t = technique.analyze(x, sr, self.notes, f.hand_moved)
+                    self.tech = [{k: n[k] for k in ("tech", "hidden", "picked", "conf") if k in n} for n in t]; self._save("tech.json", self.tech)
                 good = sum(1 for r in self.reg if r["A"] is not None and r["inliers"] >= 25)
                 self.set("done", f"Done. The neck was followed in {good} of {len(self.reg)} frames.", 1.0)
         except Exception as e:
@@ -67,7 +73,13 @@ class Job:
         out = []
         for i, n in enumerate(base):
             k = f"{n['start']:.3f}"; n = dict(n, i=i)
-            if k in self.corr: n.update(self.corr[k], edited=True, decided=True)
+            if self.tech and i < len(self.tech): n.update(self.tech[i])
+            c = self.corr.get(k)
+            if c:
+                if "string" in c: n.update(string=c["string"], fret=c["fret"], edited=True, decided=True)
+                if "finger" in c: n.update(finger=c["finger"], fok=True, fedited=True)
+                if "tech" in c: n.update(tech=c["tech"], tedited=True)
+                if "hidden" in c: n.update(hidden=c["hidden"])
             out.append(n)
         return out
     def state(self):
@@ -119,8 +131,14 @@ class H(BaseHTTPRequestHandler):
             JOB.calibrate(pts, float(body["t"])); return self._send(200, "{}")
         if self.path == "/api/correct":
             k = f"{float(body['start']):.3f}"
-            if body.get("clear"): JOB.corr.pop(k, None)
-            else: JOB.corr[k] = {"string": int(body["string"]), "fret": int(body["fret"])}
+            c = JOB.corr.setdefault(k, {})
+            for fld in body.get("clear_fields", []): c.pop(fld, None)
+            if body.get("clear"): c.pop("string", None); c.pop("fret", None)
+            if "string" in body and not body.get("clear"): c["string"] = int(body["string"]); c["fret"] = int(body["fret"])
+            if "finger" in body: c["finger"] = int(body["finger"])
+            if "tech" in body: c["tech"] = body["tech"]
+            if "hidden" in body: c["hidden"] = bool(body["hidden"])
+            if not c: JOB.corr.pop(k, None)
             JOB._save("corrections.json", JOB.corr); return self._send(200, "{}")
         if self.path == "/api/rerun":
             JOB.start(); return self._send(200, "{}")

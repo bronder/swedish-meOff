@@ -35,6 +35,19 @@ class Fuser:
         i, k = c
         if k == 0: return open_cost
         return min(np.hypot(f - (k - 0.45), 0.8 * (s - i)) for f, s in fs)
+    @staticmethod
+    def finger(c, fs):
+        """Which fingertip (1 index .. 4 pinky) is on this string and fret, and how sure the picture is."""
+        i, k = c
+        if k == 0: return dict(finger=0, fdist=None, fok=False)
+        d = [float(np.hypot(f - (k - 0.45), 0.8 * (s - i))) for f, s in fs]
+        o = np.argsort(d); best, second = d[o[0]], d[o[1]]
+        return dict(finger=int(o[0]) + 1, fdist=round(best, 2), fok=bool(best <= 0.8 and second - best >= 0.3), fmargin=round(second - best, 2))
+    def hand_moved(self, t0, t1):
+        """How many frets the fretting hand travelled along the neck between two times, or None if unseen."""
+        a, b = self.state(t0), self.state(t1)
+        if not a or not b: return None
+        return abs(float(np.mean([f for f, _ in b]) - np.mean([f for f, _ in a])))
     def run(self, notes):
         out = []
         for n in notes:
@@ -44,9 +57,10 @@ class Fuser:
                 out.append(dict(n, string=cs[0][0], fret=cs[0][1], decided=len(cs) == 1, alts=[list(c) for c in cs], evidence="hand not on the neck")); continue
             sc = sorted(((self.cost(c, fs), c) for c in cs), key=lambda x: x[0]); b = sc[0]; margin = (sc[1][0] - b[0]) if len(sc) > 1 else 9.0
             only = len(cs) == 1       # the pitch fits just one place on the neck, so the sound alone settles it
+            fin = self.finger(b[1], fs)
             out.append(dict(n, string=b[1][0], fret=b[1][1], decided=bool(only or (b[0] <= 0.8 and margin >= 0.4 and b[1][1] > 0)),
                             score=round(float(b[0]), 2), margin=round(float(margin), 2), alts=[[c[1][0], c[1][1], round(float(c[0]), 2)] for c in sc],
-                            evidence="camera"))
+                            evidence="camera", **fin))
         return out
 
 def audio_only(notes):
