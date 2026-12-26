@@ -1,0 +1,139 @@
+"""Local tab viewer: plays a take's video with the tab in time and lets you correct a note's string and fret.
+   python tabviewer.py --video take.mp4 --clean "take (clean guitar).wav"
+Everything stays on this PC: the page is served from localhost and nothing is uploaded."""
+import argparse, json, os, re, sys, threading, time, webbrowser, traceback
+from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
+import cv2, numpy as np
+HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
+from vt import audio, hands as vhands, register, fusion, textab
+from vt.geometry import Calib
+
+class Job:
+    def __init__(self, a):
+        self.video, self.clean = os.path.abspath(a.video), os.path.abspath(a.clean) if a.clean else None
+        name = os.path.splitext(os.path.basename(self.video))[0]
+        self.work = os.path.abspath(a.work) if a.work else os.path.join(os.path.expanduser("~"), "AmpSim", "TabWork", name)
+        os.makedirs(self.work, exist_ok=True); self.model = os.path.join(HERE, "models", "hand_landmarker.task")
+        cap = cv2.VideoCapture(self.video); self.fps = cap.get(cv2.CAP_PROP_FPS) or 30.0; self.size = [int(cap.get(3)), int(cap.get(4))]
+        self.nframes = int(cap.get(cv2.CAP_PROP_FRAME_COUNT)); cap.release(); self.lag = a.lag
+        self.lock = threading.Lock(); self.status = {"stage": "starting", "text": "Starting…", "progress": 0.0}; self.busy = False
+        self.notes = self._load("notes.json"); self.hands = self._load("hands.json"); self.reg = self._load("reg.json")
+        self.calib = None; c = self._load("calib.json")
+        if c: self.calib = Calib(c["pts"], c["ref_time"])
+        self.result = self._load("result.json"); self.corr = self._load("corrections.json") or {}
+    def p(self, n): return os.path.join(self.work, n)
+    def _load(self, n):
+        try: return json.load(open(self.p(n)))
+        except Exception: return None
+    def _save(self, n, o): json.dump(o, open(self.p(n), "w"))
+    def set(self, stage, text, prog=0.0):
+        with self.lock: self.status = {"stage": stage, "text": text, "progress": prog}
+    def start(self):
+        if self.busy: return
+        self.busy = True; threading.Thread(target=self._run, daemon=True).start()
+    def _run(self):
+        try:
+            if self.notes is None:
+                if not self.clean: raise RuntimeError("No clean guitar WAV was given.")
+                self.set("audio", "Finding the notes in the clean guitar sound…", 0.1); self.notes = audio.run(self.clean); self._save("notes.json", self.notes)
+            if self.hands is None:
+                if not os.path.exists(self.model): raise RuntimeError("The hand model is missing: run setup.ps1 first.")
+                self.set("hands", "Finding your hands in the video…", 0.0)
+                h = vhands.run(self.video, self.model, lambda f, n: self.set("hands", f"Finding your hands in the video… {f}/{n}", f / max(n, 1)))
+                self.hands = h["frames"]; self._save("hands.json", self.hands)
+            if self.calib is None:
+                self.set("mark", "Waiting: mark the neck (button above the video).", 1.0)
+            else:
+                if self.reg is None:
+                    self.set("track", "Following the guitar through the video…", 0.0)
+                    self.reg = register.run(self.video, self.calib, self.hands, lambda f, n: self.set("track", f"Following the guitar through the video… {f}/{n}", f / max(n, 1)))
+                    self._save("reg.json", self.reg)
+                self.set("fuse", "Choosing strings and frets from your fingers…", 0.9)
+                f = fusion.Fuser(self.calib, self.hands, self.reg, self.fps, self.size, self.lag)
+                self.result = f.run(self.notes); self._save("result.json", self.result)
+                good = sum(1 for r in self.reg if r["A"] is not None and r["inliers"] >= 25)
+                self.set("done", f"Done. The neck was followed in {good} of {len(self.reg)} frames.", 1.0)
+        except Exception as e:
+            traceback.print_exc(); self.set("error", f"{type(e).__name__}: {e}", 0.0)
+        finally: self.busy = False
+    def calibrate(self, pts, t):
+        self.calib = Calib(pts, t); self._save("calib.json", {"pts": pts, "ref_time": t})
+        for n in ("reg.json", "result.json"):
+            try: os.remove(self.p(n))
+            except OSError: pass
+        self.reg = None; self.result = None; self.start()
+    def merged(self):
+        base = self.result if self.result is not None else (fusion.audio_only(self.notes) if self.notes else [])
+        out = []
+        for i, n in enumerate(base):
+            k = f"{n['start']:.3f}"; n = dict(n, i=i)
+            if k in self.corr: n.update(self.corr[k], edited=True, decided=True)
+            out.append(n)
+        return out
+    def state(self):
+        with self.lock: st = dict(self.status)
+        return {"status": st, "notes": self.merged(), "calib": ({"pts": self.calib.pts, "ref_time": self.calib.ref_time, "vE": self.calib.vE, "ve": self.calib.ve, "H": self.calib.H.tolist()} if self.calib else None),
+                "fps": self.fps, "size": self.size, "lag": self.lag, "busy": self.busy}
+
+JOB = None
+class H(BaseHTTPRequestHandler):
+    def log_message(self, *a): pass
+    def _send(self, code, body, ctype="application/json", extra=None):
+        b = body if isinstance(body, bytes) else body.encode("utf-8"); self.send_response(code); self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(b)))
+        for k, v in (extra or {}).items(): self.send_header(k, v)
+        self.end_headers(); self.wfile.write(b)
+    def do_GET(self):
+        path = self.path.split("?")[0]
+        if path == "/": return self._send(200, open(os.path.join(HERE, "static", "index.html"), "rb").read(), "text/html; charset=utf-8")
+        if path == "/api/state": return self._send(200, json.dumps(JOB.state()))
+        if path == "/api/tab.txt": return self._send(200, textab.text_tab(JOB.merged()), "text/plain; charset=utf-8", {"Content-Disposition": 'attachment; filename="tab.txt"'})
+        if path == "/video": return self._video()
+        if path == "/api/reg": return self._send(200, json.dumps([r["A"] for r in (JOB.reg or [])]))
+        self._send(404, "not found", "text/plain")
+    def _video(self):
+        size = os.path.getsize(JOB.video); rng = self.headers.get("Range"); start, end = 0, size - 1
+        if rng:
+            m = re.match(r"bytes=(\d*)-(\d*)", rng)
+            if m:
+                if m.group(1): start = int(m.group(1))
+                if m.group(2): end = int(m.group(2))
+        end = min(end, size - 1); n = end - start + 1
+        self.send_response(206 if rng else 200); self.send_header("Content-Type", "video/mp4"); self.send_header("Accept-Ranges", "bytes")
+        self.send_header("Content-Length", str(n))
+        if rng: self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+        self.end_headers()
+        try:
+            with open(JOB.video, "rb") as f:
+                f.seek(start); left = n
+                while left > 0:
+                    b = f.read(min(1 << 16, left))
+                    if not b: break
+                    self.wfile.write(b); left -= len(b)
+        except (ConnectionAbortedError, ConnectionResetError, BrokenPipeError): pass
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
+        if self.path == "/api/calibrate":
+            pts = body["pts"]
+            if len(pts) < 4: return self._send(400, json.dumps({"error": "need at least 4 points"}))
+            JOB.calibrate(pts, float(body["t"])); return self._send(200, "{}")
+        if self.path == "/api/correct":
+            k = f"{float(body['start']):.3f}"
+            if body.get("clear"): JOB.corr.pop(k, None)
+            else: JOB.corr[k] = {"string": int(body["string"]), "fret": int(body["fret"])}
+            JOB._save("corrections.json", JOB.corr); return self._send(200, "{}")
+        if self.path == "/api/rerun":
+            JOB.start(); return self._send(200, "{}")
+        self._send(404, "{}")
+
+def main():
+    global JOB
+    ap = argparse.ArgumentParser(); ap.add_argument("--video", required=True); ap.add_argument("--clean"); ap.add_argument("--work")
+    ap.add_argument("--lag", type=float, default=0.05, help="seconds the picture runs behind the sound"); ap.add_argument("--port", type=int, default=8765)
+    ap.add_argument("--no-browser", action="store_true"); a = ap.parse_args(); JOB = Job(a); JOB.start()
+    srv = ThreadingHTTPServer(("127.0.0.1", a.port), H); url = f"http://127.0.0.1:{a.port}/"
+    print("Tab viewer running at", url, "(this PC only). Press Ctrl+C to stop."); 
+    if not a.no_browser: webbrowser.open(url)
+    try: srv.serve_forever()
+    except KeyboardInterrupt: pass
+if __name__ == "__main__": main()
