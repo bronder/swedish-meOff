@@ -568,6 +568,41 @@ int main()
     }
 
     //--------------------------------------------------------------------------
+    std::cout << "\nInput and output level\n";
+    {
+        const auto signal = testSignal();
+        const auto peakOf = [] (const Stereo& s) { float m = 0; for (auto& c : s) for (float v : c) m = std::max (m, std::abs (v)); return m; };
+        const auto setDb = [] (AmpProcessor& p, const char* id, float db)
+        {
+            auto* parameter = p.apvts.getParameter (id);
+            parameter->setValueNotifyingHost (parameter->convertTo0to1 (db));
+        };
+
+        AmpProcessor p;
+        prepare (p);
+        setClean (p);
+        setCabinet (p, false);
+        const Stereo base = run (p, signal);
+
+        setDb (p, "output.level", -6.0f);
+        run (p, std::vector<float> (4096, 0.0f));   // lets the change settle
+        const Stereo quieter = run (p, signal);
+        const double ratio = (double) peakOf (quieter) / (double) peakOf (base);
+        std::cout << "   output -6 dB: peak ratio " << ratio << "\n";
+        check (std::abs (ratio - 0.501) < 0.01, "Output level -6 dB halves the output");
+
+        setDb (p, "output.level", 0.0f);
+        run (p, std::vector<float> (4096, 0.0f));
+        const Stereo again = run (p, signal);
+        check (maxDiff (again[0], base[0]) < 1.0e-6, "and at 0 dB the sound is exactly as before");
+
+        setDb (p, "input.level", 6.0f);
+        run (p, std::vector<float> (4096, 0.0f));
+        const Stereo hotter = run (p, signal);
+        check (peakOf (hotter) > peakOf (base), "Input level +6 dB drives the amp harder");
+    }
+
+    //--------------------------------------------------------------------------
     std::cout << "\nEffect chain\n";
     {
         auto raw = [] (AmpProcessor& p, const char* id) { return p.apvts.getRawParameterValue (id)->load(); };

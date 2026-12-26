@@ -159,6 +159,8 @@ private:
     std::atomic<float>* delayPingPong = nullptr, * delaySync = nullptr, * delayHost = nullptr, * delayTempo = nullptr, * delayDivision = nullptr;
     std::atomic<float> delayMs { 0.0f };
     std::atomic<double> hostBpm { 0.0 };
+    std::atomic<float>* inputLevelDb = nullptr, * outputLevelDb = nullptr;
+    juce::SmoothedValue<float> inputGain { 1.0f }, outputGain { 1.0f };
 
     std::atomic<std::uint32_t> chainPacked { 0 };      // the order the user wants
     std::uint32_t activePacked = 0;                    // the order the audio is running; follows after a short fade

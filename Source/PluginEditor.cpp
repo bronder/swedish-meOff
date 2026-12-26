@@ -29,6 +29,25 @@ AmpEditor::AmpEditor (AmpProcessor& p)
         addChildComponent (*pages[(size_t) b]);
     }
 
+    const auto setUpLevelKnob = [this] (juce::Slider& knob, const char* title)
+    {
+        knob.setSliderStyle (juce::Slider::RotaryVerticalDrag);
+        knob.setRotaryParameters (juce::MathConstants<float>::pi * 1.25f, juce::MathConstants<float>::pi * 2.75f, true);
+        knob.setColour (juce::Slider::rotarySliderFillColourId, ui::accentFor (blocks::Amp));
+        knob.setTitle (title);
+        knob.setTooltip (juce::String (title) + " (double-click for 0 dB)");
+        knob.setDoubleClickReturnValue (true, 0.0);
+        knob.textFromValueFunction = [] (double v) { return (v > 0.05 ? "+" : "") + juce::String (v, 1) + " dB"; };
+        addAndMakeVisible (knob);
+    };
+
+    setUpLevelKnob (inputKnob, "Input level");
+    setUpLevelKnob (outputKnob, "Output level");
+    inputAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (processor.apvts, "input.level", inputKnob);
+    outputAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (processor.apvts, "output.level", outputKnob);
+    inputKnob.updateText();
+    outputKnob.updateText();
+
     addAndMakeVisible (strip);
     strip.onSelect = [this] (int block) { selectBlock (block); };
 
@@ -118,13 +137,21 @@ void AmpEditor::resized()
     const int margin = (int) (14 * s);
     auto area = getLocalBounds().reduced (margin);
 
-    headerArea = area.removeFromTop ((int) (30 * s));
-    auto meters = headerArea;
-    outputMeter = meters.removeFromRight ((int) (150 * s));
-    meters.removeFromRight ((int) (40 * s));
-    inputMeter = meters.removeFromRight ((int) (150 * s));
-    inputMeter = inputMeter.withTrimmedLeft ((int) (30 * s));
-    outputMeter = outputMeter.withTrimmedLeft ((int) (30 * s));
+    headerArea = area.removeFromTop ((int) (36 * s));
+
+    // Right to left: out meter, out knob, a gap, in meter, in knob. The meter's label sits left of its bar.
+    auto row = headerArea;
+    const auto place = [&] (juce::Rectangle<int>& meter, juce::Slider& knob)
+    {
+        meter = row.removeFromRight ((int) (96 * s));
+        meter.removeFromLeft ((int) (30 * s));
+        knob.setTextBoxStyle (juce::Slider::TextBoxRight, false, (int) (58 * s), (int) (16 * s));
+        knob.setBounds (row.removeFromRight ((int) (36 * s) + (int) (58 * s)));
+    };
+
+    place (outputMeter, outputKnob);
+    row.removeFromRight ((int) (14 * s));
+    place (inputMeter, inputKnob);
     area.removeFromTop ((int) (6 * s));
 
     strip.setBounds (area.removeFromTop ((int) (74 * s)));

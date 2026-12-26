@@ -38,5 +38,9 @@ private:
     float inputLevel = 0.0f, outputLevel = 0.0f;   // smoothed peaks, 0..1 on a decibel scale
     juce::Rectangle<int> headerArea, inputMeter, outputMeter;
 
+    // The global levels: before the first block and after the last.
+    juce::Slider inputKnob, outputKnob;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> inputAttachment, outputAttachment;
+
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (AmpEditor)
 };

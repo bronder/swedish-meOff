@@ -133,6 +133,8 @@ AmpProcessor::AmpProcessor()
     delayHost = apvts.getRawParameterValue ("delay.host");
     delayTempo = apvts.getRawParameterValue ("delay.tempo");
     delayDivision = apvts.getRawParameterValue ("delay.division");
+    inputLevelDb = apvts.getRawParameterValue ("input.level");
+    outputLevelDb = apvts.getRawParameterValue ("output.level");
 
     roomBuilder = std::make_unique<RoomBuilder> (*this);
     roomBuilder->startThread();
@@ -201,6 +203,15 @@ juce::AudioProcessorValueTreeState::ParameterLayout AmpProcessor::createParamete
 
     layout.add (std::make_unique<juce::AudioParameterChoice> (withVersionHint ("delay.division", 2), "Delay Note", divisions, 1));
 
+    // The whole rig's input level (before the first block) and output level (after the last), in dB. 0 dB leaves the tone alone.
+    const auto levelText = [] (float v, int) { return juce::String (v, 1) + " dB"; };
+    layout.add (std::make_unique<juce::AudioParameterFloat> (withVersionHint ("input.level", 2), "Input Level",
+                                                             juce::NormalisableRange<float> (-18.0f, 18.0f, 0.1f), 0.0f,
+                                                             juce::AudioParameterFloatAttributes().withStringFromValueFunction (levelText)));
+    layout.add (std::make_unique<juce::AudioParameterFloat> (withVersionHint ("output.level", 2), "Output Level",
+                                                             juce::NormalisableRange<float> (-24.0f, 12.0f, 0.1f), 0.0f,
+                                                             juce::AudioParameterFloatAttributes().withStringFromValueFunction (levelText)));
+
     return layout;
 }
 
@@ -249,6 +260,11 @@ void AmpProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     dryCopy.setSize (2, maxBlock);
     dryCopy.clear();
     cabinetMix.reset (sampleRate, 0.02);
+
+    inputGain.reset (sampleRate, 0.02);
+    inputGain.setCurrentAndTargetValue (juce::Decibels::decibelsToGain (inputLevelDb->load()));
+    outputGain.reset (sampleRate, 0.02);
+    outputGain.setCurrentAndTargetValue (juce::Decibels::decibelsToGain (outputLevelDb->load()));
 
     // The effect blocks.
     compressor.prepare (sampleRate, maxBlock, 2);
@@ -442,6 +458,13 @@ void AmpProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuf
     float* channels[2] = { buffer.getWritePointer (0), numChannels > 1 ? buffer.getWritePointer (1) : nullptr };
     int active = 1;
 
+    // The input level, before everything else; the meter shows what reaches the chain.
+    inputGain.setTargetValue (juce::Decibels::decibelsToGain (inputLevelDb->load()));
+
+    if (inputGain.isSmoothing() || inputGain.getTargetValue() != 1.0f)
+        for (int n = 0; n < numSamples; ++n)
+            channels[0][n] *= inputGain.getNextValue();
+
     {
         float peak = 0.0f;
 
@@ -553,6 +576,20 @@ void AmpProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuf
             resetEffects();
             orderGain.setTargetValue (1.0f);
             orderFadingOut = false;
+        }
+    }
+
+    // The output level, after everything else.
+    outputGain.setTargetValue (juce::Decibels::decibelsToGain (outputLevelDb->load()));
+
+    if (outputGain.isSmoothing() || outputGain.getTargetValue() != 1.0f)
+    {
+        for (int n = 0; n < numSamples; ++n)
+        {
+            const float gain = outputGain.getNextValue();
+
+            for (int channel = 0; channel < numChannels; ++channel)
+                buffer.getWritePointer (channel)[n] *= gain;
         }
     }
 
