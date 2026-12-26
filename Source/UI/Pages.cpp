@@ -268,8 +268,8 @@ void AmpPage::paint (juce::Graphics& g)
     drawHeading (g, { 552.0f, 357.0f, 548.0f, 18.0f }, "Tone", "shared by both channels");
 
     g.setColour (juce::Colour (0xff4a4d54));
-    g.setFont (fd::font (fd::Face::Display, 11.0f, 0.34f));
-    g.drawText (juce::String::fromUTF8 ("shred-meOff \xc2\xb7 TWO CHANNEL"), juce::Rectangle<float> ((float) getWidth() - 480.0f, (float) getHeight() - 36.0f, 446.0f, 20.0f), juce::Justification::centredRight, false);
+    g.setFont (fd::font (fd::Face::Display, 11.0f, 0.14f));
+    g.drawText (juce::String::fromUTF8 ("shred-meOff \xc2\xb7 two channel"), juce::Rectangle<float> ((float) getWidth() - 480.0f, (float) getHeight() - 36.0f, 446.0f, 20.0f), juce::Justification::centredRight, false);
 
     // The tone curve window.
     const auto v = [this] (int i) { return (double) knobs[(size_t) i]->getValue(); };

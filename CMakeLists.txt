@@ -23,6 +23,8 @@ FetchContent_MakeAvailable (JUCE)
 juce_add_plugin (AmpSim
     COMPANY_NAME                 "YourName"
     PRODUCT_NAME                 "shred-meOff"
+    ICON_BIG                     "${CMAKE_CURRENT_SOURCE_DIR}/Source/UI/icon/shred-meoff-512.png"
+    ICON_SMALL                   "${CMAKE_CURRENT_SOURCE_DIR}/Source/UI/icon/shred-meoff-32.png"
     PLUGIN_MANUFACTURER_CODE     YNMC
     PLUGIN_CODE                  AMP0
     FORMATS                      Standalone VST3
