@@ -192,7 +192,7 @@ void testBoost()
     std::printf ("Boost\n");
     Boost b;
     BoostParams p;
-    p.level = 0.0f;
+    p.gain = 0.0f;
     b.prepare (sr, 512, 1);
     b.setParams (p);
     b.reset();
@@ -201,11 +201,11 @@ void testBoost()
     std::normal_distribution<float> noise (0.0f, 0.3f);
     std::vector<float> in (10000);
     for (auto& s : in) s = noise (rng);
-    check (runFx (b, in) == in, "level 0, tone 0.5 passes the input through bit for bit");
+    check (runFx (b, in) == in, "gain 0, bass/treble/level 0.5 passes the input through bit for bit");
 
     auto gainAt = [&] (double f, float level, float tone)
     {
-        BoostParams q; q.level = level; q.tone = tone;
+        BoostParams q; q.gain = level; q.treble = tone; q.bass = 1.0f - tone;   // opposite shelves: the old tilt
         b.prepare (sr, 512, 1); b.setParams (q);
         const auto s = sine (f, 0.1f, 24000);
         return rmsDb (runFx (b, s), 12000, 24000) - rmsDb (s, 12000, 24000);
@@ -221,15 +221,31 @@ void testBoost()
     std::printf ("  tone 1 at 950 Hz: %.2f dB\n", gainAt (950, 0, 1));
     check (std::abs (gainAt (950, 0, 1)) < 1.5, "tilt pivots around the middle");
 
-    b.prepare (sr, 512, 1); BoostParams q; q.level = 1.0f; b.setParams (q);
+    b.prepare (sr, 512, 1); BoostParams q; q.gain = 1.0f; b.setParams (q);
     std::vector<float> v (12000);
     for (size_t i = 0; i < v.size(); i += 100)
     {
-        q.level = (i / 100) % 2 ? 1.0f : 0.0f; q.tone = (i / 100) % 3 * 0.5f; b.setParams (q);
+        q.gain = (i / 100) % 2 ? 1.0f : 0.0f; q.treble = (i / 100) % 3 * 0.5f; q.bass = (i / 100) % 5 * 0.25f; q.level = (i / 100) % 4 * 0.3f; b.setParams (q);
         for (size_t j = i; j < i + 100; ++j) v[j] = 0.1f * (float) std::sin (0.05 * (double) j);
         float* ptr = v.data() + i; b.process (&ptr, 1, 100);
     }
     check (finite (v), "finite while knobs move");
+
+    // Bass and treble act on their own ends; level is the output.
+    auto knob = [&] (double f, BoostParams q)
+    {
+        b.prepare (sr, 512, 1); b.setParams (q);
+        const auto s = sine (f, 0.1f, 24000);
+        return rmsDb (runFx (b, s), 12000, 24000) - rmsDb (s, 12000, 24000);
+    };
+    BoostParams bassUp; bassUp.gain = 0.0f; bassUp.bass = 1.0f;
+    BoostParams trebleUp; trebleUp.gain = 0.0f; trebleUp.treble = 1.0f;
+    BoostParams levelUp; levelUp.gain = 0.0f; levelUp.level = 1.0f;
+    BoostParams levelDown; levelDown.gain = 0.0f; levelDown.level = 0.0f;
+    check (knob (100, bassUp) > 4.0 && std::abs (knob (6000, bassUp)) < 0.5, "bass lifts the lows and leaves the highs");
+    check (knob (6000, trebleUp) > 4.0 && std::abs (knob (100, trebleUp)) < 0.5, "treble lifts the highs and leaves the lows");
+    check (std::abs (knob (1000, levelUp) - 12.0) < 0.1, "level 1 is +12 dB");
+    check (knob (1000, levelDown) < -60.0, "level 0 is silent");
 }
 
 void testDrive()

@@ -329,12 +329,52 @@ PedalPage::PedalPage (AmpProcessor& p, int blockId)
     if (block == blocks::Delay)
         setUpDelayControls();
 
+    if (block == blocks::Comp)
+        setUpAttackSwitch();
+
     foot = std::make_unique<FootSwitch>();
     foot->setTitle (juce::String (info.name) + " on or off");
     foot->setTooltip ("Switch " + juce::String (info.name) + " on or off");
     onAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (p.apvts, info.onId, *foot);
     foot->onStateChange = [this] { repaint(); };
     addAndMakeVisible (*foot);
+}
+
+// The compressor's attack is a two-way switch, slow or fast, kept in the old Attack knob's parameter (0 fast, 10 slow; a saved
+// in-between value shows as the nearer end and keeps sounding as saved until the switch is touched). Blend has no control any more.
+void PedalPage::setUpAttackSwitch()
+{
+    knobs[2]->setVisible (false);   // attack
+    knobs[3]->setVisible (false);   // blend
+
+    attackParam = processor.apvts.getParameter ("comp.attack");
+
+    for (auto* button : { &attackSlow, &attackFast })
+    {
+        button->setClickingTogglesState (false);
+        button->setRadioGroupId (4711);
+        button->getProperties().set ("chip", true);
+        addAndMakeVisible (*button);
+    }
+
+    const auto set = [this] (float knobValue)
+    {
+        attackParam->beginChangeGesture();
+        attackParam->setValueNotifyingHost (attackParam->convertTo0to1 (knobValue));
+        attackParam->endChangeGesture();
+    };
+
+    attackSlow.onClick = [set] { set (10.0f); };
+    attackFast.onClick = [set] { set (0.0f); };
+    attackSlow.setTooltip ("Slow attack: the pick comes through before the squeeze.");
+    attackFast.setTooltip ("Fast attack: the squeeze takes hold at once.");
+
+    attackAttachment = std::make_unique<juce::ParameterAttachment> (*attackParam, [this] (float v)
+    {
+        attackSlow.setToggleState (v >= 5.0f, juce::dontSendNotification);
+        attackFast.setToggleState (v < 5.0f, juce::dontSendNotification);
+    });
+    attackAttachment->sendInitialUpdate();
 }
 
 void PedalPage::setUpDelayControls()
@@ -488,8 +528,8 @@ void PedalPage::paintSideText (juce::Graphics& g, juce::Rectangle<float> column,
     if (! right)
     {
         static const char* blurb[blocks::Count] = {
-            "Evens out the level before the amp. Sustain is how hard it squeezes; Blend mixes the dry signal back in.",
-            "Adds clean level in front of the amp. Boost sets how much; Tone sets how bright.",
+            "Evens out the level before the amp. Comp is how hard it squeezes; Attack Slow lets the pick through first, Fast clamps down at once.",
+            "Adds clean level in front of the amp. Gain sets how much, Bass and Treble shape it, Level sets what comes out.",
             "Sits before the amp, third in the chain. Drag its tile in the strip to move it.",
             "", "", "",
             "Echoes after the cabinet. Set the time by hand, by tapping, or by a note length at the tempo. Host follows your DAW.",
@@ -544,7 +584,7 @@ void PedalPage::paintSideText (juce::Graphics& g, juce::Rectangle<float> column,
     else
     {
         static const char* note[blocks::Count] = {
-            "White is what you play. Orange is what comes out, evened out by Sustain and Blend.",
+            "White is what you play. Orange is what comes out, evened out by the Comp knob.",
             "White is what you play. Orange is what comes out.",
             "White is what you play. Orange is what comes out. The shape follows the Drive and Level knobs.",
             "", "", "",
@@ -695,6 +735,13 @@ void PedalPage::paint (juce::Graphics& g)
         g.fillEllipse (led.reduced (5.5f).translated (-1.0f, -1.0f));
     }
 
+    if (block == blocks::Comp)
+    {
+        g.setColour (juce::Colour (0xff7b7e86));
+        g.setFont (fd::font (fd::Face::SemiBold, 12.0f, 0.1f));
+        g.drawText ("ATTACK", attackLabel, juce::Justification::centred, false);
+    }
+
     // The delay's echo-time window.
     if (block == blocks::Delay)
     {
@@ -733,25 +780,25 @@ void PedalPage::resized()
 
     switch (block)
     {
-        case blocks::Comp:
+        case blocks::Comp:   // Comp and Level on top, the attack switch beneath
             knobs[0]->setBox (at (446.0f, 276.0f, 132.0f, 132.0f));
             knobs[1]->setBox (at (622.0f, 276.0f, 132.0f, 132.0f));
-            knobs[2]->setBox (at (446.0f, 484.0f, 132.0f, 132.0f));
-            knobs[3]->setBox (at (622.0f, 484.0f, 132.0f, 132.0f));
+            attackLabel = at (500.0f, 470.0f, 200.0f, 18.0f);
+            attackSlow.setBounds (at (506.0f, 494.0f, 90.0f, 34.0f).toNearestInt());
+            attackFast.setBounds (at (604.0f, 494.0f, 90.0f, 34.0f).toNearestInt());
             break;
 
-        case blocks::Boost:
-            knobs[0]->setXL (true);
-            // The design's boost layout put the Tone label under the footswitch, so the knobs are a little smaller and higher.
-            knobs[0]->setBox (at (525.0f, 268.0f, 150.0f, 150.0f));
-            knobs[1]->setBox (at (554.0f, 488.0f, 92.0f, 92.0f));
+        case blocks::Boost:   // Gain and Level on top, Bass and Treble beneath (knob order: gain, treble, level, bass)
+            knobs[0]->setBox (at (446.0f, 276.0f, 132.0f, 132.0f));
+            knobs[2]->setBox (at (622.0f, 276.0f, 132.0f, 132.0f));
+            knobs[3]->setBox (at (446.0f, 484.0f, 132.0f, 132.0f));
+            knobs[1]->setBox (at (622.0f, 484.0f, 132.0f, 132.0f));
             break;
 
-        case blocks::Drive:
-            knobs[0]->setXL (true);
-            knobs[0]->setBox (at (502.0f, 274.0f, 196.0f, 196.0f));
-            knobs[1]->setBox (at (436.0f, 532.0f, 112.0f, 112.0f));
-            knobs[2]->setBox (at (652.0f, 532.0f, 112.0f, 112.0f));
+        case blocks::Drive:   // Drive and Level on top, Tone beneath
+            knobs[0]->setBox (at (446.0f, 276.0f, 132.0f, 132.0f));
+            knobs[2]->setBox (at (622.0f, 276.0f, 132.0f, 132.0f));
+            knobs[1]->setBox (at (540.0f, 458.0f, 120.0f, 120.0f));
             break;
 
         case blocks::Reverb:

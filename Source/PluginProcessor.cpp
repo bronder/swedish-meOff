@@ -516,12 +516,12 @@ void AmpProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuf
         switch (b)
         {
             case blocks::Comp:
-                compressor.setParams ({ knobValue (blocks::Comp, 0), knobValue (blocks::Comp, 1), knobValue (blocks::Comp, 2), knobValue (blocks::Comp, 3) });
+                compressor.setParams ({ knobValue (blocks::Comp, 0), knobValue (blocks::Comp, 1), knobValue (blocks::Comp, 2), 1.0f });   // blend: no longer a control, fully compressed
                 runEffect (slots[b], compressor, blockOn (blocks::Comp), channels, active, numSamples);
                 break;
 
             case blocks::Boost:
-                boost.setParams ({ knobValue (blocks::Boost, 0), knobValue (blocks::Boost, 1) });
+                boost.setParams ({ knobValue (blocks::Boost, 0), knobValue (blocks::Boost, 1), knobValue (blocks::Boost, 3), knobValue (blocks::Boost, 2) });   // gain, treble, bass, level
                 runEffect (slots[b], boost, blockOn (blocks::Boost), channels, active, numSamples);
                 break;
 
@@ -839,6 +839,20 @@ void AmpProcessor::applyState (const juce::ValueTree& loaded)
             if (! saved.contains (withId->getParameterID()))
                 withId->setValueNotifyingHost (withId->getDefaultValue());
 
+    // A boost saved before it had Bass and Level used one Tone knob as a tilt. Treble is that knob, bass is its mirror
+    // and level is unity, which sounds exactly as it did.
+    if (! saved.contains ("boost.bass") || ! saved.contains ("boost.out"))
+    {
+        if (auto* tone = apvts.getParameter ("boost.tone"))
+            if (! saved.contains ("boost.bass"))
+                if (auto* bass = apvts.getParameter ("boost.bass"))
+                    bass->setValueNotifyingHost (1.0f - tone->getValue());
+
+        if (! saved.contains ("boost.out"))
+            if (auto* out = apvts.getParameter ("boost.out"))
+                out->setValueNotifyingHost (out->convertTo0to1 (5.0f));
+    }
+
     chainPacked.store (blocks::pack (blocks::fromString (apvts.state.getProperty (chainOrderProperty, juce::var()).toString().toStdString())));
     chainBroadcaster.sendChangeMessage();
 
@@ -1030,13 +1044,33 @@ AmpProcessor::PresetResult AmpProcessor::loadPreset (int block, const juce::Stri
         if (xml->getTagName() != "BlockPreset" || xml->getStringAttribute ("block") != blocks::info (block).key)
             return { false, "\"" + name + "\" is not a " + blocks::info (block).name + " preset." };
 
+        bool hasBoostBass = false, hasBoostOut = false;
+
         for (auto* param : xml->getChildWithTagNameIterator ("PARAM"))
-            if (auto* parameter = apvts.getParameter (param->getStringAttribute ("id")))
+        {
+            const auto id = param->getStringAttribute ("id");
+            hasBoostBass = hasBoostBass || id == "boost.bass";
+            hasBoostOut = hasBoostOut || id == "boost.out";
+
+            if (auto* parameter = apvts.getParameter (id))
             {
                 parameter->beginChangeGesture();
                 parameter->setValueNotifyingHost (parameter->convertTo0to1 ((float) param->getDoubleAttribute ("value")));
                 parameter->endChangeGesture();
             }
+        }
+
+        if (block == blocks::Boost)   // a boost preset from before Bass and Level existed: same sound as it had
+        {
+            if (! hasBoostBass)
+                if (auto* tone = apvts.getParameter ("boost.tone"))
+                    if (auto* bass = apvts.getParameter ("boost.bass"))
+                        bass->setValueNotifyingHost (1.0f - tone->getValue());
+
+            if (! hasBoostOut)
+                if (auto* out = apvts.getParameter ("boost.out"))
+                    out->setValueNotifyingHost (out->convertTo0to1 (5.0f));
+        }
 
         if (block == blocks::Cab && xml->hasAttribute ("ir1"))
         {

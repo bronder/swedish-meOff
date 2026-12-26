@@ -105,6 +105,7 @@ private:
     class FootSwitch;
 
     void setUpDelayControls();
+    void setUpAttackSwitch();
     void updateDelayControls();
     void tapTempo();
     void timerCallback() override;
@@ -123,6 +124,10 @@ private:
 
     juce::TextButton pingButton { "Ping-pong" }, syncButton { "Tempo" }, hostButton { "Host" }, tapButton { "Tap" };
     juce::ComboBox divisionBox;
+    juce::TextButton attackSlow { "Slow" }, attackFast { "Fast" };
+    juce::Rectangle<float> attackLabel;
+    juce::RangedAudioParameter* attackParam = nullptr;
+    std::unique_ptr<juce::ParameterAttachment> attackAttachment;
     std::vector<std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment>> buttonAttachments;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> divisionAttachment;
     std::vector<double> taps;

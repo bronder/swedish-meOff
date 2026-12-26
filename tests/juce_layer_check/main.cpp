@@ -409,6 +409,36 @@ int main()
     check (peakOf (other[0]) > 0.0 && peakOf (other[0]) < 1.0, "a saved 44.1 kHz IR loads at 48 kHz without falling over");
 
     //----------------------------------------------------------------------------------------------------
+    std::cout << "\nBoost saved before Bass and Level\n";
+    {
+        AmpProcessor src;
+        src.apvts.getParameter ("boost.tone")->setValueNotifyingHost (0.8f);   // a bright tilt, as the old Tone knob made
+        juce::MemoryBlock current;
+        src.getStateInformation (current);
+
+        auto xml = AmpProcessor::getXmlFromBinary (current.getData(), (int) current.getSize());
+        auto tree = juce::ValueTree::fromXml (*xml);
+
+        for (int i = tree.getNumChildren() - 1; i >= 0; --i)   // an old state doesn't mention the two new parameters
+        {
+            const auto id = tree.getChild (i).getProperty ("id").toString();
+
+            if (id == "boost.bass" || id == "boost.out")
+                tree.removeChild (i, nullptr);
+        }
+
+        auto old = tree.createXml();
+        juce::MemoryBlock oldBlock;
+        AmpProcessor::copyXmlToBinary (*old, oldBlock);
+
+        AmpProcessor q;
+        q.setStateInformation (oldBlock.getData(), (int) oldBlock.getSize());
+        check (std::abs (q.apvts.getParameter ("boost.bass")->getValue() - 0.2f) < 0.01f, "bass is the mirror of the old Tone knob");
+        check (std::abs (q.apvts.getParameter ("boost.out")->convertFrom0to1 (q.apvts.getParameter ("boost.out")->getValue()) - 5.0f) < 0.05f,
+               "level comes back at unity");
+    }
+
+    //----------------------------------------------------------------------------------------------------
     std::cout << "\nMono output\n";
 
     AmpProcessor monoOut;

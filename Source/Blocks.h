@@ -9,7 +9,8 @@
 
     Parameter IDs belong to the block, never to a position, so reordering never
     changes what an automation lane controls. Existing IDs never change; new
-    ones are only ever added. Knob values run 0..10 and are divided by ten
+    ones are only ever added (so "boost.level" is the Gain knob and "boost.tone" the Treble knob; "comp.attack" is a
+    two-way switch, 0 fast and 10 slow, and "comp.blend" is no longer on screen). Knob values run 0..10 and are divided by ten
     before they reach the DSP.
 */
 #pragma once
@@ -49,11 +50,11 @@ struct Info
 inline constexpr Info table[Count] =
 {
     { "comp",   "Compressor", "Comp",   "comp.on",   true,  false, true, 4,
-      { { "comp.sustain", "Sustain", 5.0f }, { "comp.level", "Level", 5.0f }, { "comp.attack", "Attack", 5.0f }, { "comp.blend", "Blend", 10.0f } } },
-    { "boost",  "Boost",      "Boost",  "boost.on",  true,  false, true, 2,
-      { { "boost.level", "Boost", 2.5f }, { "boost.tone", "Tone", 5.0f } } },
+      { { "comp.sustain", "Comp", 5.0f }, { "comp.level", "Level", 5.0f }, { "comp.attack", "Attack", 0.0f }, { "comp.blend", "Blend", 10.0f } } },
+    { "boost",  "Boost",      "Boost",  "boost.on",  true,  false, true, 4,
+      { { "boost.level", "Gain", 6.0f }, { "boost.tone", "Treble", 5.0f }, { "boost.out", "Level", 8.0f }, { "boost.bass", "Bass", 5.0f } } },
     { "drive",  "Drive",      "Drive",  "drive.on",  true,  false, true, 3,
-      { { "drive.drive", "Drive", 3.0f }, { "drive.tone", "Tone", 5.0f }, { "drive.level", "Level", 5.0f } } },
+      { { "drive.drive", "Drive", 4.0f }, { "drive.tone", "Tone", 7.5f }, { "drive.level", "Level", 5.0f } } },
     { "amp",    "Amp",        "Amp",    nullptr,     false, true,  true,  0, {} },
     { "cab",    "Cabinet",    "Cab",    "cab",       false, true,  true,  7,
       { { "cab.blend", "IR 2 blend", 0.0f }, { "cab.level", "Level", 5.0f }, { "cab.align", "Align", 5.0f }, { "cab.position", "Position", 5.0f },
