@@ -48,15 +48,16 @@ class Job:
                     self.set("track", "Following the guitar through the video…", 0.0)
                     self.reg = register.run(self.video, self.calib, self.hands, lambda f, n: self.set("track", f"Following the guitar through the video… {f}/{n}", f / max(n, 1)))
                     self._save("reg.json", self.reg)
-                self.set("fuse", "Choosing strings and frets from your fingers…", 0.9)
-                f = fusion.Fuser(self.calib, self.hands, self.reg, self.fps, self.size, self.lag)
-                self.result = f.run(self.notes); self._save("result.json", self.result)
+                f = fusion.Fuser(self.calib, self.hands, self.reg, self.fps, self.size, self.lag); notes = self.notes
                 if self.clean:
-                    self.set("tech", "Measuring bends, vibrato and slides from the pitch…", 0.95)
+                    self.set("tech", "Measuring bends, vibrato and slides from the pitch…", 0.85)
                     import soundfile as sf
                     x, sr = sf.read(self.clean); x = x if x.ndim == 1 else x.mean(1)
                     t = technique.analyze(x, sr, self.notes, f.hand_moved)
-                    self.tech = [{k: n[k] for k in ("tech", "hidden", "picked", "conf") if k in n} for n in t]; self._save("tech.json", self.tech)
+                    self.tech = [{k: n[k] for k in ("tech", "hidden", "picked", "conf", "midi_heard") if k in n} for n in t]; self._save("tech.json", self.tech)
+                    notes = [dict(n, midi=m["midi"]) for n, m in zip(self.notes, t)]     # a bent note is fingered at the pitch it starts from
+                self.set("fuse", "Choosing strings and frets from your fingers…", 0.95)
+                self.result = f.run(notes); self._save("result.json", self.result)
                 good = sum(1 for r in self.reg if r["A"] is not None and r["inliers"] >= 25)
                 self.set("done", f"Done. The neck was followed in {good} of {len(self.reg)} frames.", 1.0)
         except Exception as e:

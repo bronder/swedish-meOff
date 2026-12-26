@@ -130,6 +130,9 @@ def analyze(x, sr, notes, video_hint=None):
             up = max([notes[q]["midi"] - notes[i]["midi"] for q in members] + [0])   # the sound itself found a higher note: bend was at least that big
             if 0 < up < 3: top["semis"] = max(top["semis"], float(up))
             head["tech"] = [t for t in head["tech"] if t["type"] != "bend"] + [top]
+            hi_m = max([notes[q]["midi"] for q in members] + [notes[i]["midi"]])
+            if hi_m > notes[i]["midi"]:                                 # the sound only locked on part-way up: the note being played is the pitch the bend started from
+                head["midi_heard"] = notes[i]["midi"]; head["midi"] = int(hi_m - round(top["semis"]))
         if vib: head["tech"].append({"type": "vibrato", "depth_cents": int(round(vib[0])), "rate_hz": round(vib[1], 1)})
     return out
 
