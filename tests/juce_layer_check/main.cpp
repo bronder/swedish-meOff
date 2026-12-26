@@ -4,6 +4,8 @@
 // stereo, files that can't be used, and saved state. The IR files it needs are
 // written to a folder named AmpSimJuceCheck in the temporary directory.
 #include "PluginProcessor.h"
+#include "Video/CameraFeed.h"
+#include "Video/VideoRecorder.h"
 
 #include <juce_audio_formats/juce_audio_formats.h>
 
@@ -14,6 +16,15 @@
 #include <iostream>
 #include <string>
 #include <vector>
+
+#if JUCE_WINDOWS
+ #include <mfapi.h>
+ #include <mfidl.h>
+ #include <mfreadwrite.h>
+ #include <wrl/client.h>
+ #undef min
+ #undef max
+#endif
 
 namespace
 {
@@ -896,6 +907,249 @@ int main()
         check (loudestStep (movedOut) < plainStep * 1.5, "moving a block while playing makes no click");
         check (peakOf (movedOut) > 0.0, "and the sound comes back after the move");
         check (movedOut != playWithMove (false), "the move did happen (the fade to silence shows in the output)");
+    }
+
+
+    //----------------------------------------------------------------------------------------------------
+    std::cout << "\nCount-in and the take's audio tap\n";
+    {
+        AmpProcessor q;
+        prepare (q);
+        setClean (q);
+
+        if (auto* tempo = q.apvts.getParameter ("metro.bpm"))
+            tempo->setValueNotifyingHost (tempo->convertTo0to1 (120.0f));   // a beat is 22050 samples at 44.1 kHz
+
+        const auto wav = q.startRecording (4, true);
+        check (wav != juce::File() && q.isCountingIn() && ! q.isRecording(), "a count-in is armed: counting, not yet recording");
+
+        juce::MidiBuffer midi;
+        juce::int64 processed = 0, startedAt = -1;
+        float clickPeak = 0.0f;
+        std::vector<float> tapped;
+
+        while (processed < 4 * 22050 + 20000)
+        {
+            juce::AudioBuffer<float> buffer (2, blockSize);
+            buffer.clear();
+            q.processBlock (buffer, midi);
+
+            if (startedAt < 0 && q.isRecording())
+                startedAt = processed;
+
+            if (startedAt < 0)
+                clickPeak = std::max (clickPeak, buffer.getMagnitude (0, blockSize));
+
+            processed += blockSize;
+        }
+
+        std::vector<float> l (8192), r (8192);
+        int n;
+        juce::int64 pulled = 0;
+        float tapPeak = 0.0f;
+
+        while ((n = q.pullAudioTap (l.data(), r.data(), 8192)) > 0)
+        {
+            pulled += n;
+
+            for (int i = 0; i < n; ++i)
+                tapPeak = std::max (tapPeak, std::abs (l[(size_t) i]));
+        }
+
+        q.stopRecording();
+        const juce::int64 expectedLength = processed - 4 * 22050;
+        std::cout << "   take began in the block at sample " << startedAt << "; " << pulled << " samples tapped (expected " << expectedLength << ")\n";
+        check (startedAt >= 4 * 22050 - blockSize && startedAt <= 4 * 22050, "the take starts in the block holding the beat after the fourth click");
+        check (pulled == expectedLength, "and it starts on that beat exactly, to the sample");
+        check (clickPeak > 0.02f, "the clicks are audible during the count-in");
+        check (tapPeak < 1.0e-3f, "and the clicks are not in the take");
+        check (q.getLastRecording().deleteFile(), "the take's file is removed again (it was only a check)");
+
+        const auto cancelled = q.startRecording (4, false);
+        check (q.isCountingIn(), "a second count-in can be armed");
+        q.cancelCountIn();
+        check (! q.isCountingIn() && ! q.isRecording() && ! cancelled.existsAsFile(), "cancelling it leaves no file and no take");
+    }
+
+    //----------------------------------------------------------------------------------------------------
+    std::cout << "\nVideo file (H.264 + AAC) from a test picture and the amp's sound\n";
+    {
+        AmpProcessor q;
+        prepare (q);
+        setClean (q);
+
+        const auto wav = q.startRecording (0, true);
+        const auto mp4 = wav.withFileExtension ("mp4");
+        shred::VideoRecorder recorder (q);
+
+        juce::Image seed (juce::Image::RGB, 640, 360, true);
+        const auto error = recorder.start (mp4, seed);
+        check (error.isEmpty(), "the recorder opens an MP4 file" + (error.isEmpty() ? std::string() : " (" + error.toStdString() + ")"));
+
+        if (error.isEmpty())
+        {
+            juce::MidiBuffer midi;
+            double phase = 0.0;
+            const double seconds = 3.0;
+            int frame = 0;
+
+            for (juce::int64 done = 0; done < (juce::int64) (seconds * rate); done += blockSize)
+            {
+                juce::AudioBuffer<float> buffer (2, blockSize);
+                buffer.clear();
+
+                for (int i = 0; i < blockSize; ++i, phase += 2.0 * juce::MathConstants<double>::pi * 220.0 / rate)
+                    buffer.setSample (0, i, 0.3f * (float) std::sin (phase));
+
+                q.processBlock (buffer, midi);
+
+                // A camera at 30 pictures a second, a moving bar so the picture changes.
+                while ((double) frame / 30.0 <= (double) done / rate)
+                {
+                    juce::Image picture (juce::Image::RGB, 640, 360, true);
+                    juce::Graphics g (picture);
+                    g.fillAll (juce::Colours::darkslategrey);
+                    g.setColour (juce::Colours::orange);
+                    g.fillRect (frame * 5 % 600, 100, 40, 160);
+                    recorder.pushFrame (picture, recorder.tapSeconds());
+                    ++frame;
+                }
+
+                if ((done / blockSize) % 40 == 0)
+                    juce::Thread::sleep (4);   // let the writer thread keep up, as real time would
+            }
+
+            q.stopRecording();
+            const auto finishError = recorder.stop();
+            check (finishError.isEmpty(), "the file is finished without an error" + (finishError.isEmpty() ? std::string() : " (" + finishError.toStdString() + ")"));
+            check (! recorder.hasFailed(), "no frame or sound chunk failed to write");
+            check (q.tapOverflowed() == false, "the audio tap never overflowed");
+            std::cout << "   file size " << mp4.getSize() << " bytes\n";
+            check (mp4.getSize() > 20000, "the MP4 has content");
+
+#if JUCE_WINDOWS
+            using Microsoft::WRL::ComPtr;
+            MFStartup (MF_VERSION);
+            ComPtr<IMFSourceReader> reader;
+            const bool opened = SUCCEEDED (MFCreateSourceReaderFromURL (mp4.getFullPathName().toWideCharPointer(), nullptr, &reader));
+            check (opened, "Windows opens the MP4 for reading");
+
+            if (opened)
+            {
+                PROPVARIANT duration;
+                PropVariantInit (&duration);
+                reader->GetPresentationAttribute (MF_SOURCE_READER_MEDIASOURCE, MF_PD_DURATION, &duration);
+                const double length = (double) duration.uhVal.QuadPart / 1.0e7;
+                std::cout << "   duration " << length << " s\n";
+                check (std::abs (length - seconds) < 0.25, "its length matches the take");
+
+                bool hasVideo = false, hasAudio = false;
+
+                for (DWORD i = 0;; ++i)
+                {
+                    ComPtr<IMFMediaType> type;
+
+                    if (FAILED (reader->GetNativeMediaType (i, 0, &type)))
+                        break;
+
+                    GUID major;
+                    type->GetGUID (MF_MT_MAJOR_TYPE, &major);
+                    hasVideo = hasVideo || major == MFMediaType_Video;
+                    hasAudio = hasAudio || major == MFMediaType_Audio;
+                }
+
+                check (hasVideo && hasAudio, "it holds a video track and an audio track");
+
+                // Read the first video picture back: it should be decodable and have the size we wrote.
+                reader->SetStreamSelection ((DWORD) MF_SOURCE_READER_ALL_STREAMS, FALSE);
+                reader->SetStreamSelection ((DWORD) MF_SOURCE_READER_FIRST_VIDEO_STREAM, TRUE);
+                ComPtr<IMFMediaType> want;
+                MFCreateMediaType (&want);
+                want->SetGUID (MF_MT_MAJOR_TYPE, MFMediaType_Video);
+                want->SetGUID (MF_MT_SUBTYPE, MFVideoFormat_RGB32);
+                reader->SetCurrentMediaType ((DWORD) MF_SOURCE_READER_FIRST_VIDEO_STREAM, nullptr, want.Get());
+                DWORD flags = 0;
+                ComPtr<IMFSample> sample;
+                const bool decoded = SUCCEEDED (reader->ReadSample ((DWORD) MF_SOURCE_READER_FIRST_VIDEO_STREAM, 0, nullptr, &flags, nullptr, &sample)) && sample != nullptr;
+                check (decoded, "its first picture decodes");
+            }
+
+            MFShutdown();
+#endif
+        }
+
+        mp4.deleteFile();
+        q.getLastRecording().deleteFile();
+    }
+
+
+    //----------------------------------------------------------------------------------------------------
+    std::cout << "\nA real webcam, if this PC has one (pictures are not looked at, only counted)\n";
+    {
+        const auto cameras = shred::CameraFeed::cameras();
+        std::cout << "   cameras: " << cameras.joinIntoString (", ").toStdString() << "\n";
+
+        if (! cameras.isEmpty())
+        {
+            AmpProcessor q;
+            prepare (q);
+            setClean (q);
+
+            shred::CameraFeed feed;
+            const auto openError = feed.open (0, true);
+            check (openError.isEmpty(), "the camera opens" + (openError.isEmpty() ? std::string() : " (" + openError.toStdString() + ")"));
+
+            if (openError.isEmpty())
+            {
+                const auto t0 = juce::Time::getMillisecondCounterHiRes();
+
+                while (feed.framesSeen() < 5 && juce::Time::getMillisecondCounterHiRes() - t0 < 6000.0)
+                    juce::Thread::sleep (20);
+
+                check (feed.framesSeen() >= 5, "pictures arrive");
+                const auto first = feed.newest();
+                std::cout << "   picture size " << first.getWidth() << " x " << first.getHeight() << ", format " << (int) first.getFormat() << "\n";
+
+                const auto wav = q.startRecording (0, true);
+                const auto mp4 = wav.withFileExtension ("mp4");
+                auto recorder = std::make_shared<shred::VideoRecorder> (q);
+                check (recorder->start (mp4, first).isEmpty(), "the recorder starts with the camera's pictures");
+                feed.setCallback ([recorder] (const juce::Image& image) { recorder->pushFrame (image, recorder->tapSeconds()); });
+                const int framesBefore = feed.framesSeen();
+
+                juce::MidiBuffer midi;
+                const auto start = juce::Time::getMillisecondCounterHiRes();
+                juce::int64 produced = 0;
+
+                // Real time for 4 seconds: the audio thread's job done by this one, blocks paced by the clock.
+                while (juce::Time::getMillisecondCounterHiRes() - start < 4000.0)
+                {
+                    const auto shouldHave = (juce::int64) ((juce::Time::getMillisecondCounterHiRes() - start) * 0.001 * rate);
+
+                    while (produced < shouldHave)
+                    {
+                        juce::AudioBuffer<float> buffer (2, blockSize);
+                        buffer.clear();
+                        q.processBlock (buffer, midi);
+                        produced += blockSize;
+                    }
+
+                    juce::Thread::sleep (3);
+                }
+
+                feed.setCallback ({});
+                q.stopRecording();
+                const auto err = recorder->stop();
+                const double cameraFps = (double) (feed.framesSeen() - framesBefore) / 4.0;
+                std::cout << "   camera delivered about " << cameraFps << " pictures a second; file " << mp4.getSize() << " bytes\n";
+                check (err.isEmpty() && ! recorder->hasFailed(), "a take with the real camera is written without an error" + (err.isEmpty() ? std::string() : " (" + err.toStdString() + ")"));
+                check (mp4.getSize() > 50000, "the file has real content");
+                mp4.deleteFile();
+                wav.deleteFile();
+            }
+
+            feed.close();
+        }
     }
 
     std::cout << "\n" << (failures == 0 ? "All checks passed." : std::to_string (failures) + " check(s) FAILED.") << "\n";

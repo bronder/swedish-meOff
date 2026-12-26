@@ -7,6 +7,12 @@ JUCE 9.0.7 -- https://juce.com
   Used under the AGPLv3 option of JUCE's dual licence. JUCE bundles further
   third-party code; its inventory is in JUCE.spdx.json in the JUCE source.
 
+Video recording uses parts of Windows itself and nothing else: the camera is read
+  through DirectShow (by JUCE's camera class) and the MP4 file is written with
+  Windows' own Media Foundation H.264 and AAC encoders. No codec or video library
+  is included in this download. (A Windows "N" edition without Microsoft's Media
+  Feature Pack has no such encoders; recording sound still works there.)
+
 Steinberg ASIO SDK headers (bundled with JUCE) -- used under the SDK's
   GPLv3 option. ASIO is a trademark and software of Steinberg Media
   Technologies GmbH.

@@ -52,11 +52,14 @@ target_sources (AmpSim PRIVATE
     Source/UI/Foundry.cpp
     Source/UI/TopBar.cpp
     Source/UI/RecordWindow.cpp
+    Source/Video/Mp4Writer.cpp
+    Source/Video/VideoRecorder.cpp
     Source/dsp/AmpDSP.cpp)
 
 target_compile_definitions (AmpSim PUBLIC
     JUCE_WEB_BROWSER=0
     JUCE_USE_CURL=0
+    JUCE_USE_CAMERA=1       # the webcam, for video recordings
     # VST3 only: there is no VST2 build for parameter IDs to stay compatible with.
     JUCE_VST3_CAN_REPLACE_VST2=0
     # ASIO drivers for low-latency monitoring in the standalone. The build then
@@ -69,6 +72,7 @@ amp_use_foundry_art (AmpSim)
 target_link_libraries (AmpSim PRIVATE
     juce::juce_audio_utils
     juce::juce_audio_formats    # decoding IR files
+    juce::juce_video            # the webcam (Windows DirectShow, nothing extra to ship)
     juce::juce_dsp
     juce::juce_recommended_config_flags
     juce::juce_recommended_warning_flags)

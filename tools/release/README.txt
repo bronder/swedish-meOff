@@ -2,7 +2,8 @@ shred-meOff 0.1.0 for Windows (64-bit)
 ======================================
 
 A two-channel guitar amp with pedals, a cabinet that loads your own impulse
-responses, EQ, tuner, metronome and recorder.  https://shred.meoff.dev
+responses, EQ, tuner, metronome and recorder (sound, or webcam video with the
+amp as the soundtrack).  https://shred.meoff.dev
 
 WHAT IS IN THIS ZIP
   shred-meOff.exe            the standalone app. Run it from anywhere.

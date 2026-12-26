@@ -33,6 +33,8 @@ target_sources (AmpSimJuceCheck PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/../../Source/UI/Foundry.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../../Source/UI/TopBar.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../../Source/UI/RecordWindow.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../Source/Video/Mp4Writer.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../Source/Video/VideoRecorder.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../../Source/dsp/AmpDSP.cpp)
 
 include (${CMAKE_CURRENT_SOURCE_DIR}/../../cmake/FoundryArt.cmake)
@@ -41,10 +43,12 @@ target_include_directories (AmpSimJuceCheck PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/
 
 target_compile_definitions (AmpSimJuceCheck PUBLIC
     JUCE_WEB_BROWSER=0
-    JUCE_USE_CURL=0)
+    JUCE_USE_CURL=0
+    JUCE_USE_CAMERA=1)
 
 target_link_libraries (AmpSimJuceCheck PRIVATE
     juce::juce_audio_utils
     juce::juce_audio_formats
+    juce::juce_video
     juce::juce_dsp
     juce::juce_recommended_config_flags)

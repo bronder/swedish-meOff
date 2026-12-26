@@ -2,6 +2,7 @@
 #include "PluginEditor.h"
 
 #include <iostream>
+#include <tuple>
 
 int main (int argc, char** argv)
 {
@@ -85,11 +86,14 @@ int main (int argc, char** argv)
         auto& window = amp->recordingWindow();
         window.setLevel (0.7f);
         juce::MessageManager::getInstance()->runDispatchLoopUntil (300);
-        const auto image = window.snapshot();
-        juce::FileOutputStream out (folder.getChildFile ("record.png"));
-        out.setPosition (0);
-        out.truncate();
-        juce::PNGImageFormat().writeImageToStream (image, out);
+        for (const auto& [name, video, start] : { std::tuple<const char*, bool, int> { "record.png", false, 2 }, { "record_video.png", true, 3 } })
+        {
+            const auto image = window.snapshot (video, start);
+            juce::FileOutputStream out (folder.getChildFile (name));
+            out.setPosition (0);
+            out.truncate();
+            juce::PNGImageFormat().writeImageToStream (image, out);
+        }
     }
 
     amp->openTool (2);

@@ -635,25 +635,87 @@ void AmpProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuf
         }
     }
 
-    // The recording takes the mix as it is here: after the output level, before the metronome's click.
-    if (recording.load())
-    {
-        const juce::SpinLock::ScopedTryLockType lock (writerLock);
+    // A count-in clicks the metronome (not recorded) and starts the take, to the sample, on the beat after the last click.
+    int captureFrom = 0;
+    bool capturing = recording.load();
+    bool clicksForCountIn = false;
 
-        if (lock.isLocked() && writer != nullptr)
+    if (countInActive.load())
+    {
+        if (countInRestart.exchange (false))
+            metronome.reset();
+
+        const auto left = countInLeft.load();
+
+        if (left <= (juce::int64) numSamples)
         {
-            const float* source[2] = { buffer.getReadPointer (0), buffer.getReadPointer (numChannels > 1 ? 1 : 0) };
-            writer->write (source, numSamples);
-            recordedSamples += numSamples;
+            captureFrom = (int) left;
+            countInActive.store (false);
+            recording.store (true);
+
+            if (tapArmed.load())
+                tapOn.store (true);
+
+            capturing = true;
+        }
+        else
+        {
+            clicksForCountIn = true;
+            countInLeft.store (left - numSamples);
+        }
+    }
+
+    // The recording takes the mix as it is here: after the output level, before the metronome's click.
+    if (capturing)
+    {
+        const float* source[2] = { buffer.getReadPointer (0) + captureFrom, buffer.getReadPointer (numChannels > 1 ? 1 : 0) + captureFrom };
+        const int count = numSamples - captureFrom;
+
+        {
+            const juce::SpinLock::ScopedTryLockType lock (writerLock);
+
+            if (lock.isLocked() && writer != nullptr)
+            {
+                writer->write (source, count);
+                recordedSamples += count;
+            }
+        }
+
+        if (tapOn.load() && count > 0)
+        {
+            int s1, n1, s2, n2;
+            tapFifo.prepareToWrite (count, s1, n1, s2, n2);
+
+            if (n1 + n2 < count)
+            {
+                tapOverflow.store (true);
+            }
+            else
+            {
+                std::copy (source[0], source[0] + n1, tapLeft.begin() + s1);
+                std::copy (source[1], source[1] + n1, tapRight.begin() + s1);
+
+                if (n2 > 0)
+                {
+                    std::copy (source[0] + n1, source[0] + n1 + n2, tapLeft.begin() + s2);
+                    std::copy (source[1] + n1, source[1] + n1 + n2, tapRight.begin() + s2);
+                }
+
+                tapFifo.finishedWrite (count);
+                tapPushed += count;
+            }
         }
     }
 
     amp::fx::MetronomeParams metro;
-    metro.running = metroRunning.load();
+    metro.running = metroRunning.load() || clicksForCountIn;
     metro.bpm = metroBpm->load();
-    metro.beatsPerBar = juce::roundToInt (metroBeats->load());
+    metro.beatsPerBar = clicksForCountIn ? countInBeatsTotal : juce::roundToInt (metroBeats->load());
     metro.level = metroLevel->load() * 0.1f;
-    metro.accent = metroAccent->load() > 0.5f;
+    metro.accent = clicksForCountIn || metroAccent->load() > 0.5f;
+
+    if (clicksForCountIn)
+        metro.level = juce::jmax (metro.level, 0.35f);   // the count-in is always audible
     metronome.setParams (metro);
     metronome.process (buffer.getArrayOfWritePointers(), numChannels, numSamples);
 
@@ -869,9 +931,9 @@ juce::File AmpProcessor::recordingFolder()
     return juce::File::getSpecialLocation (juce::File::userHomeDirectory).getChildFile ("AmpSim").getChildFile ("Recordings");
 }
 
-juce::File AmpProcessor::startRecording()
+juce::File AmpProcessor::startRecording (int countInBeats, bool withTap)
 {
-    if (recording.load() || rate <= 0.0)
+    if (recording.load() || countInActive.load() || rate <= 0.0)
         return {};
 
     const auto folder = recordingFolder();
@@ -913,13 +975,63 @@ juce::File AmpProcessor::startRecording()
         lastRecordingFile = file;
     }
 
-    recording.store (true);
+    // Whatever the tap held from an earlier take is dropped.
+    tapFifo.reset();
+    tapPushed.store (0);
+    tapOverflow.store (false);
+    tapOn.store (false);
+    tapArmed.store (withTap);
+
+    if (countInBeats > 0)
+    {
+        countInBeatsTotal = juce::jlimit (1, 12, countInBeats);
+        const double beatSamples = 60.0 * rate / (double) juce::jlimit (30.0f, 300.0f, metroBpm->load());
+        countInLeft.store ((juce::int64) std::llround (beatSamples * countInBeatsTotal));
+        countInRestart.store (true);
+        countInActive.store (true);   // the audio thread starts the take when the count-in is over
+    }
+    else
+    {
+        tapOn.store (withTap);
+        recording.store (true);
+    }
+
     return file;
+}
+
+void AmpProcessor::cancelCountIn()
+{
+    if (! countInActive.exchange (false))
+        return;
+
+    stopRecording();
+    getLastRecording().deleteFile();
+}
+
+int AmpProcessor::pullAudioTap (float* left, float* right, int maxSamples)
+{
+    int s1, n1, s2, n2;
+    tapFifo.prepareToRead (maxSamples, s1, n1, s2, n2);
+
+    std::copy (tapLeft.begin() + s1, tapLeft.begin() + s1 + n1, left);
+    std::copy (tapRight.begin() + s1, tapRight.begin() + s1 + n1, right);
+
+    if (n2 > 0)
+    {
+        std::copy (tapLeft.begin() + s2, tapLeft.begin() + s2 + n2, left + n1);
+        std::copy (tapRight.begin() + s2, tapRight.begin() + s2 + n2, right + n1);
+    }
+
+    tapFifo.finishedRead (n1 + n2);
+    return n1 + n2;
 }
 
 void AmpProcessor::stopRecording()
 {
+    countInActive.store (false);
     recording.store (false);
+    tapOn.store (false);
+    tapArmed.store (false);
 
     // Destroying the writer flushes what is queued and closes the file (on this thread; the audio thread only try-locks).
     std::unique_ptr<juce::AudioFormatWriter::ThreadedWriter> old;

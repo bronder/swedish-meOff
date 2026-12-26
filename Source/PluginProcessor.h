@@ -118,9 +118,21 @@ public:
     // Recording the mixed output (after the output level, without the metronome) to a WAV file, written off the audio thread.
     // startRecording returns the file, or an empty File if it couldn't start. Never overwrites an earlier take.
     static juce::File recordingFolder();
-    juce::File startRecording();
+    // countInBeats > 0 starts the metronome's clicks first (not recorded) and begins the take on the beat after the last
+    // click, to the sample; isRecording() turns true then. withTap also feeds the same audio to a FIFO for the video
+    // recorder (pullAudioTap), starting at the same sample.
+    juce::File startRecording (int countInBeats = 0, bool withTap = false);
     void stopRecording();
     bool isRecording() const { return recording.load(); }
+    bool isCountingIn() const { return countInActive.load(); }
+    /** Cancels a count-in that has not begun the take, and deletes the empty file. */
+    void cancelCountIn();
+
+    // The audio tap: what the take hears, in order, for the video file. Samples handed over so far = tapSamples().
+    int pullAudioTap (float* left, float* right, int maxSamples);
+    juce::int64 tapSamples() const { return tapPushed.load(); }
+    bool tapOverflowed() const { return tapOverflow.load(); }
+    double currentSampleRate() const { return rate; }
     double getRecordedSeconds() const { return rate > 0.0 ? (double) recordedSamples.load() / rate : 0.0; }
     juce::File getLastRecording() const { const juce::ScopedLock lock (recordingInfoLock); return lastRecordingFile; }
 
@@ -199,6 +211,12 @@ private:
     std::unique_ptr<juce::AudioFormatWriter::ThreadedWriter> writer;
     juce::SpinLock writerLock;
     std::atomic<bool> recording { false };
+    std::atomic<bool> countInActive { false }, countInRestart { false }, tapArmed { false }, tapOn { false }, tapOverflow { false };
+    std::atomic<juce::int64> countInLeft { 0 }, tapPushed { 0 };
+    int countInBeatsTotal = 4;
+    static constexpr int tapSize = 1 << 19;
+    juce::AbstractFifo tapFifo { tapSize };
+    std::vector<float> tapLeft = std::vector<float> (tapSize), tapRight = std::vector<float> (tapSize);
     std::atomic<juce::int64> recordedSamples { 0 };
     double rate = 0.0;
     mutable juce::CriticalSection recordingInfoLock;

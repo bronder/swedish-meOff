@@ -15,12 +15,18 @@ The window shows the signal chain as a strip of blocks across the top, in order:
 input, then **Comp, Boost, Drive, Amp, Cab, EQ, Delay, Reverb**, then output. Click a
 block to open its page. Click the light on a block to switch it on or off. Drag an
 effect to move it anywhere in the chain; the amp and the cabinet stay where they are
-(the cabinet is always after the amp). The window can be resized (the shape stays 1200 x 880;
+(the cabinet is always after the amp). The window can be resized (the shape stays 1200 x 938;
 the size is remembered in `AmpSim/window.txt`), and the **In** and **Out** knobs in the top
 bar trim the level going in and out, with a level ladder each.
 
-The top bar also has **Record** (the mixed output to a 24-bit WAV in `AmpSim/Recordings`, the
-click of the metronome left out), **Tuner** (mutes the output while open) and **Metronome**.
+The bar under the presets has **Record**, **Tuner** (mutes the output while open) and **Metronome**.
+**Record** opens a recording window with its own Record / Stop button, a level meter, and the time and size of the take.
+It starts straight away, after a 3-second countdown, or after a 4-beat count-in (clicks at the metronome's tempo, which you
+can type, nudge or tap there; the take starts on the beat after the fourth click, to the sample, and the clicks are not
+recorded). It records the mixed output to a 24-bit WAV in `AmpSim/Recordings`, or with **Video + audio** the webcam to an
+MP4 (H.264 and AAC, through Windows' own encoders) with the amp's sound, not the camera's microphone, as the soundtrack.
+The two are tied to the same sample clock; a Sync control nudges the picture against the sound. The camera is open only
+while the recording window is showing it, and the take's WAV is kept next to the MP4. The window's choices are in `AmpSim/record.txt`.
 At the bottom, the left preset group saves and loads the page's block, the right one the whole
 rig, as files in `AmpSim/Presets`.
 
