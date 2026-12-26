@@ -19,7 +19,7 @@ aside{background:var(--panel);border-radius:8px;padding:12px;min-height:200px}as
 </style></head><body>
 <header><h1>shred-meOff tab viewer</h1><div id="status">Loading…</div>
 <button id="btnMark" class="primary">Mark the neck</button><label class="dim"><input id="chkGrid" type="checkbox" checked style="width:auto"> show frets</label>
-<label class="dim"><input id="chkHand" type="checkbox" checked style="width:auto"> hand markers</label><label class="dim"><input id="chkFing" type="checkbox" checked style="width:auto"> finger numbers</label><button id="btnText">Download tab (.txt)</button></header><div id="bar"><div id="barfill"></div></div>
+<label class="dim"><input id="chkHand" type="checkbox" checked style="width:auto"> hand markers</label><label class="dim"><input id="chkFing" type="checkbox" checked style="width:auto"> finger numbers</label><label class="dim"><input id="chkSnd" type="checkbox" checked style="width:auto"> play note on click</label><button id="btnText">Download tab (.txt)</button></header><div id="bar"><div id="barfill"></div></div>
 <main><section>
 <div id="stage"><video id="v" src="/video" controls preload="auto"></video><canvas id="ov"></canvas><canvas id="loupe" width="160" height="160"></canvas></div>
 <canvas id="tab"></canvas>
@@ -57,7 +57,17 @@ let hit=[];function drawTab(){const d=fit(tab),g=tab.getContext('2d'),W=tab.widt
 tab.addEventListener('click',e=>{const r=tab.getBoundingClientRect(),d=tab.width/r.width,x=(e.clientX-r.left)*d,y=(e.clientY-r.top)*d;
   let best=null,bd=1e9;for(const h of hit){const dd=Math.hypot(h.x-x,h.y-y);if(dd<bd){bd=dd;best=h}}
   if(best&&bd<40*d){select(best.k,true)}});
-function select(k,seek){sel=k;const n=S.notes[k];if(seek){v.pause();v.currentTime=n.start+lag()}sidebar();drawTab()}
+// ---------- hear the note: a plucked-string sound at the pitch of the string and fret shown (open strings E A D G B e)
+const OPEN=[40,45,50,55,59,64];let AC=null;
+function playPos(string,fret){if(!$('chkSnd').checked)return;AC=AC||new (window.AudioContext||window.webkitAudioContext)();if(AC.state==='suspended')AC.resume();
+  const f=440*Math.pow(2,(OPEN[string]+fret-69)/12),sr=AC.sampleRate,N=Math.max(2,Math.round(sr/f)),dur=1.8,len=Math.round(sr*dur),buf=AC.createBuffer(1,len,sr),d=buf.getChannelData(0),ring=new Float32Array(N);
+  let prev=0;for(let i=0;i<N;i++){const x=Math.random()*2-1;prev=prev*0.5+x*0.5;ring[i]=prev}   // soft noise burst = the pluck
+  let p=0;for(let i=0;i<len;i++){const q=(p+1)%N,y=ring[p];d[i]=y*0.9;ring[p]=0.4985*(ring[p]+ring[q]);p=q;const rest=len-i;if(rest<2000)d[i]*=rest/2000}
+  const src=AC.createBufferSource();src.buffer=buf;const g=AC.createGain();g.gain.value=0.7;src.connect(g);g.connect(AC.destination);src.start()}
+function playNote(n){if(n)playPos(n.string,n.fret)}
+let heardStop=null;
+function hearTake(n){if(!n)return;v.pause();v.currentTime=Math.max(0,n.start+lag()-0.05);v.play();clearTimeout(heardStop);heardStop=setTimeout(()=>v.pause(),Math.min(2500,Math.max(500,(n.end-n.start)*1000+250)))}
+function select(k,seek){sel=k;const n=S.notes[k];if(seek){v.pause();v.currentTime=n.start+lag();playNote(n)}sidebar();drawTab()}
 function sidebar(){const side=$('side');if(sel<0||!S.notes[sel]){return}const n=S.notes[sel];
   let h=`<h2>Note ${sel+1}: ${pitch(n.midi)} at ${n.start.toFixed(2)} s</h2><div class="dim">${n.edited?'You set this one.':n.decided?'The camera decided this one.':'Not sure: '+(n.evidence==='camera'?'two places fit your fingers about equally.':n.evidence)}</div><div style="margin-top:8px" class="dim">Places this pitch can be played:</div>`;
   const alts=n.alts&&n.alts.length?n.alts:[[n.string,n.fret,0]];
@@ -67,12 +77,14 @@ function sidebar(){const side=$('side');if(sel<0||!S.notes[sel]){return}const n=
    <div class="row"><select id="selT"><option value="">as measured</option><option value="none">none</option><option value="b1">bend ½ step</option><option value="b2">bend full step</option><option value="b3">bend 1½ steps</option><option value="v">vibrato</option></select><button id="btnT">Set</button></div></div>`;
   h+=`<div style="margin-top:10px"><b>Finger</b> ${n.finger>0?`<span class="${n.fok?'':'dim'}">${n.finger} (${['index','middle','ring','pinky'][n.finger-1]})${n.fedited?' (you set this)':n.fok?'':' - camera not sure'}</span>`:'<span class="dim">'+(n.finger===0?'open string':'not seen')+'</span>'}
    <div class="row"><select id="selFg"><option value="-1">choose…</option><option value="0">open</option><option value="1">1 index</option><option value="2">2 middle</option><option value="3">3 ring</option><option value="4">4 pinky</option></select><button id="btnFg">Set</button></div></div>`;
+  h+=`<div class="row"><button id="btnHear">Hear this position</button><button id="btnTake">Hear the take here</button></div>`;
   h+=`<div class="row"><select id="selS">${STR.map((s,i)=>`<option value="${i}" ${i===n.string?'selected':''}>${s}</option>`).join('')}</select><input id="selF" type="number" min="0" max="24" value="${n.fret}"><button id="btnSet">Set</button></div>`;
   if(n.edited)h+=`<div class="row"><button id="btnClear">Undo my change</button></div>`;
   side.innerHTML=h;side.querySelectorAll('.opt').forEach(o=>o.onclick=()=>correct(+o.dataset.s,+o.dataset.f));
-  const bT=$('btnT');if(bT)bT.onclick=()=>{const v=$('selT').value;let t;if(v==='')return tcorr({clear_fields:['tech']});if(v==='none')t=[];else if(v==='v')t=[{type:'vibrato',depth_cents:0,rate_hz:0}];else t=[{type:'bend',semis:(+v[1])*1.0,release:false}];tcorr({tech:t})};const bF=$('btnFg');if(bF)bF.onclick=()=>{const f=+$('selFg').value;if(f>=0)tcorr({finger:f})};const bs=$('btnSet');if(bs)bs.onclick=()=>correct(+$('selS').value,+$('selF').value);const bc=$('btnClear');if(bc)bc.onclick=()=>correct(0,0,true)}
+  const bH=$('btnHear');if(bH)bH.onclick=()=>playPos(n.string,n.fret);const bK=$('btnTake');if(bK)bK.onclick=()=>hearTake(n);const bT=$('btnT');if(bT)bT.onclick=()=>{const v=$('selT').value;let t;if(v==='')return tcorr({clear_fields:['tech']});if(v==='none')t=[];else if(v==='v')t=[{type:'vibrato',depth_cents:0,rate_hz:0}];else t=[{type:'bend',semis:(+v[1])*1.0,release:false}];tcorr({tech:t})};const bF=$('btnFg');if(bF)bF.onclick=()=>{const f=+$('selFg').value;if(f>=0)tcorr({finger:f})};const sS=$('selS'),sF=$('selF');if(sS&&sF){sS.onchange=()=>{const f=n.midi-OPEN[+sS.value];if(f>=0&&f<=24)sF.value=f;playPos(+sS.value,+sF.value)};sF.onchange=()=>playPos(+sS.value,+sF.value)}   // changing the string moves the fret to the one that matches the pitch heard
+  const bs=$('btnSet');if(bs)bs.onclick=()=>correct(+$('selS').value,+$('selF').value);const bc=$('btnClear');if(bc)bc.onclick=()=>correct(0,0,true)}
 async function tcorr(b){const n=S.notes[sel];await api('/api/correct',Object.assign({start:n.start},b));S=await api('/api/state');render();sidebar()}
-async function correct(s,f,clear){const n=S.notes[sel];await api('/api/correct',{start:n.start,string:s,fret:f,clear:!!clear});S=await api('/api/state');render();sidebar()}
+async function correct(s,f,clear){const n=S.notes[sel];await api('/api/correct',{start:n.start,string:s,fret:f,clear:!!clear});S=await api('/api/state');render();sidebar();playNote(S.notes[sel])}
 document.addEventListener('keydown',e=>{if(['INPUT','SELECT'].includes(e.target.tagName))return;
   if(e.code==='Space'){e.preventDefault();v.paused?v.play():v.pause()}
   if((e.key==='ArrowRight'||e.key==='ArrowLeft')&&S){const t=audioT()+(e.key==='ArrowRight'?0.01:-0.01);let k=-1;
