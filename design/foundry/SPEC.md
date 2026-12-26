@@ -1,4 +1,4 @@
-# AmpSim "Foundry" interface spec
+# shred-meOff "Foundry" interface spec
 
 Direction A (Foundry) with Direction C's big readouts, as agreed with Scott. Original artwork only.
 
@@ -22,8 +22,9 @@ Static Archivo instances in `Source/UI/fonts` (SIL OFL, licence file included). 
 | labels, buttons, menu | Archivo-SemiBold | 11 to 13, letter spacing 0.06 em |
 | readout values | Archivo-Bold | 15; 21 on the XL knob |
 | body/secondary | Archivo-Medium | 12 |
-| wordmark AMPSIM | ArchivoExpanded-ExtraBold | 21, spacing 0.16 em |
+| wordmark `shred-meOff` | ArchivoExpanded-ExtraBold | 18, spacing 0.03 em, exact case, colour `#e7e5e0` (see section 10) |
 | pedal etched titles | ArchivoExpanded-ExtraBold | 13, spacing 0.3 em, colour `#b9bcc3` |
+| plate tagline `shred-meOff · two channel` (amp page, bottom right) | ArchivoExpanded-ExtraBold | 11, spacing 0.14 em, `#4a4d54` |
 | tuner note letter | ArchivoExpanded-ExtraBold | 190 |
 
 ## 3. Colour tokens
@@ -106,3 +107,12 @@ When a page is built, screenshot it at 1200 x 880 and compare with `reference.ht
 ## 9. Not yet verified
 
 The art and layout are generated and were checked in the browser. The C++ recipes above have not been compiled; treat them as a recipe and tell us what does not work.
+
+## 10. Name and icon
+
+The app is called **shred-meOff**, always spelled exactly like that (lower case s, capital O). Never upper-case it, in the top bar, the window title, the plate tagline or the installer.
+* Top-bar wordmark: `shred-meOff`, ArchivoExpanded-ExtraBold 18 px, letter spacing 0.03 em, no wrapping, 12 px gap to the Record button; the orb stays at its place. The In/Out block still fits at 1200 wide (checked in `reference.html`).
+* Amp plate tagline: `shred-meOff · two channel`.
+* Icon: `Source/UI/icon/shred-meoff.ico` (16, 24, 32, 48, 64, 128, 256 px, PNG-compressed) and `shred-meoff-<size>.png`, `shred-meoff-512.png`. 16 to 32 px use a simplified version (bigger knob, thicker arc) so it holds up in the taskbar.
+* JUCE: set `ICON_BIG`/`ICON_SMALL` in `juce_add_gui_app` / `juce_add_plugin` to the 512 px and 32 px PNGs (JUCE builds the Windows resource), or add an `.rc` with the `.ico`.
+* Other options and how to swap: `design/foundry/icons/` (`icons.html`, `render_icons.py`, then `python make_ico.py a|b|c`).

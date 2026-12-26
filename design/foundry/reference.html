@@ -2,9 +2,9 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>AmpSim Foundry: visual reference (all pages)</title>
+<title>shred-meOff Foundry: visual reference (all pages)</title>
 <!--
-  AmpSim "Foundry" visual reference.
+  shred-meOff "Foundry" visual reference.
   This file is the source of truth for how every page looks. Open it in a browser
   (any size: it scales to fit), pick a page from the bar, and drag knobs.
   Every measurement in design/foundry/SPEC.md is read off this file.
@@ -73,7 +73,7 @@ const lad=(lit,hotFrom,n=14)=>`<div class="lad">${Array.from({length:n},(_,i)=>`
 
 function topBar(active){
  const b=(t,id,extra='')=>`<span class="btn ${active===id?'on':''}" data-page="${id}" style="cursor:pointer">${extra}${t}</span>`;
- return `<div class="top"><div class="brand"><i></i>AMPSIM</div>
+ return `<div class="top"><div class="brand"><i></i>shred-meOff</div>
   ${b('Record','rec','<span class="rd"></span>')}${b('Tuner','tuner')}${b('Metronome','metro')}<span class="sp"></span>
   <div class="io"><span class="lab">In</span>${knob('inTrim','',44,'sm',true)}<span class="db" data-io="inTrim">${fmt('inTrim')}</span>${lad(9,12)}</div>
   <div class="io"><span class="lab">Out</span>${knob('outTrim','',44,'sm',true)}<span class="db" data-io="outTrim">${fmt('outTrim')}</span>${lad(7,12)}</div></div>`}
@@ -119,7 +119,7 @@ PAGES.amp=()=>shell('amp',`<div class="plate"><div class="brush"></div>${screws(
  <div style="position:absolute;left:44px;right:44px;bottom:34px;display:grid;grid-template-columns:470px 1fr;gap:38px;align-items:end">
   <div class="glass" style="height:220px"><div class="cap2">Tone response</div><div data-g="amp" style="position:absolute;inset:0"></div></div>
   <div><div class="gh">Tone<small>shared by both channels</small></div><div class="row" style="align-items:flex-end">${knob('bass','Bass',120)}${knob('mid','Mid',120)}${knob('treble','Treble',120)}${knob('pres','Presence',120)}</div></div></div>
- <div class="logoplate">AMPSIM · TWO CHANNEL</div></div>`,'Amp');
+ <div class="logoplate">shred-meOff · two channel</div></div>`,'Amp');
 
 /* pedals */
 const PEDALCOL={comp:'#2d7aa6',boost:'#c2402a',drive:'#e08a1e',delay:'#2f8f60',reverb:'#7a58c4'};
