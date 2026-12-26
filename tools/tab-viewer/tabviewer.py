@@ -55,7 +55,7 @@ class Job:
                     x, sr = sf.read(self.clean); x = x if x.ndim == 1 else x.mean(1)
                     t = technique.analyze(x, sr, self.notes, f.hand_moved)
                     self.tech = [{k: n[k] for k in ("tech", "hidden", "picked", "conf", "midi_heard") if k in n} for n in t]; self._save("tech.json", self.tech)
-                    notes = [dict(n, midi=m["midi"]) for n, m in zip(self.notes, t)]     # a bent note is fingered at the pitch it starts from
+                    notes = [dict(n, midi=m["midi"], tech=m["tech"], hidden=m["hidden"]) for n, m in zip(self.notes, t)]     # a bent note is fingered at the pitch it starts from
                 self.set("fuse", "Choosing strings and frets from your fingers…", 0.95)
                 self.result = f.run(notes); self._save("result.json", self.result)
                 good = sum(1 for r in self.reg if r["A"] is not None and r["inliers"] >= 25)

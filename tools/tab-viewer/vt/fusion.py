@@ -36,13 +36,27 @@ class Fuser:
         if k == 0: return open_cost
         return min(np.hypot(f - (k - 0.45), 0.8 * (s - i)) for f, s in fs)
     @staticmethod
-    def finger(c, fs):
-        """Which fingertip (1 index .. 4 pinky) is on this string and fret, and how sure the picture is."""
+    def _dists(c, fs, wstr):
+        i, k = c
+        d = []
+        for f, st in fs:
+            on_board = -0.8 <= st <= 5.8                              # a fingertip tucked below the neck's edge is not fretting anything
+            d.append(float(np.hypot(f - (k - 0.45), wstr * (st - i))) if on_board else 9.0)
+        return d
+    def finger(self, c, t0, t1, bend=False):
+        """Which fingertip (1 index .. 4 pinky) fingers this string and fret, voted over the frames the note sounds, and how sure that is.
+        While a string is bent the fingertip drifts across strings, so the across-neck distance counts less."""
         i, k = c
         if k == 0: return dict(finger=0, fdist=None, fok=False)
-        d = [float(np.hypot(f - (k - 0.45), 0.8 * (s - i))) for f, s in fs]
-        o = np.argsort(d); best, second = d[o[0]], d[o[1]]
-        return dict(finger=int(o[0]) + 1, fdist=round(best, 2), fok=bool(best <= 0.8 and second - best >= 0.3), fmargin=round(second - best, 2))
+        wstr = 0.4 if bend else 0.8; votes = [0] * 4; ds = []; n = 0
+        for t in np.arange(t0, max(t1, t0 + 0.05), 0.04):
+            fs = self.state(t)
+            if not fs: continue
+            d = self._dists(c, fs, wstr); n += 1; o = int(np.argmin(d))
+            if d[o] <= 1.2: votes[o] += 1; ds.append(d[o])
+        if n == 0 or sum(votes) == 0: return dict(finger=-1, fdist=None, fok=False)
+        w = int(np.argmax(votes)); share = votes[w] / n
+        return dict(finger=w + 1, fdist=round(float(np.mean(ds)), 2), fok=bool(share >= 0.6 and np.mean(ds) <= 0.8), fmargin=round(share, 2), fvotes=votes)
     def hand_moved(self, t0, t1):
         """How many frets the fretting hand travelled along the neck between two times, or None if unseen."""
         a, b = self.state(t0), self.state(t1)
@@ -50,6 +64,7 @@ class Fuser:
         return abs(float(np.mean([f for f, _ in b]) - np.mean([f for f, _ in a])))
     def run(self, notes):
         out = []
+        vis = [m for m in notes if not m.get("hidden")]
         for n in notes:
             fs = self.state(n["start"]); cs = cands(n["midi"])
             if not cs: out.append(dict(n, string=0, fret=0, decided=False, alts=[], evidence="no playable place")); continue
@@ -57,7 +72,8 @@ class Fuser:
                 out.append(dict(n, string=cs[0][0], fret=cs[0][1], decided=len(cs) == 1, alts=[list(c) for c in cs], evidence="hand not on the neck")); continue
             sc = sorted(((self.cost(c, fs), c) for c in cs), key=lambda x: x[0]); b = sc[0]; margin = (sc[1][0] - b[0]) if len(sc) > 1 else 9.0
             only = len(cs) == 1       # the pitch fits just one place on the neck, so the sound alone settles it
-            fin = self.finger(b[1], fs)
+            nxt = next((m["start"] for m in vis if m["start"] > n["start"] + 0.01), n["start"] + 0.8)
+            fin = self.finger(b[1], n["start"] + 0.03, min(n["start"] + 0.8, nxt - 0.05), any(t["type"] == "bend" for t in n.get("tech", [])))
             out.append(dict(n, string=b[1][0], fret=b[1][1], decided=bool(only or (b[0] <= 0.8 and margin >= 0.4 and b[1][1] > 0)),
                             score=round(float(b[0]), 2), margin=round(float(margin), 2), alts=[[c[1][0], c[1][1], round(float(c[0]), 2)] for c in sc],
                             evidence="camera", **fin))
