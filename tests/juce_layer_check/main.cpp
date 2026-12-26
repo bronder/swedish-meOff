@@ -713,6 +713,53 @@ int main()
     }
 
     //--------------------------------------------------------------------------
+    std::cout << "\nTuner, metronome and EQ meters, through the processor\n";
+    {
+        const auto sine = [] (double hz, size_t length, float amp)
+        {
+            std::vector<float> v (length);
+            for (size_t i = 0; i < length; ++i)
+                v[i] = amp * (float) std::sin (2.0 * 3.14159265358979 * hz * (double) i / rate);
+            return v;
+        };
+
+        {
+            AmpProcessor p;
+            prepare (p);
+            p.setTunerOpen (true);
+            run (p, sine (110.0 * std::pow (2.0, 10.0 / 1200.0), 48000, 0.3f));   // A2, 10 cents sharp
+            const auto t = p.getTuner();
+            std::cout << "   heard " << t.frequencyHz << " Hz, note " << amp::fx::Tuner::noteName (t.midiNote) << ", " << t.cents << " cents\n";
+            check (t.valid && std::string (amp::fx::Tuner::noteName (t.midiNote)) == "A" && std::abs (t.cents - 10.0f) < 3.0f, "the tuner names A and reads about +10 cents");
+        }
+
+        {
+            AmpProcessor p;
+            prepare (p);
+            p.apvts.getParameter ("eq.on")->setValueNotifyingHost (1.0f);
+            run (p, sine (1000.0, 24000, 0.2f));
+            float peaks[amp::fx::eqBands];
+            p.takeEqBandPeaks (peaks);
+            int best = 0;
+            for (int b = 1; b < amp::fx::eqBands; ++b) if (peaks[b] > peaks[best]) best = b;
+            check (best == 5 && peaks[5] > 0.0f, "a 1 kHz tone lights the 1k band of the EQ meter most");
+        }
+
+        {
+            AmpProcessor p;
+            prepare (p);
+            setClean (p);
+            const std::vector<float> silence (96000, 0.0f);
+            const Stereo quiet = run (p, silence);
+            p.setMetronomeRunning (true);
+            const Stereo clicks = run (p, silence);
+            const auto peakOf = [] (const Stereo& st) { float m = 0; for (auto& c : st) for (float v : c) m = std::max (m, std::abs (v)); return m; };
+            check (peakOf (quiet) < 1.0e-6f && peakOf (clicks) > 0.001f, "the metronome adds a click to silence");
+            p.setMetronomeRunning (false);
+        }
+    }
+
+    //--------------------------------------------------------------------------
     std::cout << "\nEffect chain\n";
     {
         auto raw = [] (AmpProcessor& p, const char* id) { return p.apvts.getRawParameterValue (id)->load(); };
