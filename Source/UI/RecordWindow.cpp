@@ -2,6 +2,7 @@
 
 #include "../Normalize.h"
 #include "../Video/CameraFeed.h"
+#include "../Video/CameraControls.h"
 #include "../Video/VideoRecorder.h"
 
 namespace ui
@@ -141,6 +142,32 @@ public:
         syncSlider.onValueChange = [this] { syncMs = syncSlider.getValue(); saveSettings(); repaint (syncArea); };
         syncSlider.setTooltip ("Nudge the picture later (+) or earlier (-) against the sound. Double-click for 0.");
 
+        // Pan, tilt and zoom, shown only for the axes the open camera says it has.
+        static const char* const axisTips[] = { "Turn the camera left or right", "Tilt the camera up or down", "Zoom in or out" };
+
+        for (int a = 0; a < shred::CameraControls::numAxes; ++a)
+        {
+            auto& sl = moveSlider[a];
+            sl.setSliderStyle (juce::Slider::LinearHorizontal);
+            sl.setTextBoxStyle (juce::Slider::NoTextBox, true, 0, 0);
+            sl.setColour (juce::Slider::thumbColourId, fd::ember());
+            sl.setColour (juce::Slider::trackColourId, fd::ember().withAlpha (0.55f));
+            sl.setColour (juce::Slider::backgroundColourId, juce::Colour (0xff1f2227));
+            sl.setTooltip (juce::String (axisTips[a]) + ". Double-click to put it back in the middle.");
+            sl.onValueChange = [this, a]
+            {
+                if (! settingMoveSliders)
+                    controls.set ((shred::CameraControls::Axis) a, (long) std::lround (moveSlider[a].getValue()));
+
+                repaint (moveArea);
+            };
+            addChildComponent (sl);
+        }
+
+        centreButton.setTooltip ("Put the camera back to straight ahead and no zoom");
+        centreButton.onClick = [this] { centreCamera(); };
+        addChildComponent (centreButton);
+
         for (auto* c : { (juce::Component*) &recordButton, (juce::Component*) &audioChip, (juce::Component*) &videoChip,
                          (juce::Component*) &startChoice, (juce::Component*) &tempoDown, (juce::Component*) &tempoUp,
                          (juce::Component*) &tapButton, (juce::Component*) &folderButton, (juce::Component*) &showButton,
@@ -207,6 +234,7 @@ public:
         g.fillRoundedRectangle (360.0f, 450.0f, 560.0f, 400.0f, 120.0f);
         demoPicture = picture;
         applyMode();
+        updateMoveWidgets();
         stopTimer();
     }
 
@@ -231,6 +259,12 @@ public:
         previewArea = { rx + 12, 96, rightWidth - 48, 254 };
         syncSlider.setBounds (rx + 80, 362, rightWidth - 48 - 68 - 70, 28);
         syncArea = { rx + 12, 356, rightWidth - 48, 40 };
+
+        for (int a = 0; a < shred::CameraControls::numAxes; ++a)
+            moveSlider[a].setBounds (rx + 80, 576 + a * 32, rightWidth - 48 - 68 - 70, 28);
+
+        centreButton.setBounds (rx + rightWidth - 36 - 90, 540, 90, 26);
+        moveArea = { rx + 12, 536, rightWidth - 48, 130 };
     }
 
     bool keyPressed (const juce::KeyPress& key) override
@@ -377,6 +411,27 @@ private:
                           "the camera, check the take, and nudge this to match. The camera is on only while this window is open.",
                           { rx + 12, 404, rightWidth - 48, 56 }, juce::Justification::topLeft, 4);
 
+        if (controlsShown)
+        {
+            caption (g, "POSITION", rx + 12, 546);
+            static const char* const names[] = { "PAN", "TILT", "ZOOM" };
+
+            for (int a = 0; a < shred::CameraControls::numAxes; ++a)
+            {
+                if (! demo && ! controls.range ((shred::CameraControls::Axis) a).supported)
+                    continue;
+
+                const int y = 576 + a * 32;
+                caption (g, names[a], rx + 12, y + 6);
+                const auto v = juce::roundToInt (moveSlider[a].getValue());
+                const auto text = a == shred::CameraControls::zoom ? (moveSlider[a].getMinimum() == 100.0 ? juce::String (v / 100.0, 1) + "x" : juce::String (v))
+                                                                   : juce::String (v) + juce::String::fromUTF8 ("\xc2\xb0");
+                g.setColour (fd::emberText());
+                g.setFont (fd::font (fd::Face::SemiBold, 13.0f));
+                g.drawText (text, juce::Rectangle<int> (rx + rightWidth - 48 - 62 + 12, y, 62, 28), juce::Justification::centredRight, false);
+            }
+        }
+
         g.setColour (fd::label());
         g.drawFittedText ("The video is saved as an MP4 (H.264 video, AAC sound) with the amp's sound as the soundtrack, "
                           "and a lossless 24-bit WAV of the same take is kept next to it.",
@@ -492,6 +547,8 @@ private:
             cameraMessage = {};
         }
 
+        updateMoveWidgets();
+
         if (onWantsSize != nullptr)
             onWantsSize (videoMode ? leftWidth + rightWidth : leftWidth, panelHeight);
 
@@ -507,6 +564,75 @@ private:
         feed.close();
         cameraAttempted = false;
         saveSettings();
+        updateMoveWidgets();
+    }
+
+    // The sliders follow the camera that is open: its own ranges, its own position. None when it has no such controls.
+    void updateMoveWidgets()
+    {
+        const bool open = videoMode && (feed.isOpen() || demo);
+
+        if (! open && controlsFor >= 0)
+        {
+            controls.close();
+            controlsFor = -1;
+        }
+
+        if (open && ! demo && controlsFor != openedIndex)
+        {
+            controls.open (openedIndex);
+            controlsFor = openedIndex;
+        }
+
+        if (open && demo && controlsFor != 0)
+        {
+            controlsFor = 0;
+        }
+
+        controlsShown = open && (demo || controls.any());
+        settingMoveSliders = true;
+
+        for (int a = 0; a < shred::CameraControls::numAxes; ++a)
+        {
+            const auto axis = (shred::CameraControls::Axis) a;
+            const auto& r = controls.range (axis);
+            const bool on = controlsShown && (r.supported || demo);
+
+            if (r.supported)
+            {
+                moveSlider[a].setRange ((double) r.minimum, (double) r.maximum, (double) r.step);
+                moveSlider[a].setDoubleClickReturnValue (true, (double) r.standard);
+                moveSlider[a].setValue ((double) controls.read (axis), juce::dontSendNotification);
+            }
+            else if (demo)
+            {
+                moveSlider[a].setRange (a == 2 ? 100.0 : -90.0, a == 2 ? 400.0 : 90.0, 1.0);
+                moveSlider[a].setValue (a == 2 ? 100.0 : 0.0, juce::dontSendNotification);
+            }
+
+            moveSlider[a].setVisible (on);
+        }
+
+        settingMoveSliders = false;
+        centreButton.setVisible (controlsShown);
+        repaint();
+    }
+
+    void centreCamera()
+    {
+        settingMoveSliders = true;
+
+        for (int a = 0; a < shred::CameraControls::numAxes; ++a)
+        {
+            const auto axis = (shred::CameraControls::Axis) a;
+            const auto& r = controls.range (axis);
+
+            if (r.supported && controls.set (axis, r.standard))
+                moveSlider[a].setValue ((double) r.standard, juce::dontSendNotification);
+        }
+
+        settingMoveSliders = false;
+        repaint (moveArea);
     }
 
     void tap()
@@ -762,6 +888,7 @@ private:
                 feed.setCallback ({});
                 feed.close();
                 cameraAttempted = false;
+                updateMoveWidgets();
             }
 
             return;
@@ -792,10 +919,29 @@ private:
             if (names.isEmpty())
                 cameraMessage = "No camera found. Plug one in and switch to Audio only and back.";
             else
-                cameraMessage = feed.open (juce::jlimit (0, names.size() - 1, cameraIndex), hd);
+            {
+                openedIndex = juce::jlimit (0, names.size() - 1, cameraIndex);
+                cameraMessage = feed.open (openedIndex, hd);
+            }
 
             if (feed.isOpen())
+            {
                 cameraMessage = "Waiting for the camera's first picture...";
+                updateMoveWidgets();
+            }
+        }
+
+        // The camera can move by itself (tracking), so keep the sliders honest about where it is, about once a second.
+        if (feed.isOpen() && controlsShown && ++moveTicks >= 30)
+        {
+            moveTicks = 0;
+            settingMoveSliders = true;
+
+            for (int a = 0; a < shred::CameraControls::numAxes; ++a)
+                if (controls.range ((shred::CameraControls::Axis) a).supported && ! moveSlider[a].isMouseButtonDown())
+                    moveSlider[a].setValue ((double) controls.read ((shred::CameraControls::Axis) a), juce::dontSendNotification);
+
+            settingMoveSliders = false;
         }
     }
 
@@ -804,7 +950,12 @@ private:
                      tempoDown { "-" }, tempoUp { "+" }, tapButton { "Tap" }, folderButton { "Open folder" },
                      showButton { "Show take" }, playButton { "Play take" };
     juce::ComboBox startChoice, cameraChoice, qualityChoice;
-    juce::Slider bpmSlider, syncSlider;
+    juce::Slider bpmSlider, syncSlider, moveSlider[3];
+    juce::TextButton centreButton { "Centre" };
+    shred::CameraControls controls;
+    juce::Rectangle<int> moveArea;
+    bool controlsShown = false, settingMoveSliders = false;
+    int controlsFor = -1, openedIndex = 0, moveTicks = 0;
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> bpmAttachment;
     juce::Rectangle<int> bpmArea, previewArea, syncArea;
 
@@ -846,14 +997,14 @@ RecordWindow::~RecordWindow()
     panel->setLookAndFeel (nullptr);
 }
 
-void RecordWindow::bringUp (juce::Component* near)
+void RecordWindow::bringUp (juce::Component* nearTo)
 {
     if (! placed)
     {
         placed = true;
 
-        if (near != nullptr)
-            centreAroundComponent (near, getWidth(), getHeight());
+        if (nearTo != nullptr)
+            centreAroundComponent (nearTo, getWidth(), getHeight());
         else
             centreWithSize (getWidth(), getHeight());
     }

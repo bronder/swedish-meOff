@@ -6,6 +6,7 @@
 #include "PluginProcessor.h"
 #include "Normalize.h"
 #include "Video/CameraFeed.h"
+#include "Video/CameraControls.h"
 #include "Video/VideoRecorder.h"
 
 #include <juce_audio_formats/juce_audio_formats.h>
@@ -1190,6 +1191,86 @@ int main()
 
 
     //----------------------------------------------------------------------------------------------------
+    std::cout << "\nCamera controls (read only: what each camera says it can do)\n";
+    {
+        const auto cameras = shred::CameraFeed::cameras();
+
+        for (int i = 0; i < cameras.size(); ++i)
+        {
+            shred::CameraControls cc;
+            cc.open (i);
+            std::cout << "   camera " << i << " (" << cameras[i].toStdString() << "): " << (cc.any() ? "has controls" : "no pan/tilt/zoom") << "\n";
+
+            for (auto a : { shred::CameraControls::pan, shred::CameraControls::tilt, shred::CameraControls::zoom })
+            {
+                const auto& r = cc.range (a);
+                std::cout << "      " << (a == 0 ? "pan " : a == 1 ? "tilt" : "zoom") << ": ";
+
+                if (r.supported)
+                    std::cout << r.minimum << " .. " << r.maximum << " step " << r.step << " standard " << r.standard << " now " << cc.value (a) << (r.canAuto ? " (can also move by itself)" : "") << "\n";
+                else
+                    std::cout << "not offered\n";
+            }
+        }
+    }
+
+    // Moves real cameras a little, so only when asked for: SHRED_CAMERA_MOVE_TEST=1. Each camera is put back where it was.
+    if (juce::SystemStats::getEnvironmentVariable ("SHRED_CAMERA_MOVE_TEST", {}) == "1")
+    {
+        std::cout << "\nCamera controls (small moves, each camera put back)\n";
+        const auto cameras = shred::CameraFeed::cameras();
+
+        for (int i = 0; i < cameras.size(); ++i)
+        {
+            shred::CameraControls cc;
+            cc.open (i);
+
+            if (! cc.any())
+                continue;
+
+            // As in the app, the camera is streaming while it is moved.
+            shred::CameraFeed streaming;
+            streaming.open (i, true);
+            juce::Thread::sleep (1500);
+
+            long original[3] = {};
+
+            for (int a = 0; a < 3; ++a)
+                original[a] = cc.read ((shred::CameraControls::Axis) a);
+
+            const long nudge[3] = { 6, 4, 100 };
+
+            for (int a = 0; a < 3; ++a)
+            {
+                const auto axis = (shred::CameraControls::Axis) a;
+
+                if (! cc.range (axis).supported)
+                    continue;
+
+                const long target = original[a] + (original[a] + nudge[a] <= cc.range (axis).maximum ? nudge[a] : -nudge[a]);
+                const bool accepted = cc.set (axis, target);
+                juce::Thread::sleep (900);
+                const long seen = cc.read (axis);
+                std::cout << "   camera " << i << " " << (a == 0 ? "pan " : a == 1 ? "tilt" : "zoom") << ": " << original[a] << " -> asked " << target << ", camera says " << seen << "\n";
+                check (accepted && std::abs (seen - target) <= 1, "camera " + std::to_string (i) + " moves when asked (axis " + std::to_string (a) + ")");
+            }
+
+            for (int a = 0; a < 3; ++a)
+                if (cc.range ((shred::CameraControls::Axis) a).supported)
+                    cc.set ((shred::CameraControls::Axis) a, original[a]);
+
+            juce::Thread::sleep (1200);
+
+            for (int a = 0; a < 3; ++a)
+                if (cc.range ((shred::CameraControls::Axis) a).supported)
+                {
+                    const long back = cc.read ((shred::CameraControls::Axis) a);
+                    std::cout << "   camera " << i << " axis " << a << " put back: " << original[a] << " -> " << back << "\n";
+                    check (std::abs (back - original[a]) <= 1, "camera " + std::to_string (i) + " is back where it was (axis " + std::to_string (a) + ")");
+                }
+        }
+    }
+
     std::cout << "\nA real webcam, if this PC has one (pictures are not looked at, only counted)\n";
     {
         const auto cameras = shred::CameraFeed::cameras();

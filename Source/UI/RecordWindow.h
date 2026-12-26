@@ -18,8 +18,8 @@ public:
     explicit RecordWindow (AmpProcessor&);
     ~RecordWindow() override;
 
-    /** Shows the window (centred on `near` the first time) and brings it to the front. */
-    void bringUp (juce::Component* near);
+    /** Shows the window (centred on `nearTo` the first time) and brings it to the front. */
+    void bringUp (juce::Component* nearTo);
 
     /** The level the meter shows, 0..1 on a decibel scale. */
     void setLevel (float level);

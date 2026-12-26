@@ -27,6 +27,8 @@ recorded). It records the mixed output to a 24-bit WAV in `AmpSim/Recordings`, o
 MP4 (H.264 and AAC, through Windows' own encoders) with the amp's sound, not the camera's microphone, as the soundtrack.
 The two are tied to the same sample clock; a Sync control nudges the picture against the sound. The camera is open only
 while the recording window is showing it, and the take's WAV is kept next to the MP4. The window's choices are in `AmpSim/record.txt`.
+A camera that offers them gets **Pan**, **Tilt** and **Zoom** sliders and a **Centre** button under the picture (only the axes it reports; the
+two cameras are told apart by their place in the list, so identical names are fine).
 At the bottom, the left preset group saves and loads the page's block, the right one the whole
 rig, as files in `AmpSim/Presets`.
 
