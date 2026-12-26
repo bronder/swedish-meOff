@@ -31,7 +31,9 @@ def run(dist,on,fr,ml,mono,n=6):
         P+=p;R+=r;F+=f
     return P/n,R/n,F/n
 if __name__=="__main__":
+    import sys
+    if len(sys.argv)>1: S.DURS=[float(x) for x in sys.argv[1].split(",")]; print("note lengths (s):",S.DURS)
     for dist in (False,True):
         print("distorted" if dist else "clean")
-        for on,fr,ml,mono in [(.5,.3,127.7,False),(.5,.3,127.7,True),(.6,.3,100,True),(.7,.4,100,True),(.8,.4,100,True),(.6,.4,150,True)]:
+        for on,fr,ml,mono in [(.5,.3,127.7,False),(.5,.3,127.7,True),(.6,.3,100,True),(.7,.4,100,True),(.8,.4,100,True),(.6,.4,150,True),(.7,.4,60,True),(.7,.4,40,True)]:
             p,r,f=run(dist,on,fr,ml,mono); print(f"  onset={on} frame={fr} minlen={ml}ms mono={mono}: P={p:.2f} R={r:.2f} F1={f:.2f}")

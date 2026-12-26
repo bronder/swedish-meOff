@@ -7,7 +7,7 @@ from basic_pitch import ICASSP_2022_MODEL_PATH as M
 import synth_proto as S
 from sweep import clean
 ap=argparse.ArgumentParser(); ap.add_argument("wav"); ap.add_argument("--out",default="notes.json")
-ap.add_argument("--onset",type=float,default=.7); ap.add_argument("--frame",type=float,default=.4); ap.add_argument("--minlen",type=float,default=100)
+ap.add_argument("--onset",type=float,default=.7); ap.add_argument("--frame",type=float,default=.4); ap.add_argument("--minlen",type=float,default=60)
 a=ap.parse_args()
 _,_,ev=predict(a.wav,M,onset_threshold=a.onset,frame_threshold=a.frame,minimum_note_length=a.minlen,minimum_frequency=75,maximum_frequency=1400)
 ev=clean([(s,e,p,amp) for s,e,p,amp,_ in ev],True)

@@ -12,11 +12,12 @@ def ks(f,dur):
     for i in range(n):
         o[i]=b[i%N]; b[i%N]=0.4985*(b[i%N]+b[(i+1)%N])
     return o
+DURS=[.25,.3,.4]
 def lick(nn=24):
     notes=[]; t=0.3; pos=5
     for _ in range(nn):
         s=rng.randrange(6); f=max(0,min(15,pos+rng.randint(-3,3))); pos=max(2,f)
-        d=rng.choice([.25,.3,.4]); notes.append((t,d,s,f)); t+=d
+        d=rng.choice(DURS); notes.append((t,d,s,f)); t+=d
     return notes,t+0.8
 def render(notes,T,dist):
     y=np.zeros(int(sr*T))
