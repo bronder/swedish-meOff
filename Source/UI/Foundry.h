@@ -2,7 +2,7 @@
     Foundry.h -- the "Foundry" interface kit: the art, fonts and colours of design/foundry, the helpers that draw them,
     and the controls built from them (a knob, buttons and drop-downs that look like the art).
 
-    Everything is laid out on a 1200 x 880 design grid; the editor scales one component holding the whole interface,
+    Everything is laid out on a 1200 x 938 design grid; the editor scales one component holding the whole interface,
     so code here always works in design pixels.
 */
 #pragma once
@@ -13,7 +13,7 @@
 
 namespace ui::fd
 {
-inline constexpr int gridWidth = 1200, gridHeight = 880;
+inline constexpr int gridWidth = 1200, gridHeight = 938;
 
 inline juce::Colour ember()     { return juce::Colour (0xffff6a2b); }
 inline juce::Colour emberHot()  { return juce::Colour (0xffffd9c4); }

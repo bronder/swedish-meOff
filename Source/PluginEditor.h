@@ -1,6 +1,6 @@
 /*
     PluginEditor.h -- the front panel, in the "Foundry" design: a top bar, the signal chain as a strip of tiles, the page of
-    whichever block is selected, and the preset bar. Everything is laid out on a 1200 x 880 design grid inside one
+    whichever block is selected, and the preset bar. Everything is laid out on a 1200 x 938 design grid inside one
     component (`content`) that is scaled to the window.
 */
 #pragma once
@@ -44,6 +44,7 @@ private:
     ui::fd::Look foundryLook;
     Content content;
     ui::TopBar topBar;
+    ui::ToolBar toolBar;
     ui::ChainStrip strip;
     ui::PresetBar rigPresets, blockPresets;
     ui::TunerPanel tunerPanel;

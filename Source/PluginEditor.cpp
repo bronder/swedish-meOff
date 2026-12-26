@@ -61,6 +61,7 @@ AmpEditor::AmpEditor (AmpProcessor& p)
     : juce::AudioProcessorEditor (p),
       processor (p),
       topBar (p),
+      toolBar(),
       strip (p),
       rigPresets (p, -1, "Whole rig"),
       blockPresets (p, blocks::Amp, "Amp"),
@@ -85,13 +86,14 @@ AmpEditor::AmpEditor (AmpProcessor& p)
     content.addChildComponent (metronomePanel);
 
     content.addAndMakeVisible (topBar);
+    content.addAndMakeVisible (toolBar);
     content.addAndMakeVisible (strip);
     content.addAndMakeVisible (rigPresets);
     content.addAndMakeVisible (blockPresets);
 
-    topBar.recButton.onClick = [this] { toggleRecording(); };
-    topBar.tunerButton.onClick = [this] { showTool (topBar.tunerButton.getToggleState() ? &tunerPanel : nullptr); };
-    topBar.metroButton.onClick = [this] { showTool (topBar.metroButton.getToggleState() ? &metronomePanel : nullptr); };
+    toolBar.recButton.onClick = [this] { toggleRecording(); };
+    toolBar.tunerButton.onClick = [this] { showTool (toolBar.tunerButton.getToggleState() ? &tunerPanel : nullptr); };
+    toolBar.metroButton.onClick = [this] { showTool (toolBar.metroButton.getToggleState() ? &metronomePanel : nullptr); };
     strip.onSelect = [this] (int block) { selectBlock (block); };
 
     // The size can be changed by dragging the corner; the shape stays.
@@ -135,8 +137,8 @@ void AmpEditor::showTool (juce::Component* panel)
 {
     tunerPanel.setVisible (panel == &tunerPanel);
     metronomePanel.setVisible (panel == &metronomePanel);
-    topBar.tunerButton.setToggleState (panel == &tunerPanel, juce::dontSendNotification);
-    topBar.metroButton.setToggleState (panel == &metronomePanel, juce::dontSendNotification);
+    toolBar.tunerButton.setToggleState (panel == &tunerPanel, juce::dontSendNotification);
+    toolBar.metroButton.setToggleState (panel == &metronomePanel, juce::dontSendNotification);
 
     // The tuner and the metronome belong to no block, so the block presets step aside while one is open.
     blockPresets.setEnabled (panel == nullptr);
@@ -158,8 +160,8 @@ void AmpEditor::toggleRecording()
 
     processor.stopRecording();
     const auto file = processor.getLastRecording();
-    topBar.recButton.setToggleState (false, juce::dontSendNotification);
-    topBar.recButton.setButtonText ("Record");
+    toolBar.recButton.setToggleState (false, juce::dontSendNotification);
+    toolBar.recButton.setButtonText ("Record");
 
     juce::AlertWindow::showAsync (juce::MessageBoxOptions()
                                       .withIconType (juce::MessageBoxIconType::InfoIcon)
@@ -174,16 +176,16 @@ void AmpEditor::timerCallback()
 {
     const bool recording = processor.isRecording();
 
-    if (topBar.recButton.getToggleState() != recording)
-        topBar.recButton.setToggleState (recording, juce::dontSendNotification);
+    if (toolBar.recButton.getToggleState() != recording)
+        toolBar.recButton.setToggleState (recording, juce::dontSendNotification);
 
     if (recording)
     {
         const int seconds = (int) processor.getRecordedSeconds();
-        topBar.recButton.setButtonText (juce::String::formatted ("Rec %d:%02d", seconds / 60, seconds % 60));
+        toolBar.recButton.setButtonText (juce::String::formatted ("Rec %d:%02d", seconds / 60, seconds % 60));
     }
-    else if (topBar.recButton.getButtonText() != "Record")
-        topBar.recButton.setButtonText ("Record");
+    else if (toolBar.recButton.getButtonText() != "Record")
+        toolBar.recButton.setButtonText ("Record");
 
     // The size is written a moment after the dragging stops, so a crash or a killed process doesn't lose it.
     if (rememberSize && getWidth() != lastSavedWidth && getWidth() == lastSeenWidth && ++sizeStillTicks > 15)
@@ -220,6 +222,7 @@ void AmpEditor::resized()
                                                                         ((float) getHeight() - s * (float) designHeight) * 0.5f));
 
     topBar.setBounds (0, 0, designWidth, 84);
+    toolBar.setBounds (28, 872, 1144, 50);
     strip.setBounds (28, 84, 1144, 118);
 
     // The preset bar's two halves: the block's presets on the left, the whole rig's on the right.

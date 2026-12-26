@@ -51,13 +51,6 @@ TopBar::TopBar (AmpProcessor& p)
     inKnob.setTooltip ("Input level (double-click for 0 dB)");
     outKnob.setTooltip ("Output level (double-click for 0 dB)");
 
-    recButton.getProperties().set ("dot", true);
-    recButton.setTooltip ("Record the mixed output to a WAV file in AmpSim/Recordings");
-    tunerButton.setClickingTogglesState (true);
-    metroButton.setClickingTogglesState (true);
-
-    for (auto* button : { &recButton, &tunerButton, &metroButton })
-        addAndMakeVisible (*button);
 }
 
 void TopBar::setLevels (float input, float output)
@@ -75,11 +68,6 @@ juce::Font wordmarkFont() { return fd::font (fd::Face::Display, 18.0f, 0.03f); }
 
 void TopBar::resized()
 {
-    // The buttons start 12 px after the wordmark (at x 177.5 when it is as narrow as in the reference).
-    const float x0 = juce::jmax (177.5f, 68.0f + fd::textWidth (wordmarkFont(), "shred-meOff") + 12.0f);
-    recButton.setBounds (juce::Rectangle<float> (x0, 23.0f, 101.0f, 38.0f).toNearestInt());
-    tunerButton.setBounds (juce::Rectangle<float> (x0 + 113.5f, 23.0f, 74.0f, 38.0f).toNearestInt());
-    metroButton.setBounds (juce::Rectangle<float> (x0 + 199.0f, 23.0f, 111.5f, 38.0f).toNearestInt());
     inKnob.setBox ({ 614.0f, 20.0f, 44.0f, 44.0f });
     outKnob.setBox ({ 920.0f, 20.0f, 44.0f, 44.0f });
 }
@@ -104,5 +92,32 @@ void TopBar::paint (juce::Graphics& g)
     fd::drawReadout (g, { 974.0f, 31.0f, 62.0f, 21.5f }, decibels (outKnob.getValue()), 13.0f);
     drawLadder (g, 742.0f, 34.0f, inLevel);
     drawLadder (g, 1048.0f, 34.0f, outLevel);
+}
+
+ToolBar::ToolBar()
+{
+    recButton.getProperties().set ("dot", true);
+    recButton.setTooltip ("Record the mixed output to a WAV file in AmpSim/Recordings");
+    tunerButton.setClickingTogglesState (true);
+    metroButton.setClickingTogglesState (true);
+
+    for (auto* button : { &recButton, &tunerButton, &metroButton })
+        addAndMakeVisible (*button);
+}
+
+void ToolBar::resized()
+{
+    // Same button sizes as before, inside a bar 50 px high; the bar starts with a caption like the preset bar's.
+    recButton.setBounds (96, 6, 101, 38);
+    tunerButton.setBounds (96 + 113, 6, 74, 38);
+    metroButton.setBounds (96 + 199, 6, 112, 38);
+}
+
+void ToolBar::paint (juce::Graphics& g)
+{
+    fd::drawNineSlice (g, "preset_bar_bg", getLocalBounds().toFloat());
+    g.setFont (fd::font (fd::Face::Bold, 11.5f));
+    g.setColour (fd::dim());
+    g.drawText ("Tools", juce::Rectangle<float> (28.0f, 13.0f, 60.0f, 24.0f), juce::Justification::centredLeft, false);
 }
 }
