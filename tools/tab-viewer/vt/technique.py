@@ -98,14 +98,16 @@ def analyze(x, sr, notes, video_hint=None):
         for q in members: out[q]["hidden"] = True                      # re-found pieces of one gesture, until shown otherwise
         v = m[int((s0 + 0.03) * 100):int((s0 + 0.5) * 100)]; v = v[~np.isnan(v)][:6]
         if len(v) < 3 or e0 - s0 < 0.12: continue
-        first = float(np.median(v)); rising = (v[-1] - v[0]) > 0.15
+        first = float(np.median(v)); seg_m = m[i0:int(e0 * 100)]
+        # still climbing when the tracker locks on, and the note really goes well above the semitone it settles on = a bend (a note that merely settles, or wobbles, is not)
+        rising = (v[-1] - v[0]) > 0.15 and (v[-1] - v[-3]) >= 0.08 and (np.nanpercentile(seg_m, 90) - round(first) >= 0.6 if (~np.isnan(seg_m)).any() else False)
         base = float(np.floor(first + 0.15)) if rising else (round(first) if abs(first - round(first)) < 0.35 else first)
         c = (m[i0:int(e0 * 100)] - base) * 100.0
         evs, tr = _events(c, start_level=0.0 if rising else None); head = out[i]; used = set()
         vib = None
         if tr is not None and len(c) >= 40 and (~np.isnan(c)).any():
             ci = np.interp(np.arange(len(c)), np.where(~np.isnan(c))[0], c[~np.isnan(c)]); vib = _vibrato(ci, s0)
-            if vib and vib[0] >= 18: evs = [e for e in evs if abs(e[3] - e[2]) >= 1.5 * vib[0] or (e[1] - e[0]) > 0.4]
+            if vib and vib[0] >= 18: evs = [e for e in evs if abs(e[3] - e[2]) >= 2.0 * vib[0]]    # a move smaller than twice the vibrato width can't be told from it
             else: vib = None
         k = 0
         while k < len(evs):
