@@ -10,7 +10,23 @@ struct DelayParams
     float feedback = 0.3f;    // 0 = one repeat; 1 = just short of runaway (cap the gain below 1)
     float mix      = 0.3f;    // wet level beside the dry sound; 0 = no repeats at all
     float tone     = 0.6f;    // darkness of the repeats: 0 = very dark (~1.5 kHz lowpass) ... 1 = bright (~12 kHz)
+    float timeMs   = 0.0f;    // if above 0, the delay time in ms (tempo mode), and `time` is ignored; held to 20 ms .. 2000 ms
+    bool  pingPong = true;    // true: repeats alternate left and right; false: every repeat is centred (the same on both sides)
 };
+
+/** Note divisions for the tempo mode: name, and length in beats (a beat is a quarter note). */
+inline constexpr int delayDivisionCount = 6;
+inline constexpr const char* delayDivisionNames[delayDivisionCount] = { "1/4", "Dotted 1/8", "1/8", "1/8 triplet", "1/16", "Dotted 1/4" };
+inline constexpr double delayDivisionBeats[delayDivisionCount] = { 1.0, 0.75, 0.5, 1.0 / 3.0, 0.25, 1.5 };
+inline constexpr double delayMinMs = 20.0, delayMaxMs = 2000.0;
+
+/** The delay time in ms for a tempo and a division, held to what the delay can do (so 40 BPM at dotted 1/4, 2250 ms, plays as 2000 ms). */
+inline double delaySyncMs (double bpm, int division)
+{
+    const double beats = delayDivisionBeats[std::max (0, std::min (delayDivisionCount - 1, division))];
+    const double ms = 60000.0 / std::max (1.0, bpm) * beats;
+    return std::max (delayMinMs, std::min (delayMaxMs, ms));
+}
 
 /*  Mapping (documented for the UI):
       time      40 ms * 25^time  (so 0 = 40 ms, 0.5 = 200 ms, 1 = 1000 ms; the default 0.35 is 123 ms)
@@ -19,7 +35,9 @@ struct DelayParams
       mix       dry stays at full level; the repeats are added at mix * 1.0. mix 0 is the input, bit for bit
       tone      a lowpass in the loop, 1.5 kHz * 8^tone (0 = 1.5 kHz, 1 = 12 kHz): every repeat after the
                 first gets darker than the last, as with a tape or analogue delay. A 60 Hz highpass keeps the loop free of rumble.
-    Stereo: the repeats ping-pong. The input is summed to mono, the first repeat comes out of the left, the
+    Time can also come from a tempo (timeMs, see delaySyncMs). The longest delay is 2 s.
+    Ping-pong off: the repeats are centred, one line feeding itself, the same on both sides.
+    Stereo with ping-pong on: the repeats ping-pong. The input is summed to mono, the first repeat comes out of the left, the
     second out of the right, and so on (each pass through the loop scales by the feedback), so each side repeats at twice the delay time. The dry sound is not
     touched. With one channel it is a plain mono delay. Changing the time glides the delay line (about 150 ms),
     so you hear a tape-style pitch bend rather than a click. */
@@ -32,7 +50,7 @@ public:
         rate = sampleRate;
         channels = std::min (numChannels, maxChannels);
         size = 1;
-        while ((double) size < rate * 1.05 + 8.0) size <<= 1;
+        while ((double) size < rate * 2.05 + 8.0) size <<= 1;
         mask = size - 1;
         for (auto& l : line) l.assign ((size_t) size, 0.0f);
         timeSamples.setup (rate, 0.15);   mixAmount.setup (rate);   feedbackGain.setup (rate);   toneAmount.setup (rate);
@@ -56,7 +74,9 @@ public:
     void setParams (const DelayParams& p)
     {
         params = p;
-        timeSamples.setTarget ((float) (rate * 0.040 * std::pow (25.0, (double) clamp01 (p.time))));
+        const double ms = p.timeMs > 0.0f ? std::max (delayMinMs, std::min (delayMaxMs, (double) p.timeMs))
+                                          : 40.0 * std::pow (25.0, (double) clamp01 (p.time));
+        timeSamples.setTarget ((float) (rate * 0.001 * ms));
         feedbackGain.setTarget (0.95f * clamp01 (p.feedback));
         mixAmount.setTarget (clamp01 (p.mix));
         toneAmount.setTarget (clamp01 (p.tone));
@@ -80,7 +100,16 @@ public:
             float input = ch[0][i];
             if (n == 2) input = 0.5f * (ch[0][i] + ch[1][i]);
 
-            if (n == 2)
+            if (n == 2 && ! params.pingPong)
+            {
+                // Centred: one line feeds itself, and both sides hear it.
+                const float out = read (0, t);
+                write (0, input + fb * condition (0, out));
+                advance();
+                ch[0][i] += m * out;
+                ch[1][i] += m * out;
+            }
+            else if (n == 2)
             {
                 // Ping-pong: left holds the input and the right's repeats; right holds the left's repeats.
                 const float outL = read (0, t), outR = read (1, t);

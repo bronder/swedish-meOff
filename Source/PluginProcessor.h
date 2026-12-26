@@ -82,6 +82,10 @@ public:
 
     // Loudest sample since the editor last asked, for its level meters.
     float takeInputPeak()  { return inputPeak.exchange (0.0f); }
+    // The delay's time as it is playing now, in ms, and the host's tempo (0 when there is none). For the pedal page.
+    float getDelayMs() const { return delayMs.load(); }
+    double getHostBpm() const { return hostBpm.load(); }
+
     float takeOutputPeak() { return outputPeak.exchange (0.0f); }
 
     static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
@@ -152,6 +156,9 @@ private:
     amp::fx::Delay delay;
     FxSlot slots[blocks::Count];
     FxPtrs fxPtrs[blocks::Count];
+    std::atomic<float>* delayPingPong = nullptr, * delaySync = nullptr, * delayHost = nullptr, * delayTempo = nullptr, * delayDivision = nullptr;
+    std::atomic<float> delayMs { 0.0f };
+    std::atomic<double> hostBpm { 0.0 };
 
     std::atomic<std::uint32_t> chainPacked { 0 };      // the order the user wants
     std::uint32_t activePacked = 0;                    // the order the audio is running; follows after a short fade

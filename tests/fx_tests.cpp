@@ -504,6 +504,32 @@ void testDelay()
         std::printf ("  %d channel(s), time jumping: largest sample step %.3f\n", chans, worst);
         check (finite (a2) && worst < 0.8, "time changes are smooth and finite");
     }
+
+    // Centred repeats, and tempo mode.
+    {
+        DelayParams q; q.mix = 1.0f; q.feedback = 0.6f; q.tone = 1.0f; q.timeMs = 100.0f; q.pingPong = false;
+        auto [a, b] = impulse (q, 48000);
+        const int T = (int) (sr * 0.1);
+        std::printf ("  centred: first repeat left %.3f right %.3f, second left %.3f right %.3f\n",
+                     peakAt (a, 10 + T, 3), peakAt (b, 10 + T, 3), peakAt (a, 10 + 2 * T, 3), peakAt (b, 10 + 2 * T, 3));
+        check (peakAt (a, 10 + T, 3) > 0.2 && std::abs (peakAt (a, 10 + T, 3) - peakAt (b, 10 + T, 3)) < 1.0e-6f
+               && peakAt (a, 10 + 2 * T, 3) > 0.05 && a == b, "centred: every repeat is the same on both sides, one delay time apart");
+
+        DelayParams pp = q; pp.pingPong = true;
+        auto [c, e] = impulse (pp, 48000);
+        check (peakAt (c, 10 + T, 3) > 0.2 && peakAt (e, 10 + T, 3) < 0.02, "ping-pong with a time in ms: first repeat on the left, at that time");
+    }
+
+    check (std::abs (delaySyncMs (120.0, 0) - 500.0) < 1e-9 && std::abs (delaySyncMs (120.0, 1) - 375.0) < 1e-9
+           && std::abs (delaySyncMs (120.0, 2) - 250.0) < 1e-9 && std::abs (delaySyncMs (90.0, 3) - 222.2222222) < 1e-4,
+           "tempo and note give the time: 120 BPM quarter 500 ms, dotted eighth 375, eighth 250; 90 BPM eighth triplet 222.2");
+    check (delaySyncMs (40.0, 5) == 2000.0 && delaySyncMs (240.0, 4) == 62.5 && delaySyncMs (1000.0, 4) == 20.0,
+           "slow tempos are held to 2 s and fast ones to 20 ms");
+    {
+        DelayParams q; q.mix = 1.0f; q.feedback = 0.0f; q.tone = 1.0f; q.timeMs = (float) delaySyncMs (40.0, 5);
+        auto [a, b] = impulse (q, 3 * 48000);
+        check (peakAt (a, 10 + 96000, 4) > 0.2, "a held 2 s delay arrives at 2 s");
+    }
 }
 
 std::vector<float> naiveConvolve (const std::vector<float>& x, const std::vector<float>& h)

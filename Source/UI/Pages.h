@@ -90,15 +90,33 @@ private:
 };
 
 /** A stomp box: a coloured enclosure with its knobs across the top, a name plate, an LED and a footswitch. */
-class PedalPage : public Page
+class PedalPage : public Page,
+                  private juce::Timer
 {
 public:
     PedalPage (AmpProcessor&, int block);
+    ~PedalPage() override;
 
     void paint (juce::Graphics&) override;
     void resized() override;
 
 private:
+    // The delay's extras: ping-pong, tempo mode with a note division, tap tempo and following the host.
+    void setUpDelayControls();
+    void updateDelayControls();
+    void tapTempo();
+    void timerCallback() override;
+
+    AmpProcessor& processor;
+    std::unique_ptr<Knob> tempoKnob;
+    juce::ToggleButton pingButton { "Ping-pong" }, syncButton { "Tempo" }, hostButton { "Host" };
+    juce::TextButton tapButton { "Tap" };
+    juce::ComboBox divisionBox;
+    std::vector<std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment>> buttonAttachments;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> divisionAttachment;
+    std::vector<double> taps;
+    juce::Rectangle<int> readout;
+    juce::String lastReadout;
     int block;
     juce::ToggleButton foot;
     juce::Rectangle<int> pedal, led, plate;

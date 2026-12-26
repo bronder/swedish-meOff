@@ -128,6 +128,12 @@ AmpProcessor::AmpProcessor()
             fxPtrs[b].knob[k] = apvts.getRawParameterValue (info.knobs[k].id);
     }
 
+    delayPingPong = apvts.getRawParameterValue ("delay.pingpong");
+    delaySync = apvts.getRawParameterValue ("delay.sync");
+    delayHost = apvts.getRawParameterValue ("delay.host");
+    delayTempo = apvts.getRawParameterValue ("delay.tempo");
+    delayDivision = apvts.getRawParameterValue ("delay.division");
+
     roomBuilder = std::make_unique<RoomBuilder> (*this);
     roomBuilder->startThread();
 }
@@ -180,6 +186,20 @@ juce::AudioProcessorValueTreeState::ParameterLayout AmpProcessor::createParamete
             if (std::strcmp (info.knobs[k].id, "room") != 0)   // the Room knob was declared with the first parameters
                 layout.add (makeKnob (info.knobs[k].id, juce::String (info.name) + " " + info.knobs[k].label, info.knobs[k].def, 2));
     }
+
+    // The delay's extras: ping-pong or centred repeats, and a tempo mode (a tempo and a note division in place of the Time knob).
+    layout.add (std::make_unique<juce::AudioParameterBool> (withVersionHint ("delay.pingpong", 2), "Delay Ping-pong", false));
+    layout.add (std::make_unique<juce::AudioParameterBool> (withVersionHint ("delay.sync", 2), "Delay Tempo Mode", false));
+    layout.add (std::make_unique<juce::AudioParameterBool> (withVersionHint ("delay.host", 2), "Delay Follow Host Tempo", false));
+    layout.add (std::make_unique<juce::AudioParameterFloat> (withVersionHint ("delay.tempo", 2), "Delay Tempo",
+                                                             juce::NormalisableRange<float> (40.0f, 240.0f, 0.1f), 120.0f));
+
+    juce::StringArray divisions;
+
+    for (const char* name : amp::fx::delayDivisionNames)
+        divisions.add (name);
+
+    layout.add (std::make_unique<juce::AudioParameterChoice> (withVersionHint ("delay.division", 2), "Delay Note", divisions, 1));
 
     return layout;
 }
@@ -377,6 +397,17 @@ void AmpProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuf
     juce::ScopedNoDenormals noDenormals;
     applyPendingRoom (getSampleRate());
 
+    {
+        double bpm = 0.0;
+
+        if (auto* playHead = getPlayHead())
+            if (auto position = playHead->getPosition())
+                if (auto tempo = position->getBpm())
+                    bpm = *tempo;
+
+        hostBpm.store (bpm);
+    }
+
     auto knob = [this] (const char* identifier)
     {
         return apvts.getRawParameterValue (identifier)->load() * knobScale;
@@ -476,9 +507,26 @@ void AmpProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuf
             }
 
             case blocks::Delay:
-                delay.setParams ({ knobValue (blocks::Delay, 0), knobValue (blocks::Delay, 1), knobValue (blocks::Delay, 2), knobValue (blocks::Delay, 3) });
+            {
+                amp::fx::DelayParams delayParams;
+                delayParams.time = knobValue (blocks::Delay, 0);
+                delayParams.feedback = knobValue (blocks::Delay, 1);
+                delayParams.mix = knobValue (blocks::Delay, 2);
+                delayParams.tone = knobValue (blocks::Delay, 3);
+                delayParams.pingPong = delayPingPong->load() > 0.5f;
+
+                if (delaySync->load() > 0.5f)
+                {
+                    const double host = hostBpm.load();
+                    const double bpm = (delayHost->load() > 0.5f && host > 0.0) ? host : (double) delayTempo->load();
+                    delayParams.timeMs = (float) amp::fx::delaySyncMs (bpm, (int) delayDivision->load());
+                }
+
+                delayMs.store (delayParams.timeMs > 0.0f ? delayParams.timeMs : 40.0f * std::pow (25.0f, delayParams.time));
+                delay.setParams (delayParams);
                 runEffect (slots[b], delay, blockOn (blocks::Delay), channels, active, numSamples);
                 break;
+            }
 
             case blocks::Reverb:
                 processReverb (channels, active, numSamples);

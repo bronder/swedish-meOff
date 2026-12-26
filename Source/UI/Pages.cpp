@@ -308,8 +308,10 @@ void AmpPage::resized()
 }
 
 //==============================================================================
+PedalPage::~PedalPage() { stopTimer(); }
+
 PedalPage::PedalPage (AmpProcessor& p, int blockId)
-    : block (blockId)
+    : processor (p), block (blockId)
 {
     const auto& info = blocks::info (block);
     const auto ink = juce::Colour (0xfff5efe4);
@@ -321,11 +323,108 @@ PedalPage::PedalPage (AmpProcessor& p, int blockId)
         addAndMakeVisible (*knobs.back());
     }
 
+    if (block == blocks::Delay)
+        setUpDelayControls();
+
     foot.getProperties().set ("footswitch", true);
     foot.setTitle (juce::String (info.name) + " on or off");
     onAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (p.apvts, info.onId, foot);
     foot.onStateChange = [this] { repaint (led.expanded (30)); };
     addAndMakeVisible (foot);
+}
+
+void PedalPage::setUpDelayControls()
+{
+    const auto ink = juce::Colour (0xfff5efe4);
+    auto& apvts = processor.apvts;
+
+    tempoKnob = std::make_unique<Knob> (apvts, "delay.tempo", "Tempo", ink,
+                                        [] (double v) { return juce::String (juce::roundToInt (v)) + " BPM"; });
+    tempoKnob->setSkin (juce::Colour (0xff17181b), ink);
+    addChildComponent (*tempoKnob);
+
+    for (auto* button : { &pingButton, &syncButton, &hostButton })
+    {
+        button->setColour (juce::ToggleButton::tickColourId, ink);
+        addAndMakeVisible (*button);
+    }
+
+    buttonAttachments.push_back (std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (apvts, "delay.pingpong", pingButton));
+    buttonAttachments.push_back (std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (apvts, "delay.sync", syncButton));
+    buttonAttachments.push_back (std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (apvts, "delay.host", hostButton));
+
+    pingButton.setTooltip ("On: the repeats alternate left and right. Off: they are centred.");
+    syncButton.setTooltip ("On: the delay time follows a tempo and a note, and the Time knob steps aside.");
+    hostButton.setTooltip ("Follow the tempo of the program running the plugin (not available in the standalone app).");
+
+    for (int i = 0; i < amp::fx::delayDivisionCount; ++i)
+        divisionBox.addItem (amp::fx::delayDivisionNames[i], i + 1);
+
+    divisionAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (apvts, "delay.division", divisionBox);
+    divisionBox.setTitle ("Delay note");
+    addAndMakeVisible (divisionBox);
+
+    tapButton.onClick = [this] { tapTempo(); };
+    tapButton.setTooltip ("Tap the beat. Switches the delay to tempo mode.");
+    addAndMakeVisible (tapButton);
+
+    for (auto* b : { &pingButton, &syncButton, &hostButton })
+        b->onStateChange = [this] { updateDelayControls(); };
+
+    updateDelayControls();
+    startTimerHz (8);
+}
+
+// In tempo mode the Time knob gives way to Tempo, and the note and tap controls apply.
+void PedalPage::updateDelayControls()
+{
+    const bool sync = syncButton.getToggleState();
+    knobs[0]->setVisible (! sync);
+    tempoKnob->setVisible (sync);
+    tempoKnob->setEnabled (! (hostButton.getToggleState() && processor.getHostBpm() > 0.0));
+    divisionBox.setEnabled (sync);
+    hostButton.setEnabled (sync);
+}
+
+void PedalPage::tapTempo()
+{
+    const double now = juce::Time::getMillisecondCounterHiRes();
+
+    if (! taps.empty() && now - taps.back() > 2000.0)
+        taps.clear();
+
+    taps.push_back (now);
+
+    if (taps.size() > 5)
+        taps.erase (taps.begin());
+
+    if (taps.size() < 2)
+        return;
+
+    const double interval = (taps.back() - taps.front()) / (double) (taps.size() - 1);
+    const double bpm = juce::jlimit (40.0, 240.0, 60000.0 / interval);
+
+    if (auto* tempo = processor.apvts.getParameter ("delay.tempo"))
+        tempo->setValueNotifyingHost (tempo->convertTo0to1 ((float) bpm));
+
+    if (auto* sync = processor.apvts.getParameter ("delay.sync"))
+        sync->setValueNotifyingHost (1.0f);
+}
+
+void PedalPage::timerCallback()
+{
+    juce::String text = juce::String (juce::roundToInt (processor.getDelayMs())) + " ms";
+
+    if (syncButton.getToggleState() && hostButton.getToggleState())
+        text += processor.getHostBpm() > 0.0 ? "   host " + juce::String (juce::roundToInt (processor.getHostBpm())) + " BPM" : "   no host tempo";
+
+    if (text != lastReadout)
+    {
+        lastReadout = text;
+        repaint (readout);
+    }
+
+    updateDelayControls();
 }
 
 void PedalPage::paint (juce::Graphics& g)
@@ -358,6 +457,13 @@ void PedalPage::paint (juce::Graphics& g)
     static const char* subtitle[blocks::Count] = { "SUSTAIN COMPRESSOR", "CLEAN BOOST", "OVERDRIVE", "", "", "10 BAND EQ", "ECHO", "ROOM REVERB" };
     g.drawText (subtitle[block], plate, juce::Justification::topLeft);
 
+    if (block == blocks::Delay)
+    {
+        g.setColour (ink.withAlpha (0.8f));
+        g.setFont (font (13.0f, true));
+        g.drawText (lastReadout, readout, juce::Justification::centredRight);
+    }
+
     paintJewel (g, led, juce::Colour (0xffff4a2e), foot.getToggleState());
     g.setColour (ink.withAlpha (0.6f));
     g.setFont (font (10.5f, true));
@@ -378,11 +484,33 @@ void PedalPage::resized()
     for (size_t i = 0; i < knobs.size(); ++i)
         knobs[i]->setBounds (top.getX() + offset + (int) i * slotW, top.getY(), slotW, top.getHeight());
 
+    if (tempoKnob != nullptr)
+        tempoKnob->setBounds (knobs[0]->getBounds());
+
     area.removeFromTop (6);
-    plate = area.removeFromLeft (area.getWidth() / 2 - 40).withTrimmedBottom (4);
+    plate = area.removeFromLeft (block == blocks::Delay ? area.getWidth() * 3 / 10 : area.getWidth() / 2 - 40).withTrimmedBottom (4);
 
     const int footSize = juce::jmin (area.getHeight() - 34, 88);
-    foot.setBounds (juce::Rectangle<int> (footSize, footSize).withCentre ({ pedal.getCentreX() + pedal.getWidth() / 7, area.getBottom() - footSize / 2 - 4 }));
+    foot.setBounds (juce::Rectangle<int> (footSize, footSize).withCentre ({ block == blocks::Delay ? pedal.getX() + pedal.getWidth() * 43 / 100 : pedal.getCentreX() + pedal.getWidth() / 7, area.getBottom() - footSize / 2 - 4 }));
+    if (block == blocks::Delay)
+    {
+        // Right of the footswitch: two rows of small controls, and the time as it plays.
+        auto side = area.withTrimmedLeft (foot.getRight() + 24 - area.getX()).withTrimmedRight (6);
+        const int rowH = juce::jlimit (22, 30, side.getHeight() / 4);
+        auto row1 = side.removeFromTop (rowH);
+        pingButton.setBounds (row1.removeFromLeft (row1.getWidth() * 3 / 5).withTrimmedRight (4));
+        syncButton.setBounds (row1);
+        side.removeFromTop (6);
+        auto row2 = side.removeFromTop (rowH);
+        hostButton.setBounds (row2.removeFromRight (row2.getWidth() * 3 / 10));
+        row2.removeFromRight (4);
+        tapButton.setBounds (row2.removeFromRight (row2.getWidth() * 4 / 10));
+        row2.removeFromRight (4);
+        divisionBox.setBounds (row2);
+        side.removeFromTop (6);
+        readout = side.removeFromTop (rowH);
+    }
+
     led = juce::Rectangle<int> (14, 14).withCentre ({ foot.getBounds().getCentreX(), foot.getY() - 14 });
 }
 
