@@ -43,7 +43,7 @@ const lag=()=>S?S.lag:0.05, audioT=()=>v.currentTime-lag();
 function fit(c){const r=c.getBoundingClientRect(),d=window.devicePixelRatio||1,w=Math.round(r.width*d),h=Math.round(r.height*d);if(c.width!==w||c.height!==h){c.width=w;c.height=h}return d}   // check both: the video's height is only known once it has loaded
 const bendLabel=t=>{const a=t.semis;return a<=1.25?'½':a<=2.25?'full':a<=3.25?'1½':a+''};
 function tags(n){let pre='',post='';(n.tech||[]).forEach(t=>{if(t.type==='bend')post+='b'+bendLabel(t)+(t.release?' r':'');else if(t.type==='vibrato')post+=' ~~~';
-  else if(t.type==='slide')pre=t.semis>0?'/':'\\';else if(t.type==='hammer')pre='h';else if(t.type==='pull')pre='p'});return[pre,post]}
+  else if(t.type==='slide'){const f0=n.fret-t.semis;pre=(f0>=0&&f0!==n.fret?f0:'')+(t.semis>0?'/':'\\')}else if(t.type==='hammer')pre='h';else if(t.type==='pull')pre='p'});return[pre,post]}
 function colour(n){return n.edited?'#6cb6ff':(n.decided?'#7bd88f':'#ffc857')}
 let hit=[];function drawTab(){const d=fit(tab),g=tab.getContext('2d'),W=tab.width,H=tab.height;g.clearRect(0,0,W,H);if(!S)return;
   const win=5,px=W/win,cur=audioT(),top=34*d,gap=(H-60*d)/5;hit=[];g.font=`${14*d}px system-ui`;g.textAlign='center';g.textBaseline='middle';
