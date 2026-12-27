@@ -795,10 +795,10 @@ void PedalPage::resized()
 
         case blocks::Reverb:
             knobs[0]->setXL (true);
-            knobs[0]->setBox (at (522.0f, 264.0f, 156.0f, 156.0f));
-            knobs[1]->setBox (at (440.0f, 488.0f, 92.0f, 92.0f));
-            knobs[2]->setBox (at (554.0f, 488.0f, 92.0f, 92.0f));
-            knobs[3]->setBox (at (668.0f, 488.0f, 92.0f, 92.0f));
+            knobs[0]->setBox (at (536.0f, 298.0f, 128.0f, 128.0f));
+            knobs[1]->setBox (at (446.0f, 500.0f, 80.0f, 80.0f));
+            knobs[2]->setBox (at (560.0f, 500.0f, 80.0f, 80.0f));
+            knobs[3]->setBox (at (674.0f, 500.0f, 80.0f, 80.0f));
             break;
 
         case blocks::Delay:
