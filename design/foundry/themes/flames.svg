@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 880" width="1200" height="880">
+<defs>
+<linearGradient id="g1" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#ffb23a"/><stop offset=".45" stop-color="#e2420a"/><stop offset="1" stop-color="#5a0a02"/></linearGradient>
+<linearGradient id="g2" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#fff1a8"/><stop offset=".4" stop-color="#ff9a1f"/><stop offset="1" stop-color="#c4300a"/></linearGradient>
+<linearGradient id="g3" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#fffbe0"/><stop offset=".5" stop-color="#ffd24a"/><stop offset="1" stop-color="#ff8a1a"/></linearGradient>
+<filter id="f" x="-10%" y="-10%" width="120%" height="120%"><feTurbulence type="fractalNoise" baseFrequency=".0035 .012" numOctaves="2" seed="4" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="110" xChannelSelector="R" yChannelSelector="G"/><feGaussianBlur stdDeviation="1.6"/></filter>
+<filter id="f2" x="-10%" y="-10%" width="120%" height="120%"><feTurbulence type="fractalNoise" baseFrequency=".005 .016" numOctaves="2" seed="9" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="80" xChannelSelector="R" yChannelSelector="G"/><feGaussianBlur stdDeviation="1.2"/></filter>
+</defs>
+<g filter="url(#f)" opacity=".95"><path d="M-98 910 C-104 733 -12 632 13 404 C33 657 146 758 134 910 Z" fill="url(#g1)"/>
+<path d="M78 910 C74 731 138 628 159 397 C170 654 245 756 237 910 Z" fill="url(#g1)"/>
+<path d="M229 910 C225 712 277 599 276 344 C301 627 386 740 379 910 Z" fill="url(#g1)"/>
+<path d="M275 910 C270 710 334 596 316 339 C363 625 495 739 484 910 Z" fill="url(#g1)"/>
+<path d="M505 910 C500 696 587 574 624 299 C632 605 721 727 711 910 Z" fill="url(#g1)"/>
+<path d="M557 910 C552 783 611 710 592 546 C637 728 760 801 750 910 Z" fill="url(#g1)"/>
+<path d="M719 910 C715 762 771 677 785 487 C798 699 869 783 862 910 Z" fill="url(#g1)"/>
+<path d="M854 910 C850 707 932 592 970 331 C975 620 1056 736 1046 910 Z" fill="url(#g1)"/>
+<path d="M997 910 C992 724 1057 617 1059 378 C1088 644 1192 750 1183 910 Z" fill="url(#g1)"/></g>
+<g filter="url(#f2)"><path d="M-34 910 C-38 760 38 674 79 481 C77 695 142 781 133 910 Z" fill="url(#g2)"/>
+<path d="M34 910 C31 811 62 754 35 626 C74 768 163 825 157 910 Z" fill="url(#g2)"/>
+<path d="M147 910 C143 799 206 736 215 594 C236 752 324 815 315 910 Z" fill="url(#g2)"/>
+<path d="M297 910 C294 770 322 689 306 509 C334 710 402 790 397 910 Z" fill="url(#g2)"/>
+<path d="M354 910 C349 795 416 729 428 581 C449 745 541 811 532 910 Z" fill="url(#g2)"/>
+<path d="M395 910 C391 784 446 712 444 550 C472 730 565 802 557 910 Z" fill="url(#g2)"/>
+<path d="M488 910 C484 804 566 743 613 607 C608 758 674 819 666 910 Z" fill="url(#g2)"/>
+<path d="M625 910 C623 810 647 752 618 623 C657 767 739 824 733 910 Z" fill="url(#g2)"/>
+<path d="M761 910 C758 814 813 759 826 636 C841 773 913 828 906 910 Z" fill="url(#g2)"/>
+<path d="M830 910 C827 777 877 702 905 531 C904 720 946 796 940 910 Z" fill="url(#g2)"/>
+<path d="M921 910 C918 798 955 734 947 590 C972 750 1044 814 1038 910 Z" fill="url(#g2)"/>
+<path d="M1086 910 C1082 773 1148 694 1202 517 C1184 714 1216 792 1210 910 Z" fill="url(#g2)"/></g>
+<g filter="url(#f2)"><path d="M-75 910 C-78 850 -25 816 4 739 C3 824 50 859 44 910 Z" fill="url(#g3)"/>
+<path d="M21 910 C19 823 42 773 29 661 C52 786 109 835 105 910 Z" fill="url(#g3)"/>
+<path d="M150 910 C148 853 165 820 135 747 C171 829 243 861 239 910 Z" fill="url(#g3)"/>
+<path d="M191 910 C188 841 227 802 248 714 C247 812 280 851 276 910 Z" fill="url(#g3)"/>
+<path d="M275 910 C272 847 322 812 336 731 C347 821 407 856 401 910 Z" fill="url(#g3)"/>
+<path d="M397 910 C395 829 413 782 390 677 C420 794 483 840 479 910 Z" fill="url(#g3)"/>
+<path d="M504 910 C501 831 523 786 503 684 C531 797 594 842 590 910 Z" fill="url(#g3)"/>
+<path d="M579 910 C577 825 629 777 684 668 C658 789 666 837 662 910 Z" fill="url(#g3)"/>
+<path d="M668 910 C666 841 688 801 661 712 C696 811 769 850 764 910 Z" fill="url(#g3)"/>
+<path d="M701 910 C699 824 742 775 773 665 C765 787 791 836 787 910 Z" fill="url(#g3)"/>
+<path d="M792 910 C789 831 823 785 816 683 C838 796 903 842 897 910 Z" fill="url(#g3)"/>
+<path d="M887 910 C885 835 904 792 887 696 C912 803 967 846 963 910 Z" fill="url(#g3)"/>
+<path d="M984 910 C981 829 1014 783 1006 679 C1030 795 1095 841 1090 910 Z" fill="url(#g3)"/>
+<path d="M1111 910 C1109 859 1128 829 1115 763 C1137 837 1187 866 1184 910 Z" fill="url(#g3)"/></g>
+</svg>

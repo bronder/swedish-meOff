@@ -1,0 +1,105 @@
+/* Direction B "Enamel": flat yellow stompbox enamel, dark red blackletter, black fluted knobs with silver caps. */
+@font-face{font-family:'Fraktur';src:url('fonts/UnifrakturCook-Bold.ttf');font-weight:700}
+@font-face{font-family:'Grenze';src:url('fonts/GrenzeGotisch.ttf');font-weight:100 900}
+:root{--yel:#ffdf00;--yel-hi:#fff36b;--yel-lo:#e0b800;--red:#b5121b;--red-lo:#7d0a12;--ember:#b5121b;--ember-hot:#ffe9a0;--ember-text:#ffdf00;--ink:#f6efcf;--ink2:#eadfae;--mute:#b9a85c;--mute2:#cbb968}
+.mock{background:repeating-linear-gradient(45deg,rgba(255,255,255,.025) 0 2px,transparent 2px 9px),repeating-linear-gradient(-45deg,rgba(255,255,255,.025) 0 2px,transparent 2px 9px),#101010}
+.mock::before{background:radial-gradient(80% 40% at 50% -6%,rgba(255,223,0,.12),transparent 70%)}
+.mock::after{opacity:.04}
+
+/* lettering */
+.brand{font-family:'Fraktur';font-weight:700;font-size:28px;line-height:1;letter-spacing:0;color:var(--red);padding:5px 16px 7px;border-radius:11px;background:linear-gradient(#ffe84a,#ffd800);box-shadow:inset 0 0 0 3px var(--red),0 3px 0 var(--red-lo),0 8px 16px rgba(0,0,0,.5)}
+.brand i{display:none}
+.gh{font-family:'Grenze';font-weight:700;font-size:26px;color:var(--red);letter-spacing:.01em}
+.gh small{font-family:'Archivo';font-weight:600;font-size:12.5px;color:#7d0a12}
+.gh::after{background:linear-gradient(90deg,var(--red),transparent);height:2px}
+.logoplate{font-family:'Fraktur';font-size:19px;letter-spacing:.02em;color:var(--red)}
+.side h4{font-family:'Grenze';font-weight:700;font-size:23px;color:var(--yel)}
+.side p{color:#bfb078}
+
+/* enamel plate */
+.plate{background:linear-gradient(115deg,rgba(255,255,255,.30) 0,rgba(255,255,255,0) 26%),linear-gradient(180deg,#ffe92e,#ffdc00 60%,#f2cd00);box-shadow:0 40px 80px rgba(0,0,0,.8),inset 0 0 0 1px #8a6d00,inset 0 2px 0 rgba(255,255,255,.7),inset 0 -6px 14px rgba(160,110,0,.35)}
+.plate .brush{background:none;inset:0;border-radius:20px;box-shadow:inset 0 0 0 5px rgba(255,255,255,.0)}
+.screw{background:radial-gradient(circle at 35% 30%,#555,#0c0c0c 70%);box-shadow:0 1px 0 rgba(255,255,255,.7),inset 0 0 0 1px #000}
+.screw::after{background:#777;height:1.6px}
+
+/* knobs: black fluted skirt, silver dome cap, white index dot */
+.arc .trk{stroke:rgba(120,80,0,.25)}
+.arc .val{stroke:var(--red);filter:none;stroke-width:4}
+.well{background:radial-gradient(circle,#000 62%,#1c1500);box-shadow:inset 0 3px 8px #000,0 1px 0 rgba(255,255,255,.55)}
+.metal{inset:12%;background:conic-gradient(from 0deg,#050505,#262626 4%,#050505 8%,#262626 12%,#050505 16%,#262626 20%,#050505 24%,#262626 28%,#050505 32%,#262626 36%,#050505 40%,#262626 44%,#050505 48%,#262626 52%,#050505 56%,#262626 60%,#050505 64%,#262626 68%,#050505 72%,#262626 76%,#050505 80%,#262626 84%,#050505 88%,#262626 92%,#050505 96%,#262626 100%);box-shadow:0 14px 20px rgba(0,0,0,.7),0 3px 4px rgba(0,0,0,.8),inset 0 0 0 1px rgba(255,255,255,.18),inset 0 0 0 5px #000}
+.knurl{opacity:.0}
+.cap{inset:21%;background:conic-gradient(from 30deg,#9b9ea4,#f3f4f6 12%,#8d9097 24%,#d9dbe0 38%,#7d8087 52%,#eceef1 66%,#8e9199 80%,#d5d7dc 92%,#9b9ea4);box-shadow:inset 0 0 0 1px rgba(0,0,0,.5),0 2px 4px rgba(0,0,0,.7)}
+.cap::before{background:repeating-radial-gradient(circle,rgba(0,0,0,.10) 0 1px,transparent 1px 3px);mix-blend-mode:multiply}
+.ptr{inset:0}
+.ptr i{left:50%;top:5%;width:6px;height:6px;margin-left:-3px;border-radius:50%;background:#fff;box-shadow:0 0 0 1px rgba(0,0,0,.5)}
+.kl{font-weight:800;text-transform:uppercase;letter-spacing:.09em;font-size:12.5px;color:var(--red)}
+.kv{color:#ffe84a;background:#0a0800;box-shadow:inset 0 1px 3px #000,0 0 0 2px var(--red);text-shadow:none;font-family:'ArchivoX';font-weight:800;font-size:14px}
+.kn.xl .kv{font-size:20px}
+.kn.sm .kv{font-size:12.5px}
+
+/* controls: red-outlined enamel buttons */
+.btn{color:var(--red);background:linear-gradient(#ffe94a,#ffd800);font-weight:800;box-shadow:inset 0 0 0 2px var(--red),0 3px 0 var(--red-lo),0 6px 10px rgba(0,0,0,.4)}
+.btn.on{color:#ffe84a;background:linear-gradient(#cf1a24,#a50f1a);box-shadow:inset 0 0 0 2px #5a060b,inset 0 1px 0 rgba(255,255,255,.35),0 3px 0 #5a060b,0 6px 10px rgba(0,0,0,.4)}
+.btn.dis{color:#b59a3a;background:#f0cb00;box-shadow:inset 0 0 0 2px rgba(125,10,18,.45)}
+.btn .rd{background:#ff2b2b;box-shadow:0 0 0 2px #5a060b}
+.pad{background:linear-gradient(#232323,#0b0b0b);color:#d9c96a;box-shadow:inset 0 1px 0 rgba(255,255,255,.18),0 0 0 2px #7d0a12,0 5px 0 #7d0a12,0 8px 12px rgba(0,0,0,.4)}
+.pad b{font-family:'Grenze';font-size:28px;line-height:1}
+.pad::after{background:#3a3a3a}
+.pad.sel{color:#ffe84a;background:linear-gradient(#cf1a24,#a50f1a);box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 0 0 2px #5a060b,0 5px 0 #5a060b,0 8px 12px rgba(0,0,0,.4)}
+.pad.sel::after{background:#3ee6ea;box-shadow:0 0 10px #3ee6ea,0 0 0 2px #063}
+.sel-box{background:#0c0a00;color:#ffe84a;box-shadow:inset 0 2px 6px #000,0 0 0 2px var(--red)}
+.sel-box i{color:#cbb968}
+.sel-box.ph{color:#a89a4e}
+.chip{color:var(--red);background:linear-gradient(#ffe94a,#ffd800);font-weight:800;box-shadow:inset 0 0 0 2px var(--red),0 3px 0 var(--red-lo)}
+.chip::before{background:#b9980a;box-shadow:inset 0 1px 1px #000}
+.chip.on{color:#ffe84a;background:linear-gradient(#cf1a24,#a50f1a);box-shadow:inset 0 0 0 2px #5a060b,0 3px 0 #5a060b}
+.chip.on::before{background:#3ee6ea;box-shadow:0 0 8px #3ee6ea}
+.glass{background:linear-gradient(#070600,#0e0c00);box-shadow:inset 0 3px 12px #000,0 0 0 3px var(--red),0 0 0 4px #5a060b,0 5px 10px rgba(0,0,0,.4)}
+.glass .cap2{color:#cbb968}
+.io .lab{color:var(--yel)}
+.io .db{color:#ffe84a;background:#0a0800;box-shadow:inset 0 1px 3px #000,0 0 0 2px var(--red)}
+.lad i{background:#2a2200}
+.lad i.on{background:#ffdf00;box-shadow:0 0 6px rgba(255,223,0,.7)}
+.lad i.hot{background:#ff2b2b;box-shadow:0 0 8px rgba(255,40,40,.9)}
+.top .io .kn .metal{inset:14%}
+
+/* chain: a row of mini stompboxes on the board */
+.chain,.pbar{background:#0a0a0a;box-shadow:inset 0 3px 10px #000,0 0 0 2px #2a2300,0 10px 24px rgba(0,0,0,.6)}
+.tile{background:linear-gradient(180deg,#ffe94a,#ffdc00);color:var(--red);box-shadow:inset 0 0 0 1px rgba(125,90,0,.6),inset 0 2px 0 rgba(255,255,255,.7),0 6px 10px rgba(0,0,0,.55)}
+.tile svg{stroke-width:2}
+.tile b{color:var(--red);font-family:'Grenze';font-weight:700;font-size:17px}
+.tile em{color:#7d0a12;font-weight:600}
+.tile .lamp{background:#9b8200;box-shadow:inset 0 1px 1px #000}
+.tile.on .lamp{background:#3ee6ea;box-shadow:0 0 8px #3ee6ea,0 0 0 2px #064}
+.tile .grip{background:radial-gradient(circle,#7d5a00 0 1px,transparent 1.4px) 0 0/4px 4px}
+.tile.off{opacity:.5;filter:saturate(.6)}
+.tile.sel{background:linear-gradient(180deg,#fff36b,#ffe21a);color:var(--red);box-shadow:0 0 0 3px var(--red),0 0 0 5px #0a0a0a,0 12px 24px rgba(0,0,0,.6),0 0 28px rgba(255,223,0,.4)}
+.tile.sel::after{background:var(--red);box-shadow:none}
+.wire{background:#4a3d00}
+.wire::after{background:linear-gradient(90deg,transparent,#ffdf00,transparent)}
+.pbar .cp,.cp{color:#cbb968}
+
+/* pedals: flat enamel */
+.stage::before{background:radial-gradient(closest-side,rgba(255,223,0,.28),transparent)}
+.pedal{background:linear-gradient(160deg,color-mix(in srgb,var(--c) 84%,#fff) 0,var(--c) 22%,color-mix(in srgb,var(--c) 90%,#000) 100%);box-shadow:0 46px 70px rgba(0,0,0,.85),0 0 0 1px rgba(0,0,0,.6),inset 0 2px 0 rgba(255,255,255,.55),inset 0 -8px 16px rgba(0,0,0,.18)}
+.pedal[style*="e08a1e"]{--c:#ffdf00!important}
+.fam i[style*="e08a1e"]{--c:#ffdf00!important}
+.pedal .brush{background:radial-gradient(120% 40% at 30% 0,rgba(255,255,255,.22),transparent 70%);inset:0;border-radius:30px}
+.pedal .etch{left:50%;right:auto;transform:translateX(-50%);top:20px;font-family:'Fraktur';font-size:32px;letter-spacing:0;line-height:1;text-transform:lowercase;color:#fff;padding:2px 24px 6px;border:3px solid #fff;border-radius:12px;white-space:nowrap}
+.pedal .etch::first-letter{text-transform:uppercase}
+.pedal[style*="e08a1e"] .etch{color:var(--red);border-color:var(--red)}
+.pedal .kl{color:#fff}
+.pedal[style*="e08a1e"] .kl{color:var(--red)}
+.pedal .kv{box-shadow:inset 0 1px 3px #000,0 0 0 2px rgba(255,255,255,.7)}
+.pedal[style*="e08a1e"] .kv{box-shadow:inset 0 1px 3px #000,0 0 0 2px var(--red)}
+.pedal .arc .val{stroke:#fff}
+.pedal[style*="e08a1e"] .arc .val{stroke:var(--red)}
+.pedal .arc .trk{stroke:rgba(0,0,0,.25)}
+.pedal .well{background:radial-gradient(circle,#000 62%,rgba(0,0,0,.35))}
+.led{background:radial-gradient(circle at 40% 30%,#eaffff,#3ee6ea 40%,#0b7f86);box-shadow:0 0 22px 5px rgba(62,230,234,.7),0 0 0 4px #1a1a1a,0 0 0 5px rgba(255,255,255,.6)}
+.fs{background:conic-gradient(from 10deg,#8b8e95,#fafafa 12%,#9a9da4 25%,#4a4c52 40%,#c7c9ce 55%,#fdfdfd 68%,#8a8d94 82%,#3c3e43 92%,#8b8e95);box-shadow:0 14px 24px rgba(0,0,0,.6),0 0 0 3px rgba(0,0,0,.55),inset 0 0 0 1px rgba(255,255,255,.6)}
+.jack{background:linear-gradient(90deg,#8b8e95,#f4f5f7,#8b8e95)}
+.fam i{background:linear-gradient(160deg,color-mix(in srgb,var(--c) 84%,#fff),var(--c))}
+.fam i::after{background:radial-gradient(circle at 35% 30%,#f3f4f6,#1a1a1a 75%);box-shadow:0 2px 3px #000}
+.fam i.me{outline:2.5px solid var(--yel);outline-offset:4px;box-shadow:0 0 18px rgba(255,223,0,.45),0 8px 12px rgba(0,0,0,.6)}
+.glass .cap2{color:#e6d27a}

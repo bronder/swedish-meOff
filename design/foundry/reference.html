@@ -11,6 +11,8 @@
   Design grid: 1200 x 880 design pixels. The app draws on that grid and scales.
 -->
 <link rel="stylesheet" href="foundry.css">
+<script>/* ?theme=flame|enamel|stack loads themes/<name>.css (direction mockups); ?clean hides the page bar */
+(function(){var q=new URLSearchParams(location.search),t=q.get("theme");if(t)document.write('<link rel="stylesheet" href="themes/'+t.replace(/[^a-z]/g,"")+'.css">');if(q.has("clean"))document.write("<style>#nav{display:none}#host{top:0!important}</style>")})()</script>
 </head>
 <body>
 <div id="nav"></div>

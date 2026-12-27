@@ -1,0 +1,79 @@
+/* Direction A "Hellfire": black tolex, gold blackletter, a stage of fire behind the controls. Loaded after foundry.css. */
+@font-face{font-family:'Fraktur';src:url('fonts/UnifrakturCook-Bold.ttf');font-weight:700}
+@font-face{font-family:'Grenze';src:url('fonts/GrenzeGotisch.ttf');font-weight:100 900}
+:root{--gold:#d9ac47;--gold-hi:#f6dc8d;--gold-lo:#7d5a1c;--ember:#f2b53e;--ember-hot:#fff2c8;--ember-text:#f4d584;--ink:#efe6d2;--ink2:#e4d8bd;--mute:#8d7f60;--mute2:#a39370;
+ --tolex:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='240' height='240'><filter id='t' x='0' y='0' width='100%' height='100%'><feTurbulence type='fractalNoise' baseFrequency='.6' numOctaves='2' seed='5'/><feDiffuseLighting lighting-color='%23fff' surfaceScale='1.6'><feDistantLight azimuth='45' elevation='58'/></feDiffuseLighting></filter><rect width='100%' height='100%' filter='url(%23t)'/></svg>")}
+.mock{background:#050404}
+.mock::before{background:linear-gradient(rgba(0,0,0,.25),rgba(0,0,0,.25)),url('flames.svg') center bottom/1200px 880px no-repeat,radial-gradient(70% 38% at 50% 106%,rgba(255,120,30,.55),transparent 70%),radial-gradient(80% 30% at 50% -6%,rgba(217,172,71,.16),transparent 70%)}
+.mock::after{opacity:.05}
+
+/* gold lettering */
+.brand{font-family:'Fraktur';font-weight:700;font-size:35px;letter-spacing:.01em;line-height:1;padding-top:2px;color:transparent;background:linear-gradient(180deg,#fff0b8 8%,#e2b650 46%,#8a5f17 100%);-webkit-background-clip:text;background-clip:text;filter:drop-shadow(0 2px 0 rgba(0,0,0,.85)) drop-shadow(0 0 14px rgba(255,140,30,.35))}
+.brand i{display:none}
+.gh{font-family:'Grenze';font-weight:700;font-size:25px;color:var(--gold-hi);letter-spacing:.01em;text-shadow:0 2px 0 #000}
+.gh small{font-family:'Archivo';font-size:12.5px;color:var(--mute2);text-shadow:none}
+.gh::after{background:linear-gradient(90deg,var(--gold-lo),transparent)}
+.logoplate{font-family:'Fraktur';font-size:19px;letter-spacing:.02em;color:#f0d28a;text-shadow:0 1px 0 #000,0 0 8px #000;text-transform:none}
+.side h4{font-family:'Grenze';font-weight:700;font-size:23px;color:var(--gold-hi)}
+.side p{color:#a39370}
+
+/* tolex plate with gold piping */
+.plate{background:linear-gradient(180deg,rgba(0,0,0,.25) 0,rgba(0,0,0,.42) 100%),url('flames.svg') center bottom/1144px 840px no-repeat,linear-gradient(rgba(6,5,5,.92),rgba(6,5,5,.92)),var(--tolex),#080707;box-shadow:0 40px 80px rgba(0,0,0,.8),inset 0 0 0 1px #000,inset 0 0 0 3px #0c0a08}
+.plate .brush{inset:10px;border-radius:12px;background:none;border:1.5px solid #b8903a;box-shadow:0 0 0 1px rgba(0,0,0,.7),inset 0 0 0 1px rgba(0,0,0,.6),inset 0 0 40px rgba(0,0,0,.5);pointer-events:none}
+.screw{background:radial-gradient(circle at 35% 30%,#f6dc8d,#7d5a1c 70%);box-shadow:0 1px 0 rgba(255,255,255,.15),inset 0 0 0 1px #2a1c05}
+.screw::after{background:#2a1c05}
+
+/* knobs: black with a gold crown */
+.arc .trk{stroke:rgba(255,255,255,.12)}
+.arc .val{stroke:#f2b53e;filter:drop-shadow(0 0 5px rgba(255,150,30,.95))}
+.well{background:radial-gradient(circle,#000 62%,#0b0805)}
+.metal{background:conic-gradient(from 25deg,#2a2a2c,#8b8b8e 9%,#2b2b2d 20%,#0a0a0b 40%,#2d2d30 52%,#7d7d80 63%,#222 76%,#08080a 90%,#2a2a2c);box-shadow:0 14px 22px rgba(0,0,0,.8),0 3px 4px rgba(0,0,0,.85),inset 0 0 0 1px rgba(255,235,170,.28)}
+.cap{background:radial-gradient(circle at 34% 24%,#fff0b3,#d9ac47 44%,#7a5517 100%);box-shadow:inset 0 1.5px 0 rgba(255,255,255,.65),inset 0 -3px 5px rgba(60,35,0,.7),0 0 0 1px #000}
+.cap::before{background:repeating-radial-gradient(circle,rgba(255,255,255,.18) 0 1px,transparent 1px 2.6px)}
+.ptr i{background:#1b1204;box-shadow:0 0 0 1px rgba(255,230,160,.5)}
+.kl{color:#f6ecd0;text-shadow:0 1px 0 #000,0 0 6px #000,0 0 14px #000}
+.kv{color:#ffe7a6;background:#050403;text-shadow:0 0 8px rgba(255,160,40,.8);box-shadow:inset 0 1px 3px #000,0 0 0 1px rgba(184,144,58,.45)}
+
+/* controls */
+.btn{color:#e9dcb8;background:linear-gradient(#26211a,#120f0b);box-shadow:inset 0 1px 0 rgba(255,225,150,.2),inset 0 0 0 1px #000,0 0 0 1px rgba(184,144,58,.35),0 4px 8px rgba(0,0,0,.55)}
+.btn.on{color:#2a1a00;background:linear-gradient(#f6dc8d,#c8962f);box-shadow:inset 0 1px 0 rgba(255,255,255,.6),inset 0 0 0 1px #6b4a0e,0 0 24px rgba(255,150,30,.4),0 4px 8px rgba(0,0,0,.55)}
+.btn.dis{color:#6f6450}
+.pad{background:linear-gradient(#1d1912,#0e0c09);color:#a39370;box-shadow:inset 0 1px 0 rgba(255,225,150,.12),inset 0 0 0 1px #000,0 0 0 1px rgba(184,144,58,.28),0 6px 12px rgba(0,0,0,.5)}
+.pad b{font-family:'Grenze';font-size:26px;line-height:1}
+.pad.sel{color:#2a1a00;background:linear-gradient(#f6dc8d,#c8962f);box-shadow:inset 0 1px 0 rgba(255,255,255,.6),inset 0 0 0 1px #6b4a0e,0 0 30px rgba(255,150,30,.4),0 6px 12px rgba(0,0,0,.5)}
+.pad.sel::after{background:#a01a00;box-shadow:0 0 10px #ff4a10}
+.sel-box{background:linear-gradient(#030303,#0b0907);color:#f1e5c4;box-shadow:inset 0 2px 6px #000,0 0 0 1px rgba(184,144,58,.35)}
+.chip{color:#e9dcb8;background:linear-gradient(#26211a,#120f0b);box-shadow:inset 0 1px 0 rgba(255,225,150,.2),inset 0 0 0 1px #000,0 0 0 1px rgba(184,144,58,.35)}
+.chip.on{color:#fff2c8;box-shadow:inset 0 0 0 1px #f2b53e,0 0 18px rgba(255,150,30,.35)}
+.chip.on::before{background:#f2b53e;box-shadow:0 0 8px #ff9a1f}
+.glass{background:linear-gradient(#030303,#0a0806);box-shadow:inset 0 3px 12px #000,0 0 0 1px rgba(184,144,58,.5),0 0 0 3px #060505,0 0 0 4px rgba(184,144,58,.2)}
+.glass .cap2{color:#a8986f}
+.io .lab{color:#bfae82}
+.io .db{color:#f4d584;box-shadow:inset 0 1px 3px #000,0 0 0 1px rgba(184,144,58,.4)}
+.lad i.on{background:#e8a528;box-shadow:0 0 6px rgba(255,150,30,.8)}
+.lad i.hot{background:#ff4a1c;box-shadow:0 0 8px rgba(255,80,30,.9)}
+
+/* chrome: chain strip, preset bar */
+.chain,.pbar{background:linear-gradient(rgba(6,5,5,.9),rgba(6,5,5,.9)),var(--tolex),#070606;box-shadow:inset 0 3px 10px #000,0 0 0 1px rgba(184,144,58,.45),0 0 0 3px #050404,0 10px 24px rgba(0,0,0,.6)}
+.tile{background:linear-gradient(#1b1812,#0d0b08);color:#bba66f;box-shadow:inset 0 1px 0 rgba(255,225,150,.14),0 6px 10px rgba(0,0,0,.6),inset 0 0 0 1px #000,0 0 0 1px rgba(184,144,58,.25)}
+.tile b{color:#f1e5c4;font-family:'Grenze';font-weight:700;font-size:17px;letter-spacing:.01em}
+.tile em{color:#8d7f60}
+.tile .grip{background:radial-gradient(circle,#8b6a24 0 1px,transparent 1.4px) 0 0/4px 4px}
+.tile.sel{color:#ffe7a6;background:linear-gradient(#2c2415,#14100a);box-shadow:inset 0 1px 0 rgba(255,225,150,.35),0 0 0 1.5px #f2b53e,0 12px 24px rgba(0,0,0,.6),0 0 28px rgba(255,150,30,.35)}
+.tile.sel::after{background:#f2b53e;box-shadow:0 0 10px #ff9a1f}
+.wire{background:#3a2c12}
+.wire::after{background:linear-gradient(90deg,transparent,#ffb43a,transparent)}
+.pbar .cp,.cp{color:#a8986f}
+
+/* pedals */
+.stage::before{background:radial-gradient(closest-side,rgba(255,110,20,.45),transparent)}
+.pedal{background:linear-gradient(158deg,#2b2823,#0d0c0a 60%),#0b0a09;box-shadow:0 46px 70px rgba(0,0,0,.9),0 0 90px rgba(255,100,20,.22),0 0 0 1px #000,inset 0 1px 0 rgba(255,235,170,.28),inset 0 0 0 7px rgba(0,0,0,.45),inset 0 0 0 8px rgba(184,144,58,.55)}
+.pedal .brush{inset:16px;border-radius:20px;background:var(--tolex),#0b0a09;background-blend-mode:soft-light;border:1.5px solid rgba(184,144,58,.45)}
+.pedal .etch{font-family:'Fraktur';font-size:30px;letter-spacing:.01em;top:20px;color:transparent;background:linear-gradient(180deg,#fff0b8,#d9ac47 55%,#8a5f17);-webkit-background-clip:text;background-clip:text;text-transform:lowercase;filter:drop-shadow(0 2px 0 #000)}
+.pedal .etch::first-letter{text-transform:uppercase}
+.fs{background:conic-gradient(from 10deg,#6b4e14,#ffeeb0 12%,#8a6420 25%,#1b1305 40%,#b78d36 55%,#ffe9a0 68%,#6b4e14 82%,#2a1c05 92%,#6b4e14)}
+.led{background:radial-gradient(circle at 40% 30%,#fff7de,#ffb43a 40%,#a04a08);box-shadow:0 0 26px 6px rgba(255,140,30,.8),0 0 0 3px #0a0a0b}
+.jack{background:linear-gradient(90deg,#6b4e14,#f1d98c,#6b4e14)}
+.fam i{background:linear-gradient(160deg,var(--c),#0c0b09 120%)}
+.fam i.me{outline-color:#f2b53e;box-shadow:0 0 18px rgba(255,150,30,.5),0 8px 12px rgba(0,0,0,.6)}
+.fam i::after{background:radial-gradient(circle at 35% 30%,#f6dc8d,#5a3f10)}
