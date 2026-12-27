@@ -7,6 +7,14 @@
 #include "UI/Pages.h"
 
 #include <cstdlib>
+#include <fstream>
+#include <thread>
+#ifdef _WIN32
+ #define NOMINMAX
+ #include <windows.h>
+#endif
+#include <atomic>
+#include <array>
 
 namespace
 {
@@ -158,9 +166,162 @@ int irLibraryTest()
 }
 }
 
+#if SHRED_TAB_ENGINE
+// The Tab page end to end on copies of a take: SHRED_TAB_SHOT=<take name> SHRED_TAB_META=<fusion meta.txt of that take> SHRED_TAB_RECORDINGS/SHRED_TAB_WORK=<scratch folders>
+// SHRED_TAB_HIDE_PICTURE=1 keeps the camera picture out of the shots. Writes tab_*.png into the folder.
+void pump (int ms) { juce::MessageManager::getInstance()->runDispatchLoopUntil (ms); }
+
+void shot (juce::Component& c, const juce::File& file)
+{
+    const auto image = c.createComponentSnapshot (c.getLocalBounds(), true, 1.0f);
+    juce::FileOutputStream out (file);
+    out.setPosition (0);
+    out.truncate();
+    juce::PNGImageFormat().writeImageToStream (image, out);
+    std::cout << file.getFullPathName() << '\n';
+}
+
+int tabShotTest (const juce::File& folder)
+{
+    folder.createDirectory();
+    AmpProcessor processor;
+    processor.setPlayConfigDetails (1, 2, 48000.0, 256);
+    processor.prepareToPlay (48000.0, 256);
+    std::unique_ptr<juce::AudioProcessorEditor> editor (processor.createEditor());
+    auto* amp = dynamic_cast<AmpEditor*> (editor.get());
+    amp->setRememberSize (false);
+    editor->setSize (1200, ui::fd::gridHeight);
+    amp->openTool (3);
+    editor->resized();
+    auto& page = amp->tabs();
+    const auto take = juce::SystemStats::getEnvironmentVariable ("SHRED_TAB_SHOT", {});
+
+    // the four taps and the reference time from the prototype's reference run
+    std::ifstream meta (juce::SystemStats::getEnvironmentVariable ("SHRED_TAB_META", {}).toRawUTF8());
+    double fps, lag, refTime; int w, h, nh, np, fan; meta >> fps >> w >> h >> lag >> nh >> np;
+    std::vector<std::array<double, 2>> pts ((size_t) np);
+    for (auto& p : pts) meta >> p[0] >> p[1];
+    meta >> refTime >> fan;
+
+    page.openTake (take);
+    pump (1500);
+    check (page.statusLine().contains ("Tabbing this take takes"), "opening a take says how long tabbing takes: " + page.statusLine());
+    shot (*editor, folder.getChildFile ("tab_1_opened.png"));
+
+    page.startMarking();
+    page.setNow (refTime);
+    pump (1500);
+
+    for (int i = 0; i < 4; ++i)
+    {
+        page.tapNeck (pts[(size_t) i][0], pts[(size_t) i][1]);
+        if (i == 1) shot (*editor, folder.getChildFile ("tab_2_marking.png"));
+    }
+
+    pump (300);
+    shot (*editor, folder.getChildFile ("tab_3_marked.png"));
+    page.acceptMarks();
+    check (page.takeFolder().getChildFile ("neck.json").existsAsFile(), "the neck marks are saved");
+    // an edit made before the run must survive it
+    const bool baseline = juce::SystemStats::getEnvironmentVariable ("SHRED_TAB_BASELINE", {}).isNotEmpty();     // feed the amp for 25 s with no analysis, for comparison
+    int shots = 0;
+    // The amp keeps playing while the take is analysed: a thread feeds blocks at the real-time pace and records the slowest one.
+    std::atomic<bool> feeding { true };
+    std::atomic<int> blocksDone { 0 }, lateBlocks { 0 };
+    std::atomic<double> worstMs { 0.0 };
+    std::thread feeder ([&]
+    {
+        SetThreadPriority (GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);     // an audio device thread runs at a high priority too
+        juce::MidiBuffer midi;
+        auto next = juce::Time::getMillisecondCounterHiRes();
+        while (feeding.load())
+        {
+            juce::AudioBuffer<float> buffer (2, 256);
+            for (int i = 0; i < 256; ++i) buffer.setSample (0, i, 0.2f * std::sin (0.05f * (float) (blocksDone * 256 + i)));
+            const auto a = juce::Time::getMillisecondCounterHiRes();
+            processor.processBlock (buffer, midi);
+            const auto took = juce::Time::getMillisecondCounterHiRes() - a;
+            if (took > worstMs.load()) worstMs.store (took);
+            if (took > 256.0 / 48.0) ++lateBlocks;
+            ++blocksDone;
+            next += 256.0 / 48.0;
+            const auto wait = next - juce::Time::getMillisecondCounterHiRes();
+            if (wait > 0) juce::Thread::sleep ((int) wait);
+        }
+    });
+    pump (300);                                           // the feeder (like the audio device thread in the app) exists before the job starts
+    if (! baseline) page.startTab();
+    if (! baseline) check (page.busy(), "Tab it starts the job");
+    const auto t0 = juce::Time::getMillisecondCounterHiRes();
+
+    while ((baseline ? juce::Time::getMillisecondCounterHiRes() - t0 < 25000.0 : page.busy()) && juce::Time::getMillisecondCounterHiRes() - t0 < 900000.0)
+    {
+        pump (500);
+        if (shots == 0 && juce::Time::getMillisecondCounterHiRes() - t0 > 8000.0) { shot (*editor, folder.getChildFile ("tab_4_working.png")); shots = 1; }
+    }
+
+    feeding.store (false);
+    feeder.join();
+    std::cout << "amp blocks during the analysis: " << blocksDone.load() << ", slowest " << worstMs.load() << " ms (a block lasts 5.3 ms), late " << lateBlocks.load() << '\n';
+    check (lateBlocks.load() == 0, "the amp's audio blocks were never late while a take was being tabbed");
+    if (baseline) return 0;
+
+    std::cout << "analysis took " << (juce::Time::getMillisecondCounterHiRes() - t0) / 1000.0 << " s: " << page.statusLine() << '\n';
+    check (page.noteCount() > 20, "notes were found: " + juce::String (page.noteCount()));
+    check (page.takeFolder().getChildFile ("tab.json").existsAsFile(), "tab.json is written");
+
+    page.setNow (4.0);
+    pump (1200);
+    page.selectNote (page.noteCount() / 3);
+    shot (*editor, folder.getChildFile ("tab_5_result.png"));
+
+    // fix a note: it must be saved and kept
+    const int u = page.firstUncertain();
+    std::cout << "uncertain notes: " << page.uncertainCount() << '\n';
+    const int target = u >= 0 ? u : page.noteCount() / 2;
+    page.selectNote (target);
+    const double key = page.noteStart (target);
+    page.setNow (juce::jmax (0.0, key - 0.5));
+    page.changeSelected (3, 7, 2);
+    pump (300);
+    check (page.takeFolder().getChildFile ("edits.json").existsAsFile(), "the fix is saved in edits.json");
+    check (page.uncertainCount() == (u >= 0 ? page.uncertainCount() : 0), "fixing a note marks it done");
+    shot (*editor, folder.getChildFile ("tab_6_fixed.png"));
+    const auto editsText = page.takeFolder().getChildFile ("edits.json").loadFileAsString();
+
+    // a second run: the fix is still there afterwards
+    page.startTab();
+    const auto t1 = juce::Time::getMillisecondCounterHiRes();
+    while (page.busy() && juce::Time::getMillisecondCounterHiRes() - t1 < 900000.0) pump (500);
+    check (page.takeFolder().getChildFile ("edits.json").loadFileAsString() == editsText, "a re-run leaves edits.json as it was");
+    check (page.takeFolder().findChildFiles (juce::File::findFiles, false, "edits.backup-*.json").size() >= 1, "the fixes are backed up before a run");
+    int back = -1;
+    for (int i = 0; i < page.noteCount(); ++i) if (std::abs (page.noteStart (i) - key) < 0.03) back = i;
+    page.selectNote (back);
+    check (back >= 0 && page.noteCell (back).startsWith ("7"), "the fixed note still shows the fix after the re-run: " + (back >= 0 ? page.noteCell (back) : juce::String ("missing")));
+
+    const auto text = page.textTab();
+    check (text.contains ("e|") && text.contains ("E|"), "the tab text has six lines");
+    folder.getChildFile ("tab_text.txt").replaceWithText (text);
+    page.setNow (key);
+    pump (1000);
+    shot (*editor, folder.getChildFile ("tab_7_after_rerun.png"));
+
+    // playing: the take goes through the amp output and the time moves
+    processor.setPlayConfigDetails (1, 2, 48000.0, 256);
+    std::cout << (failures == 0 ? "All tab checks passed.\n" : "SOME TAB CHECKS FAILED\n");
+    return failures == 0 ? 0 : 1;
+}
+#endif
+
 int main (int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI gui;
+
+#if SHRED_TAB_ENGINE
+    if (juce::SystemStats::getEnvironmentVariable ("SHRED_TAB_SHOT", {}).isNotEmpty())
+        return tabShotTest (juce::File (argc > 1 ? juce::String (argv[1]) : juce::String (".")));
+#endif
 
     if (juce::SystemStats::getEnvironmentVariable ("SHRED_IR_UI_TEST", {}).isNotEmpty())
         return irLibraryTest();

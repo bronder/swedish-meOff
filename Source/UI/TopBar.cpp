@@ -108,9 +108,15 @@ ToolBar::ToolBar()
     recButton.setTooltip ("Record the mixed output to a WAV file in AmpSim/Recordings");
     tunerButton.setClickingTogglesState (true);
     metroButton.setClickingTogglesState (true);
+    tabButton.setClickingTogglesState (true);
+    tabButton.setTooltip ("Work out the tab of a recorded take from the video of your hand");
 
     for (auto* button : { &recButton, &tunerButton, &metroButton })
         addAndMakeVisible (*button);
+
+#if SHRED_TAB_ENGINE
+    addAndMakeVisible (tabButton);
+#endif
 }
 
 void ToolBar::resized()
@@ -119,6 +125,7 @@ void ToolBar::resized()
     recButton.setBounds (96, 6, 101, 38);
     tunerButton.setBounds (96 + 113, 6, 74, 38);
     metroButton.setBounds (96 + 199, 6, 112, 38);
+    tabButton.setBounds (96 + 323, 6, 74, 38);
 }
 
 void ToolBar::paint (juce::Graphics& g)

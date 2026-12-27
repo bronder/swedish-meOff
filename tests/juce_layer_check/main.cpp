@@ -15,6 +15,7 @@
 
 #include <algorithm>
 #include <array>
+#include <tuple>
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
@@ -2574,6 +2575,71 @@ int main()
         quiet.deleteFile();
         loud.deleteFile();
         silent.deleteFile();
+    }
+
+    // The Tab page's take player: plays a take into the output, at the speed asked, never into a recording; one test note on request.
+    {
+        std::cout << "\nTab page take player\n";
+        const auto wav = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("shred_take_player_check.wav");
+        std::vector<float> tone (48000 * 2);
+        for (size_t i = 0; i < tone.size(); ++i) tone[i] = 0.3f * (float) std::sin (2.0 * juce::MathConstants<double>::pi * 440.0 * (double) i / 48000.0);
+        writeWav (wav, { tone }, 48000.0, 16);
+
+        const auto run = [&] (float speed, bool record)
+        {
+            AmpProcessor q;
+            prepare (q);
+            setClean (q);
+            check (q.takes().load (wav), "a take loads into the player");
+            q.takes().setSpeed (speed);
+            q.takes().seek (0.5);
+            q.takes().play (true);
+            juce::File recorded;
+            if (record) recorded = q.startRecording (0, false);
+            juce::MidiBuffer midi;
+            float peak = 0.0f;
+
+            for (int b = 0; b < 100; ++b)
+            {
+                juce::AudioBuffer<float> buffer (2, blockSize);
+                buffer.clear();
+                q.processBlock (buffer, midi);
+                peak = juce::jmax (peak, buffer.getMagnitude (0, blockSize));
+            }
+
+            const double advanced = q.takes().positionSeconds() - 0.5;
+            float takePeak = 0.0f;
+            if (record)
+            {
+                q.stopRecording();
+                juce::AudioFormatManager fm; fm.registerBasicFormats();
+                std::unique_ptr<juce::AudioFormatReader> rd (fm.createReaderFor (recorded));
+                if (rd != nullptr) { juce::AudioBuffer<float> b (2, (int) rd->lengthInSamples); rd->read (&b, 0, (int) rd->lengthInSamples, 0, true, true); takePeak = b.getMagnitude (0, b.getNumSamples()); }
+                recorded.deleteFile();
+                q.getLastGuitarRecording().deleteFile();
+            }
+            return std::make_tuple (peak, advanced, takePeak);
+        };
+
+        const double seconds = 100.0 * blockSize / rate;
+        const auto [peak1, adv1, ignore1] = run (1.0f, false);
+        const auto [peak5, adv5, ignore5] = run (0.5f, false);
+        const auto [peakR, advR, takePeak] = run (1.0f, true);
+        check (peak1 > 0.1f, "playing a take is heard at the output");
+        check (std::abs (adv1 - seconds) < 0.01, "at full speed the take moves on in real time");
+        check (std::abs (adv5 - seconds * 0.5) < 0.01, "at half speed it moves on at half the rate");
+        check (peakR > 0.1f && takePeak < 0.01f, "what the page plays is not in a recording made at the same time");
+
+        AmpProcessor q;
+        prepare (q);
+        setClean (q);
+        q.takes().playNote (69);
+        juce::MidiBuffer midi;
+        juce::AudioBuffer<float> buffer (2, blockSize);
+        buffer.clear();
+        q.processBlock (buffer, midi);
+        check (buffer.getMagnitude (0, blockSize) > 0.01f, "a test note makes sound");
+        wav.deleteFile();
     }
 
     // The checks remove the takes they make; sweep up the raw-guitar files they leave when a take's WAV was deleted (only files made during this run).

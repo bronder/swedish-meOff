@@ -14,6 +14,7 @@
 #include "dsp/fx/Drive.h"
 #include "dsp/fx/Eq10.h"
 #include "dsp/fx/EqMeter.h"
+#include "TakePlayer.h"
 #include "dsp/fx/Doubler.h"
 #include "dsp/fx/Metronome.h"
 #include "dsp/fx/Tuner.h"
@@ -125,6 +126,9 @@ public:
     void setTunerReferenceHz (float hz) { tuner.setReferenceHz (hz); }
 
     // The metronome: tempo, beats and level are parameters (metro.*); it runs only when started here, and is never saved as running.
+    // The Tab page's player: a take (or one test note) played into the output after the recording has taken its samples, so never recorded.
+    TakePlayer& takes() { return takePlayer; }
+
     void setMetronomeRunning (bool run) { metroRunning.store (run); }
     bool isMetronomeRunning() const { return metroRunning.load(); }
     int getMetronomeBeat() const { return metronome.getBeat(); }
@@ -227,6 +231,7 @@ private:
     amp::fx::EqMeter eqMeter;
     amp::fx::Tuner tuner;
     amp::fx::Metronome metronome;
+    TakePlayer takePlayer;
     amp::fx::Doubler doubler;
     std::atomic<float> clickVolume { 7.0f };
     std::atomic<bool> clickDuringTake { false };

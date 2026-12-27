@@ -11,6 +11,7 @@
 #include "UI/Look.h"
 #include "UI/Pages.h"
 #include "UI/RecordWindow.h"
+#include "UI/TabPage.h"
 #include "UI/TopBar.h"
 
 #include <array>
@@ -28,7 +29,16 @@ public:
 
     // For the screenshot tool and tests: open the page of a block, or a tool (0 none, 1 tuner, 2 metronome).
     void selectBlock (int block);
-    void openTool (int tool) { showTool (tool == 1 ? static_cast<juce::Component*> (&tunerPanel) : tool == 2 ? &metronomePanel : nullptr); }
+    void openTool (int tool)
+    {
+#if SHRED_TAB_ENGINE
+        if (tool == 3) { showTool (&tabPage); return; }
+#endif
+        showTool (tool == 1 ? static_cast<juce::Component*> (&tunerPanel) : tool == 2 ? &metronomePanel : nullptr);
+    }
+#if SHRED_TAB_ENGINE
+    ui::TabPage& tabs() { return tabPage; }
+#endif
     ui::RecordWindow& recordingWindow()   // opens it if needed (for the screenshot tool)
     {
         if (recordWindow == nullptr)
@@ -57,6 +67,9 @@ private:
     ui::PresetBar rigPresets, blockPresets;
     ui::TunerPanel tunerPanel;
     ui::MetronomePanel metronomePanel;
+#if SHRED_TAB_ENGINE
+    ui::TabPage tabPage;
+#endif
     std::array<std::unique_ptr<ui::Page>, blocks::Count> pages;
     int selected = blocks::Amp;
     std::unique_ptr<ui::RecordWindow> recordWindow;

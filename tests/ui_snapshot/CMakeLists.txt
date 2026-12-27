@@ -29,3 +29,23 @@ target_include_directories (AmpSimShots PRIVATE ${SRC})
 target_compile_definitions (AmpSimShots PUBLIC JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_USE_CAMERA=1 JUCE_MODAL_LOOPS_PERMITTED=1)
 target_link_libraries (AmpSimShots PRIVATE
     juce::juce_audio_utils juce::juce_audio_formats juce::juce_video juce::juce_dsp juce::juce_recommended_config_flags)
+
+# The Tab page too, when asked: -DSHRED_TAB_ENGINE=ON (needs the same third_party libraries as the app).
+option (SHRED_TAB_ENGINE "Include the Tab page" OFF)
+if (SHRED_TAB_ENGINE)
+    set (ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../..")
+    set (TAB_ORT "${ROOT}/third_party/onnxruntime")
+    set (TAB_CV "${ROOT}/third_party/opencv/install")
+    set (TAB_CVL "${TAB_CV}/x64/vc17/staticlib")
+    file (GLOB TAB_SRC "${ROOT}/Source/Tab/*.cpp")
+    add_library (TabEngineShots STATIC ${TAB_SRC})
+    target_compile_features (TabEngineShots PUBLIC cxx_std_17)
+    target_include_directories (TabEngineShots PUBLIC "${ROOT}/Source/Tab" PRIVATE "${TAB_ORT}/include" "${TAB_CV}/include")
+    target_link_libraries (TabEngineShots PUBLIC "${TAB_ORT}/lib/onnxruntime.lib"
+        "${TAB_CVL}/libopencv_calib510.a" "${TAB_CVL}/libopencv_geometry510.a" "${TAB_CVL}/libopencv_features510.a" "${TAB_CVL}/libopencv_flann510.a"
+        "${TAB_CVL}/libopencv_imgproc510.a" "${TAB_CVL}/libopencv_core510.a" "${TAB_CVL}/libzlib.a" "${TAB_CVL}/liblibclapack.a")
+    target_sources (AmpSimShots PRIVATE ${SRC}/UI/TabPage.cpp ${SRC}/UI/TabVideo.cpp)
+    target_link_libraries (AmpSimShots PRIVATE TabEngineShots)
+    target_compile_definitions (AmpSimShots PUBLIC SHRED_TAB_ENGINE=1)
+    add_custom_command (TARGET AmpSimShots POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different "${TAB_ORT}/lib/onnxruntime.dll" "$<TARGET_FILE_DIR:AmpSimShots>")
+endif ()

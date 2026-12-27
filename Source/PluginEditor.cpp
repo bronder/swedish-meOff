@@ -67,6 +67,9 @@ AmpEditor::AmpEditor (AmpProcessor& p)
       blockPresets (p, blocks::Amp, "Amp"),
       tunerPanel (p),
       metronomePanel (p)
+#if SHRED_TAB_ENGINE
+    , tabPage (p)
+#endif
 {
     setOpaque (true);
     addAndMakeVisible (content);
@@ -84,6 +87,9 @@ AmpEditor::AmpEditor (AmpProcessor& p)
 
     content.addChildComponent (tunerPanel);
     content.addChildComponent (metronomePanel);
+#if SHRED_TAB_ENGINE
+    content.addChildComponent (tabPage);
+#endif
 
     content.addAndMakeVisible (topBar);
     content.addAndMakeVisible (toolBar);
@@ -106,6 +112,9 @@ AmpEditor::AmpEditor (AmpProcessor& p)
     toolBar.recButton.onClick = [this] { toggleRecording(); };
     toolBar.tunerButton.onClick = [this] { showTool (toolBar.tunerButton.getToggleState() ? &tunerPanel : nullptr); };
     toolBar.metroButton.onClick = [this] { showTool (toolBar.metroButton.getToggleState() ? &metronomePanel : nullptr); };
+#if SHRED_TAB_ENGINE
+    toolBar.tabButton.onClick = [this] { showTool (toolBar.tabButton.getToggleState() ? &tabPage : nullptr); };
+#endif
     strip.onSelect = [this] (int block) { selectBlock (block); };
 
     // The size can be changed by dragging the corner; the shape stays.
@@ -150,6 +159,10 @@ void AmpEditor::showTool (juce::Component* panel)
 {
     tunerPanel.setVisible (panel == &tunerPanel);
     metronomePanel.setVisible (panel == &metronomePanel);
+#if SHRED_TAB_ENGINE
+    tabPage.setVisible (panel == &tabPage);
+    toolBar.tabButton.setToggleState (panel == &tabPage, juce::dontSendNotification);
+#endif
     toolBar.tunerButton.setToggleState (panel == &tunerPanel, juce::dontSendNotification);
     toolBar.metroButton.setToggleState (panel == &metronomePanel, juce::dontSendNotification);
 
@@ -236,4 +249,7 @@ void AmpEditor::resized()
 
     tunerPanel.setBounds (pageArea);
     metronomePanel.setBounds (pageArea);
+#if SHRED_TAB_ENGINE
+    tabPage.setBounds (pageArea);
+#endif
 }

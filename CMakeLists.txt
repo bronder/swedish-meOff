@@ -103,18 +103,27 @@ if (SHRED_TAB_ENGINE)
         endif ()
     endforeach ()
     set (TAB_SRC Source/Tab/TabEngine.cpp Source/Tab/Technique.cpp Source/Tab/Notes.cpp Source/Tab/BasicPitch.cpp Source/Tab/Curves.cpp Source/Tab/Resample.cpp
-                 Source/Tab/Tracker.cpp Source/Tab/Fusion.cpp Source/Tab/Geometry.cpp Source/Tab/Hands.cpp)
+                 Source/Tab/Tracker.cpp Source/Tab/Fusion.cpp Source/Tab/Geometry.cpp Source/Tab/Hands.cpp Source/Tab/TabJob.cpp)
     add_library (TabEngine STATIC ${TAB_SRC})
     target_compile_features (TabEngine PUBLIC cxx_std_17)
     target_include_directories (TabEngine PUBLIC Source/Tab PRIVATE "${TAB_ORT}/include" "${TAB_CV}/include")
     target_link_libraries (TabEngine PUBLIC "${TAB_ORT}/lib/onnxruntime.lib"
         "${TAB_CVL}/libopencv_calib510.a" "${TAB_CVL}/libopencv_geometry510.a" "${TAB_CVL}/libopencv_features510.a" "${TAB_CVL}/libopencv_flann510.a"
         "${TAB_CVL}/libopencv_imgproc510.a" "${TAB_CVL}/libopencv_core510.a" "${TAB_CVL}/libzlib.a" "${TAB_CVL}/liblibclapack.a")
+    target_sources (AmpSim PRIVATE Source/UI/TabPage.cpp Source/UI/TabVideo.cpp)
     target_link_libraries (AmpSim PRIVATE TabEngine)
     target_compile_definitions (AmpSim PUBLIC SHRED_TAB_ENGINE=1)
     foreach (t AmpSim_Standalone AmpSim_VST3)
         if (TARGET ${t})
             add_custom_command (TARGET ${t} POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different "${TAB_ORT}/lib/onnxruntime.dll" "$<TARGET_FILE_DIR:${t}>")
+            # The models the tab engine reads, and the licence notices that go with them and the libraries (shipped in a licenses folder).
+            add_custom_command (TARGET ${t} POST_BUILD
+                COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:${t}>/models" "$<TARGET_FILE_DIR:${t}>/licenses"
+                COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_CURRENT_SOURCE_DIR}/Source/Tab/models" "$<TARGET_FILE_DIR:${t}>/models"
+                COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/Source/Tab/models/BASIC_PITCH_LICENSE.txt" "${CMAKE_CURRENT_SOURCE_DIR}/Source/Tab/models/BASIC_PITCH_NOTICE.txt" "${CMAKE_CURRENT_SOURCE_DIR}/Source/Tab/models/MEDIAPIPE_LICENSE.txt" "${CMAKE_CURRENT_SOURCE_DIR}/Source/Tab/models/MEDIAPIPE_NOTICE.txt" "$<TARGET_FILE_DIR:${t}>/licenses"
+                COMMAND ${CMAKE_COMMAND} -E copy_if_different "${TAB_ORT}/LICENSE" "$<TARGET_FILE_DIR:${t}>/licenses/ONNXRUNTIME_LICENSE.txt"
+                COMMAND ${CMAKE_COMMAND} -E copy_if_different "${TAB_ORT}/ThirdPartyNotices.txt" "$<TARGET_FILE_DIR:${t}>/licenses/ONNXRUNTIME_ThirdPartyNotices.txt"
+                COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/third_party/opencv/opencv-5.1.0/LICENSE" "$<TARGET_FILE_DIR:${t}>/licenses/OPENCV_LICENSE.txt")
         endif ()
     endforeach ()
 endif ()

@@ -291,6 +291,7 @@ void AmpProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     eqMeter.prepare (sampleRate, maxBlock, 2);
     tuner.prepare (sampleRate, maxBlock);
     metronome.prepare (sampleRate, maxBlock, 2);
+    takePlayer.prepare (sampleRate);
     doubler.prepare (sampleRate, maxBlock);
     tunerMute.reset (sampleRate, 0.03);
     tunerMute.setCurrentAndTargetValue (1.0f);
@@ -755,6 +756,7 @@ void AmpProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuf
         metro.level = clickVolume.load() * 0.1f;   // the recording click's own volume, changeable at any moment
     metronome.setParams (metro);
     metronome.process (buffer.getArrayOfWritePointers(), numChannels, numSamples);
+    takePlayer.process (buffer.getArrayOfWritePointers(), numChannels, numSamples);   // the Tab page's take or test note: after the take's copy above, so never recorded
 
     float peak = 0.0f;
 

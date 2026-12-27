@@ -34,7 +34,7 @@ class ToolBar : public juce::Component
 public:
     ToolBar();
 
-    juce::TextButton recButton { "Record" }, tunerButton { "Tuner" }, metroButton { "Metronome" };
+    juce::TextButton recButton { "Record" }, tunerButton { "Tuner" }, metroButton { "Metronome" }, tabButton { "Tab" };   // Tab: only shown in builds with the tab engine
 
     void paint (juce::Graphics&) override;
     void resized() override;
