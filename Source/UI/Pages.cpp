@@ -1072,6 +1072,237 @@ void showCouldntRead (const juce::File& file)
                                       .withButton ("OK", 0),
                                   [] (int) {});
 }
+
+// A window for clearing out the IR library after a bulk copy: pick any number of IRs (click, shift-click, Ctrl-click, Ctrl+A),
+// hear one with a double-click or "Use as IR 1/2", and move the ones you don't want to the Recycle Bin. Only files in the
+// app's IR folder are listed, so the originals on a NAS or stick are never touched.
+class IrManager : public juce::Component,
+                  private juce::ListBoxModel,
+                  private juce::ChangeListener,
+                  private juce::Timer
+{
+public:
+    explicit IrManager (AmpProcessor& p)
+        : processor (p)
+    {
+        list.setModel (this);
+        list.setMultipleSelectionEnabled (true);
+        list.setRowHeight (26);
+        addAndMakeVisible (list);
+
+        for (auto* b : { &use1, &use2, &trash })
+            addAndMakeVisible (b);
+
+        use1.onClick = [this] { useSelected (0); };
+        use2.onClick = [this] { useSelected (1); };
+        trash.onClick = [this] { trashSelected(); };
+        use1.setTooltip ("Listen to the selected IR in slot 1");
+        use2.setTooltip ("Listen to the selected IR in slot 2");
+        trash.setTooltip ("Move the selected IRs to the Recycle Bin (Delete key). Restore them from there if you change your mind.");
+
+        message.setJustificationType (juce::Justification::centredLeft);
+        message.setMinimumHorizontalScale (1.0f);
+        addAndMakeVisible (message);
+
+        processor.irBroadcaster.addChangeListener (this);
+        refresh();
+        startTimer (2000);
+        setSize (640, 520);
+    }
+
+    ~IrManager() override { processor.irBroadcaster.removeChangeListener (this); }
+
+    void resized() override
+    {
+        auto r = getLocalBounds().reduced (10);
+        auto bar = r.removeFromBottom (34);
+        r.removeFromBottom (6);
+        message.setBounds (r.removeFromBottom (36));
+        r.removeFromBottom (4);
+        list.setBounds (r);
+        trash.setBounds (bar.removeFromRight (180));
+        bar.removeFromRight (10);
+        use2.setBounds (bar.removeFromRight (110));
+        bar.removeFromRight (6);
+        use1.setBounds (bar.removeFromRight (110));
+    }
+
+private:
+    void changeListenerCallback (juce::ChangeBroadcaster*) override { list.repaint(); }
+    void timerCallback() override { refresh(); }
+
+    int getNumRows() override { return files.size(); }
+
+    void paintListBoxItem (int row, juce::Graphics& g, int width, int height, bool selected) override
+    {
+        if (! juce::isPositiveAndBelow (row, files.size()))
+            return;
+
+        if (selected)
+            g.fillAll (juce::Colour (0xff3a2a1c));
+        else if (row % 2 == 1)
+            g.fillAll (juce::Colours::white.withAlpha (0.04f));
+
+        const auto& file = files.getReference (row);
+        juce::String tags;
+
+        if (processor.savedIrFile (0) == file)  tags << "IR 1  ";
+        if (processor.savedIrFile (1) == file)  tags << "IR 2  ";
+
+        g.setColour (juce::Colours::white.withAlpha (0.9f));
+        g.setFont (15.0f);
+        g.drawText (shortName (file), 10, 0, width - 160, height, juce::Justification::centredLeft, true);
+        g.setColour (juce::Colour (0xffe8a24a));
+        g.drawText (tags + juce::File::descriptionOfSizeInBytes (file.getSize()), width - 150, 0, 140, height, juce::Justification::centredRight, true);
+    }
+
+    void listBoxItemDoubleClicked (int row, const juce::MouseEvent&) override
+    {
+        list.selectRow (row);
+        useSelected (0);
+    }
+
+    void deleteKeyPressed (int) override { trashSelected(); }
+    void returnKeyPressed (int) override { useSelected (0); }
+    void selectedRowsChanged (int) override { updateButtons(); }
+
+    void updateButtons()
+    {
+        const int n = list.getNumSelectedRows();
+        use1.setEnabled (n == 1);
+        use2.setEnabled (n == 1);
+        trash.setEnabled (n > 0);
+        trash.setButtonText (n > 1 ? "Recycle " + juce::String (n) + " IRs" : "Move to Recycle Bin");
+    }
+
+    void refresh()
+    {
+        auto folder = AmpProcessor::irFolder();
+        juce::Array<juce::File> found;
+
+        for (const auto& entry : juce::RangedDirectoryIterator (folder, false, AmpProcessor::irFilePatterns(), juce::File::findFiles))
+            found.add (entry.getFile());
+
+        struct ByName { static int compareElements (const juce::File& a, const juce::File& b)
+                        { return a.getFileName().compareNatural (b.getFileName()); } } sorter;
+        found.sort (sorter);
+
+        if (found == files)
+            return;
+
+        juce::Array<juce::File> keep;
+        const auto selected = list.getSelectedRows();
+
+        for (int i = 0; i < selected.size(); ++i)
+            if (juce::isPositiveAndBelow (selected[i], files.size()))
+                keep.add (files[selected[i]]);
+
+        files = found;
+        list.updateContent();
+        list.deselectAllRows();
+
+        for (const auto& f : keep)
+            if (const int i = files.indexOf (f); i >= 0)
+                list.selectRow (i, false, false);
+
+        list.repaint();
+        updateButtons();
+        setTitle();
+    }
+
+    void setTitle()
+    {
+        if (auto* w = findParentComponentOfClass<juce::DocumentWindow>())
+            w->setName ("IR library \xe2\x80\x94 " + juce::String (files.size()) + " files");
+    }
+
+    void useSelected (int slot)
+    {
+        if (list.getNumSelectedRows() != 1)
+            return;
+
+        const auto file = files[list.getSelectedRow (0)];
+
+        if (! processor.requestIrFile (file, slot))
+            message.setText ("Couldn't read \"" + file.getFileName() + "\" as an impulse response.", juce::dontSendNotification);
+        else
+            message.setText ("IR " + juce::String (slot + 1) + ": " + shortName (file), juce::dontSendNotification);
+    }
+
+    void trashSelected()
+    {
+        const auto rows = list.getSelectedRows();
+
+        if (rows.isEmpty())
+            return;
+
+        juce::Array<juce::File> doomed;
+
+        for (int i = 0; i < rows.size(); ++i)
+            doomed.add (files[rows[i]]);
+
+        const int firstRow = rows[0];
+        int moved = 0, presetHits = 0;
+        bool resetSlot = false;
+        juce::String problems;
+
+        for (const auto& file : doomed)
+        {
+            const auto presets = processor.presetsUsingIr (file);
+            resetSlot = resetSlot || processor.savedIrFile (0) == file || processor.savedIrFile (1) == file;
+            juce::String problem;
+
+            if (processor.deleteIrFile (file, problem))
+            {
+                ++moved;
+                presetHits += presets.size();
+            }
+            else
+                problems << "\n" << problem;
+        }
+
+        files.clear();   // force refresh() to rebuild the list
+        refresh();
+        list.deselectAllRows();
+
+        if (files.size() > 0)
+            list.selectRow (juce::jmin (firstRow, files.size() - 1));   // ready to go on with the next one
+
+        juce::String text = "Moved " + juce::String (moved) + (moved == 1 ? " IR" : " IRs") + " to the Recycle Bin.";
+
+        if (resetSlot)
+            text << " A cabinet slot that used one was reset.";
+
+        if (presetHits > 0)
+            text << " " << juce::String (presetHits) << " saved preset" << (presetHits == 1 ? "" : "s") << " pointed at them; those use the built-in cabinet now when loaded.";
+
+        message.setText (text + problems, juce::dontSendNotification);
+        updateButtons();
+    }
+
+    AmpProcessor& processor;
+    juce::ListBox list;
+    juce::Array<juce::File> files;
+    juce::TextButton use1 { "Use as IR 1" }, use2 { "Use as IR 2" }, trash { "Move to Recycle Bin" };
+    juce::Label message;
+};
+
+class IrManagerWindow : public juce::DocumentWindow
+{
+public:
+    explicit IrManagerWindow (AmpProcessor& p)
+        : juce::DocumentWindow ("IR library", juce::Colour (0xff0d0e11), juce::DocumentWindow::closeButton)
+    {
+        setUsingNativeTitleBar (true);
+        setContentOwned (new IrManager (p), true);
+        setResizable (true, false);
+        setResizeLimits (420, 320, 1400, 1200);
+        centreWithSize (getWidth(), getHeight());
+        setVisible (true);
+    }
+
+    void closeButtonPressed() override { setVisible (false); }
+};
 }
 
 namespace
@@ -1103,8 +1334,21 @@ CabPage::CabPage (AmpProcessor& p)
     for (auto* button : { &loadIr1, &loadIr2 })
         button->setTooltip ("Use an IR file where it is. It stops working if that drive goes offline; Add... keeps a copy instead.");
     clearIr2.onClick = [this] { processor.clearSecondIr(); };
+    removeIr1.onClick = [this] { removeLoadedIr (0); };
+    removeIr2.onClick = [this] { removeLoadedIr (1); };
+    manageIr1.onClick = manageIr2.onClick = [this] { openManager(); };
 
-    for (auto* button : { &builtinIr, &loadIr1, &loadIr2, &clearIr2, &addIr1, &addIr2 })
+    for (auto* button : { &removeIr1, &removeIr2 })
+        button->setTooltip ("Move the IR in this slot to the Recycle Bin and load the next one in the list. Only copies in the IR folder are removed, never the original.");
+    for (auto* button : { &manageIr1, &manageIr2 })
+        button->setTooltip ("Open the IR library: pick several IRs and move them to the Recycle Bin together.");
+
+    irStatus.setJustificationType (juce::Justification::centredLeft);
+    irStatus.setColour (juce::Label::textColourId, juce::Colour (0xffe8a24a));
+    irStatus.setMinimumHorizontalScale (1.0f);
+    addAndMakeVisible (irStatus);
+
+    for (auto* button : { &builtinIr, &loadIr1, &loadIr2, &clearIr2, &addIr1, &addIr2, &removeIr1, &removeIr2, &manageIr1, &manageIr2 })
         addAndMakeVisible (button);
 
     irList1.setTitle ("Cabinet IR 1");
@@ -1145,6 +1389,7 @@ CabPage::~CabPage()
 {
     stopTimer();
     processor.irBroadcaster.removeChangeListener (this);
+    manager.reset();
 }
 
 // Fills the lists with the built-in cabinet (or "empty", for slot 2), every audio file in the IR folder and,
@@ -1243,6 +1488,80 @@ void CabPage::irListChanged (int slot)
     }
 }
 
+void CabPage::say (const juce::String& text)
+{
+    irStatus.setText (text, juce::dontSendNotification);
+    sayTicks = 100;   // ten seconds
+}
+
+void CabPage::openManager()
+{
+    if (manager == nullptr)
+        manager = std::make_unique<IrManagerWindow> (processor);
+    else
+    {
+        manager->setVisible (true);
+        manager->toFront (true);
+    }
+}
+
+// Auditioning in bulk: Remove throws away the IR that is in this slot (into the Recycle Bin, and only if it is a copy in the
+// IR folder) and puts the next one in the list in its place, so you can go straight on listening.
+void CabPage::removeLoadedIr (int slot)
+{
+    const auto file = processor.savedIrFile (slot);
+
+    if (file == juce::File {})
+    {
+        say (slot == 0 ? "The built-in cabinet is in use; there is no file to remove." : "This slot is empty.");
+        return;
+    }
+
+    // The neighbour to move on to: the next one down the list, or the one above if this was the last.
+    juce::File next;
+    const int index = irFiles.indexOf (file);
+
+    if (index >= 0)
+    {
+        const auto usable = [this] (int i) { return irFiles[i].existsAsFile() && irFiles[i].getParentDirectory() == AmpProcessor::irFolder(); };
+
+        for (int i = index + 1; i < irFiles.size() && next == juce::File {}; ++i)
+            if (usable (i)) next = irFiles[i];
+
+        for (int i = index - 1; i >= 0 && next == juce::File {}; --i)
+            if (usable (i)) next = irFiles[i];
+    }
+
+    const bool otherUses = processor.savedIrFile (1 - slot) == file;
+    const auto presets = processor.presetsUsingIr (file);
+    juce::String problem;
+
+    if (! processor.deleteIrFile (file, problem))
+    {
+        say (problem);
+        return;
+    }
+
+    scanIrFolder();
+    juce::String text = "Moved \"" + shortName (file) + "\" to the Recycle Bin.";
+
+    if (next != juce::File {})
+    {
+        if (processor.requestIrFile (next, slot))
+            text << " Now: " << shortName (next) << ".";
+        else
+            showCouldntRead (next);
+    }
+
+    if (otherUses)
+        text << " IR " << (2 - slot) << " used it too and was " << (slot == 0 ? "cleared." : "set to the built-in cabinet.");
+
+    if (! presets.isEmpty())
+        text << " " << presets.size() << " saved preset" << (presets.size() == 1 ? "" : "s") << " use it; they fall back to the built-in cabinet.";
+
+    say (text);
+}
+
 void CabPage::chooseIrFile (int slot)
 {
     fileChooser = std::make_unique<juce::FileChooser> ("Load impulse response", juce::File {}, AmpProcessor::irFilePatterns());
@@ -1275,83 +1594,122 @@ void CabPage::addIrFiles (int slot)
     fileChooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles | juce::FileBrowserComponent::canSelectMultipleItems,
                               [safeThis, slot] (const juce::FileChooser& chooser)
                               {
-                                  if (safeThis == nullptr)
-                                      return;
-
-                                  auto folder = AmpProcessor::irFolder();
-                                  folder.createDirectory();
-
-                                  juce::StringArray added, renamed, failed;
-                                  bool usedOne = false;
-
-                                  for (const auto& source : chooser.getResults())
-                                  {
-                                      if (! source.existsAsFile())
-                                          continue;
-
-                                      auto target = folder.getChildFile (source.getFileName());
-                                      bool copied = false;
-
-                                      if (source.getParentDirectory() == folder)
-                                          target = source;
-                                      else if (target.existsAsFile() && target.hasIdenticalContentTo (source))
-                                          ;   // already in the library
-                                      else
-                                      {
-                                          for (int n = 2; target.exists(); ++n)
-                                              target = folder.getChildFile (source.getFileNameWithoutExtension() + " " + juce::String (n) + source.getFileExtension());
-
-                                          copied = source.copyFileTo (target) && target.getSize() == source.getSize();
-
-                                          if (! copied)
-                                          {
-                                              target.deleteFile();
-                                              failed.add (source.getFileName() + " (couldn't copy it)");
-                                              continue;
-                                          }
-                                      }
-
-                                      if (! usedOne)
-                                      {
-                                          if (safeThis->processor.requestIrFile (target, slot))
-                                              usedOne = true;
-                                          else
-                                          {
-                                              if (copied)
-                                                  target.deleteFile();   // not an IR we can use: don't leave it in the library
-
-                                              failed.add (source.getFileName() + " (not readable as an impulse response)");
-                                              continue;
-                                          }
-                                      }
-
-                                      if (copied)
-                                      {
-                                          added.add (target.getFileName());
-
-                                          if (target.getFileName() != source.getFileName())
-                                              renamed.add (source.getFileName() + " is now " + target.getFileName() + ", because a different file of that name was already there");
-                                      }
-                                  }
-
-                                  safeThis->scanIrFolder();
-
-                                  if (renamed.isEmpty() && failed.isEmpty())
-                                      return;
-
-                                  juce::String message;
-
-                                  if (! added.isEmpty())
-                                      message << "Added " + juce::String (added.size()) + " file(s) to the IR folder.\n";
-
-                                  if (! renamed.isEmpty())
-                                      message << "\n" << renamed.joinIntoString ("\n") << "\nNothing was overwritten.\n";
-
-                                  if (! failed.isEmpty())
-                                      message << "\nNot added:\n" << failed.joinIntoString ("\n");
-
-                                  juce::AlertWindow::showAsync (juce::MessageBoxOptions().withTitle ("shred-meOff").withMessage (message).withButton ("OK", 0), [] (int) {});
+                                  if (safeThis != nullptr)
+                                      safeThis->importIrFiles (chooser.getResults(), slot);
                               });
+}
+
+// Files or whole folders dropped on the cabinet page are copied into the IR library (a folder brings every audio file in it,
+// sub-folders included). Nothing is loaded, so a drop never changes the sound being played.
+bool CabPage::isInterestedInFileDrag (const juce::StringArray& paths)
+{
+    return ! paths.isEmpty();
+}
+
+void CabPage::filesDropped (const juce::StringArray& paths, int, int)
+{
+    juce::Array<juce::File> sources;
+
+    for (const auto& path : paths)
+        sources.add (juce::File (path));
+
+    importIrFiles (sources, -1);
+}
+
+// `slot` is where the first usable file is put to use, or -1 to just add the files.
+void CabPage::importIrFiles (const juce::Array<juce::File>& picked, int slot)
+{
+    juce::Array<juce::File> files;
+
+    for (const auto& item : picked)
+    {
+        if (item.isDirectory())
+            for (const auto& entry : juce::RangedDirectoryIterator (item, true, AmpProcessor::irFilePatterns(), juce::File::findFiles))
+                files.add (entry.getFile());
+        else
+            files.add (item);
+    }
+
+    struct ByName { static int compareElements (const juce::File& a, const juce::File& b)
+                    { return a.getFileName().compareNatural (b.getFileName()); } } sorter;
+    files.sort (sorter);
+
+    auto folder = AmpProcessor::irFolder();
+    folder.createDirectory();
+
+    juce::StringArray added, renamed, failed;
+    bool usedOne = false;
+
+    for (const auto& source : files)
+    {
+        if (! source.existsAsFile())
+            continue;
+
+        auto target = folder.getChildFile (source.getFileName());
+        bool copied = false;
+
+        if (source.getParentDirectory() == folder)
+            target = source;
+        else if (target.existsAsFile() && target.hasIdenticalContentTo (source))
+            ;   // already in the library
+        else
+        {
+            for (int n = 2; target.exists(); ++n)
+                target = folder.getChildFile (source.getFileNameWithoutExtension() + " " + juce::String (n) + source.getFileExtension());
+
+            copied = source.copyFileTo (target) && target.getSize() == source.getSize();
+
+            if (! copied)
+            {
+                target.deleteFile();
+                failed.add (source.getFileName() + " (couldn't copy it)");
+                continue;
+            }
+        }
+
+        if (slot >= 0 && ! usedOne)
+        {
+            if (processor.requestIrFile (target, slot))
+                usedOne = true;
+            else
+            {
+                if (copied)
+                    target.deleteFile();   // not an IR we can use: don't leave it in the library
+
+                failed.add (source.getFileName() + " (not readable as an impulse response)");
+                continue;
+            }
+        }
+
+        if (copied)
+        {
+            added.add (target.getFileName());
+
+            if (target.getFileName() != source.getFileName())
+                renamed.add (source.getFileName() + " is now " + target.getFileName() + ", because a different file of that name was already there");
+        }
+    }
+
+    scanIrFolder();
+
+    if (renamed.isEmpty() && failed.isEmpty())
+    {
+        say (added.isEmpty() ? "Everything was already in the IR folder." : "Added " + juce::String (added.size()) + " IR" + (added.size() == 1 ? "" : "s") + " to the IR folder.");
+        return;
+    }
+
+    juce::String message;
+
+    if (! added.isEmpty())
+        message << "Added " + juce::String (added.size()) + " file(s) to the IR folder.\n";
+
+    if (! renamed.isEmpty())
+        message << "\n" << renamed.joinIntoString ("\n") << "\nNothing was overwritten.\n";
+
+    if (! failed.isEmpty())
+        message << "\nNot added:\n" << failed.joinIntoString ("\n");
+
+    juce::AlertWindow::showAsync (juce::MessageBoxOptions().withTitle ("shred-meOff").withMessage (message).withButton ("OK", 0), [] (int) {});
 }
 
 namespace
@@ -1466,8 +1824,13 @@ void CabPage::resized()
     builtinIr.setBounds (at (1022.0f, 442.0f, 100.0f, 32.0f).toNearestInt());
     loadIr2.setBounds (at (912.0f, 498.0f, 100.0f, 32.0f).toNearestInt());
     clearIr2.setBounds (at (1022.0f, 498.0f, 100.0f, 32.0f).toNearestInt());
-    irList1.setBounds (at (124.0f, 436.0f, 668.0f, 44.0f).toNearestInt());
-    irList2.setBounds (at (124.0f, 492.0f, 668.0f, 44.0f).toNearestInt());
+    removeIr1.setBounds (at (580.0f, 442.0f, 100.0f, 32.0f).toNearestInt());
+    manageIr1.setBounds (at (686.0f, 442.0f, 100.0f, 32.0f).toNearestInt());
+    removeIr2.setBounds (at (580.0f, 498.0f, 100.0f, 32.0f).toNearestInt());
+    manageIr2.setBounds (at (686.0f, 498.0f, 100.0f, 32.0f).toNearestInt());
+    irStatus.setBounds (at (124.0f, 542.0f, 998.0f, 22.0f).toNearestInt());
+    irList1.setBounds (at (124.0f, 436.0f, 450.0f, 44.0f).toNearestInt());
+    irList2.setBounds (at (124.0f, 492.0f, 450.0f, 44.0f).toNearestInt());
 
     const float xs[7] = { 454.5f, 551.5f, 649.0f, 746.0f, 843.0f, 940.5f, 1037.5f };
 

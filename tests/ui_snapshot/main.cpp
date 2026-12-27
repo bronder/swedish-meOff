@@ -4,9 +4,154 @@
 #include <iostream>
 #include <tuple>
 
+#include "UI/Pages.h"
+
+#include <cstdlib>
+
+namespace
+{
+int failures = 0;
+
+void check (bool ok, const juce::String& what)
+{
+    std::cout << (ok ? "  ok   " : "  FAIL ") << what << '\n';
+    failures += ok ? 0 : 1;
+}
+
+void makeWav (const juce::File& file, int seed)
+{
+    juce::WavAudioFormat wav;
+    file.getParentDirectory().createDirectory();
+    file.deleteFile();
+    std::unique_ptr<juce::FileOutputStream> out (file.createOutputStream());
+    std::unique_ptr<juce::AudioFormatWriter> writer (wav.createWriterFor (out.get(), 48000.0, 1, 16, {}, 0));
+    out.release();
+
+    juce::AudioBuffer<float> buffer (1, 300);
+    buffer.clear();
+    buffer.setSample (0, 0, 0.9f);
+    buffer.setSample (0, 20 + seed % 200, 0.1f + 0.005f * (float) (seed % 100));   // every file differs
+    writer->writeFromAudioSampleBuffer (buffer, 0, 300);
+}
+
+int countAudio (const juce::File& folder, bool recursive)
+{
+    return folder.findChildFiles (juce::File::findFiles, recursive, "*.wav").size();
+}
+
+void click (juce::Button& b)
+{
+    b.triggerClick();
+    juce::MessageManager::getInstance()->runDispatchLoopUntil (60);
+}
+
+juce::TextButton* findButton (juce::Component& c, const juce::String& text, int nth = 0)
+{
+    int seen = 0;
+
+    for (auto* child : c.getChildren())
+        if (auto* b = dynamic_cast<juce::TextButton*> (child))
+            if (b->getButtonText() == text && seen++ == nth)
+                return b;
+
+    return nullptr;
+}
+
+// The IR library: adding many files and folders at once, and removing IRs while auditioning. Uses only its own copies.
+int irLibraryTest()
+{
+    const auto root = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("ShredIrUiTest");
+    root.deleteRecursively();
+    const auto library = root.getChildFile ("library"), source = root.getChildFile ("nas");
+    _putenv_s ("SHRED_IR_FOLDER", library.getFullPathName().toRawUTF8());
+
+    for (int i = 0; i < 40; ++i) makeWav (source.getChildFile ("zz-ir-test-" + juce::String (i).paddedLeft ('0', 2) + ".wav"), i);
+    for (int i = 0; i < 10; ++i) makeWav (source.getChildFile ("sub1").getChildFile ("zz-ir-test-a" + juce::String (i) + ".wav"), 100 + i);
+    for (int i = 0; i < 10; ++i) makeWav (source.getChildFile ("sub2").getChildFile ("zz-ir-test-b" + juce::String (i) + ".wav"), 200 + i);
+    source.getChildFile ("notes.txt").replaceWithText ("not an IR");
+
+    AmpProcessor processor;
+    processor.setPlayConfigDetails (1, 2, 48000.0, 256);
+    processor.prepareToPlay (48000.0, 256);
+
+    auto page = ui::makePage (processor, blocks::Cab);
+    page->setSize (1100, 780);
+    auto* drop = dynamic_cast<juce::FileDragAndDropTarget*> (page.get());
+    check (drop != nullptr, "the cabinet page accepts dropped files");
+
+    std::cout << "\nAdding many at once\n";
+    drop->filesDropped ({ source.getFullPathName() }, 0, 0);   // a whole folder, with two folders inside it
+    check (countAudio (library, false) == 60, "dropping a folder copies all 60 IRs from it and its sub-folders, and not the text file");
+    check (countAudio (source, true) == 60, "the originals are untouched");
+    check (processor.savedIrFile (0) == juce::File {}, "dropping files doesn't change the cabinet that is in use");
+
+    drop->filesDropped ({ source.getFullPathName() }, 0, 0);
+    check (countAudio (library, false) == 60, "dropping the same folder again adds nothing");
+
+    makeWav (source.getChildFile ("zz-ir-test-00.wav"), 999);   // same name, different sound
+    drop->filesDropped ({ source.getChildFile ("zz-ir-test-00.wav").getFullPathName() }, 0, 0);
+    check (countAudio (library, false) == 61 && library.getChildFile ("zz-ir-test-00 2.wav").existsAsFile(), "a different file with a taken name is kept beside it, numbered");
+
+    std::cout << "\nRemoving while auditioning\n";
+    juce::Array<juce::File> sorted = library.findChildFiles (juce::File::findFiles, false, "*.wav");
+    struct ByName { static int compareElements (const juce::File& a, const juce::File& b) { return a.getFileName().compareNatural (b.getFileName()); } } by;
+    sorted.sort (by);
+
+    auto* remove1 = findButton (*page, "Remove", 0);
+    auto* remove2 = findButton (*page, "Remove", 1);
+    check (remove1 != nullptr && remove2 != nullptr && findButton (*page, "Manage...", 0) != nullptr, "Remove and Manage buttons are on the page");
+
+    check (processor.requestIrFile (sorted[5], 0), "load an IR in slot 1");
+    click (*remove1);
+    check (processor.savedIrFile (0) == sorted[6], "and the next IR in the list is loaded");
+
+    for (int i = 0; i < 4; ++i)
+        click (*remove1);
+
+    check (! sorted[6].existsAsFile() && ! sorted[9].existsAsFile() && processor.savedIrFile (0) == sorted[10], "four more removals walk down the list one at a time");
+
+    check (processor.requestIrFile (sorted[10], 1), "the same IR is also in slot 2");
+    click (*remove1);
+    check (processor.savedIrFile (0) == sorted[11] && processor.savedIrFile (1) == juce::File {}, "removing one that the other slot uses empties that slot");
+
+    check (processor.requestIrFile (sorted.getLast(), 0), "load the last IR in the list");
+    click (*remove1);
+    check (! sorted.getLast().existsAsFile() && processor.savedIrFile (0) == sorted[sorted.size() - 2], "removing the last one moves back to the one before");
+
+    processor.requestBuiltinCab();
+    const int before = countAudio (library, false);
+    click (*remove1);
+    check (countAudio (library, false) == before, "Remove with the built-in cabinet in use removes nothing");
+
+    const auto outside = root.getChildFile ("loaded in place.wav");
+    makeWav (outside, 7);
+    check (processor.requestIrFile (outside, 0), "an IR loaded from outside the library");
+    click (*remove1);
+    check (outside.existsAsFile(), "Remove leaves a file outside the IR folder alone");
+
+    check (processor.requestIrFile (sorted[20], 1), "an IR in slot 2");
+    click (*remove2);
+    check (! sorted[20].existsAsFile() && processor.savedIrFile (1) == sorted[21], "Remove works on slot 2 too");
+
+    auto* manage = findButton (*page, "Manage...", 0);
+    click (*manage);
+    juce::MessageManager::getInstance()->runDispatchLoopUntil (300);
+    page.reset();   // closes the library window with it
+
+    processor.releaseResources();
+    root.deleteRecursively();
+    std::cout << (failures == 0 ? "\nAll IR library checks passed.\n" : "\n" + juce::String (failures) + " check(s) FAILED.\n");
+    return failures == 0 ? 0 : 1;
+}
+}
+
 int main (int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI gui;
+
+    if (juce::SystemStats::getEnvironmentVariable ("SHRED_IR_UI_TEST", {}).isNotEmpty())
+        return irLibraryTest();
+
     const juce::File folder (argc > 1 ? juce::String (argv[1]) : juce::String ("."));
     folder.createDirectory();
 

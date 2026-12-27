@@ -16,6 +16,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <cstdlib>
 #include <iostream>
 #include <map>
 #include <string>
@@ -544,6 +545,47 @@ int main()
     roomyMono.setPlayConfigDetails (1, 1, rate, blockSize);
     roomyMono.prepareToPlay (rate, blockSize);
     report ("a mono output bus gets the left side of the room", run (roomyMono, signal, blockSize, 1)[0], withRoom[0]);
+    //--------------------------------------------------------------------------
+    std::cout << "\nRemoving IRs from the library\n";
+    {
+        const auto library = dir.getChildFile ("irLibraryCheck");
+        library.deleteRecursively();
+        library.createDirectory();
+        _putenv_s ("SHRED_IR_FOLDER", library.getFullPathName().toRawUTF8());
+
+        std::vector<float> ir (256, 0.0f);
+        ir[0] = 1.0f;
+        const auto inLibrary = library.getChildFile ("zz-check-ir-1.wav"), inLibrary2 = library.getChildFile ("zz-check-ir-2.wav");
+        const auto original = dir.getChildFile ("zz-check-ir-original.wav");
+        writeWav (inLibrary, { ir }, rate, 24);
+        writeWav (inLibrary2, { ir }, rate, 24);
+        writeWav (original, { ir }, rate, 24);
+
+        AmpProcessor p;
+        prepare (p);
+        check (AmpProcessor::irFolder() == library, "the IR folder can be pointed elsewhere for tests");
+        check (p.requestIrFile (inLibrary, 0) && p.requestIrFile (inLibrary2, 1), "two library IRs are loaded");
+        p.savePreset (-1, "zz IR removal check");
+
+        juce::String problem;
+        check (p.presetsUsingIr (inLibrary).contains ("Rig: zz IR removal check"), "a saved rig preset that uses an IR is found");
+        check (p.presetsUsingIr (original).isEmpty(), "and one that doesn't use it is not");
+
+        check (! p.deleteIrFile (original, problem) && original.existsAsFile() && problem.isNotEmpty(), "a file outside the library is never removed");
+        check (p.deleteIrFile (inLibrary, problem) && ! inLibrary.existsAsFile(), "a library IR is removed (to the Recycle Bin)");
+        check (p.savedIrFile (0) == juce::File {} && p.savedIrFile (1) == inLibrary2, "slot 1 falls back to the built-in cabinet; slot 2 is untouched");
+        check (p.deleteIrFile (inLibrary2, problem) && p.savedIrFile (1) == juce::File {}, "slot 2 is emptied when its IR is removed");
+        check (! p.deleteIrFile (inLibrary2, problem), "removing it again says it is gone");
+
+        const auto after = run (p, testSignal());
+        check (peakOf (after[0]) > 0.0f, "sound still comes out after the removals");
+
+        p.deletePreset (-1, "zz IR removal check");
+        library.deleteRecursively();
+        original.deleteFile();
+        _putenv_s ("SHRED_IR_FOLDER", "");
+    }
+
 
     //--------------------------------------------------------------------------
     std::cout << "\nSecond cabinet slot\n";

@@ -181,6 +181,7 @@ private:
 
 /** The cabinet: two IR slots, their blend, and the voicing after them. */
 class CabPage : public Page,
+                public juce::FileDragAndDropTarget,
                 private juce::ChangeListener,
                 private juce::Timer
 {
@@ -194,6 +195,12 @@ public:
 private:
     void chooseIrFile (int slot);
     void addIrFiles (int slot);        // copies the chosen files into the IR folder, then uses the first
+    void importIrFiles (const juce::Array<juce::File>&, int slot);   // the copying behind Add... and dropping files or folders
+    bool isInterestedInFileDrag (const juce::StringArray&) override;
+    void filesDropped (const juce::StringArray&, int, int) override;
+    void removeLoadedIr (int slot);    // moves the IR in this slot to the Recycle Bin and moves on to the next one
+    void openManager();                // the library window: pick several IRs and recycle them
+    void say (const juce::String&);    // a line under the IR lists, for a few seconds
     void showIrNames();
     void scanIrFolder();               // refills the lists when files have come or gone
     void irListChanged (int slot);
@@ -204,13 +211,17 @@ private:
 
         if (blend != shownBlend) { shownBlend = blend; repaint (front.toNearestInt()); }
         if (++ticks >= 20)       { ticks = 0; scanIrFolder(); }
+        if (sayTicks > 0 && --sayTicks == 0) irStatus.setText ({}, juce::dontSendNotification);
     }
     float shownBlend = -1.0f;
-    int ticks = 0;
+    int ticks = 0, sayTicks = 0;
     void changeListenerCallback (juce::ChangeBroadcaster*) override { scanIrFolder(); repaint (front.toNearestInt()); }
 
     AmpProcessor& processor;
     juce::TextButton onButton { "On" };
+    juce::TextButton removeIr1 { "Remove" }, removeIr2 { "Remove" }, manageIr1 { "Manage..." }, manageIr2 { "Manage..." };
+    juce::Label irStatus;
+    std::unique_ptr<juce::DocumentWindow> manager;
     juce::TextButton loadIr1 { "Load..." }, builtinIr { "Built-in" }, loadIr2 { "Load..." }, clearIr2 { "Clear" }, addIr1 { "Add..." }, addIr2 { "Add..." };
     juce::ComboBox irList1, irList2;
     std::vector<std::unique_ptr<fd::Knob>> knobs;

@@ -1325,6 +1325,12 @@ void AmpProcessor::clearSecondIr()
 
 juce::File AmpProcessor::irFolder()
 {
+    // SHRED_IR_FOLDER points the library somewhere else; the tests use it so they never touch the real one.
+    const auto override_ = juce::SystemStats::getEnvironmentVariable ("SHRED_IR_FOLDER", {});
+
+    if (override_.isNotEmpty())
+        return juce::File (override_);
+
     return juce::File::getSpecialLocation (juce::File::userHomeDirectory).getChildFile ("AmpSim").getChildFile ("IRs");
 }
 
@@ -1383,6 +1389,57 @@ void AmpProcessor::useBuiltinIr (double sampleRate)
 juce::File AmpProcessor::savedIrFile (int slot) const
 {
     return juce::File (apvts.state.getProperty (slot == 0 ? cabIrProperty : cabIr2Property, juce::var()).toString());
+}
+
+bool AmpProcessor::deleteIrFile (const juce::File& file, juce::String& problem)
+{
+    if (file.getParentDirectory() != irFolder())
+    {
+        problem = "\"" + file.getFileName() + "\" isn't in the IR folder, so it was left alone.";
+        return false;
+    }
+
+    if (! file.existsAsFile())
+    {
+        problem = "\"" + file.getFileName() + "\" is already gone.";
+        return false;
+    }
+
+    if (! file.moveToTrash())
+    {
+        problem = "Couldn't move \"" + file.getFileName() + "\" to the Recycle Bin. Is another program using it?";
+        return false;
+    }
+
+    // Let go of it in whichever slot had it, before anything tries to read it again.
+    if (savedIrFile (1) == file)
+        clearSecondIr();
+
+    if (savedIrFile (0) == file)
+        requestBuiltinCab();
+
+    return true;
+}
+
+juce::StringArray AmpProcessor::presetsUsingIr (const juce::File& file) const
+{
+    juce::StringArray names;
+
+    const auto scan = [&] (int block, const char* a, const char* b, const juce::String& label)
+    {
+        for (const auto& preset : presetFolder (block).findChildFiles (juce::File::findFiles, false, "*.ampsimpreset"))
+            if (auto xml = juce::XmlDocument::parse (preset))
+            {
+                const juce::File one (xml->getStringAttribute (a)), two (xml->getStringAttribute (b));
+
+                if ((one != juce::File {} && one == file) || (two != juce::File {} && two == file))
+                    names.add (label + preset.getFileNameWithoutExtension());
+            }
+    };
+
+    scan (-1, cabIrProperty.toString().toRawUTF8(), cabIr2Property.toString().toRawUTF8(), "Rig: ");
+    scan (blocks::Cab, "ir1", "ir2", "Cab: ");
+    return names;
 }
 
 //==============================================================================

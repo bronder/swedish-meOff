@@ -69,6 +69,14 @@ public:
     // What the IR file chooser should offer: the audio formats this build can decode.
     static juce::String irFilePatterns();
 
+    // Removing IRs from the library. Only a file directly inside irFolder() is ever touched (never the original it was copied
+    // from); it goes to the Windows Recycle Bin, so a slip can be undone there. A slot that was using it falls back to the
+    // built-in cabinet (slot 1) or to empty (slot 2). Returns false, with a reason, if the file isn't one of the library's.
+    bool deleteIrFile (const juce::File& file, juce::String& problem);
+    juce::File savedIrFile (int slot = 0) const;   // the IR file in a slot, or an empty File for the built-in cabinet / empty slot
+    // The saved presets (rig and cabinet) that point at this IR; they fall back to the built-in cabinet when loaded.
+    juce::StringArray presetsUsingIr (const juce::File& file) const;
+
     // Tells the editor when the cabinet's IR has changed. Callbacks arrive on the message thread.
     juce::ChangeBroadcaster irBroadcaster;
 
@@ -157,7 +165,6 @@ private:
     void useSavedIr (double sampleRate);      // loads the IRs the state names (or the built-in one) into the cabinet
     void useBuiltinIr (double sampleRate);
     void sendIr (int slot, const juce::AudioBuffer<float>&);
-    juce::File savedIrFile (int slot = 0) const;
 
     // One per effect block: the on/off crossfade and the dry copy it needs while fading.
     struct FxSlot
