@@ -1,6 +1,7 @@
 r"""Write what the C++ fusion check needs for one take into TabWork\_engine_ref\<take>\fusion\ , and say whether the Python
 reproduces the take's saved result.json from the saved inputs (so the C++ can be held to the same answers).
-  python scripts\dump_fusion_ref.py "<work folder>" "<video>" "<out folder>" [tech file, default tech_untouched_v6.json] [result file, default result_untouched_v6.json]"""
+  python scripts\dump_fusion_ref.py "<work folder>" "<video>" "<out folder>" [tech file, default tech_untouched_v6.json] [result file, default result_untouched_v6.json]
+  set DUMP_FRESH=1 to write the current Python method's own answer as the expected one (needed once the method changes; saved results are from the old method)."""
 import sys, os, json, numpy as np, cv2
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from vt import fusion
@@ -15,6 +16,7 @@ mine = fusion.Fuser(calib, hands, reg, fps, size, lag).run(nn); same = 0; diff =
 for a, b in zip(mine, expect):
     if all(a.get(k) == b.get(k) for k in ("string", "fret", "decided", "finger", "fok")): same += 1
     else: diff.append(round(a["start"], 2))
+if os.environ.get("DUMP_FRESH"): expect = mine      # the expected answer is a fresh run of the current Python method, not the saved file
 print(f"python reproduces saved result: {same}/{len(expect)} notes identical; differing {diff[:10]}")
 # files for C++: header, calib, reg, hands, notes, expected
 with open(os.path.join(out, "meta.txt"), "w") as f:
