@@ -88,10 +88,21 @@ def _thin(picks, gap=0.15, E=None):
         else: out.append((t, d))
     return out
 
-def analyze(x, sr, notes, video_hint=None):
+LAST_CENTS = 0.0
+def _held(m, s0, tb, evs, k, e0, base, b_):
+    """Does the pitch stay near the bend's target for a moment (until the release, if there is one)?  Too little left to judge counts as held."""
+    from . import ideas as I
+    stop = s0 + evs[k + 1][0] if k + 1 < len(evs) else e0
+    seg = m[int(tb * 100):int(stop * 100)]
+    return len(seg) < 12 or I.holds_pitch(seg, base + b_ / 100.0, min_len=min(0.12, 0.8 * len(seg) * 0.01), tol=0.35)
+def analyze(x, sr, notes, video_hint=None, ideas=None):
     """video_hint(t0, t1) -> distance in frets the fretting hand moved along the neck between t0 and t1, or None if unknown.
     Each picked note starts a segment that runs to the next pick; the pitch curve of the segment says what was done with it."""
-    x = _prep(x, sr); m = pitch_curve(x); at, af = attack_curve(x)
+    global LAST_CENTS
+    x = _prep(x, sr); m = pitch_curve(x); at, af = attack_curve(x); ideas = ideas or {}
+    if ideas.get("tuning"):                                         # read every pitch against the guitar's own tuning, not the nominal grid
+        from . import ideas as I
+        LAST_CENTS = I.tuning_cents(m); m = m - LAST_CENTS / 100.0
     picks = pick_events(x); picks = _thin(picks, E=env_curve(x)); pt = np.array([t for t, _ in picks]) if picks else np.array([])
     def pick_for(t):
         d = pt[(pt >= t - 0.15) & (pt <= t + 0.06)] if len(pt) else []
@@ -110,7 +121,8 @@ def analyze(x, sr, notes, video_hint=None):
         if len(v) < 3 or e0 - s0 < 0.12: continue
         first = float(np.median(v)); seg_m = m[i0:int(e0 * 100)]
         # still climbing when the tracker locks on, and the note really goes well above the semitone it settles on = a bend (a note that merely settles, or wobbles, is not)
-        rising = (v[-1] - v[0]) > 0.15 and (v[-1] - v[-3]) >= 0.08 and (np.nanpercentile(seg_m, 90) - round(first) >= 0.6 if (~np.isnan(seg_m)).any() else False)
+        top = (np.nanmax(ss.medfilt(np.where(np.isnan(seg_m), np.nanmedian(seg_m), seg_m), 11)) if len(seg_m) >= 11 and (~np.isnan(seg_m)).any() else np.nan) if ideas.get("plateau") else (np.nanpercentile(seg_m, 90) if (~np.isnan(seg_m)).any() else np.nan)
+        rising = (v[-1] - v[0]) > 0.15 and (v[-1] - v[-3]) >= 0.08 and bool(top - round(first) >= (0.5 if ideas.get("plateau") else 0.6))
         base = float(np.floor(first + 0.15)) if rising else (round(first) if abs(first - round(first)) < 0.35 else first)
         c = (m[i0:int(e0 * 100)] - base) * 100.0
         evs, tr = _events(c, start_level=0.0 if rising else None); head = out[i]; used = set()
@@ -126,6 +138,8 @@ def analyze(x, sr, notes, video_hint=None):
             hint = video_hint(ta - 0.3, tb + 0.3) if video_hint else None
             if dur <= 0.06 and tgt is not None and int(round(amt)) != 0:
                 out[tgt]["hidden"] = False; out[tgt]["tech"].append({"type": "hammer" if amt > 0 else "pull", "semis": int(round(amt))}); used.add(tgt)
+            elif amt > 0 and abs(amt) < 3.0 and not (hint is not None and hint >= 0.8) and ideas.get("plateau") and not _held(m, s0, tb, evs, k, e0, base, b_):
+                pass                                                 # it touched that pitch but did not stay: a wobble, not a bend
             elif amt > 0 and abs(amt) < 3.0 and not (hint is not None and hint >= 0.8):
                 rel = k + 1 < len(evs) and evs[k + 1][3] < 0.4 * b_ and evs[k + 1][3] <= 45
                 head["tech"].append({"type": "bend", "semis": max(0.5, round(amt * 2) / 2), "release": bool(rel), "rise_s": round(dur, 2)}); head["conf"] = "video" if hint is not None else "sound only"
@@ -137,6 +151,8 @@ def analyze(x, sr, notes, video_hint=None):
                 else: head["tech"].append(tech)
             k += 1
         bs = [t for t in head["tech"] if t["type"] == "bend"]
+        if bs and ideas.get("support") and not any(0 < notes[q]["midi"] - notes[i]["midi"] < 3 for q in members):
+            head["tech"] = [t for t in head["tech"] if t["type"] != "bend"]; bs = []      # a bend the sound never reached a higher note in: not shown as one
         if bs:                                                          # one gesture, one bend: biggest amount, release if any piece released
             top = dict(max(bs, key=lambda t: t["semis"])); top["release"] = any(t["release"] for t in bs)
             up = max([notes[q]["midi"] - notes[i]["midi"] for q in members] + [0])   # the sound itself found a higher note: bend was at least that big

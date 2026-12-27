@@ -5,7 +5,7 @@ import argparse, json, os, re, sys, threading, time, webbrowser, traceback
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 import cv2, numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
-from vt import audio, hands as vhands, register, fusion, textab, technique
+from vt import audio, hands as vhands, register, fusion, textab, technique, ideas
 from vt.geometry import Calib
 
 class Job:
@@ -53,7 +53,7 @@ class Job:
                     self.set("tech", "Measuring bends, vibrato and slides from the pitch…", 0.85)
                     import soundfile as sf
                     x, sr = sf.read(self.clean); x = x if x.ndim == 1 else x.mean(1)
-                    t = technique.analyze(x, sr, self.notes, f.hand_moved)
+                    t = technique.analyze(x, sr, self.notes, f.hand_moved, ideas.IDEAS)
                     prev = None
                     for n in t:                      # a soft note found from the pitch curve alone is a hammer-on (up) or a pull-off (down) from the note before it
                         if n.get("legato") and prev is not None:

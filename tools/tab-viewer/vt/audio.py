@@ -63,4 +63,6 @@ def run(wav, onset=0.7, frame=0.4, minlen=60):
     notes = [dict(start=round(a, 3), end=round(b, 3), midi=int(p), strength=float(s)) for a, b, p, s in tidy([(s, e, p, amp) for s, e, p, amp, _ in ev])]
     xs, srs = sf.read(wav, always_2d=True); xs = xs.mean(1)
     xs = xs / max(abs(xs).max(), 1e-9) * .7
-    return recover_repeats(xs, srs, recover_legato(xs, srs, notes))
+    from . import ideas
+    legato = recover_legato(xs, srs, notes)
+    return ideas.recover_repeats(xs, srs, legato) if ideas.IDEAS.get("repeats") else recover_repeats(xs, srs, legato)
