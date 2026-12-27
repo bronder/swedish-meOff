@@ -16,7 +16,7 @@ aside{background:var(--panel);border-radius:8px;padding:12px;min-height:200px}as
 .opt{display:flex;justify-content:space-between;gap:8px;margin:4px 0;padding:6px 8px;border:1px solid var(--line);border-radius:6px;cursor:pointer}.opt:hover{background:#2c333a}.opt.cur{border-color:var(--accent)}
 .dim{color:var(--dim)}.row{display:flex;gap:6px;align-items:center;margin-top:8px}select,input{background:#14171a;color:var(--text);border:1px solid var(--line);border-radius:6px;padding:5px 7px;font:inherit}input{width:64px}
 .legend span{margin-right:12px}.dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:4px;vertical-align:-1px}
-#chk{position:fixed;right:14px;bottom:14px;width:340px;max-height:58vh;overflow:auto;background:var(--panel);border:1px solid var(--accent);border-radius:8px;padding:8px 10px;z-index:5;box-shadow:0 4px 18px #000a}#chk h3{margin:0;font-size:14px;cursor:pointer}#chk .it{border-top:1px solid var(--line);padding:6px 0}#chk .it.done{opacity:.5}#chk .it b{color:var(--accent)}
+#chk{position:fixed;left:0;top:0;width:300px;max-height:58vh;overflow:auto;background:var(--panel);border:1px solid var(--accent);border-radius:8px;padding:8px 10px;z-index:5;box-shadow:0 4px 18px #000a}#chk h3{margin:0;font-size:14px;cursor:grab;user-select:none;touch-action:none}#chk.drag h3{cursor:grabbing}#chk.drag{box-shadow:0 8px 28px #000c}#chk .it{border-top:1px solid var(--line);padding:6px 0}#chk .it.done{opacity:.5}#chk .it b{color:var(--accent)}
 </style></head><body>
 <header><h1>shred-meOff tab viewer</h1><div id="status">Loading…</div>
 <button id="btnMark" class="primary">Mark the neck</button><label class="dim"><input id="chkGrid" type="checkbox" checked style="width:auto"> show frets</label>
@@ -31,10 +31,26 @@ aside{background:var(--panel);border-radius:8px;padding:12px;min-height:200px}as
 
 // ---------- Please check list
 let chkOpen=true;
+// The Please-check box: drag it by its header, click the header to fold it, and it remembers where you left it (per browser address).
+let chkPos=null;try{chkPos=JSON.parse(localStorage.getItem('chkPos')||'null')}catch(e){}
+if(chkPos&&typeof chkPos.open==='boolean')chkOpen=chkPos.open;
+function chkPlace(){const el=document.getElementById('chk');if(!el||el.style.display==='none')return;
+  let x,y;if(chkPos&&isFinite(chkPos.x)&&isFinite(chkPos.y)){x=chkPos.x;y=chkPos.y}
+  else{const sd=document.getElementById('side'),a=sd.getBoundingClientRect(),lc=sd.lastElementChild?sd.lastElementChild.getBoundingClientRect().bottom:a.top+60;x=a.left;y=Math.min(Math.max(lc+14,60),Math.max(60,innerHeight-160))}         // first time: under the Note box, in the right-hand column (covers neither the video nor the tab)
+  const w=el.offsetWidth||300;x=Math.min(Math.max(0,x),Math.max(0,innerWidth-w-4));y=Math.min(Math.max(0,y),Math.max(0,innerHeight-48));
+  el.style.left=x+'px';el.style.top=y+'px';el.style.maxHeight=Math.max(80,innerHeight-y-10)+'px'}
+function chkSave(x,y){chkPos={x:x,y:y,open:chkOpen};try{localStorage.setItem('chkPos',JSON.stringify(chkPos))}catch(e){}}
+(function(){const el=document.getElementById('chk');let d=null;
+  el.addEventListener('pointerdown',e=>{const h=e.target.closest('h3');if(!h)return;const r=el.getBoundingClientRect();d={dx:e.clientX-r.left,dy:e.clientY-r.top,sx:e.clientX,sy:e.clientY,moved:false};el.setPointerCapture(e.pointerId);e.preventDefault()});
+  el.addEventListener('pointermove',e=>{if(!d)return;if(!d.moved&&Math.hypot(e.clientX-d.sx,e.clientY-d.sy)<4)return;d.moved=true;el.classList.add('drag');
+    chkPos={x:e.clientX-d.dx,y:e.clientY-d.dy,open:chkOpen};chkPlace()});
+  el.addEventListener('pointerup',e=>{if(!d)return;const was=d;d=null;el.classList.remove('drag');try{el.releasePointerCapture(e.pointerId)}catch(_){}
+    if(was.moved){const r=el.getBoundingClientRect();chkSave(r.left,r.top)}else{chkOpen=!chkOpen;const r=el.getBoundingClientRect();chkSave(chkPos?chkPos.x:r.left,chkPos?chkPos.y:r.top);chkRender()}});
+  addEventListener('resize',()=>{if(chkPos)chkPlace();else chkPlace()})})();
 function chkRender(){const el=$('chk');if(!S||!S.check||!S.check.length){el.style.display='none';return}el.style.display='block';const left=S.check.filter(i=>!i.status).length;
   let h=`<h3 id="chkH">Please check: ${left} left ${chkOpen?'▾':'▸'}</h3>`;if(chkOpen)S.check.forEach(i=>{const done=!!i.status,lab={right:'Right ✓',fixed:'Changed ✓',nothing:'Nothing missing ✓',added:'Added ✓'}[i.status]||'';
     h+=`<div class="it ${done?'done':''}"><b>${i.t.toFixed(2)} s</b> ${i.text} ${done?`<span class="dim">${lab}</span>`:''}<div class="row" style="margin-top:4px"><button data-go="${i.id}">Go and listen</button>${i.kind==='listen'?`<button data-no="${i.id}">${i.status==='nothing'?'Undo':'Nothing missing'}</button>`:`<button data-ok="${i.id}">${i.status==='right'?'Undo Right':'Right'}</button>`}</div></div>`});
-  el.innerHTML=h;$('chkH').onclick=()=>{chkOpen=!chkOpen;chkRender()};
+  el.innerHTML=h;chkPlace();
   el.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>{const i=S.check.find(x=>x.id===b.dataset.go);const k=i.start!=null?S.notes.findIndex(n=>Math.abs(n.start-i.start)<0.005):-1;
     if(k>=0){select(k,false);hearTake(S.notes[k])}else{v.pause();v.currentTime=Math.max(0,i.t+lag()-0.4);v.play();clearTimeout(heardStop);heardStop=setTimeout(()=>v.pause(),1100)}});
   el.querySelectorAll('[data-ok]').forEach(b=>b.onclick=async()=>{const i=S.check.find(x=>x.id===b.dataset.ok);await api('/api/correct',{start:i.start,ok:i.status!=='right'});S=await api('/api/state');render()});
