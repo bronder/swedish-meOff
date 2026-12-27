@@ -26,7 +26,7 @@
 .arc .trk{stroke:rgba(120,80,0,.25)}
 .arc .val{stroke:var(--red);filter:none;stroke-width:4}
 .well{background:radial-gradient(circle,#000 62%,#1c1500);box-shadow:inset 0 3px 8px #000,0 1px 0 rgba(255,255,255,.55)}
-.metal{inset:12%;background:conic-gradient(from 0deg,#050505,#262626 4%,#050505 8%,#262626 12%,#050505 16%,#262626 20%,#050505 24%,#262626 28%,#050505 32%,#262626 36%,#050505 40%,#262626 44%,#050505 48%,#262626 52%,#050505 56%,#262626 60%,#050505 64%,#262626 68%,#050505 72%,#262626 76%,#050505 80%,#262626 84%,#050505 88%,#262626 92%,#050505 96%,#262626 100%);box-shadow:0 14px 20px rgba(0,0,0,.7),0 3px 4px rgba(0,0,0,.8),inset 0 0 0 1px rgba(255,255,255,.18),inset 0 0 0 5px #000}
+.metal{inset:12%;background:conic-gradient(from 0deg,#050505,#262626 4%,#050505 8%,#262626 12%,#050505 16%,#262626 20%,#050505 24%,#262626 28%,#050505 32%,#262626 36%,#050505 40%,#262626 44%,#050505 48%,#262626 52%,#050505 56%,#262626 60%,#050505 64%,#262626 68%,#050505 72%,#262626 76%,#050505 80%,#262626 84%,#050505 88%,#262626 92%,#050505 96%,#050505 100%);box-shadow:0 14px 20px rgba(0,0,0,.7),0 3px 4px rgba(0,0,0,.8),inset 0 0 0 1px rgba(255,255,255,.18),inset 0 0 0 5px #000}
 .knurl{opacity:.0}
 .cap{inset:21%;background:conic-gradient(from 30deg,#9b9ea4,#f3f4f6 12%,#8d9097 24%,#d9dbe0 38%,#7d8087 52%,#eceef1 66%,#8e9199 80%,#d5d7dc 92%,#9b9ea4);box-shadow:inset 0 0 0 1px rgba(0,0,0,.5),0 2px 4px rgba(0,0,0,.7)}
 .cap::before{background:repeating-radial-gradient(circle,rgba(0,0,0,.10) 0 1px,transparent 1px 3px);mix-blend-mode:multiply}

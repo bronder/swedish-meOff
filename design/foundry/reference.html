@@ -76,7 +76,7 @@ const lad=(lit,hotFrom,n=14)=>`<div class="lad">${Array.from({length:n},(_,i)=>`
 function topBar(active){
  const b=(t,id,extra='')=>`<span class="btn ${active===id?'on':''}" data-page="${id}" style="cursor:pointer">${extra}${t}</span>`;
  return `<div class="top"><div class="brand"><i></i>shred-meOff</div>
-  ${b('Record','rec','<span class="rd"></span>')}${b('Tuner','tuner')}${b('Metronome','metro')}<span class="sp"></span>
+  ${b('Record','rec','<span class="rd"></span>')}${b('Tuner','tuner')}${b('Metronome','metro')}${b('Tab','tab')}<span class="sp"></span>
   <div class="io"><span class="lab">In</span>${knob('inTrim','',44,'sm',true)}<span class="db" data-io="inTrim">${fmt('inTrim')}</span>${lad(9,12)}</div>
   <div class="io"><span class="lab">Out</span>${knob('outTrim','',44,'sm',true)}<span class="db" data-io="outTrim">${fmt('outTrim')}</span>${lad(7,12)}</div></div>`}
 function chain(active){let h='<div class="chain">';
@@ -130,7 +130,7 @@ function pedalPage(id,name,blurb,inner,extra={}){
  const fam=FAMILY.map(f=>`<i class="${f===id?'me':''}" style="--c:${PEDALCOL[f]}"></i>`).join('');
  const right=extra.right||`<div class="glass" style="height:236px;width:330px"><div class="cap2">Input and output</div><div data-g="wave" style="position:absolute;left:15px;right:15px;top:46px"></div></div><p style="margin-top:14px">White is what you play. Orange is what comes out. The shape follows the Drive and Level knobs.</p>`;
  return shell(id,`<div class="stage ${extra.wide?'wide':''}">
- <div class="side" style="left:0"><h4>${name}</h4><p>${blurb}</p><h4 style="margin-top:22px">The pedal family</h4><div class="fam">${fam}</div><p>Each pedal has its own anodised colour. Knobs and the lamp stay ember.</p></div>
+ <div class="side" style="left:0"><h4>${name}</h4><p>${blurb}</p><h4 style="margin-top:22px">The pedal family</h4><div class="fam">${fam}</div><p>Each pedal has its own enamel colour, so you can tell them apart at a glance.</p></div>
  <div class="pedal ${extra.wide?'wide':''}" style="--c:${PEDALCOL[id]}"><div class="brush"></div><i class="jack" style="left:${extra.wide?100:80}px"></i><i class="jack" style="right:${extra.wide?100:80}px"></i>
   <div class="etch">${name.toUpperCase()}</div>${inner}<div class="led"></div><div class="fs"></div></div>
  ${extra.noRight?'':`<div class="side" style="right:0">${right}</div>`}</div>`,name);}
@@ -185,14 +185,61 @@ PAGES.metro=()=>shell('',`<div class="plate"><div class="brush"></div>${screws()
   <div style="display:grid;justify-items:center">${knob('bpm','Tempo',190,'xl')}</div><div style="display:grid;justify-items:center">${knob('beats','Beats in a bar',130)}</div><div style="display:grid;justify-items:center">${knob('mclick','Click level',130)}</div>
   <div style="display:grid;gap:12px"><span class="btn on" style="height:56px;font-size:17px">Start</span><span class="btn" style="height:44px">Tap</span><span class="chip on" style="justify-content:center">Accent beat 1</span></div></div></div>`,'Whole rig','metro');
 
+
+/* tab viewer (coming page): video of the neck, the tab it was read from, and the fixes */
+function tabSvg(){const W=1056,H=132,ys=[0,1,2,3,4,5].map(i=>22+i*17.5);
+ const notes=[[5,5,50],[5,8,110],[4,5,170],[4,7,230],[3,5,290],[3,7,350],[2,5,410],[2,7,470],[1,6,540,1],[1,8,610],[0,5,680],[0,8,740],[0,12,800,1],[1,10,860],[2,7,920],[3,9,985]];
+ let o=`<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" style="display:block">`;
+ ys.forEach((y,i)=>o+=`<line x1="30" x2="${W-14}" y1="${y}" y2="${y}" stroke="rgba(244,232,198,.45)" stroke-width="1.4"/><text x="12" y="${y+4.5}" font-size="12" font-weight="700" fill="#b3aa92" text-anchor="middle">${'eBGDAE'[i]}</text>`);
+ [30,380,730,W-14].forEach(x=>o+=`<line x1="${x}" x2="${x}" y1="${ys[0]}" y2="${ys[5]}" stroke="rgba(244,232,198,.6)" stroke-width="${x===30?2.4:1.4}"/>`);
+ notes.forEach(([st,f,x,q])=>{const y=ys[st],w=f>9?24:16;o+=`<rect class="tn${q?' q':''}" x="${x-w/2}" y="${y-9}" width="${w}" height="18" rx="5"/><text x="${x}" y="${y+5}" text-anchor="middle" font-size="13" font-weight="800" class="tt">${f}${q?'<tspan class="qm" dy="-8" font-size="10">?</tspan>':''}</text>`});
+ o+=`<g class="ph"><line x1="520" x2="520" y1="8" y2="${H-8}" stroke-width="2.5"/><path d="M512 4 H528 L520 14 Z"/></g>`;
+ return o+'</svg>'}
+function neckSvg(){let o='<svg viewBox="0 0 520 250" width="520" height="250" style="position:absolute;left:10px;top:60px"><defs><linearGradient id="nk" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#d9b877"/><stop offset="1" stop-color="#b8924f"/></linearGradient></defs><rect x="6" y="44" width="508" height="150" rx="6" fill="url(#nk)"/>';
+ for(let i=0;i<=12;i++){const x=6+i*42;o+=`<line x1="${x}" x2="${x}" y1="44" y2="194" stroke="#e8e2d0" stroke-width="${i?2:5}" opacity="${i?.85:1}"/>`}
+ for(let i=0;i<6;i++)o+=`<line x1="6" x2="514" y1="${58+i*25.6}" y2="${58+i*25.6}" stroke="#2a2216" stroke-width="${1+(5-i)*.45}" opacity=".85"/>`;
+ [[3,2],[5,3],[7,4]].forEach(([f,s])=>o+=`<circle cx="${6+(f-.5)*42}" cy="${58+s*25.6-12}" r="3.5" fill="#241a0c" opacity=".55"/>`);
+ o+='<g><circle cx="190" cy="109" r="11" fill="#ff4a2a" opacity=".92"/><circle cx="190" cy="109" r="16" fill="none" stroke="#ff4a2a" opacity=".4"/><circle cx="274" cy="134" r="11" fill="#ff4a2a" opacity=".92"/><circle cx="274" cy="134" r="16" fill="none" stroke="#ff4a2a" opacity=".4"/></g></svg>';return o}
+PAGES.tab=()=>shell('',`<div class="plate"><div class="brush"></div>${screws()}
+ <div class="glass" style="position:absolute;left:44px;top:28px;width:540px;height:350px"><div class="cap2">Video · fretting hand and neck</div>${neckSvg()}<div style="position:absolute;left:20px;right:20px;bottom:14px;height:6px;border-radius:3px;background:#1a1a1a"><i style="position:absolute;left:0;top:0;bottom:0;width:46%;border-radius:3px;background:var(--ember)"></i></div></div>
+ <div style="position:absolute;left:630px;right:44px;top:28px;display:grid;gap:22px"><div><div class="gh">Play<small>0:07 of 0:15</small></div><div style="display:flex;gap:10px;align-items:center"><span class="btn on" style="width:92px">Play</span><span class="btn">Loop</span><span class="chip">0.5×</span><span class="chip">0.75×</span><span class="chip on">1×</span></div></div>
+ <div><div class="gh">Fix a note<small>Pause where it starts</small></div><div style="display:flex;gap:10px"><span class="btn">Add a note here</span><span class="btn">Nothing missing</span></div></div>
+ <div><div class="gh">Please check<small>3 notes</small></div><div style="display:grid;gap:6px"><div class="sel-box" style="height:34px">0:04.2 · high E fret 6 or B string fret 11<i>Fix</i></div><div class="sel-box" style="height:34px">0:09.8 · fret 12, bend and release?<i>Fix</i></div><div class="sel-box" style="height:34px">0:12.1 · a note may be missing<i>Fix</i></div></div></div></div>
+ <div class="glass" style="position:absolute;left:44px;right:44px;top:404px;height:148px"><div class="cap2">Tab · 57 notes heard, 51 sure</div><div style="position:absolute;left:20px;top:10px;width:1056px">${tabSvg()}</div></div></div>`,'Tab','tab');
+
+/* ---- separate windows: the Record window and the IR library. Client area only; the title bar is the system's. ---- */
+const winShell=(w,h,inner)=>`<div class="mock win" style="width:${w}px;height:${h}px">${inner}</div>`;
+const sld=(v,l)=>`<div class="sldrow"><span>${l}</span><div class="sld"><i style="width:${v}%"></i><b style="left:${v}%"></b></div></div>`;
+PAGES.record=()=>winShell(1000,720,`<div class="plate" style="left:12px;top:12px;width:416px;right:auto;bottom:12px"><div class="brush"></div>${screws()}
+ <div style="position:absolute;left:36px;right:36px;top:34px;bottom:34px"><div class="gh">Record<small>the mixed sound of the amp</small></div>
+  <p style="margin:-4px 0 10px;font-size:12.5px;color:var(--mute2);line-height:1.4">As it leaves the Output level. The metronome click is not recorded.</p>
+  <div class="wcap">Source</div><div style="display:flex;gap:8px"><span class="chip">Sound only</span><span class="chip on">Sound and video</span></div>
+  <div class="wcap">Level</div>${lad(9,12,22)}
+  <div class="glass" style="height:112px;margin-top:12px"><div style="position:absolute;left:0;right:0;top:12px;text-align:center;font-family:'ArchivoX';font-size:50px;color:var(--ember-hot)">0:00</div><div style="position:absolute;left:0;right:0;bottom:12px;text-align:center;font-size:13px;color:var(--mute2)">Ready</div></div>
+  <span class="btn on" style="width:100%;height:56px;font-size:17px;margin-top:14px"><span class="rd"></span>Record</span>
+  <div class="wcap">Start</div><div class="sel-box" style="height:34px">4-beat count-in (clicks)<i>▾</i></div>
+  <div class="wcap">Tempo</div><div style="display:flex;gap:8px;align-items:center"><span class="btn sm" style="width:40px">−</span><div class="sel-box" style="height:34px;flex:1;justify-content:center">100 BPM</div><span class="btn sm" style="width:40px">+</span><span class="btn sm">Tap</span></div>
+  <span class="chip on" style="margin-top:12px">Turn the take up after</span>
+  <div style="position:absolute;left:0;right:0;bottom:0"><p style="margin:0 0 10px;font-size:12px;color:var(--mute2)">Recordings are kept in C:\\Users\\you\\AmpSim\\Recordings</p><div style="display:flex;gap:8px"><span class="btn sm">Open folder</span><span class="btn sm dis">Show take</span><span class="btn sm dis">Play take</span></div></div></div></div>
+ <div class="plate" style="left:440px;right:12px;top:12px;bottom:12px"><div class="brush"></div>${screws()}
+  <div style="position:absolute;left:30px;right:30px;top:28px"><div style="display:flex;gap:8px;margin-bottom:12px"><div class="sel-box" style="height:34px;flex:1">Wide camera<i>▾</i></div><div class="sel-box" style="height:34px;width:150px">Full HD (1080p)<i>▾</i></div><div class="sel-box" style="height:34px;width:96px">30 fps<i>▾</i></div></div>
+   <div class="glass" style="height:292px"><div class="cap2">Canvas · what the video will show</div><svg viewBox="0 0 520 292" width="100%" height="292" style="position:absolute;left:0;top:0"><rect width="520" height="292" fill="#161310"/><circle cx="200" cy="120" r="46" fill="#3a3329"/><rect x="130" y="170" width="160" height="130" rx="50" fill="#3a3329"/><g transform="translate(330 150)"><rect width="150" height="104" rx="8" fill="#241c12" stroke="#d6b25e" stroke-width="2"/><rect x="14" y="32" width="122" height="40" rx="20" fill="#5a4630"/></g></svg></div></div>
+  <div style="position:absolute;left:30px;right:30px;top:394px"><div class="gh">Cameras<small>Add a small picture you can move and resize</small></div><div style="display:flex;gap:8px;flex-wrap:wrap"><span class="btn sm">Add camera</span><span class="btn sm">Remove</span><span class="btn sm">Bring forward</span><span class="btn sm">Send back</span></div>${sld(50,'Sync')}</div>
+  <div style="position:absolute;left:30px;right:30px;top:536px"><div class="gh">Camera position<small>Pan, tilt and zoom the selected camera</small></div>${sld(50,'Pan')}${sld(40,'Tilt')}${sld(62,'Zoom')}<span class="btn sm" style="position:absolute;right:0;top:-6px">Centre</span></div></div>`);
+PAGES.irlib=()=>winShell(640,520,`<div class="plate" style="left:10px;right:10px;top:10px;bottom:10px"><div class="brush"></div>${screws()}
+ <div style="position:absolute;left:30px;right:30px;top:26px;bottom:26px"><div class="gh">IR library<small>Pick several and recycle them</small></div>
+  <div class="glass" style="height:308px">${['MRSH 1968 4x12 G12M25 75Hz Pulsonic','MRSH 1968 4x12 G12M25 75Hz Pulsonic (alt)','Cab 2x12 Greenback close','Cab 2x12 Greenback far','Fender-style 1x12 open back','Marshall-style 4x12 V30 SM57 edge','Marshall-style 4x12 V30 ribbon','Bass 8x10 DI blend','Room mic only'].map((n,i)=>`<div class="irli ${i===2||i===3?'sel':''}"><span>${n}</span><em>${[1.1,0.9,0.6,0.6,0.5,1.2,1.2,0.7,0.4][i]} MB</em></div>`).join('')}</div>
+  <p style="margin:12px 0 0;font-size:12.5px;color:var(--mute2)">2 selected. Removed files go to the Recycle Bin, so you can restore them.</p>
+  <div style="position:absolute;left:0;right:0;bottom:0;display:flex;gap:8px;justify-content:flex-end"><span class="btn sm">Use as IR 1</span><span class="btn sm">Use as IR 2</span><span class="btn sm" style="width:180px">Move to Recycle Bin</span></div></div></div>`);
+
 /* ===================================================================
    RENDER, NAV, DRAGGING
 =================================================================== */
-const ORDER=[['amp','Amp'],['comp','Comp'],['boost','Boost'],['drive','Drive'],['delay','Delay'],['reverb','Reverb'],['cab','Cab'],['eq','EQ'],['tuner','Tuner'],['metro','Metronome']];
+const ORDER=[['amp','Amp'],['comp','Comp'],['boost','Boost'],['drive','Drive'],['delay','Delay'],['reverb','Reverb'],['cab','Cab'],['eq','EQ'],['tuner','Tuner'],['metro','Metronome'],['tab','Tab'],['record','Record window'],['irlib','IR library']];
 let cur=(location.hash||'#amp').slice(1);if(!PAGES[cur])cur='amp';
 function render(){const host=$('#host');host.innerHTML=PAGES[cur]();refreshGraphics();fit();
  $$('#nav button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.p===cur));history.replaceState(null,'','#'+cur)}
-function fit(){const m=$('.mock'),h=$('#host');if(!m)return;const s=Math.min(h.clientWidth/1200,h.clientHeight/880);m.style.transform=`scale(${s})`;m.style.left=((h.clientWidth-1200*s)/2)+'px'}
+function fit(){const m=$('.mock'),h=$('#host');if(!m)return;const mw=m.offsetWidth,mh=m.offsetHeight,s=Math.min(h.clientWidth/mw,h.clientHeight/mh);m.style.transform=`scale(${s})`;m.style.left=((h.clientWidth-mw*s)/2)+'px'}
 $('#nav').innerHTML=ORDER.map(([p,n])=>`<button data-p="${p}">${n}</button>`).join('')+'<span>Design grid 1200 × 880. Drag knobs. Click chain tiles or top buttons to change page.</span>';
 $('#nav').onclick=e=>{const b=e.target.closest('button');if(b){cur=b.dataset.p;render()}};
 document.addEventListener('click',e=>{const t=e.target.closest('[data-page]');if(!t||e.target.closest('#nav'))return;const p=t.dataset.page;if(PAGES[p]){cur=p;render()}});
