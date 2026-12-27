@@ -13,8 +13,8 @@ Everything here runs locally. **Recordings and anything made from them never lea
 |---|---|
 | Tool folder (the "tab branch", worktree) | `C:\source\github\swedish-meOff-tab\tools\tab-viewer` (branch `tab-transcribe`; run every command below from this folder) |
 | Python (has OpenCV, MediaPipe, Basic Pitch, librosa) | `.venv\Scripts\python.exe` in that folder. If missing: `powershell -ExecutionPolicy Bypass -File setup.ps1` (one time, ~830 MB) |
-| Takes | `C:\Users\scott\AmpSim\Recordings\shred-meOff YYYY-MM-DD HH-MM-SS.mp4`, with `... (clean guitar).wav` (raw guitar, sample-aligned) and `.wav` (amp sound) next to it |
-| Per-take work folder | `C:\Users\scott\AmpSim\TabWork\<take name without extension>\` (never in a repo) |
+| Takes | `%USERPROFILE%\AmpSim\Recordings\shred-meOff YYYY-MM-DD HH-MM-SS.mp4`, with `... (clean guitar).wav` (raw guitar, sample-aligned) and `.wav` (amp sound) next to it |
+| Per-take work folder | `%USERPROFILE%\AmpSim\TabWork\<take name without extension>\` (never in a repo) |
 | Viewer pages | `http://localhost:8765` is **Scott's own viewer on take 19-03-26: never stop or restart it**. Use another port (8766 and up) for anything of yours. 8767 = gate take 21-14-10 (Scott may be working in it) |
 | Method versions (git tags) | `tab-method-v1` … `tab-method-v6`. **v6 = 8c23cd0, the current frozen method.** A frozen tag is never moved; new work is added on top and reported separately |
 | Engine port to C++ (the app's own version) | branch `tab-engine`, worktree `C:\source\github\swedish-meOff-engine`, `Source\Tab\`; the viewer stays the reference it is checked against |
@@ -24,7 +24,7 @@ Rules that never bend: **don't turn on the cameras; don't close or relaunch Scot
 
 ## 1. Tab a take
 
-1. **Find it.** "Newest take" = newest `.mp4` in `C:\Users\scott\AmpSim\Recordings` whose name has no `(louder)`; check that the `(clean guitar).wav` exists. Check size/rate: `ffprobe -v error -select_streams v:0 -show_entries stream=width,height,r_frame_rate,nb_frames,duration -of default=nw=1 "<take>.mp4"` (recent takes: 1920x1080, 60 fps).
+1. **Find it.** "Newest take" = newest `.mp4` in `%USERPROFILE%\AmpSim\Recordings` whose name has no `(louder)`; check that the `(clean guitar).wav` exists. Check size/rate: `ffprobe -v error -select_streams v:0 -show_entries stream=width,height,r_frame_rate,nb_frames,duration -of default=nw=1 "<take>.mp4"` (recent takes: 1920x1080, 60 fps).
 2. **Choose the method.** Default: the frozen current tag. For a fair test on a new take use the tag unchanged (`git describe --tags --exact-match` in the tab worktree must print a method tag, or check `git diff tab-method-v6 -- vt` is empty). To run an older version: `git worktree add ..\swedish-meOff-tab-vN tab-method-vN`, install nothing, point its `tabviewer.py` at this folder's `.venv` python.
 3. **Start the viewer for the take** (in the background, one process per take; wait until it prints nothing more or `api/state` says stage `mark`):
    `.venv\Scripts\python.exe tabviewer.py --video "<take>.mp4" --clean "<take> (clean guitar).wav" --port 8767 --no-browser`
@@ -74,4 +74,4 @@ Harmonics, vibrato and trills are mostly not detected (Scott sets them in the vi
 
 ## Engine port (if asked to compare with the app's C++ version)
 
-`C:\source\github\swedish-meOff-engine\build-tab\Release\notes_check.exe Source\Tab\models\basic_pitch.onnx C:\Users\scott\AmpSim\TabWork\_engine_ref <take ids...>` compares the C++ note finder with the Python on saved dumps (`_engine_ref`, made by the Python reference). Build: `cmake -S tests\tab -B build-tab` then `cmake --build build-tab --config Release`. Needs `third_party\onnxruntime` (see `third_party\DEPENDENCIES.md`, not in git).
+`C:\source\github\swedish-meOff-engine\build-tab\Release\notes_check.exe Source\Tab\models\basic_pitch.onnx %USERPROFILE%\AmpSim\TabWork\_engine_ref <take ids...>` compares the C++ note finder with the Python on saved dumps (`_engine_ref`, made by the Python reference). Build: `cmake -S tests\tab -B build-tab` then `cmake --build build-tab --config Release`. Needs `third_party\onnxruntime` (see `third_party\DEPENDENCIES.md`, not in git).
