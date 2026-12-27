@@ -48,7 +48,7 @@ function tabLabel(n){let pre='',post='',core=String(n.fret);const T=n.tech||[];
     else if(k==='slide'){const f0=n.fret-t.semis;pre=(f0>=0&&f0!==n.fret?f0:'')+(t.semis>0?'/':'\\')}
     else if(k==='slide_in')pre=t.dir==='down'?'\\':'/';else if(k==='slide_out')post+=t.dir==='up'?'/':'\\';
     else if(k==='hammer')pre='h';else if(k==='pull')pre='p';else if(k==='tap')pre='t';
-    else if(k==='palm_mute')post+=' PM';else if(k==='harmonic')core='<'+n.fret+'>';else if(k==='dead')core='x'});
+    else if(k==='palm_mute')post+=' PM';else if(k==='trill')post+=' tr'+t.fret2;else if(k==='harmonic')core='<'+n.fret+'>';else if(k==='dead')core='x'});
   if(T.some(t=>t.type==='dead'))core='x';
   return pre+core+((n.decided||n.edited)?'':'?')+post}
 function colour(n){return n.edited?'#6cb6ff':(n.decided?'#7bd88f':'#ffc857')}
@@ -82,7 +82,10 @@ function playMidi(midi,mode){if(!$('chkSnd').checked)return;AC=AC||new (window.A
   let prev=0;for(let i=0;i<N;i++){const x=Math.random()*2-1;prev=prev*0.5+x*0.5;ring[i]=prev}   // soft noise burst = the pluck
   let p=0;for(let i=0;i<len;i++){const q=(p+1)%N,y=ring[p];d[i]=y*0.9;ring[p]=0.4985*(ring[p]+ring[q]);p=q;const rest=len-i;if(rest<2000)d[i]*=rest/2000}
   const src=AC.createBufferSource();src.buffer=buf;const g=AC.createGain();g.gain.value=0.7;src.connect(g);g.connect(AC.destination);src.start()}
-function playNote(n){if(!n)return;const T=(n.tech||[]).map(t=>t.type);
+let trillTimers=[];
+function playTrill(n,tr){trillTimers.forEach(clearTimeout);trillTimers=[];const m1=OPEN[n.string]+n.fret,m2=OPEN[n.string]+tr.fret2,span=Math.min(2.2,Math.max(0.7,(tr.until||n.end)-n.start)),step=0.11;
+  for(let i=0;i*step<span;i++)trillTimers.push(setTimeout(()=>playMidi(i%2?m2:m1,'pm'),i*step*1000))}
+function playNote(n){if(!n)return;const T=(n.tech||[]).map(t=>t.type);const trl=(n.tech||[]).find(t=>t.type==='trill');if(trl)return playTrill(n,trl);
   if(T.includes('dead'))return playMidi(OPEN[n.string]+3,'dead');
   if(T.includes('harmonic')){const m=n.midi,f=440*Math.pow(2,(m-69)/12);if(!$('chkSnd').checked)return;AC=AC||new (window.AudioContext||window.webkitAudioContext)();if(AC.state==='suspended')AC.resume();   // a harmonic is a pure, bell-like tone at the pitch heard
     const o=AC.createOscillator(),o2=AC.createOscillator(),g=AC.createGain();o.frequency.value=f;o2.frequency.value=f*2;const g2=AC.createGain();g2.gain.value=0.08;o.connect(g);o2.connect(g2);g2.connect(g);g.connect(AC.destination);
@@ -96,7 +99,7 @@ function sidebar0(){const side=$('side');if(sel<0||!S.notes[sel]){return}const n
   let h=`<h2>Note ${sel+1}: ${pitch(n.midi)} at ${n.start.toFixed(2)} s</h2><div class="dim">${n.edited?'You set this one.':n.decided?'The camera decided this one.':'Not sure: '+(n.evidence==='camera'?'two places fit your fingers about equally.':n.evidence)}</div><div style="margin-top:8px" class="dim">Places this pitch can be played:</div>`;
   const alts=n.alts&&n.alts.length?n.alts:[[n.string,n.fret,0]];
   alts.forEach(a=>{const cur=a[0]===n.string&&a[1]===n.fret;h+=`<div class="opt ${cur?'cur':''}" data-s="${a[0]}" data-f="${a[1]}"><b>${STR[a[0]]} string, fret ${a[1]}</b><span class="dim">${a[2]?('fingers '+a[2].toFixed(2)+' away'):''}</span></div>`});
-  const tl=(n.tech||[]).map(t=>t.type==='bend'?`bend ${bendLabel(t)} step (${t.semis} semitones)${t.release?', released':''}`:t.type==='vibrato'?`vibrato ${t.depth_cents} cents wide, ${t.rate_hz} per second`:t.type==='slide'?`slide ${t.semis>0?'up':'down'} ${Math.abs(t.semis)} semitones (from fret ${n.fret-t.semis})`:t.type==='slide_in'?`slide in from ${t.dir==='down'?'above':'below'}`:t.type==='slide_out'?`slide out ${t.dir}`:t.type==='harmonic'?`harmonic (${t.kind||'natural'})`:t.type==='palm_mute'?'palm mute':t.type==='dead'?'dead note':t.type==='tap'?'tap':t.type==='hammer'?'hammer-on':t.type==='pull'?'pull-off':t.type);
+  const tl=(n.tech||[]).map(t=>t.type==='bend'?`bend ${bendLabel(t)} step (${t.semis} semitones)${t.release?', released':''}`:t.type==='vibrato'?`vibrato ${t.depth_cents} cents wide, ${t.rate_hz} per second`:t.type==='slide'?`slide ${t.semis>0?'up':'down'} ${Math.abs(t.semis)} semitones (from fret ${n.fret-t.semis})`:t.type==='slide_in'?`slide in from ${t.dir==='down'?'above':'below'}`:t.type==='slide_out'?`slide out ${t.dir}`:t.type==='harmonic'?`harmonic (${t.kind||'natural'})`:t.type==='palm_mute'?'palm mute':t.type==='trill'?`trill with fret ${t.fret2}`:t.type==='dead'?'dead note':t.type==='tap'?'tap':t.type==='hammer'?'hammer-on':t.type==='pull'?'pull-off':t.type);
   h+=`<div style="margin-top:10px"><b>Technique</b> <span class="dim">${n.conf?'('+n.conf+')':''}${n.tedited?' (you set this)':''}</span><div>${tl.length?tl.join('<br>'):'<span class="dim">none heard</span>'}</div>
    ${techEditor(n)}</div>`;
   h+=`<div style="margin-top:10px"><b>Finger</b> ${n.finger>0?`<span class="${n.fok?'':'dim'}">${n.finger} (${['index','middle','ring','pinky'][n.finger-1]})${n.fedited?' (you set this)':n.fok?'':' - camera not sure'}</span>`:'<span class="dim">'+(n.finger===0?'open string':'not seen')+'</span>'}
@@ -115,8 +118,20 @@ function techEditor(n){const T=n.tech||[],has=k=>T.find(t=>t.type===k),bd=has('b
    <div class="row dim" style="gap:6px;flex-wrap:wrap">Slide from fret <input id="tSf" type="number" min="0" max="24" style="width:60px" value="${sl&&n.fret-sl.semis>=0?n.fret-sl.semis:''}"> <span>(ends on this note)</span></div>
    <div class="row dim" style="gap:6px;flex-wrap:wrap">Slide in ${sel('tSi',[['','none'],['up','from below /'],['down','from above \\']],si?si.dir:'')} Slide out ${sel('tSo',[['','none'],['down','down \\'],['up','up /']],so?so.dir:'')}</div>
    <div class="row dim" style="gap:6px;flex-wrap:wrap">Harmonic ${sel('tHm',[['','none'],['natural','natural'],['artificial','artificial']],hm?hm.kind:'')}</div>
+   <div class="row dim" style="gap:6px;flex-wrap:wrap">Trill with fret <input id="tTr" type="number" min="0" max="24" style="width:60px" value="${(has('trill')||{}).fret2??''}"> <span>(blank = no trill)</span></div>
+   ${trillBox(n)}
    ${ck('tV','vibrato','vibrato (~)')}${ck('tHa','hammer','hammer-on (h)')}${ck('tPu','pull','pull-off (p)')}${ck('tTp','tap','tap (t)')}${ck('tPm','palm_mute','palm mute (PM)')}${ck('tDe','dead','dead note (x)')}
    <div class="row"><button id="btnT">Set techniques</button><button id="btnTn">None</button><button id="btnTm">As measured</button></div>`}
+function trillRun(n){const vis=S.notes.map((x,i)=>[x,i]).filter(([x])=>!x.hidden),at=vis.findIndex(([x])=>x===n);if(at<0)return null;
+  const a=n.midi;let b=null,mem=[],prev=n;for(let j=at+1;j<vis.length;j++){const x=vis[j][0];if(x.start-prev.start>0.4||x.string!==n.string&&false)break;
+    if(b===null){if(x.midi===a||Math.abs(x.midi-a)>4)break;b=x.midi}
+    const want=(mem.length%2===0)?b:a;if(x.midi!==want)break;mem.push(x);prev=x}
+  if(mem.length%2===1&&mem.length>=3){} // ends on the other note: fine
+  return mem.length>=2?{members:mem,b,fret2:n.fret+(b-a),until:mem[mem.length-1].end||mem[mem.length-1].start+0.15}:null}
+function trillBox(n){const tr=(n.tech||[]).find(t=>t.type==='trill');
+  if(tr&&tr.members&&tr.members.length)return `<div class="row dim" style="gap:6px">This trill replaced ${tr.members.length} notes.<button id="btnTrU">Undo (bring the notes back)</button></div>`;
+  if(n.trill_of)return '';
+  const r=trillRun(n);return r?`<div class="row dim" style="gap:6px;flex-wrap:wrap">I heard this as ${r.members.length+1} notes going ${n.fret} ↔ ${r.fret2}.<button id="btnTrM">Make it one trill</button></div>`:''}
 function techEditorWire(n){const g=id=>$(id);if(!g('btnT'))return;
   const prev=(()=>{for(let i=S.notes.indexOf(n)-1;i>=0;i--)if(!S.notes[i].hidden)return S.notes[i];return null})();
   g('btnT').onclick=()=>{const t=[];const b=+g('tB').value;if(b>0)t.push({type:'bend',semis:b,release:g('tBr').checked});
@@ -124,8 +139,14 @@ function techEditorWire(n){const g=id=>$(id);if(!g('btnT'))return;
     const sf=g('tSf').value;if(sf!==''&&+sf!==n.fret)t.push({type:'slide',semis:n.fret-(+sf)});
     if(g('tSi').value)t.push({type:'slide_in',dir:g('tSi').value});if(g('tSo').value)t.push({type:'slide_out',dir:g('tSo').value});
     const d=prev?n.midi-prev.midi:1;if(g('tHa').checked)t.push({type:'hammer',semis:d||1});if(g('tPu').checked)t.push({type:'pull',semis:d||-1});
+    const trv=g('tTr').value;if(trv!==''&&+trv!==n.fret){const old=(n.tech||[]).find(q=>q.type==='trill')||{};t.push(Object.assign({},old,{type:'trill',fret2:+trv}))}
     if(g('tTp').checked)t.push({type:'tap'});if(g('tPm').checked)t.push({type:'palm_mute'});if(g('tDe').checked)t.push({type:'dead'});if(g('tHm').value)t.push({type:'harmonic',kind:g('tHm').value});
     tcorr({tech:t})};
+  const bM=g('btnTrM');if(bM)bM.onclick=async()=>{const r=trillRun(n);if(!r)return;const keep=(n.tech||[]).filter(t=>t.type!=='trill');
+    for(const m of r.members)await api('/api/correct',{start:m.start,hidden:true,trill_of:n.start});
+    await api('/api/correct',{start:n.start,tech:keep.concat([{type:'trill',fret2:r.fret2,until:+r.until.toFixed(3),members:r.members.map(m=>m.start)}])});S=await api('/api/state');render();sidebar();playNote(S.notes.find(x=>Math.abs(x.start-n.start)<0.002))};
+  const bU=g('btnTrU');if(bU)bU.onclick=async()=>{const tr=(n.tech||[]).find(t=>t.type==='trill');for(const st of tr.members)await api('/api/correct',{start:st,clear_fields:['hidden','trill_of']});
+    await api('/api/correct',{start:n.start,tech:(n.tech||[]).filter(t=>t.type!=='trill')});S=await api('/api/state');render();sidebar()};
   g('btnTn').onclick=()=>tcorr({tech:[]});g('btnTm').onclick=()=>tcorr({clear_fields:['tech']})}
 async function tcorr(b){const n=S.notes[sel];await api('/api/correct',Object.assign({start:n.start},b));S=await api('/api/state');render();sidebar()}
 async function correct(s,f,clear){const n=S.notes[sel];await api('/api/correct',{start:n.start,string:s,fret:f,clear:!!clear});S=await api('/api/state');render();sidebar();playNote(S.notes[sel])}

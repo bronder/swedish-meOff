@@ -95,7 +95,7 @@ class Job:
                     if moved and "finger" not in c: n.update(self._finger_at(n, base, i))      # the finger that was worked out for the old place no longer applies
                 if "finger" in c: n.update(finger=c["finger"], fok=True, fedited=True)
                 if "tech" in c: n.update(tech=c["tech"], tedited=True)
-                if "hidden" in c: n.update(hidden=c["hidden"], removed=bool(c["hidden"]))
+                if "hidden" in c: n.update(hidden=c["hidden"], removed=bool(c["hidden"]) and "trill_of" not in c, trill_of=c.get("trill_of"))
             out.append(n)
         for e in self.extra:       # notes the person added by hand (the sound and camera missed them)
             out.append(dict(start=e["start"], end=e["end"], midi=e["midi"], string=e["string"], fret=e["fret"], decided=True, edited=True, added=True, tech=[], hidden=False, finger=-1, alts=[[e["string"], e["fret"], 0]], evidence="added by you", strength=0))
@@ -159,6 +159,7 @@ class H(BaseHTTPRequestHandler):
             if "finger" in body: c["finger"] = int(body["finger"])
             if "tech" in body: c["tech"] = body["tech"]
             if "hidden" in body: c["hidden"] = bool(body["hidden"])
+            if "trill_of" in body: c["trill_of"] = round(float(body["trill_of"]), 3)
             if not c: JOB.corr.pop(k, None)
             JOB._save("corrections.json", JOB.corr); return self._send(200, "{}")
         if self.path == "/api/addnote":
