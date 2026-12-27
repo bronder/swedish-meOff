@@ -19,11 +19,11 @@ void drawLadder (juce::Graphics& g, float x, float y, float level)
 
         if (on)
         {
-            g.setColour ((hot ? fd::emberHot() : fd::ember()).withAlpha (0.28f));
+            g.setColour ((hot ? juce::Colour (0xffe8321c) : fd::goldHi()).withAlpha (0.22f));
             g.fillRoundedRectangle (r.expanded (2.5f), 4.0f);
         }
 
-        g.setColour (on ? (hot ? fd::emberHot() : fd::ember()) : juce::Colour (0xff1a1c20));
+        g.setColour (on ? (hot ? juce::Colour (0xffe8321c) : fd::goldHi()) : juce::Colour (0xff1a1713));
         g.fillRoundedRectangle (r, 2.0f);
 
         if (! on)
@@ -43,6 +43,7 @@ TopBar::TopBar (AmpProcessor& p)
     for (auto* knob : { &inKnob, &outKnob })
     {
         knob->setShowText (false, false);
+        knob->setSkin (fd::Skin::Black);
         addAndMakeVisible (*knob);
     }
 
@@ -62,8 +63,6 @@ void TopBar::setLevels (float input, float output)
 
 namespace
 {
-// The wordmark: shred-meOff, exact case, 18 px, 0.03 em. It starts at x 68.
-juce::Font wordmarkFont() { return fd::font (fd::Face::Display, 18.0f, 0.03f); }
 }
 
 void TopBar::resized()
@@ -74,22 +73,18 @@ void TopBar::resized()
 
 void TopBar::paint (juce::Graphics& g)
 {
-    // Logo.
-    fd::drawArt (g, "brand_orb", { 30.0f, 29.0f, 26.0f, 26.0f });
-    // The wordmark, spelled exactly shred-meOff, one line, centred on the orb.
-    g.setColour (juce::Colour (0xffe7e5e0));
-    g.setFont (wordmarkFont());
-    g.drawText ("shred-meOff", juce::Rectangle<float> (68.0f, 24.0f, 200.0f, 36.0f), juce::Justification::centredLeft, false);
+    // The wordmark, spelled exactly shred-meOff: gold blackletter, drawn as art.
+    fd::drawArt (g, "wordmark", { 28.0f, 20.0f, 190.0f, 44.0f });
 
     // In and out: name, readout, ladder.
     const auto name = fd::font (fd::Face::Bold, 11.5f);
     g.setFont (name);
-    g.setColour (fd::dim());
+    g.setColour (fd::cream());
     g.drawText ("In", juce::Rectangle<float> (584.0f, 30.0f, 24.0f, 24.0f), juce::Justification::centredLeft, false);
     g.drawText ("Out", juce::Rectangle<float> (886.0f, 30.0f, 28.0f, 24.0f), juce::Justification::centredLeft, false);
 
-    fd::drawReadout (g, { 668.0f, 31.0f, 62.0f, 21.5f }, decibels (inKnob.getValue()), 13.0f);
-    fd::drawReadout (g, { 974.0f, 31.0f, 62.0f, 21.5f }, decibels (outKnob.getValue()), 13.0f);
+    fd::drawReadout (g, { 668.0f, 31.0f, 62.0f, 21.5f }, decibels (inKnob.getValue()), 13.0f, fd::Skin::Black);
+    fd::drawReadout (g, { 974.0f, 31.0f, 62.0f, 21.5f }, decibels (outKnob.getValue()), 13.0f, fd::Skin::Black);
     drawLadder (g, 742.0f, 34.0f, inLevel);
     drawLadder (g, 1048.0f, 34.0f, outLevel);
 }
@@ -116,8 +111,6 @@ void ToolBar::resized()
 void ToolBar::paint (juce::Graphics& g)
 {
     fd::drawNineSlice (g, "preset_bar_bg", getLocalBounds().toFloat());
-    g.setFont (fd::font (fd::Face::Bold, 11.5f));
-    g.setColour (fd::dim());
-    g.drawText ("Tools", juce::Rectangle<float> (28.0f, 13.0f, 60.0f, 24.0f), juce::Justification::centredLeft, false);
+    fd::drawCaptionPill (g, { 16.0f, 13.0f, 60.0f, 24.0f }, "Tools", true);
 }
 }

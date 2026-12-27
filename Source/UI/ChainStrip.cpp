@@ -108,7 +108,7 @@ void ChainStrip::paint (juce::Graphics& g)
     {
         const float y = (float) items[i].bounds.getCentreY();
         const float x0 = (float) items[i].bounds.getRight(), x1 = (float) items[i + 1].bounds.getX();
-        g.setColour (juce::Colour (0xff2a2c31));
+        g.setColour (juce::Colour (0xff0c0905));
         g.fillRect (x0, y - 1.0f, x1 - x0, 2.0f);
 
         const auto active = [this] (const Item& item) { return item.block < 0 || isOn (item.block); };
@@ -122,8 +122,8 @@ void ChainStrip::paint (juce::Graphics& g)
                 const float w = (x1 - x0) * 0.4f, px = x0 - w + (float) phase * ((x1 - x0) + w);
                 g.saveState();
                 g.reduceClipRegion (juce::Rectangle<float> (x0, y - 6.0f, x1 - x0, 12.0f).toNearestInt());
-                juce::ColourGradient pulse (fd::ember().withAlpha (0.0f), px, y, fd::ember().withAlpha (0.0f), px + w, y, false);
-                pulse.addColour (0.5, fd::ember());
+                juce::ColourGradient pulse (fd::goldHi().withAlpha (0.0f), px, y, fd::goldHi().withAlpha (0.0f), px + w, y, false);
+                pulse.addColour (0.5, fd::goldHi());
                 g.setGradientFill (pulse);
                 g.fillRect (juce::Rectangle<float> (px, y - 1.0f, w, 2.0f));
                 g.restoreState();
@@ -141,7 +141,6 @@ void ChainStrip::paint (juce::Graphics& g)
         const bool sel = isBlock && item.block == selected;
         const bool beingDragged = dragging && item.block == pressed;
         auto r = item.bounds.toFloat();
-        const auto accent = isBlock ? accentFor (item.block) : juce::Colour (0xff666b74);
 
         g.setOpacity (1.0f);
         {
@@ -154,14 +153,13 @@ void ChainStrip::paint (juce::Graphics& g)
             fd::drawArt (g, sel ? "tile_selected" : "tile", r);
 
             const juce::String iconName = ! isBlock ? (item.block == inputItem ? "in" : "out") : juce::String (blocks::info (item.block).key);
-            const auto iconColour = sel ? fd::ember() : (on ? juce::Colour (0xffc9ccd2) : juce::Colour (0xff6d7078));
+            const auto iconColour = sel ? fd::goldHi() : (on ? fd::gold() : juce::Colour (0xff6d6350));
             fd::drawIcon (g, iconName, { r.getCentreX(), r.getY() + 22.0f }, 21.0f, iconColour);
 
             const juce::String name = isBlock ? juce::String (blocks::info (item.block).shortName) : (item.block == inputItem ? "Input" : "Output");
-            g.setColour (sel ? juce::Colour (0xffffd6c2) : fd::ink());
-            g.setFont (fd::font (fd::Face::SemiBold, 15.0f));
-            g.drawText (name, juce::Rectangle<float> (r.getX() + 2.0f, r.getY() + 42.0f, r.getWidth() - 4.0f, 18.0f), juce::Justification::centred, false);
-            g.setColour (juce::Colour (0xff7e818a));
+            g.setColour (sel ? juce::Colour (0xfffff0c8) : fd::cream());
+            fd::drawGrenze (g, name, juce::Rectangle<float> (r.getX() + 2.0f, r.getY() + 42.0f, r.getWidth() - 4.0f, 18.0f), 17.0f, juce::Justification::centred);
+            g.setColour (fd::creamDim());
             g.setFont (fd::font (fd::Face::Medium, 11.5f));
             g.drawText (subLabel (item.block), juce::Rectangle<float> (r.getX() + 2.0f, r.getY() + 61.0f, r.getWidth() - 4.0f, 14.0f), juce::Justification::centred, false);
 
@@ -170,11 +168,11 @@ void ChainStrip::paint (juce::Graphics& g)
 
             if (on)
             {
-                g.setColour (accent.withAlpha (0.3f));
+                g.setColour (fd::lampOn().withAlpha (0.3f));
                 g.fillEllipse (lamp.expanded (4.0f));
             }
 
-            g.setColour (on ? accent : juce::Colour (0xff2a2d33));
+            g.setColour (on ? fd::lampOn() : juce::Colour (0xff2a2d33));
             g.fillEllipse (lamp);
 
             // A grip on blocks that can be moved.
@@ -205,9 +203,9 @@ void ChainStrip::paint (juce::Graphics& g)
         else if (! others.empty())            markerX = (float) others.back()->bounds.getRight() + 7.0f;
         else                                  markerX = (float) getWidth() / 2.0f;
 
-        g.setColour (fd::ember().withAlpha (0.3f));
+        g.setColour (fd::goldHi().withAlpha (0.3f));
         g.fillRoundedRectangle (markerX - 4.0f, 10.0f, 8.0f, (float) getHeight() - 20.0f, 4.0f);
-        g.setColour (fd::ember());
+        g.setColour (fd::goldHi());
         g.fillRoundedRectangle (markerX - 1.5f, 12.0f, 3.0f, (float) getHeight() - 24.0f, 1.5f);
 
         for (const auto& item : items)
@@ -218,8 +216,7 @@ void ChainStrip::paint (juce::Graphics& g)
                 g.beginTransparencyLayer (0.85f);
                 fd::drawArt (g, "tile_selected", ghost);
                 g.setColour (juce::Colour (0xffffd6c2));
-                g.setFont (fd::font (fd::Face::SemiBold, 15.0f));
-                g.drawText (blocks::info (pressed).shortName, ghost.toNearestInt(), juce::Justification::centred);
+                fd::drawGrenze (g, blocks::info (pressed).shortName, ghost, 17.0f, juce::Justification::centred);
                 g.endTransparencyLayer();
             }
     }
