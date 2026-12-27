@@ -48,12 +48,18 @@ class Job:
                     self.set("track", "Following the guitar through the video…", 0.0)
                     self.reg = register.run(self.video, self.calib, self.hands, lambda f, n: self.set("track", f"Following the guitar through the video… {f}/{n}", f / max(n, 1)))
                     self._save("reg.json", self.reg)
-                f = fusion.Fuser(self.calib, self.hands, self.reg, self.fps, self.size, self.lag); notes = self.notes
+                f = fusion.Fuser(self.calib, self.hands, self.reg, self.fps, self.size, self.lag); notes = self.notes; self.fuser = f
                 if self.clean:
                     self.set("tech", "Measuring bends, vibrato and slides from the pitch…", 0.85)
                     import soundfile as sf
                     x, sr = sf.read(self.clean); x = x if x.ndim == 1 else x.mean(1)
                     t = technique.analyze(x, sr, self.notes, f.hand_moved)
+                    prev = None
+                    for n in t:                      # a soft note found from the pitch curve alone is a hammer-on (up) or a pull-off (down) from the note before it
+                        if n.get("legato") and prev is not None:
+                            n["hidden"] = False; d = n["midi"] - prev["midi"]
+                            if not any(q["type"] in ("hammer", "pull", "slide") for q in n["tech"]) and 0 < abs(d) <= 5: n["tech"].append({"type": "hammer" if d > 0 else "pull", "semis": int(d)})
+                        if not n["hidden"]: prev = n
                     self.tech = [{k: n[k] for k in ("tech", "hidden", "picked", "conf", "midi_heard") if k in n} for n in t]; self._save("tech.json", self.tech)
                     notes = [dict(n, midi=m["midi"], tech=m["tech"], hidden=m["hidden"]) for n, m in zip(self.notes, t)]     # a bent note is fingered at the pitch it starts from
                 self.set("fuse", "Choosing strings and frets from your fingers…", 0.95)
@@ -69,6 +75,13 @@ class Job:
             try: os.remove(self.p(n))
             except OSError: pass
         self.reg = None; self.result = None; self.start()
+    def _finger_at(self, n, base, i):
+        fz = getattr(self, "fuser", None)
+        if n["fret"] == 0: return dict(finger=0, fok=False)
+        if fz is None: return dict(finger=-1, fok=False)
+        nxt = next((m["start"] for m in base[i + 1:] if m["start"] > n["start"] + 0.01 and not m.get("hidden")), n["start"] + 0.8)
+        r = fz.finger((n["string"], n["fret"]), n["start"] + 0.03, min(n["start"] + 0.8, nxt - 0.05), any(t["type"] == "bend" for t in n.get("tech", [])))
+        return dict(finger=r["finger"], fok=r["fok"])
     def merged(self):
         base = self.result if self.result is not None else (fusion.audio_only(self.notes) if self.notes else [])
         out = []
@@ -77,7 +90,9 @@ class Job:
             if self.tech and i < len(self.tech): n.update(self.tech[i])
             c = self.corr.get(k)
             if c:
-                if "string" in c: n.update(string=c["string"], fret=c["fret"], edited=True, decided=True)
+                if "string" in c:
+                    moved = (c["string"], c["fret"]) != (n.get("string"), n.get("fret")); n.update(string=c["string"], fret=c["fret"], edited=True, decided=True)
+                    if moved and "finger" not in c: n.update(self._finger_at(n, base, i))      # the finger that was worked out for the old place no longer applies
                 if "finger" in c: n.update(finger=c["finger"], fok=True, fedited=True)
                 if "tech" in c: n.update(tech=c["tech"], tedited=True)
                 if "hidden" in c: n.update(hidden=c["hidden"], removed=bool(c["hidden"]))

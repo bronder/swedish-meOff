@@ -3,6 +3,7 @@ import numpy as np
 from .geometry import fret_of_u
 from .audio import cands
 
+OPEN_RULE = True; OPEN_FRET_WIN = 1.0; OPEN_STR_WIN = 2.0
 class Fuser:
     def __init__(self, calib, hands, reg, fps, size, lag=0.05):
         self.c, self.hands, self.reg, self.fps, self.size, self.lag = calib, hands, reg, fps, size, lag
@@ -71,10 +72,14 @@ class Fuser:
             if fs is None:
                 out.append(dict(n, string=cs[0][0], fret=cs[0][1], decided=len(cs) == 1, alts=[list(c) for c in cs], evidence="hand not on the neck")); continue
             sc = sorted(((self.cost(c, fs), c) for c in cs), key=lambda x: x[0]); b = sc[0]; margin = (sc[1][0] - b[0]) if len(sc) > 1 else 9.0
+            opened = False
+            if b[1][1] == 0 and OPEN_RULE:     # an open string sounds the same as a fretted note one string lower: if a fingertip sits at that fret, it is probably fretted
+                alt = [x for x in sc[1:] if x[1][1] > 0 and any(abs(f - (x[1][1] - 0.45)) <= OPEN_FRET_WIN and abs(s - x[1][0]) <= OPEN_STR_WIN for f, s in fs)]
+                if alt: b = alt[0]; opened = True; margin = 0.0
             only = len(cs) == 1       # the pitch fits just one place on the neck, so the sound alone settles it
             nxt = next((m["start"] for m in vis if m["start"] > n["start"] + 0.01), n["start"] + 0.8)
             fin = self.finger(b[1], n["start"] + 0.03, min(n["start"] + 0.8, nxt - 0.05), any(t["type"] == "bend" for t in n.get("tech", [])))
-            out.append(dict(n, string=b[1][0], fret=b[1][1], decided=bool(only or (b[0] <= 0.8 and margin >= 0.4 and b[1][1] > 0)),
+            out.append(dict(n, string=b[1][0], fret=b[1][1], decided=bool(only or (not opened and b[0] <= 0.8 and margin >= 0.4 and b[1][1] > 0)),
                             score=round(float(b[0]), 2), margin=round(float(margin), 2), alts=[[c[1][0], c[1][1], round(float(c[0]), 2)] for c in sc],
                             evidence="camera", **fin))
         return out
