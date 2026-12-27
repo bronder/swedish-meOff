@@ -1,5 +1,6 @@
 import cv2, numpy as np, json, math, sys
-S = r'C:/Users/scott/AppData/Local/Temp/claude/s/858796634945/scratchpad/hm/'
+import os
+S = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..', '..', 'Source', 'Tab', 'models') + os.sep   # Python reference of Source/Tab/Hands.cpp
 import onnxruntime as ort
 det = ort.InferenceSession(S + 'hand_detector.onnx')
 lmk = ort.InferenceSession(S + 'hand_landmarks_detector.onnx')
