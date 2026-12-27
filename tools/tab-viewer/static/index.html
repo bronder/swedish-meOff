@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>shred-meOff tab viewer</title>
+<style>
+:root{--bg:#15171a;--panel:#1f2328;--line:#343a42;--text:#e6e8ea;--dim:#9aa3ad;--accent:#ff9f1c;--good:#7bd88f;--guess:#ffc857;--bad:#ff6b6b}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:14px/1.4 system-ui,Segoe UI,sans-serif}
+header{display:flex;gap:12px;align-items:center;padding:8px 14px;border-bottom:1px solid var(--line);background:var(--panel);flex-wrap:wrap}
+header h1{font-size:15px;margin:0;font-weight:600}button{background:#2c333a;color:var(--text);border:1px solid var(--line);border-radius:6px;padding:6px 11px;cursor:pointer;font:inherit}
+button:hover{background:#38414a}button.primary{background:var(--accent);color:#1a1200;border-color:var(--accent);font-weight:600}button:disabled{opacity:.45;cursor:default}
+#status{flex:1;color:var(--dim);min-width:200px}#bar{height:3px;background:var(--line);width:100%}#barfill{height:3px;background:var(--accent);width:0}
+main{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:12px;padding:12px}
+#stage{position:relative;background:#000;border-radius:8px;overflow:hidden}video{width:100%;display:block}canvas#ov{position:absolute;left:0;top:0;width:100%;height:100%}
+#marker{padding:10px 12px;background:#3a2e10;border:1px solid var(--accent);border-radius:8px;margin-bottom:10px;display:none}
+#loupe{position:absolute;right:8px;top:8px;width:160px;height:160px;border:2px solid var(--accent);border-radius:8px;display:none;background:#000}
+canvas#tab{width:100%;height:230px;background:var(--panel);border-radius:8px;margin-top:10px;cursor:pointer;display:block}
+aside{background:var(--panel);border-radius:8px;padding:12px;min-height:200px}aside h2{font-size:14px;margin:0 0 8px}
+.opt{display:flex;justify-content:space-between;gap:8px;margin:4px 0;padding:6px 8px;border:1px solid var(--line);border-radius:6px;cursor:pointer}.opt:hover{background:#2c333a}.opt.cur{border-color:var(--accent)}
+.dim{color:var(--dim)}.row{display:flex;gap:6px;align-items:center;margin-top:8px}select,input{background:#14171a;color:var(--text);border:1px solid var(--line);border-radius:6px;padding:5px 7px;font:inherit}input{width:64px}
+.legend span{margin-right:12px}.dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:4px;vertical-align:-1px}
+#chk{position:fixed;right:14px;bottom:14px;width:340px;max-height:58vh;overflow:auto;background:var(--panel);border:1px solid var(--accent);border-radius:8px;padding:8px 10px;z-index:5;box-shadow:0 4px 18px #000a}#chk h3{margin:0;font-size:14px;cursor:pointer}#chk .it{border-top:1px solid var(--line);padding:6px 0}#chk .it.done{opacity:.5}#chk .it b{color:var(--accent)}
+</style></head><body>
+<header><h1>shred-meOff tab viewer</h1><div id="status">Loading…</div>
+<button id="btnMark" class="primary">Mark the neck</button><label class="dim"><input id="chkGrid" type="checkbox" checked style="width:auto"> show frets</label>
+<label class="dim"><input id="chkHand" type="checkbox" checked style="width:auto"> hand markers</label><label class="dim"><input id="chkFing" type="checkbox" checked style="width:auto"> finger numbers</label><label class="dim"><input id="chkSnd" type="checkbox" checked style="width:auto"> play note on click</label><button id="btnAdd">Add a note here</button><button id="btnText">Download tab (.txt)</button></header><div id="bar"><div id="barfill"></div></div>
+<main><section>
+<div id="stage"><video id="v" src="/video" controls preload="auto"></video><canvas id="ov"></canvas><canvas id="loupe" width="160" height="160"></canvas></div>
+<canvas id="tab"></canvas>
+<div class="legend dim" style="margin-top:6px"><span><i class="dot" style="background:var(--good)"></i>camera decided</span><span><i class="dot" style="background:var(--guess)"></i>guess (?)</span><span><i class="dot" style="background:#6cb6ff"></i>you changed it</span><span><i class="dot" style="background:#4dd0c8"></i>you said Right</span>
+<span>Space = play/pause · ← → = previous/next note · click a note to fix it</span></div></section>
+<div id="chk"></div><aside id="side"><h2>Note</h2><div class="dim">Click a note in the tab to see what the camera thought, and change its string and fret.</div></aside></main>
+<script>
+
+// ---------- Please check list
+let chkOpen=true;
+function chkRender(){const el=$('chk');if(!S||!S.check||!S.check.length){el.style.display='none';return}el.style.display='block';const left=S.check.filter(i=>!i.status).length;
+  let h=`<h3 id="chkH">Please check: ${left} left ${chkOpen?'▾':'▸'}</h3>`;if(chkOpen)S.check.forEach(i=>{const done=!!i.status,lab={right:'Right ✓',fixed:'Changed ✓',nothing:'Nothing missing ✓',added:'Added ✓'}[i.status]||'';
+    h+=`<div class="it ${done?'done':''}"><b>${i.t.toFixed(2)} s</b> ${i.text} ${done?`<span class="dim">${lab}</span>`:''}<div class="row" style="margin-top:4px"><button data-go="${i.id}">Go and listen</button>${i.kind==='listen'?`<button data-no="${i.id}">${i.status==='nothing'?'Undo':'Nothing missing'}</button>`:`<button data-ok="${i.id}">${i.status==='right'?'Undo Right':'Right'}</button>`}</div></div>`});
+  el.innerHTML=h;$('chkH').onclick=()=>{chkOpen=!chkOpen;chkRender()};
+  el.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>{const i=S.check.find(x=>x.id===b.dataset.go);const k=i.start!=null?S.notes.findIndex(n=>Math.abs(n.start-i.start)<0.005):-1;
+    if(k>=0){select(k,false);hearTake(S.notes[k])}else{v.pause();v.currentTime=Math.max(0,i.t+lag()-0.4);v.play();clearTimeout(heardStop);heardStop=setTimeout(()=>v.pause(),1100)}});
+  el.querySelectorAll('[data-ok]').forEach(b=>b.onclick=async()=>{const i=S.check.find(x=>x.id===b.dataset.ok);await api('/api/correct',{start:i.start,ok:i.status!=='right'});S=await api('/api/state');render()});
+  el.querySelectorAll('[data-no]').forEach(b=>b.onclick=async()=>{const i=S.check.find(x=>x.id===b.dataset.no);await api('/api/check',{id:i.id,status:i.status==='nothing'?'':'nothing'});S=await api('/api/state');render()})}
+const $=id=>document.getElementById(id), v=$('v'), ov=$('ov'), tab=$('tab'), loupe=$('loupe');
+const NAMES=['e','B','G','D','A','E'], STR=['E','A','D','G','B','e'], PN=['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
+let HANDS=[], S=null, REG=[], sel=-1, marking=null, regLoaded=false, mouse=null;
+const pitch=m=>PN[m%12]+(Math.floor(m/12)-1);
+async function api(p,body){const r=await fetch(p,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:undefined);return r.json()}
+async function poll(){try{S=await api('/api/state');render()}catch(e){$('status').textContent='Lost contact with the viewer program.'}
+  if(S&&S.calib&&!regLoaded&&S.status.stage==='done'){REG=await api('/api/reg');regLoaded=true}
+  if(!HANDS.length&&S&&S.status.stage!=='hands'&&S.status.stage!=='starting'&&S.status.stage!=='audio'){try{HANDS=await api('/api/hands')}catch(e){}}
+  setTimeout(poll,S&&S.busy?700:2500)}
+function render(){chkRender();const st=S.status;$('status').textContent=st.text;$('barfill').style.width=(st.progress*100)+'%';$('barfill').style.background=st.stage==='error'?'var(--bad)':'var(--accent)';
+  $('btnMark').textContent=S.calib?'Mark the neck again':'Mark the neck';$('btnMark').disabled=!!marking;drawTab()}
+const lag=()=>S?S.lag:0.05, audioT=()=>v.currentTime-lag();
+// ---------- tab strip
+function fit(c){const r=c.getBoundingClientRect(),d=window.devicePixelRatio||1,w=Math.round(r.width*d),h=Math.round(r.height*d);if(c.width!==w||c.height!==h){c.width=w;c.height=h}return d}   // check both: the video's height is only known once it has loaded
+const bendLabel=t=>{const a=t.semis;return a<=1.25?'½':a<=2.25?'full':a<=3.25?'1½':a+''};
+function tabLabel(n){let pre='',post='',core=String(n.fret);const T=n.tech||[];
+  T.forEach(t=>{const k=t.type;
+    if(k==='bend')post+='b'+bendLabel(t)+(t.release?' r':'');else if(k==='vibrato')post+=' ~~~';
+    else if(k==='slide'){const f0=n.fret-t.semis;pre=(f0>=0&&f0!==n.fret?f0:'')+(t.semis>0?'/':'\\')}
+    else if(k==='slide_in')pre=t.dir==='down'?'\\':'/';else if(k==='slide_out')post+=t.dir==='up'?'/':'\\';
+    else if(k==='hammer')pre='h';else if(k==='pull')pre='p';else if(k==='tap')pre='t';
+    else if(k==='palm_mute')post+=' PM';else if(k==='trill')post+=' tr'+t.fret2;else if(k==='harmonic')core='<'+n.fret+'>';else if(k==='dead')core='x'});
+  if(T.some(t=>t.type==='dead'))core='x';
+  return pre+core+((n.decided||n.edited)?'':'?')+post}
+function colour(n){return n.edited?'#6cb6ff':n.review==='confirmed'?'#4dd0c8':(n.decided?'#7bd88f':'#ffc857')}
+let hit=[];function drawTab(){const d=fit(tab),g=tab.getContext('2d'),W=tab.width,H=tab.height;g.clearRect(0,0,W,H);if(!S)return;
+  const win=5,px=W/win,cur=audioT(),top=34*d,gap=(H-60*d)/5;hit=[];g.font=`${14*d}px system-ui`;g.textAlign='center';g.textBaseline='middle';
+  for(let i=0;i<6;i++){const y=top+i*gap;g.strokeStyle='#4a525b';g.lineWidth=d;g.beginPath();g.moveTo(0,y);g.lineTo(W,y);g.stroke();g.fillStyle='#9aa3ad';g.textAlign='left';g.fillText(NAMES[i],4*d,y-9*d);g.textAlign='center'}
+  S.notes.forEach((n,k)=>{if(n.hidden)return;const x=W/2+(n.start-cur)*px;if(x<-30||x>W+30)return;const y=top+(5-n.string)*gap,t=tabLabel(n);
+    g.fillStyle='#15171a';const w=g.measureText(t).width+10*d;g.fillRect(x-w/2,y-10*d,w,20*d);
+    if(k===sel){g.strokeStyle='#ff9f1c';g.lineWidth=2*d;g.strokeRect(x-w/2-1,y-11*d,w+2,22*d)}
+    g.fillStyle=colour(n);g.fillText(t,x,y);if($('chkFing').checked&&n.finger>0){g.font=`${11*d}px system-ui`;g.fillStyle=n.fok?'#cfd6dd':'#6b737c';g.fillText(String(n.finger)+(n.fok?'':'?'),x,y-17*d);g.font=`${14*d}px system-ui`}hit.push({k,x,y,w})});
+  g.strokeStyle='#ff9f1c';g.lineWidth=2*d;g.beginPath();g.moveTo(W/2,10*d);g.lineTo(W/2,H-24*d);g.stroke();
+  g.fillStyle='#9aa3ad';g.textAlign='left';g.fillText(cur.toFixed(2)+' s',W/2+6*d,H-12*d)}
+tab.addEventListener('click',e=>{const r=tab.getBoundingClientRect(),d=tab.width/r.width,x=(e.clientX-r.left)*d,y=(e.clientY-r.top)*d;
+  let best=null,bd=1e9;for(const h of hit){const dd=Math.hypot(h.x-x,h.y-y);if(dd<bd){bd=dd;best=h}}
+  if(best&&bd<40*d){select(best.k,true)}});
+// ---------- add a note by hand / bring back a removed one
+function removedList(){const side=$('side');const rm=S.notes.filter(n=>n.removed);if(!rm.length||sel>=0&&!marking&&false)return;
+  const old=document.getElementById('rmBox');if(old)old.remove();const box=document.createElement('div');box.id='rmBox';box.style.marginTop='14px';
+  box.innerHTML='<b>Removed notes</b>'+rm.map(n=>`<div class="opt" data-s="${n.start}"><span>${n.start.toFixed(2)} s  ${pitch(n.midi)}</span><span class="dim">bring back</span></div>`).join('');
+  side.appendChild(box);box.querySelectorAll('.opt').forEach(o=>o.onclick=async()=>{await api('/api/delnote',{start:+o.dataset.s,restore:true});S=await api('/api/state');render();removedList()})}
+$('btnAdd').onclick=()=>{v.pause();const t=Math.max(0,audioT()),side=$('side');sel=-1;
+  side.innerHTML=`<h2>Add a note</h2><div class="dim">A note the sound missed. It goes at ${t.toFixed(2)} s (where the video is now). Pick the string and fret and press Add; it plays so you can hear it.</div>
+  <div class="row"><select id="aS">${STR.map((s,i)=>`<option value="${i}">${s}</option>`).join('')}</select><input id="aF" type="number" min="0" max="24" value="0"><button id="aGo" class="primary">Add</button></div>`;
+  const pl=()=>playPos(+$('aS').value,+$('aF').value);$('aS').onchange=pl;$('aF').onchange=pl;
+  $('aGo').onclick=async()=>{await api('/api/addnote',{start:t,string:+$('aS').value,fret:+$('aF').value});S=await api('/api/state');const k=S.notes.findIndex(n=>n.added&&Math.abs(n.start-t)<0.002);render();if(k>=0)select(k,false)}};
+// ---------- hear the note: a plucked-string sound at the pitch of the string and fret shown (open strings E A D G B e)
+const OPEN=[40,45,50,55,59,64];let AC=null;
+function playPos(string,fret){playMidi(OPEN[string]+fret)}
+function playMidi(midi,mode){if(!$('chkSnd').checked)return;AC=AC||new (window.AudioContext||window.webkitAudioContext)();if(AC.state==='suspended')AC.resume();
+  const f=440*Math.pow(2,(midi-69)/12),sr=AC.sampleRate,N=Math.max(2,Math.round(sr/f)),dur=mode==='pm'?0.35:mode==='dead'?0.08:1.8,len=Math.round(sr*dur),buf=AC.createBuffer(1,len,sr),d=buf.getChannelData(0),ring=new Float32Array(N);
+  let prev=0;for(let i=0;i<N;i++){const x=Math.random()*2-1;prev=prev*0.5+x*0.5;ring[i]=prev}   // soft noise burst = the pluck
+  let p=0;for(let i=0;i<len;i++){const q=(p+1)%N,y=ring[p];d[i]=y*0.9;ring[p]=0.4985*(ring[p]+ring[q]);p=q;const rest=len-i;if(rest<2000)d[i]*=rest/2000}
+  const src=AC.createBufferSource();src.buffer=buf;const g=AC.createGain();g.gain.value=0.7;src.connect(g);g.connect(AC.destination);src.start()}
+let trillTimers=[];
+function playTrill(n,tr){trillTimers.forEach(clearTimeout);trillTimers=[];const m1=OPEN[n.string]+n.fret,m2=OPEN[n.string]+tr.fret2,span=Math.min(2.2,Math.max(0.7,(tr.until||n.end)-n.start)),step=0.11;
+  for(let i=0;i*step<span;i++)trillTimers.push(setTimeout(()=>playMidi(i%2?m2:m1,'pm'),i*step*1000))}
+function playNote(n){if(!n)return;const T=(n.tech||[]).map(t=>t.type);const trl=(n.tech||[]).find(t=>t.type==='trill');if(trl)return playTrill(n,trl);
+  if(T.includes('dead'))return playMidi(OPEN[n.string]+3,'dead');
+  if(T.includes('harmonic')){const m=n.midi,f=440*Math.pow(2,(m-69)/12);if(!$('chkSnd').checked)return;AC=AC||new (window.AudioContext||window.webkitAudioContext)();if(AC.state==='suspended')AC.resume();   // a harmonic is a pure, bell-like tone at the pitch heard
+    const o=AC.createOscillator(),o2=AC.createOscillator(),g=AC.createGain();o.frequency.value=f;o2.frequency.value=f*2;const g2=AC.createGain();g2.gain.value=0.08;o.connect(g);o2.connect(g2);g2.connect(g);g.connect(AC.destination);
+    const t0=AC.currentTime;g.gain.setValueAtTime(0,t0);g.gain.linearRampToValueAtTime(0.5,t0+0.01);g.gain.exponentialRampToValueAtTime(0.001,t0+2.0);o.start(t0);o2.start(t0);o.stop(t0+2.1);o2.stop(t0+2.1);return}
+  playMidi(OPEN[n.string]+n.fret,T.includes('palm_mute')?'pm':undefined)}
+let heardStop=null;
+function hearTake(n){if(!n)return;v.pause();v.currentTime=Math.max(0,n.start+lag()-0.05);v.play();clearTimeout(heardStop);heardStop=setTimeout(()=>v.pause(),Math.min(2500,Math.max(500,(n.end-n.start)*1000+250)))}
+function select(k,seek){sel=k;const n=S.notes[k];if(seek){v.pause();v.currentTime=n.start+lag();playNote(n)}sidebar();drawTab()}
+function sidebar(){sidebar0();removedList()}
+function sidebar0(){const side=$('side');if(sel<0||!S.notes[sel]){return}const n=S.notes[sel];
+  let h=`<h2>Note ${sel+1}: ${pitch(n.midi)} at ${n.start.toFixed(2)} s</h2><div class="dim">${n.edited?'You set this one.':n.decided?'The camera decided this one.':'Not sure: '+(n.evidence==='camera'?'two places fit your fingers about equally.':n.evidence)}</div><div style="margin-top:8px" class="dim">Places this pitch can be played:</div>`;
+  const alts=n.alts&&n.alts.length?n.alts:[[n.string,n.fret,0]];
+  alts.forEach(a=>{const cur=a[0]===n.string&&a[1]===n.fret;h+=`<div class="opt ${cur?'cur':''}" data-s="${a[0]}" data-f="${a[1]}"><b>${STR[a[0]]} string, fret ${a[1]}</b><span class="dim">${a[2]?('fingers '+a[2].toFixed(2)+' away'):''}</span></div>`});
+  const tl=(n.tech||[]).map(t=>t.type==='bend'?`bend ${bendLabel(t)} step (${t.semis} semitones)${t.release?', released':''}`:t.type==='vibrato'?`vibrato ${t.depth_cents} cents wide, ${t.rate_hz} per second`:t.type==='slide'?`slide ${t.semis>0?'up':'down'} ${Math.abs(t.semis)} semitones (from fret ${n.fret-t.semis})`:t.type==='slide_in'?`slide in from ${t.dir==='down'?'above':'below'}`:t.type==='slide_out'?`slide out ${t.dir}`:t.type==='harmonic'?`harmonic (${t.kind||'natural'})`:t.type==='palm_mute'?'palm mute':t.type==='trill'?`trill with fret ${t.fret2}`:t.type==='dead'?'dead note':t.type==='tap'?'tap':t.type==='hammer'?'hammer-on':t.type==='pull'?'pull-off':t.type);
+  h+=`<div style="margin-top:10px"><b>Technique</b> <span class="dim">${n.conf?'('+n.conf+')':''}${n.tedited?' (you set this)':''}</span><div>${tl.length?tl.join('<br>'):'<span class="dim">none heard</span>'}</div>
+   ${techEditor(n)}</div>`;
+  h+=`<div style="margin-top:10px"><b>Finger</b> ${n.finger>0?`<span class="${n.fok?'':'dim'}">${n.finger} (${['index','middle','ring','pinky'][n.finger-1]})${n.fedited?' (you set this)':n.fok?'':' - camera not sure'}</span>`:'<span class="dim">'+(n.finger===0?'open string':'not seen')+'</span>'}
+   <div class="row"><select id="selFg"><option value="-1">choose…</option><option value="0">open</option><option value="1">1 index</option><option value="2">2 middle</option><option value="3">3 ring</option><option value="4">4 pinky</option></select><button id="btnFg">Set</button></div></div>`;
+  h+=`<div class="row"><button id="btnOk" class="${n.review==='confirmed'?'':'primary'}">${n.review==='confirmed'?'Right (saved) - undo':'Right'}</button><span class="dim">${n.review==='confirmed'?'You confirmed this note.':n.review==='edited'?'You changed this note.':'Press Right if this note is correct as shown.'}</span></div>`;
+  h+=`<div class="row"><button id="btnHear">Hear this position</button><button id="btnTake">Hear the take here</button></div>`;
+  h+=`<div class="row"><select id="selS">${STR.map((s,i)=>`<option value="${i}" ${i===n.string?'selected':''}>${s}</option>`).join('')}</select><input id="selF" type="number" min="0" max="24" value="${n.fret}"><button id="btnSet">Set</button></div>`;
+  if(n.edited&&!n.added)h+=`<div class="row"><button id="btnClear">Undo my change</button></div>`;
+  h+=`<div class="row"><button id="btnDel">${n.added?'Delete the note I added':'This is not a note (remove)'}</button></div>`;
+  side.innerHTML=h;const bO=$('btnOk');if(bO)bO.onclick=async()=>{await api('/api/correct',{start:n.start,ok:n.review!=='confirmed'});S=await api('/api/state');render();sidebar()};side.querySelectorAll('.opt').forEach(o=>o.onclick=()=>correct(+o.dataset.s,+o.dataset.f));
+  const bD=$('btnDel');if(bD)bD.onclick=async()=>{await api('/api/delnote',{start:n.start});sel=-1;S=await api('/api/state');render();removedList()};const bH=$('btnHear');if(bH)bH.onclick=()=>playNote(n);const bK=$('btnTake');if(bK)bK.onclick=()=>hearTake(n);techEditorWire(n);const bF=$('btnFg');if(bF)bF.onclick=()=>{const f=+$('selFg').value;if(f>=0)tcorr({finger:f})};const sS=$('selS'),sF=$('selF');if(sS&&sF){sS.onchange=()=>{const f=n.midi-OPEN[+sS.value];if(f>=0&&f<=24)sF.value=f;playPos(+sS.value,+sF.value)};sF.onchange=()=>playPos(+sS.value,+sF.value)}   // changing the string moves the fret to the one that matches the pitch heard
+  const bs=$('btnSet');if(bs)bs.onclick=()=>correct(+$('selS').value,+$('selF').value);const bc=$('btnClear');if(bc)bc.onclick=()=>correct(0,0,true)}
+function techEditor(n){const T=n.tech||[],has=k=>T.find(t=>t.type===k),bd=has('bend'),sl=has('slide'),si=has('slide_in'),so=has('slide_out'),hm=has('harmonic');
+  const ck=(id,k,label)=>`<label class="dim" style="display:block"><input id="${id}" type="checkbox" style="width:auto" ${has(k)?'checked':''}> ${label}</label>`;
+  const sel=(id,opts,cur)=>`<select id="${id}" style="width:auto">${opts.map(o=>`<option value="${o[0]}" ${String(o[0])===String(cur)?'selected':''}>${o[1]}</option>`).join('')}</select>`;
+  return `<div class="row dim" style="gap:6px;flex-wrap:wrap">Bend ${sel('tB',[[0,'none'],[0.5,'½ step'],[1,'full step'],[1.5,'1½ steps'],[2,'2 steps']],bd?(Math.round(bd.semis*2)/2):0)}<label><input id="tBr" type="checkbox" style="width:auto" ${bd&&bd.release?'checked':''}> release</label></div>
+   <div class="row dim" style="gap:6px;flex-wrap:wrap">Slide from fret <input id="tSf" type="number" min="0" max="24" style="width:60px" value="${sl&&n.fret-sl.semis>=0?n.fret-sl.semis:''}"> <span>(ends on this note)</span></div>
+   <div class="row dim" style="gap:6px;flex-wrap:wrap">Slide in ${sel('tSi',[['','none'],['up','from below /'],['down','from above \\']],si?si.dir:'')} Slide out ${sel('tSo',[['','none'],['down','down \\'],['up','up /']],so?so.dir:'')}</div>
+   <div class="row dim" style="gap:6px;flex-wrap:wrap">Harmonic ${sel('tHm',[['','none'],['natural','natural'],['artificial','artificial']],hm?hm.kind:'')}</div>
+   <div class="row dim" style="gap:6px;flex-wrap:wrap">Trill with fret <input id="tTr" type="number" min="0" max="24" style="width:60px" value="${(has('trill')||{}).fret2??''}"> <span>(blank = no trill)</span></div>
+   ${trillBox(n)}
+   ${ck('tV','vibrato','vibrato (~)')}${ck('tHa','hammer','hammer-on (h)')}${ck('tPu','pull','pull-off (p)')}${ck('tTp','tap','tap (t)')}${ck('tPm','palm_mute','palm mute (PM)')}${ck('tDe','dead','dead note (x)')}
+   <div class="row"><button id="btnT">Set techniques</button><button id="btnTn">None</button><button id="btnTm">As measured</button></div>`}
+function trillRun(n){const vis=S.notes.map((x,i)=>[x,i]).filter(([x])=>!x.hidden),at=vis.findIndex(([x])=>x===n);if(at<0)return null;
+  const a=n.midi;let b=null,mem=[],prev=n;for(let j=at+1;j<vis.length;j++){const x=vis[j][0];if(x.start-prev.start>0.4||x.string!==n.string&&false)break;
+    if(b===null){if(x.midi===a||Math.abs(x.midi-a)>4)break;b=x.midi}
+    const want=(mem.length%2===0)?b:a;if(x.midi!==want)break;mem.push(x);prev=x}
+  if(mem.length%2===1&&mem.length>=3){} // ends on the other note: fine
+  return mem.length>=2?{members:mem,b,fret2:n.fret+(b-a),until:mem[mem.length-1].end||mem[mem.length-1].start+0.15}:null}
+function trillBox(n){const tr=(n.tech||[]).find(t=>t.type==='trill');
+  if(tr&&tr.members&&tr.members.length)return `<div class="row dim" style="gap:6px">This trill replaced ${tr.members.length} notes.<button id="btnTrU">Undo (bring the notes back)</button></div>`;
+  if(n.trill_of)return '';
+  const r=trillRun(n);return r?`<div class="row dim" style="gap:6px;flex-wrap:wrap">I heard this as ${r.members.length+1} notes going ${n.fret} ↔ ${r.fret2}.<button id="btnTrM">Make it one trill</button></div>`:''}
+function techEditorWire(n){const g=id=>$(id);if(!g('btnT'))return;
+  const prev=(()=>{for(let i=S.notes.indexOf(n)-1;i>=0;i--)if(!S.notes[i].hidden)return S.notes[i];return null})();
+  g('btnT').onclick=()=>{const t=[];const b=+g('tB').value;if(b>0)t.push({type:'bend',semis:b,release:g('tBr').checked});
+    if(g('tV').checked)t.push({type:'vibrato',depth_cents:0,rate_hz:0});
+    const sf=g('tSf').value;if(sf!==''&&+sf!==n.fret)t.push({type:'slide',semis:n.fret-(+sf)});
+    if(g('tSi').value)t.push({type:'slide_in',dir:g('tSi').value});if(g('tSo').value)t.push({type:'slide_out',dir:g('tSo').value});
+    const d=prev?n.midi-prev.midi:1;if(g('tHa').checked)t.push({type:'hammer',semis:d||1});if(g('tPu').checked)t.push({type:'pull',semis:d||-1});
+    const trv=g('tTr').value;if(trv!==''&&+trv!==n.fret){const old=(n.tech||[]).find(q=>q.type==='trill')||{};t.push(Object.assign({},old,{type:'trill',fret2:+trv}))}
+    if(g('tTp').checked)t.push({type:'tap'});if(g('tPm').checked)t.push({type:'palm_mute'});if(g('tDe').checked)t.push({type:'dead'});if(g('tHm').value)t.push({type:'harmonic',kind:g('tHm').value});
+    tcorr({tech:t})};
+  const bM=g('btnTrM');if(bM)bM.onclick=async()=>{const r=trillRun(n);if(!r)return;const keep=(n.tech||[]).filter(t=>t.type!=='trill');
+    for(const m of r.members)await api('/api/correct',{start:m.start,hidden:true,trill_of:n.start});
+    await api('/api/correct',{start:n.start,tech:keep.concat([{type:'trill',fret2:r.fret2,until:+r.until.toFixed(3),members:r.members.map(m=>m.start)}])});S=await api('/api/state');render();sidebar();playNote(S.notes.find(x=>Math.abs(x.start-n.start)<0.002))};
+  const bU=g('btnTrU');if(bU)bU.onclick=async()=>{const tr=(n.tech||[]).find(t=>t.type==='trill');for(const st of tr.members)await api('/api/correct',{start:st,clear_fields:['hidden','trill_of']});
+    await api('/api/correct',{start:n.start,tech:(n.tech||[]).filter(t=>t.type!=='trill')});S=await api('/api/state');render();sidebar()};
+  g('btnTn').onclick=()=>tcorr({tech:[]});g('btnTm').onclick=()=>tcorr({clear_fields:['tech']})}
+async function tcorr(b){const n=S.notes[sel];await api('/api/correct',Object.assign({start:n.start},b));S=await api('/api/state');render();sidebar()}
+async function correct(s,f,clear){const n=S.notes[sel];await api('/api/correct',{start:n.start,string:s,fret:f,clear:!!clear});S=await api('/api/state');render();sidebar();playNote(S.notes[sel])}
+document.addEventListener('keydown',e=>{if(['INPUT','SELECT'].includes(e.target.tagName))return;
+  if(e.code==='Space'){e.preventDefault();v.paused?v.play():v.pause()}
+  if((e.key==='ArrowRight'||e.key==='ArrowLeft')&&S){const t=audioT()+(e.key==='ArrowRight'?0.01:-0.01);let k=-1;
+    if(e.key==='ArrowRight'){k=S.notes.findIndex(n=>n.start>t&&!n.hidden)}else{for(let i=S.notes.length-1;i>=0;i--)if(S.notes[i].start<t-0.02&&!S.notes[i].hidden){k=i;break}}
+    if(k>=0)select(k,true);e.preventDefault()}});
+// ---------- overlay: fret grid on the video, and the marking clicks
+function mulH(H,u,w){const q=[H[0][0]*u+H[0][1]*w+H[0][2],H[1][0]*u+H[1][1]*w+H[1][2],H[2][0]*u+H[2][1]*w+H[2][2]];return [q[0]/q[2],q[1]/q[2]]}
+function invA(A){const a=A[0][0],b=A[0][1],c=A[0][2],d=A[1][0],e=A[1][1],f=A[1][2],det=a*e-b*d;return[[e/det,-b/det,(b*f-e*c)/det],[-d/det,a/det,(d*c-a*f)/det]]}
+function ap(A,p){return[A[0][0]*p[0]+A[0][1]*p[1]+A[0][2],A[1][0]*p[0]+A[1][1]*p[1]+A[1][2]]}
+function drawOverlay(){const d=fit(ov),g=ov.getContext('2d');g.clearRect(0,0,ov.width,ov.height);if(!S)return;
+  const sx=ov.width/v.videoWidth,sy=ov.height/v.videoHeight;
+  if(marking){const lab=['1','2','3','4','5','6'];marking.pts.forEach((p,i)=>{g.strokeStyle='#ff9f1c';g.lineWidth=2*d;g.beginPath();g.arc(p[0]*sx,p[1]*sy,7*d,0,7);g.stroke();g.fillStyle='#ff9f1c';g.font=`${14*d}px system-ui`;g.fillText(lab[i],p[0]*sx+10*d,p[1]*sy-8*d)});return}
+  if($('chkHand').checked&&HANDS.length){const fh=HANDS[Math.max(0,Math.min(HANDS.length-1,Math.round(v.currentTime*S.fps)))]||[];
+    const E=[[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],[9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[0,17]],FC=['#ff6b6b','#ffc857','#7bd88f','#6cb6ff'];
+    fh.forEach(h=>{g.strokeStyle='rgba(255,255,255,.85)';g.lineWidth=2*d;E.forEach(([a,b])=>{g.beginPath();g.moveTo(h[a][0]*ov.width,h[a][1]*ov.height);g.lineTo(h[b][0]*ov.width,h[b][1]*ov.height);g.stroke()});
+      h.forEach((p,i)=>{if(i>=1&&i<=4)return;const tip=[8,12,16,20].indexOf(i);g.fillStyle=tip>=0?FC[tip]:'#ff3b6b';g.beginPath();g.arc(p[0]*ov.width,p[1]*ov.height,(tip>=0?6:3.5)*d,0,7);g.fill();
+        if(tip>=0&&$('chkFing').checked){g.fillStyle='#fff';g.font=`bold ${12*d}px system-ui`;g.fillText(String(tip+1),p[0]*ov.width+8*d,p[1]*ov.height-8*d)}})})}
+  if(!$('chkGrid').checked||!S.calib||!REG.length)return;
+  const fi=Math.max(0,Math.min(REG.length-1,Math.round(v.currentTime*S.fps)));const A=REG[fi];if(!A)return;const Ai=invA(A),H=S.calib.H;
+  const tf=(u,w)=>{const p=ap(Ai,mulH(H,u,w));return[p[0]*sx,p[1]*sy]};
+  const hh=(f,c)=>f*(1+c)/(1+c*f),ue=(n,c)=>0.5*hh((1-Math.pow(2,-n/12))/0.5,c);g.lineWidth=1.2*d;for(let n=0;n<=24;n++){const a=tf(ue(n,S.calib.cb||0),0),b=tf(ue(n,S.calib.ct||0),1);g.strokeStyle=n===0?'#ff6b6b':(n===12?'#ff9f1c':'rgba(255,255,255,.55)');g.beginPath();g.moveTo(...a);g.lineTo(...b);g.stroke();
+    if(n%3===0&&n){g.fillStyle='#fff';g.font=`${12*d}px system-ui`;g.fillText(n,a[0]-4*d,a[1]-6*d)}}
+  g.strokeStyle='rgba(123,216,143,.8)';for(let i=0;i<6;i++){const w=S.calib.vE+(S.calib.ve-S.calib.vE)*i/5,a=tf(-0.02,w),b=tf(0.75,w);g.beginPath();g.moveTo(...a);g.lineTo(...b);g.stroke()}}
+function loop(){drawOverlay();drawTab();if(S&&S.notes&&!v.paused&&S.notes.length){const t=audioT();let k=-1;for(let i=0;i<S.notes.length;i++){if(S.notes[i].start<=t)k=i;else break}if(k>=0&&k!==sel){sel=k;sidebar()}}requestAnimationFrame(loop)}
+// ---------- marking the neck
+const STEPS=['Click the <b>nut</b> on the edge of the fretboard nearest the <b>thick (low E) string</b>.','Click the nut again on the other edge (the <b>thin e string</b> side).','Click the <b>12th fret wire</b> (the double-dot fret) at the <b>thick-string edge</b>.','Click the 12th fret wire at the <b>thin-string edge</b>.','Optional: click the <b>thick low E string</b> where it crosses the 12th fret wire.','Optional: click the <b>thin high e string</b> where it crosses the 12th fret wire. (Skip with “Use these points” if you can’t see it.)'];
+function markUI(){const m=$('side');if(!marking){loupe.style.display='none';if(S&&sel>=0)sidebar();else m.innerHTML='<h2>Note</h2><div class="dim">Click a note in the tab to see what the camera thought, and change its string and fret.</div>';return}const n=marking.pts.length;
+  m.innerHTML=`<b>Mark the neck</b> (video paused at ${marking.t.toFixed(2)} s; pick a moment where the neck is clear — scrub first, then press the button again).<br>${n<6?'Step '+(n+1)+' of 6: '+STEPS[n]:'All 6 points marked.'}<div class="row"><button id="mUndo" ${n?'':'disabled'}>Undo last</button><button id="mDone" class="primary" ${n>=4?'':'disabled'}>Use these points</button><button id="mCancel">Cancel</button></div>`;
+  $('mUndo').onclick=()=>{marking.pts.pop();markUI()};$('mCancel').onclick=()=>{marking=null;markUI();render()};$('mDone').onclick=async()=>{const x=marking;marking=null;markUI();regLoaded=false;REG=[];await api('/api/calibrate',{pts:x.pts,t:x.t});S=await api('/api/state');render()}}
+$('btnMark').onclick=()=>{v.pause();marking={pts:[],t:v.currentTime};markUI();render()};
+ov.addEventListener('click',e=>{if(!marking||marking.pts.length>=6)return;const r=ov.getBoundingClientRect();marking.pts.push([(e.clientX-r.left)/r.width*v.videoWidth,(e.clientY-r.top)/r.height*v.videoHeight]);markUI()});
+ov.addEventListener('mousemove',e=>{if(!marking)return;const r=ov.getBoundingClientRect(),x=(e.clientX-r.left)/r.width*v.videoWidth,y=(e.clientY-r.top)/r.height*v.videoHeight;loupe.style.display='block';
+  const g=loupe.getContext('2d');g.imageSmoothingEnabled=false;g.drawImage(v,x-20,y-20,40,40,0,0,160,160);g.strokeStyle='#ff9f1c';g.beginPath();g.moveTo(80,60);g.lineTo(80,100);g.moveTo(60,80);g.lineTo(100,80);g.stroke()});
+ov.style.cursor='crosshair';ov.style.pointerEvents='none';
+const setPE=()=>{ov.style.pointerEvents=marking?'auto':'none'};setInterval(setPE,100);
+$('btnText').onclick=()=>{location.href='/api/tab.txt'};$('chkGrid').onchange=()=>{};$('chkFing').onchange=()=>drawTab();
+v.addEventListener('seeked',()=>{if(S)drawTab()});poll();loop();
+</script></body></html>
