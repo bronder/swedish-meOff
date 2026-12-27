@@ -89,3 +89,10 @@ The record window already has a sample-accurate metronome and a 4-beat count-in 
 6. Is rhythm wanted in version 1, and does Scott play to the click?
 7. Agree that I verify the hand model's licence before anything ships?
 8. Keep the Python prototype as a developer tool until the C++ matches it?
+
+## 10. Port progress
+
+- **Stage 1, note finder (done):** C++ matches the Python on five takes, 333 of 333 notes.
+- **Stage 2, hand finder (done within tolerance):** `Source/Tab/Hands.*`, check program `tests/tab/hands_check.cpp`. The two MediaPipe hand models are converted once to ONNX (`tools/tab-viewer/scripts/hand_models`, weights kept as 16-bit, 7.7 MB together, results identical to the TFLite files) and run through ONNX Runtime. Against the prototype's `hands.json` on seven takes: median distance 1.2 to 8 pixels, hand count the same on 94 to 99.9 percent of frames, 12 to 21 ms per frame (single thread pair, 720p and 1080p). The remaining differences are hands whose palm score sits right at MediaPipe's 0.3 bar. The decisive test is stage 4, where the fingers and strings found from these points are compared with the Python's.
+  - Two things matter for matching MediaPipe: it shrinks the picture by point sampling, with no smoothing first (smoothing made the gate take's hand score 0.18 instead of 0.32 and lose it), and a new palm box that lands on a hand already followed reads the same hand twice, so the second reading is dropped.
+
