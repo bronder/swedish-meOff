@@ -108,6 +108,7 @@ class Job:
                 if "finger" in c: n.update(finger=c["finger"], fok=True, fedited=True)
                 if "tech" in c: n.update(tech=c["tech"], tedited=True)
                 if "hidden" in c: n.update(hidden=c["hidden"], removed=bool(c["hidden"]) and "trill_of" not in c, trill_of=c.get("trill_of"))
+                n["review"] = "confirmed" if c.get("ok") else ("edited" if any(f in c for f in ("string", "finger", "tech", "hidden")) else "")      # told apart: pressed Right / changed by hand / never looked at
             if n.get("tech") and not n.get("tedited"): n["tech"] = self._plausible_tech(n)       # only marks that came from the sound; what you set stays
             out.append(n)
         for e in self.extra:       # notes the person added by hand (the sound and camera missed them)
@@ -115,10 +116,22 @@ class Job:
         out.sort(key=lambda n: n["start"])
         for i, n in enumerate(out): n["i"] = i
         return out
+    def check_items(self):
+        """The 'Please check' list (checklist.json, written by hand per take): each item with where it stands now. A note item is done when Scott
+        pressed Right or changed anything about that note since the list was made; a listen item when he said nothing is missing or added a note there."""
+        out = []
+        for it in self._load("checklist.json") or []:
+            it = dict(it)
+            if it["kind"] == "listen":
+                it["status"] = "added" if any(abs(e["start"] - it["t"]) < 0.2 for e in self.extra) else it.get("status")
+            else:
+                c = self.corr.get(f"{it['start']:.3f}", {}); it["status"] = "right" if c.get("ok") else ("fixed" if json.dumps(c, sort_keys=True) != it["base"] else None)
+            out.append(it)
+        return out
     def state(self):
         with self.lock: st = dict(self.status)
         return {"status": st, "notes": self.merged(), "calib": ({"pts": self.calib.pts, "ref_time": self.calib.ref_time, "vE": self.calib.vE, "ve": self.calib.ve, "H": self.calib.H.tolist(), "cb": self.calib.cb, "ct": self.calib.ct} if self.calib else None),
-                "fps": self.fps, "size": self.size, "lag": self.lag, "busy": self.busy}
+                "fps": self.fps, "size": self.size, "lag": self.lag, "busy": self.busy, "check": self.check_items()}
 
 JOB = None
 class H(BaseHTTPRequestHandler):
@@ -172,6 +185,9 @@ class H(BaseHTTPRequestHandler):
             if "finger" in body: c["finger"] = int(body["finger"])
             if "tech" in body: c["tech"] = body["tech"]
             if "hidden" in body: c["hidden"] = bool(body["hidden"])
+            if "ok" in body:
+                if body["ok"]: c["ok"] = True
+                else: c.pop("ok", None)
             if "trill_of" in body: c["trill_of"] = round(float(body["trill_of"]), 3)
             if not c: JOB.corr.pop(k, None)
             JOB._save("corrections.json", JOB.corr); return self._send(200, "{}")
@@ -189,6 +205,13 @@ class H(BaseHTTPRequestHandler):
                 if not c: JOB.corr.pop(f"{st:.3f}", None)
                 JOB._save("corrections.json", JOB.corr)
             return self._send(200, "{}")
+        if self.path == "/api/check":                               # a listen item: "nothing is missing here"
+            items = JOB._load("checklist.json") or []
+            for it in items:
+                if it["id"] == body["id"] and it["kind"] == "listen":
+                    if body.get("status"): it["status"] = body["status"]
+                    else: it.pop("status", None)
+            JOB._save("checklist.json", items); return self._send(200, "{}")
         if self.path == "/api/rerun":
             JOB.start(); return self._send(200, "{}")
         self._send(404, "{}")

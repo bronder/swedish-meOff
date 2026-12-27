@@ -16,6 +16,7 @@ aside{background:var(--panel);border-radius:8px;padding:12px;min-height:200px}as
 .opt{display:flex;justify-content:space-between;gap:8px;margin:4px 0;padding:6px 8px;border:1px solid var(--line);border-radius:6px;cursor:pointer}.opt:hover{background:#2c333a}.opt.cur{border-color:var(--accent)}
 .dim{color:var(--dim)}.row{display:flex;gap:6px;align-items:center;margin-top:8px}select,input{background:#14171a;color:var(--text);border:1px solid var(--line);border-radius:6px;padding:5px 7px;font:inherit}input{width:64px}
 .legend span{margin-right:12px}.dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:4px;vertical-align:-1px}
+#chk{position:fixed;right:14px;bottom:14px;width:340px;max-height:58vh;overflow:auto;background:var(--panel);border:1px solid var(--accent);border-radius:8px;padding:8px 10px;z-index:5;box-shadow:0 4px 18px #000a}#chk h3{margin:0;font-size:14px;cursor:pointer}#chk .it{border-top:1px solid var(--line);padding:6px 0}#chk .it.done{opacity:.5}#chk .it b{color:var(--accent)}
 </style></head><body>
 <header><h1>shred-meOff tab viewer</h1><div id="status">Loading…</div>
 <button id="btnMark" class="primary">Mark the neck</button><label class="dim"><input id="chkGrid" type="checkbox" checked style="width:auto"> show frets</label>
@@ -23,10 +24,21 @@ aside{background:var(--panel);border-radius:8px;padding:12px;min-height:200px}as
 <main><section>
 <div id="stage"><video id="v" src="/video" controls preload="auto"></video><canvas id="ov"></canvas><canvas id="loupe" width="160" height="160"></canvas></div>
 <canvas id="tab"></canvas>
-<div class="legend dim" style="margin-top:6px"><span><i class="dot" style="background:var(--good)"></i>camera decided</span><span><i class="dot" style="background:var(--guess)"></i>guess (?)</span><span><i class="dot" style="background:#6cb6ff"></i>you changed it</span>
+<div class="legend dim" style="margin-top:6px"><span><i class="dot" style="background:var(--good)"></i>camera decided</span><span><i class="dot" style="background:var(--guess)"></i>guess (?)</span><span><i class="dot" style="background:#6cb6ff"></i>you changed it</span><span><i class="dot" style="background:#4dd0c8"></i>you said Right</span>
 <span>Space = play/pause · ← → = previous/next note · click a note to fix it</span></div></section>
-<aside id="side"><h2>Note</h2><div class="dim">Click a note in the tab to see what the camera thought, and change its string and fret.</div></aside></main>
+<div id="chk"></div><aside id="side"><h2>Note</h2><div class="dim">Click a note in the tab to see what the camera thought, and change its string and fret.</div></aside></main>
 <script>
+
+// ---------- Please check list
+let chkOpen=true;
+function chkRender(){const el=$('chk');if(!S||!S.check||!S.check.length){el.style.display='none';return}el.style.display='block';const left=S.check.filter(i=>!i.status).length;
+  let h=`<h3 id="chkH">Please check: ${left} left ${chkOpen?'▾':'▸'}</h3>`;if(chkOpen)S.check.forEach(i=>{const done=!!i.status,lab={right:'Right ✓',fixed:'Changed ✓',nothing:'Nothing missing ✓',added:'Added ✓'}[i.status]||'';
+    h+=`<div class="it ${done?'done':''}"><b>${i.t.toFixed(2)} s</b> ${i.text} ${done?`<span class="dim">${lab}</span>`:''}<div class="row" style="margin-top:4px"><button data-go="${i.id}">Go and listen</button>${i.kind==='listen'?`<button data-no="${i.id}">${i.status==='nothing'?'Undo':'Nothing missing'}</button>`:`<button data-ok="${i.id}">${i.status==='right'?'Undo Right':'Right'}</button>`}</div></div>`});
+  el.innerHTML=h;$('chkH').onclick=()=>{chkOpen=!chkOpen;chkRender()};
+  el.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>{const i=S.check.find(x=>x.id===b.dataset.go);const k=i.start!=null?S.notes.findIndex(n=>Math.abs(n.start-i.start)<0.005):-1;
+    if(k>=0){select(k,false);hearTake(S.notes[k])}else{v.pause();v.currentTime=Math.max(0,i.t+lag()-0.4);v.play();clearTimeout(heardStop);heardStop=setTimeout(()=>v.pause(),1100)}});
+  el.querySelectorAll('[data-ok]').forEach(b=>b.onclick=async()=>{const i=S.check.find(x=>x.id===b.dataset.ok);await api('/api/correct',{start:i.start,ok:i.status!=='right'});S=await api('/api/state');render()});
+  el.querySelectorAll('[data-no]').forEach(b=>b.onclick=async()=>{const i=S.check.find(x=>x.id===b.dataset.no);await api('/api/check',{id:i.id,status:i.status==='nothing'?'':'nothing'});S=await api('/api/state');render()})}
 const $=id=>document.getElementById(id), v=$('v'), ov=$('ov'), tab=$('tab'), loupe=$('loupe');
 const NAMES=['e','B','G','D','A','E'], STR=['E','A','D','G','B','e'], PN=['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
 let HANDS=[], S=null, REG=[], sel=-1, marking=null, regLoaded=false, mouse=null;
@@ -36,7 +48,7 @@ async function poll(){try{S=await api('/api/state');render()}catch(e){$('status'
   if(S&&S.calib&&!regLoaded&&S.status.stage==='done'){REG=await api('/api/reg');regLoaded=true}
   if(!HANDS.length&&S&&S.status.stage!=='hands'&&S.status.stage!=='starting'&&S.status.stage!=='audio'){try{HANDS=await api('/api/hands')}catch(e){}}
   setTimeout(poll,S&&S.busy?700:2500)}
-function render(){const st=S.status;$('status').textContent=st.text;$('barfill').style.width=(st.progress*100)+'%';$('barfill').style.background=st.stage==='error'?'var(--bad)':'var(--accent)';
+function render(){chkRender();const st=S.status;$('status').textContent=st.text;$('barfill').style.width=(st.progress*100)+'%';$('barfill').style.background=st.stage==='error'?'var(--bad)':'var(--accent)';
   $('btnMark').textContent=S.calib?'Mark the neck again':'Mark the neck';$('btnMark').disabled=!!marking;drawTab()}
 const lag=()=>S?S.lag:0.05, audioT=()=>v.currentTime-lag();
 // ---------- tab strip
@@ -51,7 +63,7 @@ function tabLabel(n){let pre='',post='',core=String(n.fret);const T=n.tech||[];
     else if(k==='palm_mute')post+=' PM';else if(k==='trill')post+=' tr'+t.fret2;else if(k==='harmonic')core='<'+n.fret+'>';else if(k==='dead')core='x'});
   if(T.some(t=>t.type==='dead'))core='x';
   return pre+core+((n.decided||n.edited)?'':'?')+post}
-function colour(n){return n.edited?'#6cb6ff':(n.decided?'#7bd88f':'#ffc857')}
+function colour(n){return n.edited?'#6cb6ff':n.review==='confirmed'?'#4dd0c8':(n.decided?'#7bd88f':'#ffc857')}
 let hit=[];function drawTab(){const d=fit(tab),g=tab.getContext('2d'),W=tab.width,H=tab.height;g.clearRect(0,0,W,H);if(!S)return;
   const win=5,px=W/win,cur=audioT(),top=34*d,gap=(H-60*d)/5;hit=[];g.font=`${14*d}px system-ui`;g.textAlign='center';g.textBaseline='middle';
   for(let i=0;i<6;i++){const y=top+i*gap;g.strokeStyle='#4a525b';g.lineWidth=d;g.beginPath();g.moveTo(0,y);g.lineTo(W,y);g.stroke();g.fillStyle='#9aa3ad';g.textAlign='left';g.fillText(NAMES[i],4*d,y-9*d);g.textAlign='center'}
@@ -104,11 +116,12 @@ function sidebar0(){const side=$('side');if(sel<0||!S.notes[sel]){return}const n
    ${techEditor(n)}</div>`;
   h+=`<div style="margin-top:10px"><b>Finger</b> ${n.finger>0?`<span class="${n.fok?'':'dim'}">${n.finger} (${['index','middle','ring','pinky'][n.finger-1]})${n.fedited?' (you set this)':n.fok?'':' - camera not sure'}</span>`:'<span class="dim">'+(n.finger===0?'open string':'not seen')+'</span>'}
    <div class="row"><select id="selFg"><option value="-1">choose…</option><option value="0">open</option><option value="1">1 index</option><option value="2">2 middle</option><option value="3">3 ring</option><option value="4">4 pinky</option></select><button id="btnFg">Set</button></div></div>`;
+  h+=`<div class="row"><button id="btnOk" class="${n.review==='confirmed'?'':'primary'}">${n.review==='confirmed'?'Right (saved) - undo':'Right'}</button><span class="dim">${n.review==='confirmed'?'You confirmed this note.':n.review==='edited'?'You changed this note.':'Press Right if this note is correct as shown.'}</span></div>`;
   h+=`<div class="row"><button id="btnHear">Hear this position</button><button id="btnTake">Hear the take here</button></div>`;
   h+=`<div class="row"><select id="selS">${STR.map((s,i)=>`<option value="${i}" ${i===n.string?'selected':''}>${s}</option>`).join('')}</select><input id="selF" type="number" min="0" max="24" value="${n.fret}"><button id="btnSet">Set</button></div>`;
   if(n.edited&&!n.added)h+=`<div class="row"><button id="btnClear">Undo my change</button></div>`;
   h+=`<div class="row"><button id="btnDel">${n.added?'Delete the note I added':'This is not a note (remove)'}</button></div>`;
-  side.innerHTML=h;side.querySelectorAll('.opt').forEach(o=>o.onclick=()=>correct(+o.dataset.s,+o.dataset.f));
+  side.innerHTML=h;const bO=$('btnOk');if(bO)bO.onclick=async()=>{await api('/api/correct',{start:n.start,ok:n.review!=='confirmed'});S=await api('/api/state');render();sidebar()};side.querySelectorAll('.opt').forEach(o=>o.onclick=()=>correct(+o.dataset.s,+o.dataset.f));
   const bD=$('btnDel');if(bD)bD.onclick=async()=>{await api('/api/delnote',{start:n.start});sel=-1;S=await api('/api/state');render();removedList()};const bH=$('btnHear');if(bH)bH.onclick=()=>playNote(n);const bK=$('btnTake');if(bK)bK.onclick=()=>hearTake(n);techEditorWire(n);const bF=$('btnFg');if(bF)bF.onclick=()=>{const f=+$('selFg').value;if(f>=0)tcorr({finger:f})};const sS=$('selS'),sF=$('selF');if(sS&&sF){sS.onchange=()=>{const f=n.midi-OPEN[+sS.value];if(f>=0&&f<=24)sF.value=f;playPos(+sS.value,+sF.value)};sF.onchange=()=>playPos(+sS.value,+sF.value)}   // changing the string moves the fret to the one that matches the pitch heard
   const bs=$('btnSet');if(bs)bs.onclick=()=>correct(+$('selS').value,+$('selF').value);const bc=$('btnClear');if(bc)bc.onclick=()=>correct(0,0,true)}
 function techEditor(n){const T=n.tech||[],has=k=>T.find(t=>t.type===k),bd=has('bend'),sl=has('slide'),si=has('slide_in'),so=has('slide_out'),hm=has('harmonic');

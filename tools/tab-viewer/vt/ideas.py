@@ -59,7 +59,8 @@ def recover_repeats(x, sr, notes, cents=0.0):
     soon after a heard note, counts when ONE of these holds:
       (a) the sound dies away in between and the attack is strong (the v5 rule),
       (b) the attack is very strong and the partials of the previous pitch jump back up (>= 7 dB),
-      (c) the attack is clear and those partials jump a lot (>= 20 dB).
+      (c) the attack is clear and those partials jump a lot (>= 20 dB),
+      (d) the attack is clear and the loudness jumps >= 9 dB over the quietest moment just before it (a pick on a ringing string).
     The pitch is the one just sounding, corrected to the calm part of the pitch curve after the pick."""
     xp = T._prep(x, sr); E = T.env_curve(xp); at, af = T.attack_curve(xp); m = T.pitch_curve(xp) - cents / 100.0
     pk, _ = ss.find_peaks(af, prominence=max(float(np.percentile(af, 75)), 4.0), distance=int(0.05 / (at[1] - at[0])))
@@ -68,14 +69,19 @@ def recover_repeats(x, sr, notes, cents=0.0):
         t = float(at[p])
         if af[p] < 12: continue
         if any(-0.06 <= nt["start"] - t <= 0.15 for nt in notes + added): continue
-        prior = [nt for nt in notes if nt["start"] < t]
+        prior = sorted([nt for nt in notes + added if nt["start"] < t], key=lambda e: e["start"])
         if not prior or not (0.06 <= t - prior[-1]["start"] <= 0.6): continue
         dip = T._dips(E, t - 0.12, t, 6.0) or T._dips(E, max(prior[-1]["start"], t - 0.2), t, 6.0)
         mid = prior[-1]["midi"]; rise = partial_rise(xp, t, mid)             # a repeat is the same string again: the pitch that was just sounding
-        ok = (af[p] >= 18 and dip) or (af[p] >= 25 and rise >= 7.0) or rise >= 20.0
+        i5 = int(t / 0.005); jump = float(E[i5 + 2:i5 + 9].max() - E[max(0, i5 - 18):max(1, i5 - 2)].min()) if 18 < i5 < len(E) - 10 else 0.0
+        ok = (af[p] >= 18 and dip) or (af[p] >= 25 and rise >= 7.0) or rise >= 20.0 or (af[p] >= 20 and jump >= 9.0)   # (d) a clear pick on top of a ringing string
         if not ok: continue
-        sp = settled(m, t + 0.08, t + 0.30)                  # the first 50 ms after a hard pick read sharp: take the calm part
-        if sp is not None and abs(sp - mid) <= 1.3 and abs(sp - round(sp)) < 0.3: mid = int(round(sp))
+        nxt = min([float(at[q]) for q in pk if at[q] > t + 0.03] + [nt["start"] for nt in notes if nt["start"] > t + 0.03] + [t + 0.30])
+        late = m[int((t + 0.10) * 100):int(min(t + 0.30, nxt - 0.02) * 100)]; late = late[~np.isnan(late)]   # the first 100 ms after a hard pick read sharp
+        if len(late) >= 3:
+            med = float(np.median(late[len(late) // 2:]))
+            if med <= mid - 0.45: mid -= 1
+            elif med >= mid + 1.4: mid = int(round(med))
         added.append(dict(start=round(t, 3), end=round(t + 0.12, 3), midi=int(mid), strength=0.3, repeat=True, evidence=round(rise, 1)))
     return sorted(notes + added, key=lambda e: e["start"])
 
