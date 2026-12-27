@@ -47,7 +47,7 @@ int main (int argc, char** argv)
             double best = 1e9;
             for (auto& g : got) { double e = 0; for (int i = 0; i < 21; ++i) e += std::hypot (g.x[(size_t) i] * vr.width - r[(size_t) i * 2] * vr.width, g.y[(size_t) i] * vr.height - r[(size_t) i * 2 + 1] * vr.height); best = std::min (best, e / 21); }
             if (! got.empty()) errs.push_back (best);
-            if (std::getenv ("HANDS_FRAMES") && n >= std::atoi (std::getenv ("HANDS_FRAMES")) && n < std::atoi (std::getenv ("HANDS_FRAMES")) + 60 && best < 1e8) std::printf ("  frame %d: hand at (%.0f,%.0f) differs by %.1f px\n", n, r[0] * vr.width, r[1] * vr.height, best);
+            if (std::getenv ("HANDS_FRAMES") && n >= std::atoi (std::getenv ("HANDS_FRAMES")) && n < std::atoi (std::getenv ("HANDS_FRAMES")) + (std::getenv ("HANDS_WIN") ? std::atoi (std::getenv ("HANDS_WIN")) : 60) && best < 1e8) std::printf ("  frame %d: hand at (%.0f,%.0f) differs by %.1f px\n", n, r[0] * vr.width, r[1] * vr.height, best);
         }
         ++n;
     }

@@ -42,6 +42,16 @@ std::optional<std::array<Fuser::Tip, 4>> Fuser::fingertips (int fi) const
         if (! (-0.05 <= u && u < 0.74)) return std::nullopt;                  // off the neck
         out[(size_t) j] = { c.fretOf (u, v), c.stringCoord (v) };
     }
+    // The hand model sometimes reads a hand back to front (index where the little finger is, middle where the ring finger is). Fingers of a
+    // fretting hand lie in order along the neck, index nearest the nut, so a reading that runs clearly the other way is turned back.
+    {
+        double mean = 0, fm = 0, num = 0, den = 0, lo = 1e18, hi = -1e18;
+        for (auto& tip : out) { fm += tip.fret / 4; lo = std::min (lo, tip.fret); hi = std::max (hi, tip.fret); }
+        mean = 1.5;
+        double dd = 0; for (int j = 0; j < 4; ++j) { num += (j - mean) * (out[(size_t) j].fret - fm); dd += (out[(size_t) j].fret - fm) * (out[(size_t) j].fret - fm); den += (j - mean) * (j - mean); }
+        const double corr = (dd > 0 && den > 0) ? num / std::sqrt (dd * den) : 0.0;
+        if (corr < -0.3 && hi - lo > 0.8) { std::swap (out[0], out[3]); std::swap (out[1], out[2]); }
+    }
     return out;
 }
 
