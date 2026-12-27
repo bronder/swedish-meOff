@@ -20,6 +20,17 @@ Steinberg ASIO SDK headers (bundled with JUCE) -- used under the SDK's
 Steinberg VST3 SDK (bundled with JUCE) -- VST is a trademark of Steinberg
   Media Technologies GmbH.
 
+UnifrakturCook Bold typeface -- Copyright (c) 2010 j. 'mach' wust, with Reserved Font Name
+  UnifrakturCook. Copyright (c) 2009 Peter Wiegel. SIL Open Font License 1.1,
+  embedded in the app, unmodified.
+
+Grenze Gotisch typeface -- Copyright 2020 The Grenze Gotisch Project Authors
+  (https://github.com/Omnibus-Type/Grenze-Gotisch), SIL Open Font License 1.1,
+  embedded in the app, unmodified.
+
+The licence text copied below under Archivo is the SIL Open Font License 1.1 and
+applies to all three typefaces.
+
 Archivo typeface -- Copyright 2020 The Archivo Project Authors
   (https://github.com/Omnibus-Type/Archivo), SIL Open Font License 1.1,
   embedded in the app. License text:
