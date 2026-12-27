@@ -1,0 +1,91 @@
+# Tab from my take: plan for building it into shred-meOff
+
+A plan only. No app code has been written. Written 2026-12-26. Numbers marked "measured" were measured on this PC with the prototype viewer; numbers marked "estimate" were not.
+
+## 1. What Scott would see and do
+
+1. Record a take as today (camera, count-in clicks, guitar). The take already saves the video, the amp sound and the raw guitar track.
+2. Press **Tab** on the take. The first time for a guitar and camera position, a frozen frame appears: tap four points on the neck (both edges at the nut and at fret 12). The app draws the predicted fret lines over the picture. If they sit on the wires, press OK. The setup is saved with a name ("Strandberg, desk camera") and reused.
+3. A **quick tab from the sound alone** appears within seconds. The camera pass then runs in the background (a progress bar; the app stays usable) and fills in strings, frets and fingers.
+4. The viewer shows video, tab in time, click-a-note-to-hear, the technique editor, the Right button and the "Please check" list, as in the prototype. Corrections are saved next to the take. Export: text tab (later a printable page).
+5. Everything stays on the PC. No upload, no account.
+
+## 2. What runs inside the app, and what replaces the 830 MB Python setup
+
+The prototype's Python setup is 831 MB (measured): OpenCV 162 MB, llvmlite 117, SciPy 115, MediaPipe 89, ONNX Runtime 54, scikit-learn 47, NumPy 34, matplotlib 33, numba 30, and more. Most of that is not needed once the work is done in C++.
+
+| Job | Prototype | In the app |
+|---|---|---|
+| Find notes in the guitar sound | Basic Pitch (ONNX model, 0.23 MB) + Python tidy-up | Same model through ONNX Runtime; the tidy-up, repeat and legato rules ported to C++ |
+| Pitch curve (bends, vibrato) | librosa pYIN | Own pYIN/YIN in C++ (the method is published; about 300 lines) |
+| Find the hand | MediaPipe hand landmarker (7.8 MB, two small models) | The two models converted once to ONNX, run through ONNX Runtime; the box and landmark steps ported to C++ |
+| Read the video | OpenCV | Windows Media Foundation (the app already uses it to write MP4) |
+| Follow the neck frame by frame | OpenCV ORB features | A small statically linked OpenCV subset (core, imgproc, features2d, calib3d), or phase-correlation tracking if we want zero OpenCV |
+| Fan geometry, fusion, techniques | NumPy | Ported to C++ (about 1,500 lines of Python today) |
+
+**Download size added (estimate, to be measured):** ONNX Runtime CPU about 12 MB, hand models about 8 MB (maybe smaller), Basic Pitch 0.2 MB, OpenCV subset about 8 to 12 MB. Total about 30 to 35 MB on top of today's 10.6 MB app. Nothing like 830 MB. A fallback, if the port stalls, is to ship the Python tool as an optional add-on, but I do not recommend it.
+
+**Risk:** the C++ ports must give the same answers as the Python. Every stage can be tested against the prototype's saved outputs on our five takes, so a port is accepted only when it matches.
+
+## 3. Licences against AGPLv3
+
+shred-meOff is AGPLv3 and already uses JUCE under its AGPL option.
+
+| Part | Licence | OK with AGPLv3? |
+|---|---|---|
+| ONNX Runtime | MIT | Yes |
+| Basic Pitch code and model weights | Apache-2.0 (Spotify; the weights are stated under the same licence) | Yes. Apache-2.0 is compatible with GPLv3 and AGPLv3. Keep its LICENSE and NOTICE in THIRD-PARTY-NOTICES |
+| MediaPipe code | Apache-2.0 | Yes, same conditions |
+| MediaPipe hand landmarker model file | **Not verified.** I could not confirm the model's own licence from public pages. I believe it is Apache-2.0, but that must be checked on Google's model card before shipping | Verify first |
+| OpenCV (4.5 and later) | Apache-2.0 | Yes |
+| Windows Media Foundation | Part of Windows, already used | Yes |
+| Python-only parts (librosa ISC, NumPy and SciPy BSD, numba BSD, etc.) | Permissive | Not shipped in the app, so nothing to carry |
+| Guitar Clip to Tab (MrDees) | Free use, **no selling or including in something sold** | **No.** Ideas only |
+| video-to-guitar-tab | MIT code; its guitar model's training data licence is unknown | Not used |
+
+## 4. Lining up the neck without marking it by hand
+
+What exists today: eight hand-placed points, a fan-fret correction (Scott's guitar has parallel frets at one position and fans out on both sides), and per-frame tracking that follows a moving guitar or camera. On the newest take the camera had moved and the old marks gave zero finger readings, so a move still needs a re-mark.
+
+Plan in two steps:
+- **First version, four taps plus a guitar profile.** A profile stores scale lengths (for example 25.5 to 27 inches), the parallel fret number and the string spacing. With that, the app predicts every fret wire from four taps, draws them, and Scott checks by eye. This replaces the two extra wire taps and the eight-point marking.
+- **Later, automatic.** Detect the fret wires, the nut and the 12th-fret inlay in a cropped neck region and fit the profile to them. A moved camera is handled by matching each take against the last good frame of the same guitar and asking for a re-tap only if the match is poor. This is not built and not proven. Treat full automation as research, not a promise.
+
+## 5. Processing time for a 30-second take on this PC
+
+Measured on the 38-second 1080p 60 fps take, in Python, CPU only: sound 4 s, hand finding 48 s, neck tracking 101 s, techniques and fusion about 4 s. Total **160 s**, so about **125 s for a 30-second take**.
+
+Estimate for the app: the camera work is the cost. Tracking at 720p and every second frame, and finding the hand at 30 fps, should cut it to about 30 to 50 s. Not measured. The quick tab from the sound alone needs about 5 s, so Scott gets something to look at at once.
+
+## 6. Rhythm from the count-in tempo
+
+The record window already has a sample-accurate metronome and a 4-beat count-in (the clicks are not recorded) at a known tempo, and the beat grid starts at a known sample. So the app knows where every beat is. Notes can be snapped to a grid of 16ths, triplets or 32nds, bars and a time signature can be drawn, and note lengths follow. This is simple compared with guessing tempo from the sound, which the other tools did badly (their guesses ranged from 71 to 207 beats a minute on Scott's takes). Takes played without a click stay as tab with no rhythm.
+
+## 7. Leave out of a first version
+
+- Automatic neck finding (use the four-tap setup).
+- Printable PDF and lesson-video or overlay export.
+- Loading videos from YouTube or other people's footage.
+- Chords, two guitars, left-handed guitars, 7 strings and alternate tunings (start with standard tuning).
+- Automatic harmonic, trill, tap and palm-mute detection (Scott sets these by hand, as now).
+- Using the GPU.
+
+## 8. Recommended first version
+
+"Tab from my take": four-tap neck setup saved per guitar, quick tab from sound, camera pass in the background, the viewer with Right, Fix and the technique editor, text export, count-in rhythm if the take was recorded with the click. Order of work:
+1. **Gate first:** record one new take, freeze v6, and score it. This is the fair test. Do not start the port if the camera-sure notes are not clearly right (the target I suggest is over 90 percent).
+2. Port the note finder to C++ and match it against the Python on all five takes.
+3. Port the hand finder through ONNX and match it.
+4. Port the neck geometry, tracking and fusion; match the fingers and strings.
+5. Build the page in the app; then the rhythm.
+
+## 9. Decisions only Scott can make
+
+1. Ship it inside the app (about +30 to 35 MB) or as an optional download within the app?
+2. Accept four taps per guitar and camera position in version 1, or wait for automatic neck finding?
+3. Standard tuning only to begin with?
+4. Page built natively in JUCE (matches the rest of the app), or an embedded web page (faster to build from the prototype, but needs the Microsoft Edge WebView2 component)?
+5. Is a 30 to 50 second wait for the camera pass acceptable if the quick tab appears at once?
+6. Is rhythm wanted in version 1, and does Scott play to the click?
+7. Agree that I verify the hand model's licence before anything ships?
+8. Keep the Python prototype as a developer tool until the C++ matches it?
