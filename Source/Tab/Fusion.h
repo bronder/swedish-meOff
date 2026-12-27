@@ -26,6 +26,8 @@ public:
     Fuser (const Calib& calib, const std::vector<std::vector<HandPoints>>& hands, const std::vector<std::optional<Affine>>& reg,
            double fps, int width, int height, double lag = 0.05);
     std::vector<PlacedNote> run (const std::vector<HeardNote>& notes) const;
+    // How many frets the fretting hand travelled along the neck between two times; empty when it was not seen at one of them.
+    std::optional<double> handMoved (double t0, double t1) const;
 private:
     struct Tip { double fret, str; };
     std::optional<std::array<Tip, 4>> fingertips (int frame) const;

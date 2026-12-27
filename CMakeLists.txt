@@ -102,7 +102,7 @@ if (SHRED_TAB_ENGINE)
             message (FATAL_ERROR "SHRED_TAB_ENGINE needs ${p}: unpack ONNX Runtime and build OpenCV as described in third_party/DEPENDENCIES.md")
         endif ()
     endforeach ()
-    set (TAB_SRC Source/Tab/TabEngine.cpp Source/Tab/Notes.cpp Source/Tab/BasicPitch.cpp Source/Tab/Curves.cpp Source/Tab/Resample.cpp
+    set (TAB_SRC Source/Tab/TabEngine.cpp Source/Tab/Technique.cpp Source/Tab/Notes.cpp Source/Tab/BasicPitch.cpp Source/Tab/Curves.cpp Source/Tab/Resample.cpp
                  Source/Tab/Tracker.cpp Source/Tab/Fusion.cpp Source/Tab/Geometry.cpp Source/Tab/Hands.cpp)
     add_library (TabEngine STATIC ${TAB_SRC})
     target_compile_features (TabEngine PUBLIC cxx_std_17)

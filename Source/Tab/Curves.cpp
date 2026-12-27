@@ -228,7 +228,7 @@ double percentile (std::vector<double> v, double q)
     const size_t lo = (size_t) std::floor (pos), hi = (size_t) std::ceil (pos); return v[lo] + (v[hi] - v[lo]) * (pos - (double) lo);
 }
 
-std::vector<int> findPeaks (const std::vector<double>& x, double prominence, int distance)
+std::vector<int> findPeaks (const std::vector<double>& x, double prominence, int distance, double height)
 {
     const int n = (int) x.size(); std::vector<int> pk;
     for (int i = 1; i < n - 1;)                                                   // local maxima, flat tops take their middle
@@ -240,6 +240,7 @@ std::vector<int> findPeaks (const std::vector<double>& x, double prominence, int
         }
         ++i;
     }
+    if (height > -1e299) { std::vector<int> r; for (int q : pk) if (x[(size_t) q] >= height) r.push_back (q); pk = r; }
     if (distance > 1)                                                             // keep the highest peak within `distance`
     {
         std::vector<int> order (pk.size()); std::iota (order.begin(), order.end(), 0);

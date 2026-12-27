@@ -94,6 +94,13 @@ PlacedNote Fuser::finger (int i, int k, double t0, double t1, bool bend) const
     r.finger = w + 1; r.fingerDist = mean; r.fingerSure = share >= 0.6 && mean <= 0.8; return r;
 }
 
+std::optional<double> Fuser::handMoved (double t0, double t1) const
+{
+    const auto a = state (t0), b = state (t1); if (! a || ! b) return std::nullopt;
+    double ma = 0, mb = 0; for (int j = 0; j < 4; ++j) { ma += (*a)[(size_t) j].fret; mb += (*b)[(size_t) j].fret; }
+    return std::fabs (mb / 4 - ma / 4);
+}
+
 std::vector<PlacedNote> Fuser::run (const std::vector<HeardNote>& notes) const
 {
     std::vector<PlacedNote> out;

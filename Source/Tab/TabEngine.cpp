@@ -19,8 +19,8 @@ std::optional<TabResult> analyse (const EngineModels& m, const float* mono, size
 
     // 1. the notes, from the sound alone (about 5 per cent of the work)
     report ("notes", 0.0);
-    std::vector<Note> heard;
-    try { BasicPitch model (m.basicPitchOnnx); heard = findNotes (model, mono, n, sr); }
+    std::vector<Note> heard; Curves curves;
+    try { BasicPitch model (m.basicPitchOnnx); heard = findNotes (model, mono, n, sr, &curves); }
     catch (const std::exception& e) { throw std::runtime_error (std::string ("The note model could not be run: ") + e.what()); }
     if (stop()) return std::nullopt;
     report ("notes", 0.05);
@@ -63,17 +63,19 @@ std::optional<TabResult> analyse (const EngineModels& m, const float* mono, size
 
     // 4. strings, frets and fingers from where the fingertips were when each note began
     report ("fuse", 0.96);
-    std::vector<HeardNote> hn; for (auto& k : heard) { HeardNote x; x.start = k.start; x.end = k.end; x.midi = k.midi; hn.push_back (x); }
     Fuser fuser (calib, hands, reg, fps, w, h);
+    const auto tn = analyseTechnique (curves, heard, [&] (double t0, double t1) { return fuser.handMoved (t0, t1); });     // bends, vibrato, slides, hammer-ons, pull-offs
+    std::vector<HeardNote> hn;
+    for (auto& k : tn) { HeardNote x; x.start = k.note.start; x.end = k.note.end; x.midi = k.note.midi; x.hidden = k.hidden; for (auto& t : k.tech) x.bend = x.bend || t.type == TechType::Bend; hn.push_back (x); }
     const auto placed = fuser.run (hn);
 
     TabResult r; r.fps = fps; r.width = w; r.height = h; r.frames = (int) reg.size();
     for (auto& a : reg) r.framesTracked += a.has_value();
-    for (size_t k = 0; k < heard.size(); ++k)
+    for (size_t k = 0; k < tn.size(); ++k)
     {
-        TabNote t; t.start = heard[k].start; t.end = heard[k].end; t.midi = heard[k].midi; t.strength = heard[k].strength;
+        TabNote t; t.start = tn[k].note.start; t.end = tn[k].note.end; t.midi = tn[k].note.midi; t.strength = tn[k].note.strength;
         const auto& p = placed[k]; t.string = p.string; t.fret = p.fret; t.decided = p.decided; t.finger = p.finger; t.fingerSure = p.fingerSure; t.score = p.score; t.margin = p.margin;
-        t.fromCamera = p.score != 0 || p.margin != 0;
+        t.fromCamera = p.score != 0 || p.margin != 0; t.hidden = tn[k].hidden; t.picked = tn[k].picked; t.midiHeard = tn[k].midiHeard; t.tech = plausibleMarks (tn[k].tech, p.fret);
         r.notes.push_back (t);
     }
     report ("done", 1.0);
@@ -89,7 +91,16 @@ std::string toJson (const TabResult& r)
         const auto& t = r.notes[i];
         o << (i ? "," : "") << "{\"start\":" << t.start << ",\"end\":" << t.end << ",\"midi\":" << t.midi << ",\"string\":" << t.string << ",\"fret\":" << t.fret
           << ",\"decided\":" << (t.decided ? "true" : "false") << ",\"finger\":" << t.finger << ",\"fingerSure\":" << (t.fingerSure ? "true" : "false")
-          << ",\"strength\":" << t.strength << ",\"score\":" << t.score << ",\"margin\":" << t.margin << ",\"fromCamera\":" << (t.fromCamera ? "true" : "false") << "}";
+          << ",\"strength\":" << t.strength << ",\"score\":" << t.score << ",\"margin\":" << t.margin << ",\"fromCamera\":" << (t.fromCamera ? "true" : "false") << ",\"hidden\":" << (t.hidden ? "true" : "false") << ",\"picked\":" << (t.picked ? "true" : "false") << ",\"midiHeard\":" << t.midiHeard << ",\"tech\":[";
+        for (size_t q = 0; q < t.tech.size(); ++q)
+        {
+            const auto& m = t.tech[q]; static const char* names[] = { "bend", "vibrato", "slide", "hammer", "pull" };
+            o << (q ? "," : "") << "{\"type\":\"" << names[(int) m.type] << "\"";
+            if (m.type == TechType::Vibrato) o << ",\"depthCents\":" << m.depthCents << ",\"rateHz\":" << m.rateHz;
+            else { o << ",\"semis\":" << m.semis; if (m.type == TechType::Bend) o << ",\"release\":" << (m.release ? "true" : "false") << ",\"riseSeconds\":" << m.riseSeconds; }
+            o << "}";
+        }
+        o << "]}";
     }
     o << "]}"; return o.str();
 }

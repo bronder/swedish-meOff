@@ -2,6 +2,7 @@
 // Plain C++17. No JUCE in here, so it can run on any thread and is checked on its own (tests/tab). See docs/tab-engine-interface.md.
 #pragma once
 #include "Fusion.h"
+#include "Technique.h"
 #include <atomic>
 #include <array>
 #include <cstdint>
@@ -39,6 +40,10 @@ struct TabNote
     bool decided = false;                // false: draw it as uncertain (dashed, with a ?)
     int finger = -1; bool fingerSure = false;   // 0 open, 1 index .. 4 little finger, -1 not known
     double score = 0, margin = 0;
+    bool hidden = false;                 // a piece of another note's gesture (a bend's higher part, a ringing repeat): keep in the list, do not draw as a note
+    bool picked = true;                  // false: sounded by the fretting hand alone (hammer-on, pull-off, slide)
+    std::vector<TechMark> tech;          // bends, vibrato, slides, hammer-ons, pull-offs; see Technique.h. Already cleaned of marks that cannot be played at this fret
+    int midiHeard = -1;                  // for a bent note: the pitch the sound model first locked on to (midi above is the pitch the bend started from)
     bool fromCamera = false;             // false: the hand was not on the neck, the place is a guess from the pitch alone
 };
 

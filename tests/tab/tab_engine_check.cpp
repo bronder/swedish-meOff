@@ -3,6 +3,7 @@
 // <ref folder> is a fusion reference folder (meta.txt, notes.txt) written by tools/tab-viewer/scripts/dump_fusion_ref.py. Exit code 0 = all fine.
 #include "../../Source/Tab/TabEngine.h"
 #include "../../Source/Tab/VideoReaderMF.h"
+#include "wav_read.h"
 #include <cstdio>
 #include <cstring>
 #include <fstream>
@@ -10,27 +11,6 @@
 #include <cmath>
 #include <chrono>
 #include <thread>
-
-static bool readWav (const std::string& path, std::vector<float>& mono, int& sr)      // PCM 16/24/32 or float32, any channel count, mixed to mono
-{
-    std::ifstream f (path, std::ios::binary); if (! f) return false; std::vector<char> b ((std::istreambuf_iterator<char> (f)), std::istreambuf_iterator<char>());
-    if (b.size() < 44 || std::memcmp (b.data(), "RIFF", 4) || std::memcmp (b.data() + 8, "WAVE", 4)) return false;
-    int fmt = 0, ch = 0, bits = 0; size_t pos = 12, dataAt = 0, dataLen = 0;
-    while (pos + 8 <= b.size())
-    {
-        uint32_t len; std::memcpy (&len, &b[pos + 4], 4); const char* id = &b[pos];
-        if (! std::memcmp (id, "fmt ", 4)) { uint16_t a, c, bt; uint32_t r; std::memcpy (&a, &b[pos + 8], 2); std::memcpy (&c, &b[pos + 10], 2); std::memcpy (&r, &b[pos + 12], 4); std::memcpy (&bt, &b[pos + 22], 2); fmt = a; ch = c; sr = (int) r; bits = bt;
-            if (fmt == 0xFFFE) { uint16_t sub; std::memcpy (&sub, &b[pos + 32], 2); fmt = sub; } }
-        else if (! std::memcmp (id, "data", 4)) { dataAt = pos + 8; dataLen = std::min<size_t> (len, b.size() - dataAt); break; }
-        pos += 8 + len + (len & 1);
-    }
-    if (! ch || ! dataAt) return false; const int bytes = bits / 8; const size_t frames = dataLen / (size_t) (bytes * ch); mono.assign (frames, 0.f);
-    for (size_t i = 0; i < frames; ++i) { double s = 0; for (int c = 0; c < ch; ++c) { const char* p = &b[dataAt + (i * ch + c) * bytes]; double v = 0;
-        if (fmt == 3 && bytes == 4) { float x; std::memcpy (&x, p, 4); v = x; } else if (bytes == 2) { int16_t x; std::memcpy (&x, p, 2); v = x / 32768.0; }
-        else if (bytes == 3) { int32_t x = ((uint8_t) p[0] << 8 | (uint8_t) p[1] << 16 | (uint8_t) p[2] << 24) >> 8; v = x / 8388608.0; } else if (bytes == 4) { int32_t x; std::memcpy (&x, p, 4); v = x / 2147483648.0; }
-        s += v; } mono[i] = (float) (s / ch); }
-    return true;
-}
 
 struct MfSource : tab::FrameSource
 {
@@ -76,7 +56,14 @@ int main (int argc, char** argv)
     check (r->notes.size() == exp.size(), "the same number of notes as the prototype"); std::printf ("    (%zu notes, prototype %zu)\n", r->notes.size(), exp.size());
     int place = 0; for (size_t k = 0; k < std::min (exp.size(), r->notes.size()); ++k) place += r->notes[k].string == exp[k].s && r->notes[k].fret == exp[k].f;
     std::printf ("    string and fret agree with the prototype on %d of %zu notes\n", place, exp.size()); check (place >= (int) (0.95 * (double) exp.size()), "at least 95 per cent of positions agree");
-    const std::string js = tab::toJson (*r); check (js.size() > 100 && js.front() == '{' && js.back() == '}' && js.find ("\"notes\":[") != std::string::npos, "the JSON looks right");
+    { std::ifstream f (d + "techref.txt"); std::string line; size_t i = 0; int hidWrong = 0, marksWrong = 0, markTotal = 0;
+      while (std::getline (f, line) && i < r->notes.size()) { std::istringstream s (line); int hid, picked, midi, heard, conf; size_t nm; s >> hid >> picked >> midi >> heard >> conf >> nm; std::vector<int> types; for (size_t k = 0; k < nm; ++k) { std::getline (f, line); std::istringstream q (line); int ty; q >> ty; types.push_back (ty); }
+          const auto& n = r->notes[i++]; hidWrong += (int) n.hidden != hid; markTotal += (int) nm;
+          // the viewer drops marks that cannot be played at the fret; compare only the marks that survive in the prototype's list too
+          std::vector<int> got; for (auto& m : n.tech) got.push_back ((int) m.type); std::vector<int> want; for (int ty : types) want.push_back (ty); if (got.size() > want.size() || (got != want && got.size() == want.size())) ++marksWrong; }
+      std::printf ("    technique: hidden flag differs on %d notes, mark list differs on %d notes (prototype has %d marks in all)\n", hidWrong, marksWrong, markTotal);
+      check (hidWrong == 0 && marksWrong <= 1, "techniques match the prototype (at most one note's marks differ)"); }
+    const std::string js = tab::toJson (*r); check (js.find ("\"tech\":[") != std::string::npos, "the JSON carries the techniques"); check (js.size() > 100 && js.front() == '{' && js.back() == '}' && js.find ("\"notes\":[") != std::string::npos, "the JSON looks right");
     if (const char* o = std::getenv ("TABENGINE_JSON")) std::ofstream (o) << js;
     std::printf (fine ? "ALL FINE\n" : "SOMETHING FAILED\n"); return fine ? 0 : 1;
 }

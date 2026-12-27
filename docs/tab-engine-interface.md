@@ -42,11 +42,22 @@ Show one still of the video (any frame where the neck is clear and the fretting 
 
 ## The result
 
-`TabResult` holds `fps`, `width`, `height`, `frames`, `framesTracked` (frames where the neck was found; low means a poor mark or the guitar left the picture) and `notes`, in time order. Each `TabNote`: `start`, `end` (seconds), `midi`, `strength`, `string` (0 = low E up to 5 = high e), `fret` (0 = open), `decided` (false: draw it dashed with a `?`), `finger` (0 open, 1 index to 4 little finger, -1 unknown), `fingerSure`, `score`/`margin` (how clear the choice was, lower score and larger margin are better), `fromCamera` (false: the hand was not on the neck and the place is a guess from the pitch). The thumb is never tracked.
+`TabResult` holds `fps`, `width`, `height`, `frames`, `framesTracked` (frames where the neck was found; low means a poor mark or the guitar left the picture) and `notes`, in time order. Each `TabNote`: `start`, `end` (seconds), `midi` (the pitch the note starts from), `strength`, `string` (0 = low E up to 5 = high e), `fret` (0 = open), `decided` (false: draw it dashed with a `?`), `finger` (0 open, 1 index to 4 little finger, -1 unknown), `fingerSure`, `score`/`margin` (how clear the choice was, lower score and larger margin are better), `fromCamera` (false: the hand was not on the neck and the place is a guess from the pitch). The thumb is never tracked.
 
-Not in version 1, so the UI must not offer them as found: bends, vibrato, slides, hammer-ons and pull-offs, rhythm (note lengths in beats), and time signatures. Notes the sound model could not hear (very fast or very quiet runs) are missing; the person adds them by hand.
+**Techniques are in version 1** (ported from the prototype's v7, `Source/Tab/Technique.cpp`). Each note has `tech`, a list of marks, already cleaned of marks that cannot be played at that fret (no bend or hammer-on on an open string, no slide of nothing):
 
-`tab::toJson(result)` gives this as JSON text: `{"format":1,"fps":..,"width":..,"height":..,"frames":..,"framesTracked":..,"notes":[{"start":..,"end":..,"midi":..,"string":..,"fret":..,"decided":true,"finger":..,"fingerSure":true,"strength":..,"score":..,"margin":..,"fromCamera":true}, ...]}`. Read it back with `juce::JSON::parse`.
+| `type` | fields | meaning |
+|---|---|---|
+| `bend` | `semis` (0.5, 1, 1.5, ... whole and half steps), `release` (let back down), `riseSeconds` | drawn like `b½`, `bfull`, `b1½`; `release` adds `r` |
+| `vibrato` | `depthCents`, `rateHz` | `~~~` |
+| `slide` | `semis` (whole semitones, positive = up) | `/` or `\` before the number, from fret `fret - semis` |
+| `hammer`, `pull` | `semis` (the interval from the note before) | `h` or `p` before the number |
+
+Related fields on a note: `picked` (false: the fretting hand alone sounded it), `hidden` (true: a piece of another note's gesture, for example the higher part of a bend; keep it in the list but do not draw it as a note), `midiHeard` (for a bent note, the pitch the sound model locked on to part-way up; `midi` is then the pitch the bend started from, which is where the finger sits). A slide or hammer-on is attached to the note it arrives at.
+
+Still **not** in version 1 and not to be offered as found: harmonics, trills (the person sets these by hand), palm muting, tapping, rhythm (note lengths in beats) and time signatures. Notes the sound model could not hear (very fast or very quiet runs) are missing; the person adds them by hand.
+
+`tab::toJson(result)` gives this as JSON text: `{"format":1,"fps":..,"width":..,"height":..,"frames":..,"framesTracked":..,"notes":[{"start":..,"end":..,"midi":..,"string":..,"fret":..,"decided":true,"finger":..,"fingerSure":true,"strength":..,"score":..,"margin":..,"fromCamera":true,"hidden":false,"picked":true,"midiHeard":-1,"tech":[{"type":"bend","semis":2,"release":true,"riseSeconds":0.21}]}, ...]}`. Read it back with `juce::JSON::parse`.
 
 ## Where a take's tab and edits are saved (recommended)
 
@@ -73,4 +84,4 @@ Put them in the About page or a `licenses` folder next to the program. The app i
 
 ## How it was checked
 
-`tests/tab/` has the checks (build with `cmake -S tests/tab -B build-tab`): note finding against the prototype (333 of 333 notes), hand finder, fusion (strings and frets), neck tracking, the full chain, and `tab_engine_check` which runs the single call above on a real take and also tests progress, cancel and the error message. Strings and frets match the Python prototype's v6 on every note of the takes tried; finger numbers differ only where the prototype read the hand back to front (see `docs/tab-in-app-plan.md`).
+`tests/tab/` has the checks (build with `cmake -S tests/tab -B build-tab`): note finding against the prototype (333 of 333 notes), hand finder, fusion (strings and frets), techniques (`tech_check`: all 362 notes of six takes match the prototype in hidden flag, picked flag, pitch and marks; a vibrato rate can differ by 0.1 Hz), neck tracking, the full chain, and `tab_engine_check` which runs the single call above on a real take and also tests progress, cancel and the error message. Strings and frets match the Python prototype's v6 on every note of the takes tried; finger numbers differ only where the prototype read the hand back to front (see `docs/tab-in-app-plan.md`).

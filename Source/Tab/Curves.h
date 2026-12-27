@@ -18,6 +18,6 @@ std::vector<double> envCurve (const std::vector<float>& x22k);
 struct AttackCurve { std::vector<double> t, flux; };
 AttackCurve attackCurve (const std::vector<float>& x22k);
 // scipy.signal.find_peaks with distance and prominence (what the prototype asks of it). Indices of peaks.
-std::vector<int> findPeaks (const std::vector<double>& x, double prominence, int distance);
+std::vector<int> findPeaks (const std::vector<double>& x, double prominence, int distance, double height = -1e300);   // height: peaks lower than this are dropped first
 double percentile (std::vector<double> v, double q);
 }
