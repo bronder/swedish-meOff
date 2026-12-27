@@ -1155,129 +1155,131 @@ int main()
         }
     }
     //----------------------------------------------------------------------------------------------------
-    std::cout << "\nThe doubler\n";
+    std::cout << "\nThe doubler: the right side of the output, later by exactly the time\n";
     {
         constexpr double fs = 48000.0;
-        const auto makeSine = [&] (double hz, int count) { std::vector<float> v ((size_t) count); for (int i = 0; i < count; ++i) v[(size_t) i] = 0.5f * (float) std::sin (2.0 * 3.14159265358979 * hz * i / fs); return v; };
-        const auto runDoubler = [&] (const std::vector<float>& in, bool on, float ms, std::vector<float>& left, std::vector<float>& right, int onFrom = 0)
+        const auto stereoNoise = [] (int count, int seed)
+        {
+            Stereo s;
+            juce::Random random (seed);
+
+            for (auto& channel : s)
+            {
+                channel.resize ((size_t) count);
+
+                for (auto& x : channel)
+                    x = 0.3f * (random.nextFloat() * 2.0f - 1.0f);
+            }
+
+            return s;
+        };
+        const auto runDoubler = [&] (const Stereo& in, bool on, float ms, Stereo& out, int onFrom = 0)
         {
             amp::fx::Doubler d;
             d.prepare (fs, 512);
             d.setParams ({ onFrom == 0 ? on : false, ms });
             d.reset();
-            left = in;
-            right = in;
+            out = in;
 
-            for (size_t start = 0; start < in.size(); start += 512)
+            for (size_t start = 0; start < in[0].size(); start += 512)
             {
-                const int n = (int) std::min<size_t> (512, in.size() - start);
+                const int n = (int) std::min<size_t> (512, in[0].size() - start);
 
                 if (onFrom != 0 && (int) start >= onFrom)
                     d.setParams ({ on, ms });
 
-                float* channels[2] = { left.data() + start, right.data() + start };
+                float* channels[2] = { out[0].data() + start, out[1].data() + start };
                 d.process (channels, 2, n);
             }
         };
-        const auto rms = [] (const std::vector<float>& v, size_t from) { double sum = 0.0; for (size_t i = from; i < v.size(); ++i) sum += (double) v[i] * v[i]; return std::sqrt (sum / (double) (v.size() - from)); };
 
-        // Noise as a guitar stand-in.
-        std::vector<float> noise (48000 * 2);
-        juce::Random random (7);
+        const auto input = stereoNoise (48000 * 3, 11);   // left and right differ, like a stereo reverb tail
+        Stereo out;
+        runDoubler (input, false, 20.0f, out);
+        check (out == input, "off: the sound passes untouched");
 
-        for (auto& x : noise)
-            x = 0.3f * (random.nextFloat() * 2.0f - 1.0f);
-
-        std::vector<float> l, r;
-        runDoubler (noise, false, 20.0f, l, r);
-        check (l == noise && r == noise, "off: the sound passes untouched");
-
-        runDoubler (noise, true, 20.0f, l, r);
-        check (l == noise, "on: the left side is exactly the guitar, so its level is unchanged");
-        const double levelDb = 20.0 * std::log10 (rms (r, 24000) / rms (noise, 24000));
-        std::cout << "   right side level against the guitar: " << levelDb << " dB\n";
-        check (std::abs (levelDb) < 1.5, "on: the right side is as loud as the guitar (within 1.5 dB)");
-        check (std::abs (r[30000] - noise[30000]) > 1.0e-3f, "on: the right side really is a different, delayed copy");
-
-        // Mono: no hollow notches, no loss of level.
-        double worstDb = 1.0e9, bestDb = -1.0e9;
-
-        for (double hz : { 60.0, 100.0, 175.0, 300.0, 700.0, 1500.0, 3000.0, 6000.0 })
+        for (const float ms : { 3.0f, 20.0f, 40.0f })
         {
-            const auto sine = makeSine (hz, 48000 * 2);
-            std::vector<float> a, b, c, e;
-            runDoubler (sine, true, 20.0f, a, b);
-            runDoubler (sine, false, 20.0f, c, e);
-            std::vector<float> sumOn (sine.size()), sumOff (sine.size());
+            runDoubler (input, true, ms, out);
+            const int shift = (int) std::lround ((double) ms * 0.001 * fs);
+            bool leftSame = out[0] == input[0], rightExact = true;
 
-            for (size_t i = 0; i < sine.size(); ++i)
-            {
-                sumOn[i] = 0.5f * (a[i] + b[i]);
-                sumOff[i] = 0.5f * (c[i] + e[i]);
-            }
+            for (size_t i = 24000 + (size_t) shift; i < input[1].size(); ++i)
+                if (out[1][i] != input[1][i - (size_t) shift])
+                    rightExact = false;
 
-            const double db = 20.0 * std::log10 (rms (sumOn, 24000) / rms (sumOff, 24000));
-            worstDb = std::min (worstDb, db);
-            bestDb = std::max (bestDb, db);
+            std::cout << "   " << ms << " ms = " << shift << " samples\n";
+            check (leftSame, "on at " + std::to_string ((int) ms) + " ms: the left side is exactly as it was");
+            check (rightExact, "and the right side is the right side's own samples, exactly " + std::to_string (shift) + " samples later (same level, same tone, still stereo)");
         }
 
-        std::cout << "   in a mono sum, against the plain guitar: from " << worstDb << " to +" << bestDb << " dB across 60 Hz to 6 kHz\n";
-        check (worstDb > -9.0, "in mono no frequency is thinned out by more than 9 dB (no hollow comb)");
-        check (bestDb < 3.5, "and none is boosted by more than 3.5 dB");
+        // No clicks when the time is turned or the switch flipped.
+        Stereo sine;
 
-        // No clicks: changing the time while playing, and switching on and off.
-        const auto sine = makeSine (440.0, 48000 * 3);
+        for (auto& channel : sine)
+        {
+            channel.resize (48000 * 3);
+
+            for (size_t i = 0; i < channel.size(); ++i)
+                channel[i] = 0.5f * (float) std::sin (2.0 * 3.14159265358979 * 440.0 * (double) i / fs);
+        }
+
         const auto maxStep = [] (const std::vector<float>& v, size_t from) { float worst = 0.0f; for (size_t i = from + 1; i < v.size(); ++i) worst = std::max (worst, std::abs (v[i] - v[i - 1])); return worst; };
-        std::vector<float> a, b;
-        runDoubler (sine, true, 20.0f, a, b);
-        const float plainStep = maxStep (b, 24000);
+        const float plainStep = maxStep (sine[1], 0);
 
         amp::fx::Doubler d;
         d.prepare (fs, 512);
-        d.setParams ({ true, 10.0f });
+        d.setParams ({ true, 3.0f });
         d.reset();
-        std::vector<float> left = sine, right = sine;
+        Stereo moved = sine;
 
-        for (size_t start = 0; start < sine.size(); start += 512)
+        for (size_t start = 0; start < moved[0].size(); start += 512)
         {
             if (start >= 72000)
-                d.setParams ({ true, 38.0f });   // a jump of 28 ms in one go
+                d.setParams ({ true, 40.0f });   // a jump of 37 ms in one go
 
-            const int n = (int) std::min<size_t> (512, sine.size() - start);
-            float* channels[2] = { left.data() + start, right.data() + start };
+            const int n = (int) std::min<size_t> (512, moved[0].size() - start);
+            float* channels[2] = { moved[0].data() + start, moved[1].data() + start };
             d.process (channels, 2, n);
         }
 
-        const float jumpStep = maxStep (right, 48000);
-        std::cout << "   largest step between samples: steady " << plainStep << ", after a jump of the time " << jumpStep << "\n";
-        check (jumpStep < plainStep * 2.5f + 0.02f, "turning the time while playing doesn't click");
+        std::cout << "   largest step between samples: a plain sine " << plainStep << ", after a jump of the time " << maxStep (moved[1], 48000) << "\n";
+        check (maxStep (moved[1], 0) < plainStep * 1.6f, "turning the time while playing doesn't click");
+        check (std::abs (d.currentDelaySamples() - std::lround (0.040 * fs)) < 1.0e-9, "and it settles on exactly the new time");
 
-        runDoubler (sine, true, 20.0f, a, b, 48000);   // switched on after one second
-        check (maxStep (b, 0) < plainStep * 2.0f + 0.02f, "switching on doesn't click");
+        runDoubler (sine, true, 20.0f, out, 48000);   // switched on after one second
+        check (maxStep (out[1], 0) < plainStep * 1.6f, "switching on doesn't click");
 
-        // The doubler is part of the rig: saved with it, last in the chain, heard by the whole output.
-        AmpProcessor q;
-        prepare (q);
-        setClean (q);
-        check (q.apvts.getParameter ("double.on") != nullptr && q.apvts.getParameter ("double.ms") != nullptr, "the processor has the two doubler parameters");
-        check (q.apvts.getRawParameterValue ("double.on")->load() < 0.5f && std::abs (q.apvts.getRawParameterValue ("double.ms")->load() - 20.0f) < 0.01f, "off by default, 20 ms");
-        const auto input = [] (juce::int64 n) { return 0.2f * (float) std::sin (0.05 * (double) n); };
-        const auto render = [&] (bool on)
+        // In the whole rig: after the reverb and the delay, left untouched, right the same output later by exactly the time.
+        AmpProcessor probe;
+        check (probe.apvts.getParameter ("double.on") != nullptr && probe.apvts.getParameter ("double.ms") != nullptr, "the processor has the two doubler parameters");
+        check (probe.apvts.getRawParameterValue ("double.on")->load() < 0.5f && std::abs (probe.apvts.getRawParameterValue ("double.ms")->load() - 20.0f) < 0.01f, "off by default, 20 ms");
+
+        const auto render = [&] (bool on, float ms, float& delayEchoMs)
         {
             AmpProcessor rig;
             prepare (rig);
             setClean (rig);
+            rig.apvts.getParameter ("room")->setValueNotifyingHost (0.6f);   // a stereo reverb tail to carry
+            const auto& delayInfo = blocks::info (blocks::Delay);
+            rig.apvts.getParameter (delayInfo.onId)->setValueNotifyingHost (1.0f);
+            rig.apvts.getParameter (delayInfo.knobs[2].id)->setValueNotifyingHost (0.7f);   // mix
+            rig.apvts.getParameter ("delay.pingpong")->setValueNotifyingHost (1.0f);
+            rig.apvts.getParameter ("delay.sync")->setValueNotifyingHost (1.0f);            // tempo mode: the time comes from the tempo
+            rig.apvts.getParameter ("delay.tempo")->setValueNotifyingHost (rig.apvts.getParameter ("delay.tempo")->convertTo0to1 (120.0f));
             rig.apvts.getParameter ("double.on")->setValueNotifyingHost (on ? 1.0f : 0.0f);
+            rig.apvts.getParameter ("double.ms")->setValueNotifyingHost (rig.apvts.getParameter ("double.ms")->convertTo0to1 (ms));
             juce::MidiBuffer midi;
             std::vector<float> left, right;
+            juce::Random random (5);
 
-            for (int blockIndex = 0; blockIndex < 400; ++blockIndex)
+            for (int blockIndex = 0; blockIndex < 500; ++blockIndex)
             {
                 juce::AudioBuffer<float> buffer (2, blockSize);
                 buffer.clear();
 
                 for (int i = 0; i < blockSize; ++i)
-                    buffer.setSample (0, i, input ((juce::int64) blockIndex * blockSize + i));
+                    buffer.setSample (0, i, blockIndex < 100 ? 0.2f * (random.nextFloat() * 2.0f - 1.0f) : 0.0f);
 
                 rig.processBlock (buffer, midi);
 
@@ -1288,22 +1290,192 @@ int main()
                 }
             }
 
+            delayEchoMs = rig.getDelayMs();
             return std::make_pair (left, right);
         };
 
-        const auto off = render (false);
-        const auto on = render (true);
-        double leftDiff = 0.0, rightDiff = 0.0;
+        float echoOff = 0.0f;
+        const auto off = render (false, 20.0f, echoOff);
 
-        for (size_t i = 50000; i < off.first.size(); ++i)
+        for (const float ms : { 3.0f, 20.0f, 40.0f })
         {
-            leftDiff = std::max (leftDiff, (double) std::abs (on.first[i] - off.first[i]));
-            rightDiff = std::max (rightDiff, (double) std::abs (on.second[i] - off.second[i]));
+            float echoOn = 0.0f;
+            const auto on = render (true, ms, echoOn);
+            const int shift = (int) std::lround ((double) ms * 0.001 * rate);
+            double leftDiff = 0.0, rightDiff = 0.0, rightEnergy = 0.0;
+
+            for (size_t i = 20000; i < off.first.size(); ++i)   // the time glides to its setting first, in well under half a second
+            {
+                leftDiff = std::max (leftDiff, (double) std::abs (on.first[i] - off.first[i]));
+                rightDiff = std::max (rightDiff, (double) std::abs (on.second[i] - off.second[i - (size_t) shift]));
+                rightEnergy = std::max (rightEnergy, (double) std::abs (off.second[i]));
+            }
+
+            std::cout << "   rig at " << ms << " ms: echo time " << echoOn << " ms (off: " << echoOff << " ms), strongest sound " << rightEnergy << "\n";
+            check (rightEnergy > 0.003, "there was a real sound to measure (reverb and delay running)");
+            check (leftDiff < 1.0e-6, "in the rig, left is the same with the doubler on at " + std::to_string ((int) ms) + " ms");
+            check (rightDiff < 1.0e-5, "and right is the doubler-off right, " + std::to_string (shift) + " samples later (measured: the delay matches the knob)");
+            check (echoOn == echoOff, "the tempo-synced delay keeps its own time (" + std::to_string (echoOn) + " ms)");
+        }
+    }
+
+        // In a recorded take: the file is the same stereo output, with the right side later by the knob's time.
+        for (const float ms : { 3.0f, 40.0f })
+        {
+            AmpProcessor rig;
+            prepare (rig);
+            setClean (rig);
+            rig.apvts.getParameter ("room")->setValueNotifyingHost (0.6f);
+            rig.apvts.getParameter ("double.on")->setValueNotifyingHost (1.0f);
+            rig.apvts.getParameter ("double.ms")->setValueNotifyingHost (rig.apvts.getParameter ("double.ms")->convertTo0to1 (ms));
+            juce::MidiBuffer midi;
+            juce::Random random (9);
+
+            // Settle the glide before the take begins.
+            for (int blockIndex = 0; blockIndex < 120; ++blockIndex)
+            {
+                juce::AudioBuffer<float> buffer (2, blockSize);
+                buffer.clear();
+                rig.processBlock (buffer, midi);
+            }
+
+            const auto wav = rig.startRecording (0, true);
+            std::vector<float> liveL, liveR;
+
+            for (int blockIndex = 0; blockIndex < 80; ++blockIndex)
+            {
+                juce::AudioBuffer<float> buffer (2, blockSize);
+                buffer.clear();
+
+                for (int i = 0; i < blockSize; ++i)
+                    buffer.setSample (0, i, 0.2f * (random.nextFloat() * 2.0f - 1.0f));
+
+                rig.processBlock (buffer, midi);
+
+                for (int i = 0; i < blockSize; ++i)
+                {
+                    liveL.push_back (buffer.getSample (0, i));
+                    liveR.push_back (buffer.getSample (1, i));
+                }
+            }
+
+            std::vector<float> tl, tr, l (8192), r (8192);
+            int n;
+
+            while ((n = rig.pullAudioTap (l.data(), r.data(), 8192)) > 0)
+            {
+                tl.insert (tl.end(), l.begin(), l.begin() + n);
+                tr.insert (tr.end(), r.begin(), r.begin() + n);
+            }
+
+            rig.stopRecording();
+            wav.deleteFile();
+            rig.getLastGuitarRecording().deleteFile();
+            double worst = 0.0;
+
+            for (size_t i = 0; i < liveL.size() && i < tl.size(); ++i)
+                worst = std::max ({ worst, (double) std::abs (tl[i] - liveL[i]), (double) std::abs (tr[i] - liveR[i]) });
+
+            // The left side is the input's own sound, so the right side is that sound later: find the shift that lines the two up.
+            const int shift = (int) std::lround ((double) ms * 0.001 * rate);
+            double best = 1.0e9;
+            int bestShift = -1;
+
+            for (int candidate = 0; candidate <= 2000; ++candidate)
+            {
+                double sum = 0.0;
+
+                for (size_t i = (size_t) candidate + 4000; i < 12000; ++i)
+                    sum += std::abs (tr[i] - tl[i - (size_t) candidate]);
+
+                if (sum < best)
+                {
+                    best = sum;
+                    bestShift = candidate;
+                }
+            }
+
+            std::cout << "   take at " << ms << " ms: " << tl.size() << " samples, right lags left by " << bestShift << " samples (the knob says " << shift << ")\n";
+            check (tl.size() == liveL.size() && worst < 1.0e-6, "the take is the live output, sample for sample (" + std::to_string ((int) ms) + " ms)");
+            check (bestShift == shift, "and in it the right side lags the left by exactly the knob's time (" + std::to_string ((int) ms) + " ms)");
         }
 
-        check (leftDiff < 1.0e-5, "in the rig the left channel is the same with the doubler on");
-        check (rightDiff > 1.0e-3, "and the right channel changes (the doubling is in the output)");
+    //----------------------------------------------------------------------------------------------------
+    std::cout << "\nThe click and the take's start are the same with the doubler off, and on at 3 and 40 ms\n";
+    {
+        struct Result { std::vector<juce::int64> left, right; juce::int64 takeAt = -1, pulled = 0, processed = 0; };
+        const auto measure = [&] (bool on, float ms)
+        {
+            AmpProcessor q;
+            prepare (q);
+            setClean (q);
+            q.apvts.getParameter ("metro.bpm")->setValueNotifyingHost (q.apvts.getParameter ("metro.bpm")->convertTo0to1 (120.0f));
+            q.apvts.getParameter ("double.on")->setValueNotifyingHost (on ? 1.0f : 0.0f);
+            q.apvts.getParameter ("double.ms")->setValueNotifyingHost (q.apvts.getParameter ("double.ms")->convertTo0to1 (ms));
+            q.setClickDuringTake (true);
+            const auto wav = q.startRecording (4, true);
+            Result result;
+            juce::MidiBuffer midi;
+            juce::int64 lastLeft = -100000, lastRight = -100000;
+
+            while (result.processed < (juce::int64) (22050.0 * 7.5))
+            {
+                juce::AudioBuffer<float> buffer (2, blockSize);
+                buffer.clear();
+                q.processBlock (buffer, midi);
+
+                if (result.takeAt < 0 && q.isRecording())
+                    result.takeAt = result.processed;
+
+                for (int i = 0; i < blockSize; ++i)
+                {
+                    if (std::abs (buffer.getSample (0, i)) > 0.02f)
+                    {
+                        if (result.processed + i - lastLeft > 3000)
+                            result.left.push_back (result.processed + i);
+
+                        lastLeft = result.processed + i;
+                    }
+
+                    if (std::abs (buffer.getSample (1, i)) > 0.02f)
+                    {
+                        if (result.processed + i - lastRight > 3000)
+                            result.right.push_back (result.processed + i);
+
+                        lastRight = result.processed + i;
+                    }
+                }
+
+                result.processed += blockSize;
+            }
+
+            std::vector<float> l (8192), r (8192);
+            int n;
+
+            while ((n = q.pullAudioTap (l.data(), r.data(), 8192)) > 0)
+                result.pulled += n;
+
+            q.stopRecording();
+            wav.deleteFile();
+            q.getLastGuitarRecording().deleteFile();
+            return result;
+        };
+
+        const auto reference = measure (false, 20.0f);
+
+        for (const float ms : { 3.0f, 40.0f })
+        {
+            const auto r = measure (true, ms);
+            const auto label = " (doubler on at " + std::to_string ((int) ms) + " ms)";
+            check (r.left == reference.left, "the clicks land on exactly the same samples as with the doubler off" + label);
+            check (r.right == r.left, "and on the same samples left and right: the click is not delayed" + label);
+            check (r.takeAt == reference.takeAt && r.pulled == reference.pulled && r.processed == reference.processed, "the take starts and has the same length" + label);
+        }
+
+        check (reference.left.size() == 8 || reference.left.size() == 9, "(the reference run has its eight or nine clicks)");
     }
+
+    //----------------------------------------------------------------------------------------------------
     //----------------------------------------------------------------------------------------------------
     std::cout << "\nThe click can carry on through the take, at its own volume\n";
     {

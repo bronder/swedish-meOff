@@ -39,7 +39,7 @@ TopBar::TopBar (AmpProcessor& p)
     : processor (p),
       inKnob (p.apvts, "input.level", "Input level", decibels),
       outKnob (p.apvts, "output.level", "Output level", decibels),
-      doubleKnob (p.apvts, "double.ms", "Doubler time", [] (double v) { return juce::String (v, 1) + " ms"; })
+      doubleKnob (p.apvts, "double.ms", "Doubler time", [] (double v) { return juce::String (juce::roundToInt (v)) + " ms"; })
 {
     for (auto* knob : { &inKnob, &outKnob, &doubleKnob })
     {
@@ -48,17 +48,17 @@ TopBar::TopBar (AmpProcessor& p)
         addAndMakeVisible (*knob);
     }
 
-    inKnob.onValueChange = [this] { repaint (660, 24, 80, 36); };
+    inKnob.onValueChange = [this] { repaint (420, 24, 80, 36); };
     outKnob.onValueChange = [this] { repaint (966, 24, 80, 36); };
     inKnob.setTooltip ("Input level (double-click for 0 dB)");
     outKnob.setTooltip ("Output level (double-click for 0 dB)");
-    doubleKnob.setTooltip ("Doubler time: how many milliseconds late the second guitar is (double-click for 20 ms)");
-    doubleKnob.onValueChange = [this] { repaint (400, 24, 140, 36); };
+    doubleKnob.setTooltip ("Doubler time: the right side of the output plays this many milliseconds later than the left, 3 to 40 (double-click for 20 ms)");
+    doubleKnob.onValueChange = [this] { repaint (736, 24, 130, 36); };
 
     // The doubler: a second copy of the guitar a few ms late, spread to the right, so one guitar sounds like two.
     doubleButton.setClickingTogglesState (true);
     doubleButton.getProperties().set ("chip", true);
-    doubleButton.setTooltip ("Doubler: one guitar sounds like two. The time to the right sets how far apart they are. Heard in recordings too.");
+    doubleButton.setTooltip ("Doubler: delays the right side of the output a few milliseconds against the left, so one guitar sounds like two. Heard in recordings too.");
     addAndMakeVisible (doubleButton);
     doubleAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (p.apvts, "double.on", doubleButton);
 
@@ -68,7 +68,7 @@ void TopBar::setLevels (float input, float output)
 {
     inLevel = input;
     outLevel = output;
-    repaint (560, 20, 640, 44);
+    repaint (330, 20, 870, 44);
 }
 
 namespace
@@ -77,10 +77,10 @@ namespace
 
 void TopBar::resized()
 {
-    inKnob.setBox ({ 614.0f, 20.0f, 44.0f, 44.0f });
+    inKnob.setBox ({ 374.0f, 20.0f, 44.0f, 44.0f });
     outKnob.setBox ({ 920.0f, 20.0f, 44.0f, 44.0f });
-    doubleButton.setBounds (300, 25, 98, 34);
-    doubleKnob.setBox ({ 408.0f, 20.0f, 44.0f, 44.0f });
+    doubleButton.setBounds (636, 25, 98, 34);
+    doubleKnob.setBox ({ 742.0f, 20.0f, 44.0f, 44.0f });
 }
 
 void TopBar::paint (juce::Graphics& g)
@@ -92,13 +92,13 @@ void TopBar::paint (juce::Graphics& g)
     const auto name = fd::font (fd::Face::Bold, 11.5f);
     g.setFont (name);
     g.setColour (fd::cream());
-    g.drawText ("In", juce::Rectangle<float> (584.0f, 30.0f, 24.0f, 24.0f), juce::Justification::centredLeft, false);
+    g.drawText ("In", juce::Rectangle<float> (344.0f, 30.0f, 24.0f, 24.0f), juce::Justification::centredLeft, false);
     g.drawText ("Out", juce::Rectangle<float> (886.0f, 30.0f, 28.0f, 24.0f), juce::Justification::centredLeft, false);
 
-    fd::drawReadout (g, { 668.0f, 31.0f, 62.0f, 21.5f }, decibels (inKnob.getValue()), 13.0f, fd::Skin::Black);
+    fd::drawReadout (g, { 428.0f, 31.0f, 62.0f, 21.5f }, decibels (inKnob.getValue()), 13.0f, fd::Skin::Black);
     fd::drawReadout (g, { 974.0f, 31.0f, 62.0f, 21.5f }, decibels (outKnob.getValue()), 13.0f, fd::Skin::Black);
-    fd::drawReadout (g, { 462.0f, 31.0f, 62.0f, 21.5f }, juce::String (doubleKnob.getValue(), 1) + " ms", 13.0f, fd::Skin::Black);
-    drawLadder (g, 742.0f, 34.0f, inLevel);
+    fd::drawReadout (g, { 796.0f, 31.0f, 62.0f, 21.5f }, juce::String (doubleKnob.getValue(), 0) + " ms", 13.0f, fd::Skin::Black);
+    drawLadder (g, 502.0f, 34.0f, inLevel);
     drawLadder (g, 1048.0f, 34.0f, outLevel);
 }
 
