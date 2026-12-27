@@ -1,4 +1,4 @@
-shred-meOff 0.3.0 for Windows (64-bit)
+shred-meOff 0.4.0 for Windows (64-bit)
 ======================================
 
 A two-channel guitar amp with pedals, a cabinet that loads your own impulse
