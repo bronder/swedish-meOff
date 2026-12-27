@@ -33,15 +33,22 @@ int main (int argc, char** argv)
         for (int i = 0; i <= refI; ++i) { if (! vr.read()) { std::printf ("cannot read the reference frame\n"); return 2; } if (! useSaved) hh = hf0.next (vr.rgb.data(), vr.width, vr.height, vr.width * 3); }
         tracker.setReference (vr.rgb.data(), useSaved ? savedAt (refI) : hh);
     }
-    VideoReader vr (wv); tab::HandFinder hf (argv[3], argv[4]); hf.setFrameRate (fps);
     std::vector<std::vector<tab::HandPoints>> hands; std::vector<std::optional<tab::Affine>> reg;
-    auto t0 = std::chrono::steady_clock::now(); int i = 0;
-    while (i < limit && vr.read())
+    const char* cache = std::getenv ("ENGINE_CACHE");      // hands and placements of a finished run, so the fusion can be tried again in a second
+    auto t0 = std::chrono::steady_clock::now(); int i = 0; bool fromCache = false;
+    if (cache && ! useSaved)
+    {
+        std::ifstream f (std::string (cache) + ".txt");
+        if (f) { size_t n; f >> n; for (size_t k = 0; k < n; ++k) { int nh, ok; f >> nh >> ok; hands.emplace_back(); for (int q = 0; q < nh; ++q) { tab::HandPoints hp; for (int j = 0; j < 21; ++j) f >> hp.x[(size_t) j] >> hp.y[(size_t) j]; hands.back().push_back (hp); } if (ok) { tab::Affine A; for (auto& v : A.a) f >> v; reg.push_back (A); } else reg.push_back (std::nullopt); } fromCache = true; i = (int) n; }
+    }
+    VideoReader vr (wv); tab::HandFinder hf (argv[3], argv[4]); hf.setFrameRate (fps);
+    while (! fromCache && i < limit && vr.read())
     {
         auto hh = useSaved ? savedAt (i) : hf.next (vr.rgb.data(), vr.width, vr.height, vr.width * 3);
         hands.push_back (hh); reg.push_back (tracker.next (vr.rgb.data(), hh)); ++i;
     }
     const double secs = std::chrono::duration<double> (std::chrono::steady_clock::now() - t0).count();
+    if (cache && ! useSaved && ! fromCache) { std::ofstream f (std::string (cache) + ".txt"); f.precision (17); f << hands.size() << "\n"; for (size_t k = 0; k < hands.size(); ++k) { f << hands[k].size() << " " << (reg[k] ? 1 : 0) << "\n"; for (auto& hp : hands[k]) { for (int j = 0; j < 21; ++j) f << hp.x[(size_t) j] << " " << hp.y[(size_t) j] << " "; f << "\n"; } if (reg[k]) { for (auto v : reg[k]->a) f << v << " "; f << "\n"; } } }
     // compare the placement: where the four neck corners land in the reference picture
     const double cu[4][2] = { { 0, 0 }, { 0, 1 }, { 0.5, 0 }, { 0.5, 1 } }; std::vector<double> dist; int bothNone = 0, onlyMine = 0, onlyTheirs = 0, n = (int) reg.size();
     for (int k = 0; k < n && k < (int) expReg.size(); ++k)
@@ -68,6 +75,7 @@ int main (int argc, char** argv)
         same += ok; place += pl; finger += g.finger == e.fing;
         if (! ok) std::printf ("    note at %.3f: C++ string %d fret %d decided %d finger %d sure %d | prototype %d %d %d %d %d\n", notes[k].start, g.string, g.fret, (int) g.decided, g.finger, (int) g.fingerSure, e.s, e.f, e.dec, e.fing, e.fok);
     }
+    if (const char* o = std::getenv ("ENGINE_OUT")) { std::ofstream f (o); for (auto& g : got) f << g.string << " " << g.fret << " " << (int) g.decided << " " << g.finger << " " << (int) g.fingerSure << "\n"; }
     std::printf ("fusion on top: %d of %zu notes identical; string and fret agree on %d, finger on %d\n", same, notes.size(), place, finger);
     return 0;
 }

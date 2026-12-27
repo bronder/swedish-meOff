@@ -107,3 +107,12 @@ The record window already has a sample-accurate metronome and a 4-beat count-in 
 | C++ hand finder, whole chain | 354 of 362 | 311 of 362 |
 
 Whether a note counts as "decided" or the finger as "sure" flips more often (those are cut-offs on borderline scores). The tracker alone agrees on found-or-not for every frame; where the placement differs by tens of pixels it is in a few frames, and the video decoder (Windows Media Foundation here, ffmpeg in the Python) hands ORB slightly different pixels. The loss in finger choice comes from the hand finder (hand points a few pixels off on borderline frames, worst on the gate take), so the next step is to measure how much of that is the decoder and how much the 0.3 hand score cut-off.
+
+**Stage 4, scored against Scott's corrected takes** (four takes with corrections, `tools/tab-viewer/scripts/score_engine.py`; the prototype's v6 result and the C++ chain scored by the same script):
+
+| | position (string and fret) | finger |
+|---|---|---|
+| prototype v6 | 226 of 236 | 194 of 194 |
+| C++ chain | 226 of 236 | 169 of 193 |
+
+Position is level (the same notes are wrong in both, so those are the camera-or-sound limits and not the port). Fingers are not: on stretches where the hand turns around the neck the C++ hand finder reads the hand back to front (index labelled as little finger, middle as ring) while MediaPipe keeps the right labels, e.g. the gate take at 8.9 to 12.8 s and 08:49 at 1.9 to 2.4 s. Findings so far: the same model weights read the same crop both ways depending on the box; the box rotation formula is right (the other joint pairs tried were worse); mirroring the input does not help; keeping the labelling consistent with the previous frame fixes some stretches and breaks others, because the hand really does turn over there; a collapsed reading (all 21 points within a few pixels, presence still 0.9) at gate frame 533 is where the wrong labelling starts, and the box built from it then keeps the wrong way round. Not fixed yet.

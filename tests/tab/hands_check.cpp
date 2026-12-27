@@ -41,11 +41,13 @@ int main (int argc, char** argv)
         auto t0 = std::chrono::steady_clock::now(); auto got = hf.next (vr.rgb.data(), vr.width, vr.height, vr.width * 3);
         secs += std::chrono::duration<double> (std::chrono::steady_clock::now() - t0).count();
         if (got.size() != ref[(size_t) n].size()) { ++countMismatch; if (std::getenv ("HANDS_VERBOSE") && countMismatch < 400) { std::printf ("  frame %d: C++ %zu, prototype %zu:", n, got.size(), ref[(size_t) n].size()); for (auto& r : ref[(size_t) n]) std::printf (" ref(%.0f,%.0f)", r[0] * vr.width, r[1] * vr.height); for (auto& g : got) std::printf (" got(%.0f,%.0f)", g.x[0] * vr.width, g.y[0] * vr.height); std::printf ("\n"); } (got.size() < ref[(size_t) n].size() ? fewer : more)++; }
+        if (std::getenv ("HANDS_DUMP")) { static std::ofstream dump (std::getenv ("HANDS_DUMP")); dump << n << " " << got.size(); for (auto& g : got) for (int i = 0; i < 21; ++i) dump << " " << g.x[(size_t) i] << " " << g.y[(size_t) i]; dump << "\n"; }
         for (auto& r : ref[(size_t) n])
         {
             double best = 1e9;
             for (auto& g : got) { double e = 0; for (int i = 0; i < 21; ++i) e += std::hypot (g.x[(size_t) i] * vr.width - r[(size_t) i * 2] * vr.width, g.y[(size_t) i] * vr.height - r[(size_t) i * 2 + 1] * vr.height); best = std::min (best, e / 21); }
             if (! got.empty()) errs.push_back (best);
+            if (std::getenv ("HANDS_FRAMES") && n >= std::atoi (std::getenv ("HANDS_FRAMES")) && n < std::atoi (std::getenv ("HANDS_FRAMES")) + 60 && best < 1e8) std::printf ("  frame %d: hand at (%.0f,%.0f) differs by %.1f px\n", n, r[0] * vr.width, r[1] * vr.height, best);
         }
         ++n;
     }
