@@ -1022,6 +1022,138 @@ int main()
 
 
 
+
+    //----------------------------------------------------------------------------------------------------
+    std::cout << "\nThe clicks come at the tempo (measured on the output of the whole processor)\n";
+    {
+        // Runs the processor and returns the sample at which each click starts. The input is silent, so every sound is a click.
+        const auto onsets = [&] (AmpProcessor& q, int block, juce::int64 total)
+        {
+            std::vector<juce::int64> found;
+            juce::MidiBuffer midi;
+            juce::int64 processed = 0, lastLoud = -100000;
+
+            while (processed < total)
+            {
+                juce::AudioBuffer<float> buffer (2, block);
+                buffer.clear();
+                q.processBlock (buffer, midi);
+
+                for (int i = 0; i < block; ++i)
+                {
+                    if (std::abs (buffer.getSample (0, i)) > 0.02f)
+                    {
+                        if (processed + i - lastLoud > 3000)
+                            found.push_back (processed + i);
+
+                        lastLoud = processed + i;
+                    }
+                }
+
+                processed += block;
+            }
+
+            return found;
+        };
+
+        const auto spacingOk = [&] (const std::vector<juce::int64>& found, double beat, size_t expectedCount)
+        {
+            if (found.size() != expectedCount)
+                return false;
+
+            for (size_t k = 1; k < found.size(); ++k)
+                if (std::abs ((double) (found[k] - found[k - 1]) - beat) > 3.0)
+                    return false;
+
+            return true;
+        };
+
+        for (const int block : { 64, 256, 480 })
+        {
+            for (const float bpm : { 90.0f, 120.0f })
+            {
+                const double beat = 60.0 * rate / (double) bpm;
+                const auto label = std::string (" (") + std::to_string ((int) bpm) + " BPM, blocks of " + std::to_string (block) + ")";
+
+                // The count-in alone, then the take.
+                {
+                    AmpProcessor q;
+                    prepare (q, rate, block);
+                    setClean (q);
+                    q.apvts.getParameter ("metro.bpm")->setValueNotifyingHost (q.apvts.getParameter ("metro.bpm")->convertTo0to1 (bpm));
+                    q.setClickDuringTake (false);
+                    const auto wav = q.startRecording (4, false);
+                    const auto found = onsets (q, block, (juce::int64) (beat * 7.0));
+                    q.stopRecording();
+                    wav.deleteFile();
+                    q.getLastGuitarRecording().deleteFile();
+                    check (spacingOk (found, beat, 4), "count-in: four clicks, one beat apart" + label);
+                }
+
+                // The count-in and the click kept going: eight clicks all one beat apart, and the take begins one beat after the fourth.
+                {
+                    AmpProcessor q;
+                    prepare (q, rate, block);
+                    setClean (q);
+                    q.apvts.getParameter ("metro.bpm")->setValueNotifyingHost (q.apvts.getParameter ("metro.bpm")->convertTo0to1 (bpm));
+                    q.setClickDuringTake (true);
+                    const auto wav = q.startRecording (4, true);
+                    juce::MidiBuffer midi;
+                    std::vector<juce::int64> found;
+                    juce::int64 processed = 0, lastLoud = -100000, takeAt = -1;
+                    const juce::int64 total = (juce::int64) (beat * 8.5);
+
+                    while (processed < total)
+                    {
+                        juce::AudioBuffer<float> buffer (2, block);
+                        buffer.clear();
+                        q.processBlock (buffer, midi);
+
+                        if (takeAt < 0 && q.isRecording())
+                            takeAt = processed;
+
+                        for (int i = 0; i < block; ++i)
+                            if (std::abs (buffer.getSample (0, i)) > 0.02f)
+                            {
+                                if (processed + i - lastLoud > 3000)
+                                    found.push_back (processed + i);
+
+                                lastLoud = processed + i;
+                            }
+
+                        processed += block;
+                    }
+
+                    std::vector<float> l (8192), r (8192);
+                    int n;
+                    juce::int64 pulled = 0;
+
+                    while ((n = q.pullAudioTap (l.data(), r.data(), 8192)) > 0)
+                        pulled += n;
+
+                    q.stopRecording();
+                    wav.deleteFile();
+                    q.getLastGuitarRecording().deleteFile();
+                    check (spacingOk (found, beat, 9), "kept-on click: nine clicks (four count-in, five in the take), one beat apart" + label);
+                    check (found.size() >= 5 && std::abs ((double) (found[4] - found[3]) - beat) <= 3.0 && std::abs ((double) found[4] - 4.0 * beat) <= 3.0,
+                           "the fifth click, one beat after the fourth, is where the take starts" + label);
+                    check (takeAt >= 0 && std::abs ((double) takeAt - 4.0 * beat) <= (double) block + 1.0 && std::abs ((double) (processed - pulled) - 4.0 * beat) <= 1.0,
+                           "and the take is exactly that long after the start of the count-in" + label);
+                }
+
+                // The Metronome page's own click.
+                {
+                    AmpProcessor q;
+                    prepare (q, rate, block);
+                    setClean (q);
+                    q.apvts.getParameter ("metro.bpm")->setValueNotifyingHost (q.apvts.getParameter ("metro.bpm")->convertTo0to1 (bpm));
+                    q.setMetronomeRunning (true);
+                    const auto found = onsets (q, block, (juce::int64) (beat * 5.5));
+                    check (spacingOk (found, beat, 6), "metronome page: six clicks, one beat apart" + label);
+                }
+            }
+        }
+    }
     //----------------------------------------------------------------------------------------------------
     std::cout << "\nThe doubler\n";
     {

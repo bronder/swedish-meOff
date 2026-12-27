@@ -755,7 +755,6 @@ void AmpProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuf
         metro.level = clickVolume.load() * 0.1f;   // the recording click's own volume, changeable at any moment
     metronome.setParams (metro);
     metronome.process (buffer.getArrayOfWritePointers(), numChannels, numSamples);
-    metronome.process (buffer.getArrayOfWritePointers(), numChannels, numSamples);
 
     float peak = 0.0f;
 
