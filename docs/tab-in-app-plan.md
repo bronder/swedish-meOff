@@ -98,3 +98,12 @@ The record window already has a sample-accurate metronome and a 4-beat count-in 
 
 
 **Stage 3 (neck geometry and fusion): done.** `Source/Tab/Geometry.*` and `Fusion.*` reproduce the prototype's string, fret, "decided", finger and "finger sure" for all 362 notes on six takes (every take except the first, which has no saved result), and the scores, margins and finger distances agree to 0.005. The same hand points and per-frame registration are fed to both, so this isolates fusion itself. `tests/tab/fusion_check` runs it; `tools/tab-viewer/scripts/dump_fusion_ref.py` writes the reference. One trap found: numpy's `arange` steps by `(start+step)-start`, which moves a few sample times by one ulp and flipped one frame vote, so the C++ copies that. Left for the next stage: the per-frame registration (guitar tracking, ORB features), which still comes from the saved results.
+
+**Stage 4 (guitar tracking and the whole chain): done within tolerance, finger choice still short of the Python.** `Source/Tab/Tracker.*` ports `vt/register.py` on a small static build of OpenCV 5.1.0 (the version the prototype uses; about 60 ms per 1080p frame, in the same range as the Python). `tests/tab/engine_check` runs video, hands, tracking and fusion and compares with each take's saved result. Totals over six takes (362 notes):
+
+| | string and fret | finger |
+|---|---|---|
+| prototype's own hand points fed in (tracker alone) | 359 of 362 | 352 of 362 |
+| C++ hand finder, whole chain | 354 of 362 | 311 of 362 |
+
+Whether a note counts as "decided" or the finger as "sure" flips more often (those are cut-offs on borderline scores). The tracker alone agrees on found-or-not for every frame; where the placement differs by tens of pixels it is in a few frames, and the video decoder (Windows Media Foundation here, ffmpeg in the Python) hands ORB slightly different pixels. The loss in finger choice comes from the hand finder (hand points a few pixels off on borderline frames, worst on the gate take), so the next step is to measure how much of that is the decoder and how much the 0.3 hand score cut-off.
