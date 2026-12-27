@@ -75,6 +75,18 @@ class Job:
             try: os.remove(self.p(n))
             except OSError: pass
         self.reg = None; self.result = None; self.start()
+    @staticmethod
+    def _plausible_tech(n):
+        """Drop marks that can't be played where the note is: a bend or hammer-on on an open string, a slide of nothing or from below the nut,
+        and a half-step bend that comes straight back (a wobble, not a bend)."""
+        out = []
+        for t in n.get("tech") or []:
+            k = t["type"]
+            if k == "bend" and (n["fret"] == 0 or (t["semis"] <= 0.5 and t.get("release"))): continue
+            if k == "hammer" and n["fret"] == 0: continue
+            if k == "slide" and (t["semis"] == 0 or n["fret"] - t["semis"] < 0): continue
+            out.append(t)
+        return out
     def _finger_at(self, n, base, i):
         fz = getattr(self, "fuser", None)
         if n["fret"] == 0: return dict(finger=0, fok=False)
@@ -96,6 +108,7 @@ class Job:
                 if "finger" in c: n.update(finger=c["finger"], fok=True, fedited=True)
                 if "tech" in c: n.update(tech=c["tech"], tedited=True)
                 if "hidden" in c: n.update(hidden=c["hidden"], removed=bool(c["hidden"]) and "trill_of" not in c, trill_of=c.get("trill_of"))
+            if n.get("tech") and not n.get("tedited"): n["tech"] = self._plausible_tech(n)       # only marks that came from the sound; what you set stays
             out.append(n)
         for e in self.extra:       # notes the person added by hand (the sound and camera missed them)
             out.append(dict(start=e["start"], end=e["end"], midi=e["midi"], string=e["string"], fret=e["fret"], decided=True, edited=True, added=True, tech=[], hidden=False, finger=-1, alts=[[e["string"], e["fret"], 0]], evidence="added by you", strength=0))

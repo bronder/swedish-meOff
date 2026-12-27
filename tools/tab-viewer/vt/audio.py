@@ -32,6 +32,27 @@ def recover_legato(x, sr, notes, min_len=0.08):
                 added.append(dict(start=round(t0, 3), end=round(t1, 3), midi=mid, strength=0.3, legato=True))
         i = j + 1
     return sorted(notes + added, key=lambda e: e["start"])
+def recover_repeats(x, sr, notes):
+    """The same string picked again while it still rings (a fast repeat or triplet): Basic Pitch folds it into the one before.
+    A strong new attack, with the sound dying away just before it, and no heard note starting there, is a note of its own at the pitch then sounding."""
+    from . import technique as T
+    xp = T._prep(x, sr); E = T.env_curve(xp); m = T.pitch_curve(xp); at, af = T.attack_curve(xp)
+    import scipy.signal as ss
+    pk, _ = ss.find_peaks(af, prominence=max(float(np.percentile(af, 75)), 4.0), distance=int(0.05 / (at[1] - at[0])))
+    added = []
+    for p in pk:
+        t = float(at[p])
+        if af[p] < 18: continue
+        if any(-0.06 <= nt["start"] - t <= 0.15 for nt in notes + added): continue                  # a heard note already starts here
+        prior = [nt for nt in notes if nt["start"] < t]
+        if not prior or t - prior[-1]["start"] > 0.6 or t - prior[-1]["start"] < 0.06: continue
+        if not T._dips(E, t - 0.12, t + 0.0, 6.0) and not T._dips(E, max(prior[-1]["start"], t - 0.2), t, 6.0): continue
+        seg = m[int((t + 0.03) * 100):int((t + 0.12) * 100)]; seg = seg[~np.isnan(seg)]
+        if len(seg) < 4: continue
+        mid = int(round(float(np.median(seg))))
+        if not 40 <= mid <= 88: continue
+        added.append(dict(start=round(t, 3), end=round(t + 0.12, 3), midi=mid, strength=0.3, repeat=True))
+    return sorted(notes + added, key=lambda e: e["start"])
 def run(wav, onset=0.7, frame=0.4, minlen=60):
     from basic_pitch.inference import predict
     from basic_pitch import ICASSP_2022_MODEL_PATH as M
@@ -41,4 +62,5 @@ def run(wav, onset=0.7, frame=0.4, minlen=60):
     finally: os.remove(tmp)
     notes = [dict(start=round(a, 3), end=round(b, 3), midi=int(p), strength=float(s)) for a, b, p, s in tidy([(s, e, p, amp) for s, e, p, amp, _ in ev])]
     xs, srs = sf.read(wav, always_2d=True); xs = xs.mean(1)
-    return recover_legato(xs / max(abs(xs).max(), 1e-9) * .7, srs, notes)
+    xs = xs / max(abs(xs).max(), 1e-9) * .7
+    return recover_repeats(xs, srs, recover_legato(xs, srs, notes))

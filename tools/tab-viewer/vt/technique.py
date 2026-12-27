@@ -69,11 +69,21 @@ def _events(c, step=0.01, start_level=None):
         else: merged.append(ev)
     return merged, tr
 
-def _thin(picks, gap=0.15):
-    """Picks closer than `gap` are one gesture: keep the strongest."""
+def env_curve(x):
+    hop = int(TARGET_SR * 0.005); w = int(TARGET_SR * 0.02)
+    return np.array([20 * np.log10(np.sqrt(np.mean(x[i:i + w] ** 2)) + 1e-6) for i in range(0, len(x) - w, hop)])
+def _dips(E, a, b, min_dip=8.0):
+    """True if the sound dies away between two attacks (a real gap, so two separate picks, even a fast triplet)."""
+    if E is None or b - a < 0.06: return False
+    ia, ib = int((a - 0.01) / 0.005), int((b - 0.01) / 0.005)
+    if ib >= len(E) or ib - ia < 8: return False
+    peak = E[ia:ia + 7].max(); low = E[ia + 7:ib - 1].min() if ib - 1 > ia + 7 else peak
+    return peak - low >= min_dip and E[min(ib + 4, len(E) - 1)] - low >= min_dip
+def _thin(picks, gap=0.15, E=None):
+    """Picks closer than `gap` are one gesture: keep the strongest, unless the sound really dies away in between."""
     out = []
     for t, d in picks:
-        if out and t - out[-1][0] < gap:
+        if out and t - out[-1][0] < gap and not _dips(E, out[-1][0], t):
             if d > out[-1][1]: out[-1] = (t, d)
         else: out.append((t, d))
     return out
@@ -82,7 +92,7 @@ def analyze(x, sr, notes, video_hint=None):
     """video_hint(t0, t1) -> distance in frets the fretting hand moved along the neck between t0 and t1, or None if unknown.
     Each picked note starts a segment that runs to the next pick; the pitch curve of the segment says what was done with it."""
     x = _prep(x, sr); m = pitch_curve(x); at, af = attack_curve(x)
-    picks = pick_events(x); picks = _thin(picks); pt = np.array([t for t, _ in picks]) if picks else np.array([])
+    picks = pick_events(x); picks = _thin(picks, E=env_curve(x)); pt = np.array([t for t, _ in picks]) if picks else np.array([])
     def pick_for(t):
         d = pt[(pt >= t - 0.15) & (pt <= t + 0.06)] if len(pt) else []
         return float(d[np.argmin(abs(d - t))]) if len(d) else None
