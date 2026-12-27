@@ -58,7 +58,7 @@ juce::File settingsFile() { return AmpProcessor::recordingFolder().getParentDire
 
 void caption (juce::Graphics& g, const juce::String& text, int x, int y)
 {
-    g.setColour (fd::dim());
+    g.setColour (fd::panelInk().withAlpha (0.8f));
     g.setFont (fd::font (fd::Face::Bold, 11.5f, 0.04f));
     g.drawText (text, juce::Rectangle<int> (x, y, 120, 16), juce::Justification::centredLeft, false);
 }
@@ -86,6 +86,25 @@ public:
         normalizeChip.setTooltip ("After the take, turn it up to a good listening level with one fixed gain (never clipping, never turning it down). "
                                   "Your Output knob and what you hear are not touched.");
 
+        clickChip.getProperties().set ("chip", true);
+        clickChip.setClickingTogglesState (true);
+        clickChip.setToggleState (clickKeep, juce::dontSendNotification);
+        clickChip.onClick = [this] { clickKeep = clickChip.getToggleState(); processor.setClickDuringTake (clickKeep); saveSettings(); };
+        clickChip.setTooltip ("Keep the click going while you record, at the same tempo and in step with the count-in. You hear it; it is never in the take, the video's sound or the clean guitar file.");
+
+        clickSlider.setSliderStyle (juce::Slider::LinearHorizontal);
+        clickSlider.setTextBoxStyle (juce::Slider::NoTextBox, true, 0, 0);
+        clickSlider.setRange (0.0, 10.0, 0.5);
+        clickSlider.setDoubleClickReturnValue (true, 7.0);
+        clickSlider.setValue (clickVol, juce::dontSendNotification);
+        clickSlider.setColour (juce::Slider::thumbColourId, juce::Colour (0xff17100a));
+        clickSlider.setColour (juce::Slider::trackColourId, juce::Colour (0xff050505));
+        clickSlider.setColour (juce::Slider::backgroundColourId, juce::Colour (0xff050505));
+        clickSlider.onValueChange = [this] { clickVol = clickSlider.getValue(); processor.setClickVolume ((float) clickVol); saveSettings(); repaint (clickArea); };
+        clickSlider.setTooltip ("How loud the count-in clicks (and the click while recording) are. You can change it at any moment. The Metronome page has its own Click level; this one is separate. Double-click for 7.");
+        processor.setClickVolume ((float) clickVol);
+        processor.setClickDuringTake (clickKeep);
+
         for (auto* chip : { &audioChip, &videoChip })
         {
             chip->getProperties().set ("chip", true);
@@ -100,12 +119,6 @@ public:
         audioChip.setTooltip ("Record the amp's sound to a WAV file");
         videoChip.setTooltip ("Record the webcam, with the amp's sound as the soundtrack, to an MP4 file (a WAV of the take is kept too)");
 
-        startChoice.addItem ("Straight away", 1);
-        startChoice.addItem ("3-second countdown", 2);
-        startChoice.addItem ("4-beat count-in (clicks)", 3);
-        startChoice.setSelectedId (startId, juce::dontSendNotification);
-        startChoice.onChange = [this] { startId = startChoice.getSelectedId(); saveSettings(); repaint(); };
-        startChoice.setTooltip ("What happens when you press Record. The count-in clicks are not recorded.");
 
         bpmSlider.setSliderStyle (juce::Slider::LinearBar);
         bpmSlider.setTextBoxStyle (juce::Slider::NoTextBox, true, 0, 0);
@@ -163,9 +176,9 @@ public:
         syncSlider.setRange (-200.0, 300.0, 5.0);
         syncSlider.setDoubleClickReturnValue (true, 0.0);
         syncSlider.setValue (syncMs, juce::dontSendNotification);
-        syncSlider.setColour (juce::Slider::thumbColourId, fd::ember());
-        syncSlider.setColour (juce::Slider::trackColourId, fd::ember().withAlpha (0.55f));
-        syncSlider.setColour (juce::Slider::backgroundColourId, juce::Colour (0xff1f2227));
+        syncSlider.setColour (juce::Slider::thumbColourId, juce::Colour (0xff17100a));
+        syncSlider.setColour (juce::Slider::trackColourId, juce::Colour (0xff050505));
+        syncSlider.setColour (juce::Slider::backgroundColourId, juce::Colour (0xff050505));
         syncSlider.onValueChange = [this] { syncMs = syncSlider.getValue(); saveSettings(); repaint (syncArea); };
         syncSlider.setTooltip ("Nudge the picture later (+) or earlier (-) against the sound. Double-click for 0.");
 
@@ -177,9 +190,9 @@ public:
             auto& sl = moveSlider[a];
             sl.setSliderStyle (juce::Slider::LinearHorizontal);
             sl.setTextBoxStyle (juce::Slider::NoTextBox, true, 0, 0);
-            sl.setColour (juce::Slider::thumbColourId, fd::ember());
-            sl.setColour (juce::Slider::trackColourId, fd::ember().withAlpha (0.55f));
-            sl.setColour (juce::Slider::backgroundColourId, juce::Colour (0xff1f2227));
+            sl.setColour (juce::Slider::thumbColourId, juce::Colour (0xff17100a));
+            sl.setColour (juce::Slider::trackColourId, juce::Colour (0xff050505));
+            sl.setColour (juce::Slider::backgroundColourId, juce::Colour (0xff050505));
             sl.setTooltip (juce::String (axisTips[a]) + ". Double-click to put it back in the middle.");
             sl.onValueChange = [this, a]
             {
@@ -196,10 +209,11 @@ public:
         addChildComponent (centreButton);
 
         for (auto* c : { (juce::Component*) &recordButton, (juce::Component*) &audioChip, (juce::Component*) &videoChip,
-                         (juce::Component*) &startChoice, (juce::Component*) &tempoDown, (juce::Component*) &tempoUp,
+                         (juce::Component*) &tempoDown, (juce::Component*) &tempoUp,
                          (juce::Component*) &tapButton, (juce::Component*) &folderButton, (juce::Component*) &showButton,
                          (juce::Component*) &playButton, (juce::Component*) &cameraChoice, (juce::Component*) &qualityChoice, (juce::Component*) &rateChoice,
-                         (juce::Component*) &syncSlider, (juce::Component*) &bpmSlider, (juce::Component*) &normalizeChip })
+                         (juce::Component*) &syncSlider, (juce::Component*) &bpmSlider, (juce::Component*) &normalizeChip,
+                         (juce::Component*) &clickSlider, (juce::Component*) &clickChip })
             addAndMakeVisible (c);
 
         bpmSlider.setVisible (false);
@@ -244,8 +258,6 @@ public:
     {
         demo = video;
         videoMode = video;
-        startId = start > 0 ? start : startId;
-        startChoice.setSelectedId (startId, juce::dontSendNotification);
         audioChip.setToggleState (! video, juce::dontSendNotification);
         videoChip.setToggleState (video, juce::dontSendNotification);
         cameraChoice.clear (juce::dontSendNotification);
@@ -289,12 +301,14 @@ public:
         recordButton.setBounds (24, 388, leftWidth - 48, 56);
         audioChip.setBounds (24, 118, 140, 34);
         videoChip.setBounds (172, 118, 170, 34);
-        startChoice.setBounds (100, 458, leftWidth - 124, 32);
         tempoDown.setBounds (100, 502, 40, 34);
         tempoUp.setBounds (264, 502, 40, 34);
         tapButton.setBounds (316, 502, 100, 34);
         bpmArea = { 144, 502, 116, 34 };
-        normalizeChip.setBounds (24, 548, 200, 30);
+        clickSlider.setBounds (100, 548, leftWidth - 100 - 24 - 74, 30);
+        clickArea = { leftWidth - 24 - 62, 552, 62, 22 };
+        clickChip.setBounds (24, 600, 280, 30);
+        normalizeChip.setBounds (24, 642, 200, 30);
         folderButton.setBounds (24, getHeight() - 54, 128, 32);
         showButton.setBounds (162, getHeight() - 54, 128, 32);
         playButton.setBounds (300, getHeight() - 54, 116, 32);
@@ -344,14 +358,15 @@ public:
 
     void paint (juce::Graphics& g) override
     {
-        g.fillAll (juce::Colour (0xff0d0e11));
+        g.fillAll (juce::Colour (0xff050404));
+        g.setImageResamplingQuality (juce::Graphics::highResamplingQuality);
+        g.drawImage (fd::image ("win_bg"), getLocalBounds().toFloat(), juce::RectanglePlacement::stretchToFit);
         drawPlate (g, juce::Rectangle<float> (12.0f, 12.0f, (float) leftWidth - 24.0f, (float) getHeight() - 24.0f));
 
-        g.setColour (fd::ink());
-        g.setFont (fd::font (fd::Face::Display, 22.0f, 0.02f));
-        g.drawText ("Record", juce::Rectangle<float> (24.0f, 24.0f, 300.0f, 30.0f), juce::Justification::centredLeft, false);
+        g.setColour (fd::panelInk());
+        fd::drawGrenze (g, "Record", juce::Rectangle<float> (24.0f, 22.0f, 300.0f, 34.0f), 30.0f);
 
-        g.setColour (fd::dim());
+        g.setColour (fd::panelInk().withAlpha (0.8f));
         g.setFont (fd::font (fd::Face::Medium, 12.5f));
         g.drawFittedText ("The mixed sound of the amp, as it leaves the Output level (the metronome click is not recorded).",
                           { 24, 56, leftWidth - 48, 34 }, juce::Justification::topLeft, 2);
@@ -359,35 +374,43 @@ public:
         caption (g, "SOURCE", 24, 100);
         caption (g, "LEVEL", 24, 166);
         drawLadder (g, { 24.0f, 186.0f, (float) leftWidth - 48.0f, 20.0f });
-        caption (g, "START", 24, 466);
+        caption (g, "COUNT-IN", 24, 466);
+        g.setColour (fd::panelInk());
+        g.setFont (fd::font (fd::Face::SemiBold, 13.0f));
+        g.drawText ("4 clicks at this tempo, then it records", juce::Rectangle<int> (130, 458, leftWidth - 150, 32), juce::Justification::centredLeft, false);
         caption (g, "TEMPO", 24, 510);
+        caption (g, "CLICK", 24, 556);
+        fd::drawReadout (g, clickArea.toFloat(), juce::String (clickVol, 1), 14.0f);
+        g.setColour (juce::Colour (0xff3d2e0e));
+        g.setFont (fd::font (fd::Face::Medium, 11.5f));
+        g.drawText ("Volume of the recording click. The Metronome page has its own.", juce::Rectangle<int> (24, 580, leftWidth - 48, 16), juce::Justification::centredLeft, false);
 
         // The tempo, shared with the metronome.
         fd::drawReadout (g, bpmArea.toFloat(), juce::String (juce::roundToInt (bpmSlider.getValue())) + " BPM", 15.0f);
 
         // The time and size, in a glass window.
-        const auto glass = juce::Rectangle<float> (24.0f, 224.0f, (float) leftWidth - 48.0f, 148.0f);
-        fd::drawNineSlice (g, "preset_bar_bg", glass);
+        const auto glass = juce::Rectangle<float> (24.0f, 224.0f, (float) leftWidth - 48.0f, 148.0f);   // the time window
+        fd::drawGlass (g, glass);
         const auto upper = glass.withTrimmedBottom (34.0f);
         const auto lower = glass.withTop (glass.getBottom() - 36.0f);
 
         if (state == State::Countdown)
         {
             const int left3 = juce::jmax (1, (int) std::ceil ((countdownEnd - (double) juce::Time::getMillisecondCounter()) / 1000.0));
-            g.setColour (fd::emberHot());
+            g.setColour (juce::Colours::white);
             g.setFont (fd::font (fd::Face::Display, 78.0f));
             g.drawText (juce::String (left3), upper, juce::Justification::centred, false);
-            g.setColour (fd::dim());
+            g.setColour (fd::creamDim());
             g.setFont (fd::font (fd::Face::Medium, 13.0f));
             g.drawText ("Get ready...", lower, juce::Justification::centred, false);
         }
         else if (state == State::CountIn)
         {
             const int beat = processor.getMetronomeBeat();
-            g.setColour (fd::emberHot());
+            g.setColour (juce::Colours::white);
             g.setFont (fd::font (fd::Face::Display, 78.0f));
             g.drawText (beat > 0 ? juce::String (beat) : juce::String ("-"), upper, juce::Justification::centred, false);
-            g.setColour (fd::dim());
+            g.setColour (fd::creamDim());
             g.setFont (fd::font (fd::Face::Medium, 13.0f));
             g.drawText ("Count-in  \xc2\xb7  the take starts on the beat after the fourth click", lower, juce::Justification::centred, false);
         }
@@ -399,11 +422,11 @@ public:
             const auto time = whole >= 3600 ? juce::String::formatted ("%d:%02d:%02d", whole / 3600, (whole / 60) % 60, whole % 60)
                                             : juce::String::formatted ("%d:%02d", whole / 60, whole % 60);
 
-            g.setColour (live ? fd::emberHot() : fd::ink().withAlpha (0.55f));
+            g.setColour (live ? juce::Colour (0xffff6a4a) : juce::Colours::white.withAlpha (0.92f));
             g.setFont (fd::font (fd::Face::Display, 64.0f));
             g.drawText (time, upper, juce::Justification::centred, false);
 
-            g.setColour (fd::dim());
+            g.setColour (fd::creamDim());
             g.setFont (fd::font (fd::Face::Medium, 13.0f));
             const double wavBytes = seconds * processor.getSampleRate() * 6.0;
             const double bytes = live ? (recorder != nullptr ? (double) recorder->getFile().getSize() + wavBytes : wavBytes)
@@ -414,9 +437,9 @@ public:
         }
 
         g.setFont (fd::font (fd::Face::Medium, 12.5f));
-        g.setColour (errorText ? juce::Colour (0xffff7a6b) : fd::label());
+        g.setColour (errorText ? fd::enamelRed() : juce::Colour (0xff3d2e0e));
         g.drawFittedText (statusText.isEmpty() ? "Recordings are kept in " + AmpProcessor::recordingFolder().getFullPathName() : statusText,
-                          { 24, 592, leftWidth - 48, 46 }, juce::Justification::topLeft, 2);
+                          { 24, 684, leftWidth - 48, 46 }, juce::Justification::topLeft, 2);
 
         if (videoMode)
             paintCamera (g);
@@ -427,10 +450,7 @@ private:
 
     void drawPlate (juce::Graphics& g, juce::Rectangle<float> r)
     {
-        g.setColour (juce::Colour (0xff15171b));
-        g.fillRoundedRectangle (r, 12.0f);
-        g.setColour (juce::Colours::white.withAlpha (0.07f));
-        g.drawRoundedRectangle (r.reduced (0.5f), 12.0f, 1.0f);
+        fd::drawNineSlice (g, "gold_panel", r);
     }
 
     void paintCamera (juce::Graphics& g)
@@ -438,27 +458,26 @@ private:
         drawPlate (g, juce::Rectangle<float> ((float) leftWidth + 0.0f, 12.0f, (float) rw - 12.0f, (float) getHeight() - 24.0f));
         const int rx = leftWidth + 12;
 
-        g.setColour (fd::ink());
-        g.setFont (fd::font (fd::Face::Display, 22.0f, 0.02f));
-        g.drawText ("Camera", juce::Rectangle<float> ((float) rx + 12.0f, 20.0f, 200.0f, 30.0f), juce::Justification::centredLeft, false);
+        g.setColour (fd::panelInk());
+        fd::drawGrenze (g, "Camera", juce::Rectangle<float> ((float) rx + 12.0f, 18.0f, 200.0f, 34.0f), 30.0f);
 
         paintCanvas (g);
 
         caption (g, "SYNC", rx + 12, 408 + dy);
-        g.setColour (fd::emberText());
+        g.setColour (fd::panelInk());
         g.setFont (fd::font (fd::Face::SemiBold, 13.0f));
         g.drawText ((syncMs > 0 ? "+" : "") + juce::String (juce::roundToInt (syncMs)) + " ms",
                     juce::Rectangle<int> (rx + rw - 48 - 62 + 12, 402 + dy, 62, 28), juce::Justification::centredRight, false);
 
-        g.setColour (fd::dim());
+        g.setColour (fd::panelInk().withAlpha (0.8f));
         g.setFont (fd::font (fd::Face::Medium, 12.5f));
         const auto note = rateNote();
 
         if (note.isNotEmpty())
         {
-            g.setColour (fd::emberText());
+            g.setColour (fd::panelInk());
             g.drawText (note, juce::Rectangle<int> (rx + 12, 440 + dy, rw - 48, 18), juce::Justification::centredLeft, false);
-            g.setColour (fd::dim());
+            g.setColour (fd::panelInk().withAlpha (0.8f));
         }
 
         g.drawFittedText ("Drag a picture on the canvas to move it, or a corner to resize it. The picture and the sound share one clock: "
@@ -480,13 +499,13 @@ private:
                 const auto v = juce::roundToInt (moveSlider[a].getValue());
                 const auto text = a == shred::CameraControls::zoom ? (moveSlider[a].getMinimum() == 100.0 ? juce::String (v / 100.0, 1) + "x" : juce::String (v))
                                                                    : juce::String (v) + juce::String::fromUTF8 ("\xc2\xb0");
-                g.setColour (fd::emberText());
+                g.setColour (fd::panelInk());
                 g.setFont (fd::font (fd::Face::SemiBold, 13.0f));
                 g.drawText (text, juce::Rectangle<int> (rx + rw - 48 - 62 + 12, y, 62, 28), juce::Justification::centredRight, false);
             }
         }
 
-        g.setColour (fd::label());
+        g.setColour (juce::Colour (0xff3d2e0e));
         g.drawFittedText ("The video is saved as an MP4 (H.264 video, AAC sound) with the amp's sound as the soundtrack, "
                           "and a lossless 24-bit WAV of the same take is kept next to it.",
                           { rx + 12, 522 + dy, rw - 48, 52 }, juce::Justification::topLeft, 3);
@@ -503,7 +522,7 @@ private:
             const auto cell = juce::Rectangle<float> (r.getX() + (float) i * pitch, r.getY(), pitch - 3.0f, r.getHeight());
             const bool on = i < lit;
             const bool hot = i >= segments - 4;
-            g.setColour (on ? (hot ? fd::emberHot() : fd::ember()) : juce::Colour (0xff1a1c20));
+            g.setColour (on ? (hot ? juce::Colour (0xffe8321c) : juce::Colour (0xfff8ecc0)) : juce::Colour (0xff17100a));
             g.fillRoundedRectangle (cell, 2.0f);
         }
     }
@@ -518,8 +537,9 @@ private:
                 values.set (line.upToFirstOccurrenceOf ("=", false, false).trim(), line.fromFirstOccurrenceOf ("=", false, false).trim());
 
         videoMode = values["mode"] == "video";
-        startId = juce::jlimit (1, 3, values.containsKey ("start") ? values["start"].getIntValue() : 2);
         normalize = values["normalize"] != "0";
+        clickVol = juce::jlimit (0.0, 10.0, values.containsKey ("clickvol") ? values["clickvol"].getDoubleValue() : 7.0);
+        clickKeep = values["clickkeep"] == "1";
         cameraName = values["camera"];
         layoutText = values["cameras"];
         quality = values["quality"] == "fullhd" ? 2 : values["quality"] == "standard" ? 0 : 1;
@@ -534,7 +554,7 @@ private:
             return;
 
         settingsFile().getParentDirectory().createDirectory();
-        settingsFile().replaceWithText ("mode=" + juce::String (videoMode ? "video" : "audio") + "\nnormalize=" + juce::String (normalize ? 1 : 0) + "\nstart=" + juce::String (startId)
+        settingsFile().replaceWithText ("mode=" + juce::String (videoMode ? "video" : "audio") + "\nnormalize=" + juce::String (normalize ? 1 : 0) + "\nclickvol=" + juce::String (clickVol, 1) + "\nclickkeep=" + juce::String (clickKeep ? 1 : 0)
                                         + "\ncamera=" + cameraName + "\ncameras=" + layoutText + "\nquality=" + (quality == 2 ? "fullhd" : quality == 1 ? "hd" : "standard") + "\nfps=" + juce::String (fps)
                                         + "\nsync=" + juce::String (syncMs) + "\nwidth=" + juce::String (videoSize.x) + "\nheight=" + juce::String (videoSize.y) + "\n");
     }
@@ -837,7 +857,7 @@ private:
     void paintCanvas (juce::Graphics& g)
     {
         const auto canvas = canvasRect();
-        g.setColour (juce::Colour (0xff07080a));
+        g.setColour (juce::Colour (0xff070605));
         g.fillRoundedRectangle (canvas, 8.0f);
 
         {
@@ -861,7 +881,7 @@ private:
                 {
                     g.setColour (juce::Colour (0xff12151a));
                     g.fillRect (r);
-                    g.setColour (fd::dim());
+                    g.setColour (fd::creamDim());
                     g.setFont (fd::font (fd::Face::Medium, 12.5f));
                     g.drawFittedText (src.message.isNotEmpty() ? src.message : juce::String ("No picture yet"), r.reduced (8.0f).toNearestInt(), juce::Justification::centred, 3);
                 }
@@ -869,7 +889,7 @@ private:
 
             if (sources.empty() && ! anyPicture)
             {
-                g.setColour (fd::dim());
+                g.setColour (fd::creamDim());
                 g.setFont (fd::font (fd::Face::Medium, 14.0f));
                 g.drawFittedText (cameraMessage.isNotEmpty() ? cameraMessage : juce::String ("No camera found. Plug one in and switch to Audio only and back."),
                                   previewArea.reduced (20), juce::Justification::centred, 3);
@@ -878,7 +898,7 @@ private:
             if (selected >= 0 && selected < (int) sources.size())
             {
                 const auto r = rectOf (*sources[(size_t) selected]);
-                g.setColour (fd::emberHot());
+                g.setColour (fd::goldHi());
                 g.drawRect (r, 2.0f);
 
                 for (const auto& c : { r.getTopLeft(), r.getTopRight(), r.getBottomLeft(), r.getBottomRight() })
@@ -886,7 +906,7 @@ private:
             }
         }
 
-        g.setColour (juce::Colours::white.withAlpha (0.08f));
+        g.setColour (fd::gold().withAlpha (0.8f));
         g.drawRoundedRectangle (canvas.reduced (0.5f), 8.0f, 1.0f);
     }
 
@@ -1095,7 +1115,7 @@ private:
 
         const bool idle = state == State::Idle;
 
-        for (auto* c : { (juce::Component*) &audioChip, (juce::Component*) &videoChip, (juce::Component*) &startChoice,
+        for (auto* c : { (juce::Component*) &audioChip, (juce::Component*) &videoChip,
                          (juce::Component*) &cameraChoice, (juce::Component*) &qualityChoice, (juce::Component*) &rateChoice, (juce::Component*) &normalizeChip })
             c->setEnabled (idle && (c != &cameraChoice || shred::CameraFeed::cameras().size() > 0));
 
@@ -1134,14 +1154,9 @@ private:
                 statusText = videoNotReady();
                 errorText = true;
             }
-            else if (startId == 2)
-            {
-                state = State::Countdown;
-                countdownEnd = (double) juce::Time::getMillisecondCounter() + 3000.0;
-            }
             else
             {
-                beginRecording (startId == 3);
+                beginRecording (true);   // always the four clicks, so you can come in on the beat
             }
         }
 
@@ -1504,7 +1519,7 @@ private:
     juce::TextButton recordButton { "Record" }, audioChip { "Audio only" }, videoChip { "Video + audio" },
                      tempoDown { "-" }, tempoUp { "+" }, tapButton { "Tap" }, folderButton { "Open folder" },
                      showButton { "Show take" }, playButton { "Play take" };
-    juce::ComboBox startChoice, cameraChoice, qualityChoice, rateChoice;
+    juce::ComboBox cameraChoice, qualityChoice, rateChoice;
     int fps = 30;
     juce::Slider bpmSlider, syncSlider, moveSlider[3];
     juce::TextButton centreButton { "Centre" };
@@ -1517,6 +1532,11 @@ private:
 
     std::shared_ptr<int> life = std::make_shared<int> (0);
     juce::TextButton normalizeChip { "Normalize the take" };
+    juce::TextButton clickChip { "Keep clicking while recording" };
+    juce::Slider clickSlider;
+    juce::Rectangle<int> clickArea;
+    double clickVol = 7.0;
+    bool clickKeep = false;
     bool normalize = true;
     std::vector<std::unique_ptr<Source>> sources;
     int selected = 0;
@@ -1536,7 +1556,7 @@ private:
     bool sizeDirty = false;
     int noteTicks = 0;
     int quality = 1;   // 0 standard (480p), 1 HD (720p), 2 Full HD (1080p)
-    int startId = 2, openingTicks = 0;
+    int openingTicks = 0;
     double countdownEnd = 0.0, lastSeconds = 0.0, syncMs = 0.0;
     juce::int64 lastBytes = 0;
     float level = 0.0f, shown = 0.0f;

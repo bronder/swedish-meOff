@@ -22,7 +22,9 @@ public:
 
 private:
     AmpProcessor& processor;
-    fd::Knob inKnob, outKnob;
+    fd::Knob inKnob, outKnob, doubleKnob;
+    juce::TextButton doubleButton { "Doubler" };
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> doubleAttachment;
     float inLevel = 0.0f, outLevel = 0.0f;
 };
 

@@ -16,6 +16,16 @@ namespace ui::fd
 inline constexpr int gridWidth = 1200, gridHeight = 938;
 
 inline juce::Colour ember()     { return juce::Colour (0xffff6a2b); }
+inline juce::Colour gold()      { return juce::Colour (0xffd6b25e); }
+inline juce::Colour goldHi()    { return juce::Colour (0xfff1dc9c); }
+inline juce::Colour goldLo()    { return juce::Colour (0xff6b4e14); }
+inline juce::Colour panelInk()  { return juce::Colour (0xff17100a); }   // text on the gold panels
+inline juce::Colour cream()     { return juce::Colour (0xfff4ecd4); }
+inline juce::Colour creamDim()  { return juce::Colour (0xffa8986f); }
+inline juce::Colour lampOn()     { return juce::Colour (0xffff4a2a); }   // lit lamp, needle, record
+inline juce::Colour pedalLed()  { return juce::Colour (0xff3ee6ea); }
+inline juce::Colour enamelRed() { return juce::Colour (0xffb5121b); }
+inline juce::Colour enamelYellow() { return juce::Colour (0xffffdf00); }
 inline juce::Colour emberHot()  { return juce::Colour (0xffffd9c4); }
 inline juce::Colour emberText() { return juce::Colour (0xffffb08a); }
 inline juce::Colour ink()       { return juce::Colour (0xffe9e7e2); }   // headings, tile names
@@ -25,7 +35,7 @@ inline juce::Colour track()     { return juce::Colour (0xff1f2227); }
 
 float textWidth (const juce::Font&, const juce::String&);
 
-enum class Face { Medium, SemiBold, Bold, Display };
+enum class Face { Medium, SemiBold, Bold, Display, Fraktur, Grenze };
 
 /** An Archivo face at a size in design pixels, with letter spacing in em. */
 juce::Font font (Face face, float px, float spacingEm = 0.0f);
@@ -42,16 +52,31 @@ void drawArt (juce::Graphics&, const juce::String& name, juce::Rectangle<float> 
 /** The same for a stretchable piece: the corners keep their size and the edges and middle stretch. */
 void drawNineSlice (juce::Graphics&, const juce::String& name, juce::Rectangle<float> object);
 
+/** A recessed glass window (curves, pedal pictures, tuner, metronome): a dark fill under the art so the flames never show through. */
+void drawGlass (juce::Graphics&, juce::Rectangle<float> area);
+
 /** A line icon (chain tiles) in one colour, centred on a point, `size` design px square. */
 void drawIcon (juce::Graphics&, const juce::String& name, juce::Point<float> centre, float size, juce::Colour);
 
-/** A recessed readout: glass with text in ember. */
-void drawReadout (juce::Graphics&, juce::Rectangle<float> area, const juce::String& text, float fontPx);
+/** What a knob and its value window are drawn on: gold panels, black (top bar, EQ level), or a pedal (white, or red on the yellow Drive). */
+enum class Skin { Gold, Black, Pedal, PedalYellow };
+
+/** A recessed readout: a black window with gold digits (yellow with a white or red rim on a pedal). */
+void drawReadout (juce::Graphics&, juce::Rectangle<float> area, const juce::String& text, float fontPx, Skin skin = Skin::Gold);
+
+/** Text in Grenze Gotisch at its 700 weight (the font file is its lightest; the outline is thickened). Uses the current colour. */
+void drawGrenze (juce::Graphics&, const juce::String& text, juce::Rectangle<float> area, float px, juce::Justification = juce::Justification::centredLeft);
+
+/** A heading (group headings and side headings), with an optional small note after it and a rule to the right. */
+void drawHeading (juce::Graphics&, juce::Rectangle<float> area, const juce::String& title, const juce::String& small, bool onGold, float px = 0.0f);
 
 /** A glass window holding a frequency curve: grid, faint spectrum-like bars, the curve in ember with a glow and a fill under it,
     and the 100 Hz / 1 kHz / 10 kHz marks. `response` gives dB at a frequency; `range` is the dB at the top and bottom edge. */
 void drawCurveGlass (juce::Graphics&, juce::Rectangle<float> area, const juce::String& caption,
                      const std::function<double (double)>& response, double range, int seed);
+
+/** A caption on a black pill (the preset bar and the tool bar). `area` is where it sits; it is right-aligned in it unless `left`. */
+void drawCaptionPill (juce::Graphics&, juce::Rectangle<float> area, const juce::String& text, bool left = false);
 
 /** Strokes a path with a soft ember glow under it. */
 void strokeGlow (juce::Graphics&, const juce::Path&, juce::Colour, float width, float glow = 6.0f);
@@ -85,13 +110,16 @@ public:
     void setBox (juce::Rectangle<float> box);         // in the parent's coordinates
     void setXL (bool isXL) { xl = isXL; repaint(); }  // bigger value text, as the amp's gain knobs and the pedals' main knob
     void setShowText (bool label, bool value) { showLabel = label; showValue = value; repaint(); }
-    void setLabelColour (juce::Colour c) { labelColour = c; }
+    void setSkin (Skin s) { skin = s; repaint(); }
+    void setLabelColour (juce::Colour c) { labelColour = c; hasLabelColour = true; }
 
     void paint (juce::Graphics&) override;
 
 private:
     juce::String labelText;
     bool xl = false, showLabel = true, showValue = true;
+    Skin skin = Skin::Gold;
+    bool hasLabelColour = false;
     juce::Colour labelColour = label();
     juce::Rectangle<float> boxInside;                  // the knob, in this component's coordinates
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> attachment;

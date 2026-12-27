@@ -136,6 +136,19 @@ int irLibraryTest()
     auto* manage = findButton (*page, "Manage...", 0);
     click (*manage);
     juce::MessageManager::getInstance()->runDispatchLoopUntil (300);
+
+    // A picture of the library window, if a folder was asked for (SHRED_IR_SHOT_DIR).
+    if (const auto shotDir = juce::SystemStats::getEnvironmentVariable ("SHRED_IR_SHOT_DIR", {}); shotDir.isNotEmpty())
+        for (int i = 0; i < juce::TopLevelWindow::getNumTopLevelWindows(); ++i)
+            if (auto* w = juce::TopLevelWindow::getTopLevelWindow (i); w != nullptr && w->getName() == "IR library")
+            {
+                const auto image = w->createComponentSnapshot (w->getLocalBounds(), true, 1.0f);
+                juce::FileOutputStream out (juce::File (shotDir).getChildFile ("irlib.png"));
+                out.setPosition (0);
+                out.truncate();
+                juce::PNGImageFormat().writeImageToStream (image, out);
+            }
+
     page.reset();   // closes the library window with it
 
     processor.releaseResources();
@@ -169,6 +182,33 @@ int main (int argc, char** argv)
     const int scale = argc > 3 ? juce::String (argv[3]).getIntValue() : 1;
     const int width = argc > 4 ? juce::String (argv[4]).getIntValue() : 1200 * scale;
     editor->setSize (width, width * ui::fd::gridHeight / ui::fd::gridWidth);
+
+    // Drawing speed of the parts that move: SHRED_PERF=1 prints the average time to paint each of them (one frame at 30 Hz is 33 ms).
+    if (juce::SystemStats::getEnvironmentVariable ("SHRED_PERF", {}).isNotEmpty())
+    {
+        const struct { const char* what; int block; juce::Rectangle<int> area; } cases[] = {
+            { "top bar meters (every frame)",   0, { 560, 20, 640, 44 } },
+            { "chain strip (30 Hz pulse)",      0, { 28, 84, 1144, 118 } },
+            { "amp: a knob and its readout",    3, { 70, 250, 220, 260 } },
+            { "amp: the whole page",            3, { 28, 218, 1144, 588 } },
+            { "drive pedal: waveform window",   2, { 842, 224, 330, 236 } },
+            { "the whole window",               3, { 0, 0, 1200, 938 } } };
+
+        for (const auto& c : cases)
+        {
+            amp->selectBlock (c.block);
+            editor->resized();
+            (void) editor->createComponentSnapshot (c.area, true, 1.0f);
+            const auto start = juce::Time::getMillisecondCounterHiRes();
+
+            for (int i = 0; i < 100; ++i)
+                (void) editor->createComponentSnapshot (c.area, true, 1.0f);
+
+            std::cout << juce::String ((juce::Time::getMillisecondCounterHiRes() - start) / 100.0, 2) << " ms  " << c.what << '\n';
+        }
+
+        return 0;
+    }
 
     for (int block = 0; block < blocks::Count; ++block)
     {

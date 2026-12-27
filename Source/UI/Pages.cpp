@@ -180,22 +180,21 @@ public:
     {
         const auto area = getLocalBounds().toFloat();
         fd::drawNineSlice (g, selected ? "pad_selected" : "pad_normal", area);
-        g.setColour (selected ? juce::Colour (0xffffe1d2) : juce::Colour (0xff8a8d95));
-        g.setFont (fd::font (fd::Face::Bold, 20.0f));
-        g.drawText (numberText, juce::Rectangle<float> (area.getX() + 16.0f, area.getY() + 10.0f, 60.0f, 26.0f), juce::Justification::centredLeft, false);
-        g.setFont (fd::font (fd::Face::Medium, 12.5f));
-        g.setColour ((selected ? juce::Colour (0xffffe1d2) : juce::Colour (0xff8a8d95)).withAlpha (0.8f));
+        g.setColour (selected ? fd::panelInk() : fd::cream());
+        fd::drawGrenze (g, numberText, juce::Rectangle<float> (area.getX() + 16.0f, area.getY() + 8.0f, 60.0f, 30.0f), 28.0f);
+        g.setFont (fd::font (fd::Face::SemiBold, 12.5f));
+        g.setColour ((selected ? fd::panelInk() : fd::creamDim()).withAlpha (0.9f));
         g.drawText (nameText, juce::Rectangle<float> (area.getX() + 16.0f, area.getY() + 36.0f, 100.0f, 18.0f), juce::Justification::centredLeft, false);
 
         const auto dot = juce::Rectangle<float> (9.0f, 9.0f).withCentre ({ area.getRight() - 18.5f, area.getY() + 18.5f });
 
         if (selected)
         {
-            g.setColour (fd::ember().withAlpha (0.35f));
+            g.setColour (fd::lampOn().withAlpha (0.35f));
             g.fillEllipse (dot.expanded (5.0f));
         }
 
-        g.setColour (selected ? fd::ember() : juce::Colour (0xff26292e));
+        g.setColour (selected ? fd::lampOn() : juce::Colour (0xff26292e));
         g.fillEllipse (dot);
     }
 
@@ -216,7 +215,7 @@ AmpPage::AmpPage (AmpProcessor& p)
     for (auto& item : list)
     {
         knobs.push_back (std::make_unique<fd::Knob> (p.apvts, item.id, item.label));
-        knobs.back()->setXL (item.xl);
+        knobs.back()->setXL (false);
         knobs.back()->onValueChange = [this] { repaint (glass.toNearestInt()); };
         addAndMakeVisible (*knobs.back());
     }
@@ -236,22 +235,6 @@ double bellShape (double f, double centre, double width)
     return std::exp (-l * l / (2.0 * width * width));
 }
 
-void drawHeading (juce::Graphics& g, juce::Rectangle<float> area, const juce::String& title, const juce::String& small)
-{
-    g.setColour (juce::Colour (0xffe9e7e2));
-    g.setFont (fd::font (fd::Face::Bold, 15.0f));
-    const float w = fd::textWidth (fd::font (fd::Face::Bold, 15.0f), title);
-    g.drawText (title, area.withWidth (w + 2.0f), juce::Justification::centredLeft, false);
-
-    g.setColour (juce::Colour (0xff7b7e86));
-    g.setFont (fd::font (fd::Face::Medium, 12.5f));
-    const float w2 = fd::textWidth (fd::font (fd::Face::Medium, 12.5f), small);
-    g.drawText (small, juce::Rectangle<float> (area.getX() + w + 10.0f, area.getY() + 1.0f, w2 + 2.0f, area.getHeight()), juce::Justification::centredLeft, false);
-
-    const float x = area.getX() + w + 10.0f + w2 + 16.0f;
-    g.setGradientFill (juce::ColourGradient (juce::Colours::white.withAlpha (0.14f), x, area.getCentreY(), juce::Colours::transparentWhite, area.getRight(), area.getCentreY(), false));
-    g.fillRect (x, area.getCentreY(), area.getRight() - x, 1.0f);
-}
 }
 
 void AmpPage::paint (juce::Graphics& g)
@@ -263,13 +246,13 @@ void AmpPage::paint (juce::Graphics& g)
     for (const auto& s : screws)
         fd::drawArt (g, "screw", juce::Rectangle<float> (s.x, s.y, 15.0f, 15.0f));
 
-    drawHeading (g, { 44.0f, 28.0f, 406.0f, 18.0f }, "Channel 1", "clean");
-    drawHeading (g, { 694.0f, 28.0f, 406.0f, 18.0f }, "Channel 2", "gain");
-    drawHeading (g, { 552.0f, 357.0f, 548.0f, 18.0f }, "Tone", "shared by both channels");
+    // The three brushed-gold panels the knobs sit on.
+    for (const auto& r : { juce::Rectangle<float> (24.0f, 16.0f, 445.0f, 268.0f), juce::Rectangle<float> (674.0f, 16.0f, 445.0f, 268.0f), juce::Rectangle<float> (532.0f, 335.0f, 587.0f, 228.0f) })
+        fd::drawNineSlice (g, "gold_panel", r);
 
-    g.setColour (juce::Colour (0xff4a4d54));
-    g.setFont (fd::font (fd::Face::Display, 11.0f, 0.14f));
-    g.drawText (juce::String::fromUTF8 ("shred-meOff \xc2\xb7 two channel"), juce::Rectangle<float> ((float) getWidth() - 480.0f, (float) getHeight() - 36.0f, 446.0f, 20.0f), juce::Justification::centredRight, false);
+    fd::drawHeading (g, { 44.0f, 36.0f, 406.0f, 18.0f }, "Channel 1", "clean", true);
+    fd::drawHeading (g, { 694.0f, 36.0f, 406.0f, 18.0f }, "Channel 2", "gain", true);
+    fd::drawHeading (g, { 552.0f, 354.0f, 548.0f, 18.0f }, "Tone", "shared by both channels", true);
 
     // The tone curve window.
     const auto v = [this] (int i) { return (double) knobs[(size_t) i]->getValue(); };
@@ -322,6 +305,7 @@ PedalPage::PedalPage (AmpProcessor& p, int blockId)
     for (int i = 0; i < info.numKnobs; ++i)
     {
         knobs.push_back (std::make_unique<fd::Knob> (p.apvts, info.knobs[i].id, info.knobs[i].label, formatFor (info.knobs[i].id)));
+        knobs.back()->setSkin (block == blocks::Drive ? fd::Skin::PedalYellow : fd::Skin::Pedal);
         knobs.back()->onValueChange = [this] { repaint(); };
         addAndMakeVisible (*knobs.back());
     }
@@ -382,6 +366,7 @@ void PedalPage::setUpDelayControls()
     auto& apvts = processor.apvts;
 
     tempoKnob = std::make_unique<fd::Knob> (apvts, "delay.tempo", "Tempo", [] (double v) { return juce::String (juce::roundToInt (v)) + " BPM"; });
+    tempoKnob->setSkin (fd::Skin::Pedal);
     addChildComponent (*tempoKnob);
 
     for (auto* button : { &pingButton, &syncButton, &hostButton })
@@ -483,7 +468,7 @@ double PedalPage::knobValue (int index) const
 
 namespace
 {
-const juce::Colour pedalTint[] = { juce::Colour (0xff2d7aa6), juce::Colour (0xffc2402a), juce::Colour (0xffe08a1e), juce::Colour (0xff000000),
+const juce::Colour pedalTint[] = { juce::Colour (0xff2d7aa6), juce::Colour (0xffc2402a), juce::Colour (0xffffdf00), juce::Colour (0xff000000),
                                    juce::Colour (0xff000000), juce::Colour (0xff000000), juce::Colour (0xff2f8f60), juce::Colour (0xff7a58c4) };
 
 // Wraps text to a width and draws it; returns the y after the last line.
@@ -523,7 +508,7 @@ void PedalPage::paintSideText (juce::Graphics& g, juce::Rectangle<float> column,
     const auto& info = blocks::info (block);
     const float x = column.getX(), maxW = wide ? 232.0f : 258.0f, lineH = 19.6f;
     const auto bodyFont = fd::font (fd::Face::Medium, 13.5f);
-    const auto body = juce::Colour (0xff8d9097);
+    const auto body = juce::Colour (0xffc6b98c);
 
     if (! right)
     {
@@ -536,50 +521,48 @@ void PedalPage::paintSideText (juce::Graphics& g, juce::Rectangle<float> column,
             "The small room after the cabinet. At 5 each it is the room the amp was voiced with; Room at 0 takes it out of the signal path." };
 
         float y = column.getY() + 6.0f;
-        g.setColour (fd::ink());
-        g.setFont (fd::font (fd::Face::Bold, 15.0f));
-        g.drawText (info.shortName, juce::Rectangle<float> (x, y, 260.0f, 18.0f), juce::Justification::centredLeft, false);
+        g.setColour (juce::Colour (0xfff6dc8d));
+        fd::drawGrenze (g, info.shortName, juce::Rectangle<float> (x, y - 4.0f, 260.0f, 26.0f), 23.0f);
         y += 28.0f;
         g.setColour (body);
         y = drawWrapped (g, blurb[block], x, y, maxW, bodyFont, lineH) + 14.0f - 3.0f;
 
         y += 22.0f - 7.0f;
-        g.setColour (fd::ink());
-        g.setFont (fd::font (fd::Face::Bold, 15.0f));
-        g.drawText ("The pedal family", juce::Rectangle<float> (x, y, 260.0f, 18.0f), juce::Justification::centredLeft, false);
+        g.setColour (juce::Colour (0xfff6dc8d));
+        fd::drawGrenze (g, "The pedal family", juce::Rectangle<float> (x, y - 4.0f, 260.0f, 26.0f), 23.0f);
         y += 28.0f + 6.0f;
 
-        // The five pedals, each in its own colour; this one outlined in ember.
+        // The five pedals, each in its own colour; this one outlined in gold.
         const int family[5] = { blocks::Comp, blocks::Boost, blocks::Drive, blocks::Delay, blocks::Reverb };
 
         for (int i = 0; i < 5; ++i)
         {
-            const auto r = juce::Rectangle<float> (x + (float) i * 54.0f, y, 44.0f, 68.0f);
+            const auto r = juce::Rectangle<float> (x + 8.0f + (float) i * 54.0f, y, 44.0f, 68.0f);   // indented so the gold outline of the first one is not cut by the page edge
             const auto tint = pedalTint[family[i]];
             g.setColour (juce::Colours::black.withAlpha (0.45f));
             g.fillRoundedRectangle (r.translated (0.0f, 6.0f).expanded (1.0f, 0.0f), 10.0f);
-            g.setGradientFill (juce::ColourGradient (tint, r.getX(), r.getY(), juce::Colour (0xff0c0d0f), r.getRight(), r.getBottom() + 14.0f, false));
+            g.setGradientFill (juce::ColourGradient (tint.brighter (0.15f), r.getX(), r.getY(), tint.darker (0.25f), r.getRight(), r.getBottom(), false));
             g.fillRoundedRectangle (r, 9.0f);
             g.setColour (juce::Colours::white.withAlpha (0.22f));
             g.drawHorizontalLine ((int) r.getY() + 1, r.getX() + 8.0f, r.getRight() - 8.0f);
             g.setColour (juce::Colours::black.withAlpha (0.6f));
             g.drawRoundedRectangle (r.reduced (0.5f), 9.0f, 1.0f);
             const auto knob = juce::Rectangle<float> (16.0f, 16.0f).withCentre ({ r.getCentreX(), r.getY() + 18.0f });
-            g.setGradientFill (juce::ColourGradient (juce::Colour (0xffb0b0b0), knob.getX() + 5.0f, knob.getY() + 4.0f, juce::Colour (0xff222222), knob.getRight(), knob.getBottom(), true));
+            g.setGradientFill (juce::ColourGradient (juce::Colour (0xfff3f4f6), knob.getX() + 5.0f, knob.getY() + 4.0f, juce::Colour (0xff1a1a1a), knob.getRight(), knob.getBottom(), true));
             g.fillEllipse (knob);
 
             if (family[i] == block)
             {
-                g.setColour (fd::ember().withAlpha (0.25f));
+                g.setColour (juce::Colour (0xfff6dc8d).withAlpha (0.3f));
                 g.drawRoundedRectangle (r.expanded (5.0f), 12.0f, 4.0f);
-                g.setColour (fd::ember());
+                g.setColour (juce::Colour (0xfff6dc8d));
                 g.drawRoundedRectangle (r.expanded (3.0f), 11.0f, 1.5f);
             }
         }
 
         y += 68.0f + 18.0f;
         g.setColour (body);
-        drawWrapped (g, "Each pedal has its own anodised colour. Knobs and the lamp stay ember.", x, y, maxW, bodyFont, lineH);
+        drawWrapped (g, "Each pedal has its own enamel colour, so you can tell them apart at a glance.", x, y, maxW, bodyFont, lineH);
     }
     else
     {
@@ -598,13 +581,13 @@ void PedalPage::paintSideText (juce::Graphics& g, juce::Rectangle<float> column,
 
 void PedalPage::paintPicture (juce::Graphics& g, juce::Rectangle<float> area)
 {
-    fd::drawNineSlice (g, "glass", area);
+    fd::drawGlass (g, area);
     juce::Graphics::ScopedSaveState state (g);
     g.reduceClipRegion (area.reduced (3.0f).toNearestInt());
     g.setOrigin (area.getPosition().toInt());
 
     static const char* caption[blocks::Count] = { "Input and output", "Input and output", "Input and output", "", "", "", "Repeats", "Decay" };
-    g.setColour (juce::Colour (0xff7b7e86));
+    g.setColour (fd::creamDim());
     g.setFont (fd::font (fd::Face::SemiBold, 12.5f));
     g.drawText (caption[block], juce::Rectangle<float> (16.0f, 8.0f, 200.0f, 20.0f), juce::Justification::centredLeft, false);
 
@@ -704,9 +687,18 @@ void PedalPage::paint (juce::Graphics& g)
     static const char* art[blocks::Count] = { "pedal_comp", "pedal_boost", "pedal_drive", "", "", "", "pedal_delay", "pedal_reverb" };
     fd::drawArt (g, art[block], pedal);
 
-    g.setColour (juce::Colour (0xffb9bcc3));
-    g.setFont (fd::font (fd::Face::Display, 12.0f, 0.3f));
-    g.drawText (juce::String (info.shortName).toUpperCase(), juce::Rectangle<float> (pedal.getX(), pedal.getY() + 26.0f, pedal.getWidth(), 16.0f), juce::Justification::centred, false);
+    {
+        // The title in blackletter, in a rounded outline box: white, or red on the yellow Drive pedal.
+        const auto titleFont = fd::font (fd::Face::Fraktur, 32.0f);
+        const juce::String title (info.shortName);
+        const float tw = fd::textWidth (titleFont, title);
+        const auto box = juce::Rectangle<float> (tw + 54.0f, 46.0f).withCentre ({ pedal.getCentreX(), pedal.getY() + 20.0f + 23.0f });
+        const auto ink = block == blocks::Drive ? fd::enamelRed() : juce::Colours::white;
+        g.setColour (ink);
+        g.drawRoundedRectangle (box.reduced (1.5f), 12.0f, 3.0f);
+        g.setFont (titleFont);
+        g.drawText (title, box.withTrimmedBottom (4.0f), juce::Justification::centred, false);
+    }
 
     fd::drawArt (g, "footswitch", foot->getBounds().toFloat().reduced (foot->isDown() ? 1.5f : 0.0f));
 
@@ -718,53 +710,53 @@ void PedalPage::paint (juce::Graphics& g)
 
     if (on)
     {
-        juce::ColourGradient glow (fd::ember().withAlpha (0.6f), led.getCentreX(), led.getCentreY(), fd::ember().withAlpha (0.0f), led.getCentreX() + 30.0f, led.getCentreY(), true);
+        juce::ColourGradient glow (fd::pedalLed().withAlpha (0.6f), led.getCentreX(), led.getCentreY(), fd::pedalLed().withAlpha (0.0f), led.getCentreX() + 30.0f, led.getCentreY(), true);
         g.setGradientFill (glow);
         g.fillEllipse (led.expanded (30.0f));
     }
 
-    g.setGradientFill (on ? juce::ColourGradient (juce::Colour (0xfffff1e8), led.getX() + 6.0f, led.getY() + 5.0f, juce::Colour (0xff9a2f0a), led.getRight(), led.getBottom(), true)
+    g.setGradientFill (on ? juce::ColourGradient (juce::Colour (0xffeaffff), led.getX() + 6.0f, led.getY() + 5.0f, juce::Colour (0xff0b7f86), led.getRight(), led.getBottom(), true)
                           : juce::ColourGradient (juce::Colour (0xff555555), led.getX() + 6.0f, led.getY() + 5.0f, juce::Colour (0xff222222), led.getRight(), led.getBottom(), true));
     g.fillEllipse (led);
 
     if (on)
     {
-        g.setColour (fd::ember().withAlpha (0.75f));
+        g.setColour (fd::pedalLed().withAlpha (0.75f));
         g.fillEllipse (led.reduced (3.5f));
-        g.setColour (juce::Colour (0xfffff1e8).withAlpha (0.9f));
+        g.setColour (juce::Colour (0xffeaffff).withAlpha (0.9f));
         g.fillEllipse (led.reduced (5.5f).translated (-1.0f, -1.0f));
     }
 
     if (block == blocks::Comp)
     {
-        g.setColour (juce::Colour (0xff7b7e86));
-        g.setFont (fd::font (fd::Face::SemiBold, 12.0f, 0.1f));
+        g.setColour (juce::Colours::white);
+        g.setFont (fd::font (fd::Face::Bold, 12.5f, 0.1f));
         g.drawText ("ATTACK", attackLabel, juce::Justification::centred, false);
     }
 
     // The delay's echo-time window.
     if (block == blocks::Delay)
     {
-        fd::drawNineSlice (g, "glass", echoGlass);
-        g.setColour (juce::Colour (0xff7b7e86));
+        fd::drawGlass (g, echoGlass);
+        g.setColour (fd::creamDim());
         g.setFont (fd::font (fd::Face::SemiBold, 12.0f));
         g.drawText ("Echo time", juce::Rectangle<float> (echoGlass.getX() + 22.0f, echoGlass.getY() + 10.0f, 200.0f, 16.0f), juce::Justification::centredLeft, false);
 
         const auto big = fd::font (fd::Face::Bold, 34.0f);
         g.setFont (big);
-        g.setColour (fd::ember().withAlpha (0.3f));
+        g.setColour (fd::gold().withAlpha (0.3f));
         g.drawText (lastReadout, juce::Rectangle<float> (echoGlass.getX() + 22.0f, echoGlass.getY() + 25.0f, 240.0f, 40.0f).expanded (1.0f), juce::Justification::centredLeft, false);
-        g.setColour (juce::Colour (0xffffe1d2));
+        g.setColour (fd::goldHi());
         g.drawText (lastReadout, juce::Rectangle<float> (echoGlass.getX() + 22.0f, echoGlass.getY() + 25.0f, 240.0f, 40.0f), juce::Justification::centredLeft, false);
 
         const auto parts = juce::StringArray::fromTokens (lastSide, "|", "");
 
         if (parts.size() == 2)
         {
-            g.setColour (fd::emberText());
+            g.setColour (fd::goldHi());
             g.setFont (fd::font (fd::Face::SemiBold, 13.0f));
             g.drawText (parts[0], juce::Rectangle<float> (echoGlass.getRight() - 222.0f, echoGlass.getY() + 12.0f, 200.0f, 17.0f), juce::Justification::centredRight, false);
-            g.setColour (juce::Colour (0xff7b7e86));
+            g.setColour (fd::creamDim());
             g.drawText (parts[1], juce::Rectangle<float> (echoGlass.getRight() - 222.0f, echoGlass.getY() + 29.0f, 200.0f, 17.0f), juce::Justification::centredRight, false);
         }
     }
@@ -803,10 +795,10 @@ void PedalPage::resized()
 
         case blocks::Reverb:
             knobs[0]->setXL (true);
-            knobs[0]->setBox (at (522.0f, 264.0f, 156.0f, 156.0f));
-            knobs[1]->setBox (at (440.0f, 488.0f, 92.0f, 92.0f));
-            knobs[2]->setBox (at (554.0f, 488.0f, 92.0f, 92.0f));
-            knobs[3]->setBox (at (668.0f, 488.0f, 92.0f, 92.0f));
+            knobs[0]->setBox (at (536.0f, 298.0f, 128.0f, 128.0f));
+            knobs[1]->setBox (at (446.0f, 500.0f, 80.0f, 80.0f));
+            knobs[2]->setBox (at (560.0f, 500.0f, 80.0f, 80.0f));
+            knobs[3]->setBox (at (674.0f, 500.0f, 80.0f, 80.0f));
             break;
 
         case blocks::Delay:
@@ -910,6 +902,7 @@ EqPage::EqPage (AmpProcessor& p)
     }
 
     level = std::make_unique<fd::Knob> (p.apvts, info.knobs[10].id, "Level", eqDecibels);
+    level->setSkin (fd::Skin::Black);
     addAndMakeVisible (*level);
 
     onButton.setClickingTogglesState (true);
@@ -977,6 +970,15 @@ void EqPage::paint (juce::Graphics& g)
         fd::drawArt (g, "screw", juce::Rectangle<float> (c.x, c.y, 15.0f, 15.0f));
 
     // The response: the ten bands as bells half an octave wide, added together.
+    // Dark glass behind the faders and the level knob, so no text ever sits on the flames.
+    for (const auto& r : { juce::Rectangle<float> (28.0f, 257.0f, 832.0f, 317.0f), juce::Rectangle<float> (864.0f, 275.0f, 252.0f, 304.0f) })
+    {
+        g.setGradientFill (juce::ColourGradient (juce::Colour (0xf0050403), 0.0f, r.getY(), juce::Colour (0xf0120d06), 0.0f, r.getBottom(), false));
+        g.fillRoundedRectangle (r, 10.0f);
+        g.setColour (fd::gold().withAlpha (0.55f));
+        g.drawRoundedRectangle (r.reduced (0.5f), 10.0f, 1.0f);
+    }
+
     static const double centres[10] = { 31.25, 62.5, 125.0, 250.0, 500.0, 1000.0, 2000.0, 4000.0, 8000.0, 16000.0 };
     double gains[10];
 
@@ -1019,11 +1021,11 @@ void EqPage::paint (juce::Graphics& g)
 
             if (on)
             {
-                g.setColour ((hot ? fd::emberHot() : fd::ember()).withAlpha (0.3f));
+                g.setColour ((hot ? juce::Colour (0xffe8321c) : fd::goldHi()).withAlpha (0.25f));
                 g.fillRoundedRectangle (seg.expanded (2.0f), 3.0f);
             }
 
-            g.setColour (on ? (hot ? fd::emberHot() : fd::ember()) : juce::Colour (0xff1a1c20));
+            g.setColour (on ? (hot ? juce::Colour (0xffe8321c) : fd::goldHi()) : juce::Colour (0xff1c1912));
             g.fillRoundedRectangle (seg, 2.0f);
         }
 
@@ -1033,10 +1035,10 @@ void EqPage::paint (juce::Graphics& g)
         fd::drawArt (g, "fader_thumb", juce::Rectangle<float> (36.0f, 44.0f).withCentre ({ centreX, cy }));
 
         // Frequency and gain.
-        g.setColour (juce::Colour (0xffd9d8d4));
+        g.setColour (fd::cream());
         g.setFont (fd::font (fd::Face::SemiBold, 13.0f));
         g.drawText (blocks::info (blocks::Eq).knobs[i].label, juce::Rectangle<float> (slot.getX(), slot.getBottom() + 8.0f, slot.getWidth(), 16.0f), juce::Justification::centred, false);
-        fd::drawReadout (g, juce::Rectangle<float> (52.0f, 19.6f).withCentre ({ slot.getCentreX(), slot.getBottom() + 31.6f + 9.8f }), eqDecibels (faders[i].getValue()), 13.0f);
+        fd::drawReadout (g, juce::Rectangle<float> (52.0f, 19.6f).withCentre ({ slot.getCentreX(), slot.getBottom() + 31.6f + 9.8f }), eqDecibels (faders[i].getValue()), 13.0f, fd::Skin::Black);
     }
 }
 
@@ -1088,6 +1090,10 @@ public:
         list.setModel (this);
         list.setMultipleSelectionEnabled (true);
         list.setRowHeight (26);
+        list.setColour (juce::ListBox::backgroundColourId, juce::Colour (0xff070605));
+        list.setColour (juce::ListBox::outlineColourId, fd::gold().withAlpha (0.8f));
+        list.setOutlineThickness (2);
+        list.getVerticalScrollBar().setColour (juce::ScrollBar::thumbColourId, fd::gold().withAlpha (0.8f));
         addAndMakeVisible (list);
 
         for (auto* b : { &use1, &use2, &trash })
@@ -1102,6 +1108,7 @@ public:
 
         message.setJustificationType (juce::Justification::centredLeft);
         message.setMinimumHorizontalScale (1.0f);
+        message.setColour (juce::Label::textColourId, fd::panelInk());
         addAndMakeVisible (message);
 
         processor.irBroadcaster.addChangeListener (this);
@@ -1112,9 +1119,19 @@ public:
 
     ~IrManager() override { processor.irBroadcaster.removeChangeListener (this); }
 
+    void paint (juce::Graphics& g) override
+    {
+        g.fillAll (juce::Colour (0xff050404));
+        g.setImageResamplingQuality (juce::Graphics::highResamplingQuality);
+        g.drawImage (fd::image ("win_bg"), getLocalBounds().toFloat(), juce::RectanglePlacement::stretchToFit);
+        fd::drawNineSlice (g, "gold_panel", getLocalBounds().toFloat().reduced (14.0f));
+        fd::drawHeading (g, { 38.0f, 32.0f, (float) getWidth() - 76.0f, 30.0f }, "IR library", "Pick several and recycle them", true);
+    }
+
     void resized() override
     {
-        auto r = getLocalBounds().reduced (10);
+        auto r = getLocalBounds().reduced (38, 34);
+        r.removeFromTop (46);
         auto bar = r.removeFromBottom (34);
         r.removeFromBottom (6);
         message.setBounds (r.removeFromBottom (36));
@@ -1139,9 +1156,9 @@ private:
             return;
 
         if (selected)
-            g.fillAll (juce::Colour (0xff3a2a1c));
+            g.fillAll (juce::Colour (0xff4a3a14));
         else if (row % 2 == 1)
-            g.fillAll (juce::Colours::white.withAlpha (0.04f));
+            g.fillAll (juce::Colours::white.withAlpha (0.03f));
 
         const auto& file = files.getReference (row);
         juce::String tags;
@@ -1149,10 +1166,10 @@ private:
         if (processor.savedIrFile (0) == file)  tags << "IR 1  ";
         if (processor.savedIrFile (1) == file)  tags << "IR 2  ";
 
-        g.setColour (juce::Colours::white.withAlpha (0.9f));
-        g.setFont (15.0f);
+        g.setColour (fd::cream());
+        g.setFont (fd::font (fd::Face::SemiBold, 14.0f));
         g.drawText (shortName (file), 10, 0, width - 160, height, juce::Justification::centredLeft, true);
-        g.setColour (juce::Colour (0xffe8a24a));
+        g.setColour (fd::goldHi());
         g.drawText (tags + juce::File::descriptionOfSizeInBytes (file.getSize()), width - 150, 0, 140, height, juce::Justification::centredRight, true);
     }
 
@@ -1344,7 +1361,7 @@ CabPage::CabPage (AmpProcessor& p)
         button->setTooltip ("Open the IR library: pick several IRs and move them to the Recycle Bin together.");
 
     irStatus.setJustificationType (juce::Justification::centredLeft);
-    irStatus.setColour (juce::Label::textColourId, juce::Colour (0xffe8a24a));
+    irStatus.setColour (juce::Label::textColourId, fd::panelInk());
     irStatus.setMinimumHorizontalScale (1.0f);
     addAndMakeVisible (irStatus);
 
@@ -1771,31 +1788,21 @@ void CabPage::paint (juce::Graphics& g)
             g.fillEllipse (c.x - 20.0f, c.y - 20.0f, 40.0f, 40.0f);
         }
 
-        g.setColour (juce::Colour (0xffe6e4df));
-        g.setFont (fd::font (fd::Face::Bold, 13.0f));
-        g.drawText (i == 0 ? juce::String ("IR 1") : (second ? juce::String ("IR 2") : juce::String ("IR 2  empty")),
-                    juce::Rectangle<float> (spk.getRight() + 12.0f, spk.getCentreY() - 9.0f, 90.0f, 18.0f), juce::Justification::centredLeft, false);
+        // A black label on the cabinet front, beside the speaker.
+        const juce::String label = i == 0 ? juce::String ("IR 1") : (second ? juce::String ("IR 2") : juce::String ("IR 2  empty"));
+        fd::drawCaptionPill (g, juce::Rectangle<float> (spk.getRight() - 6.0f, spk.getCentreY() - 12.0f, 120.0f, 24.0f), label, true);
     }
 
     // The IR panel.
     fd::drawNineSlice (g, "cab_panel", panelArea.toFloat());
-    g.setColour (juce::Colour (0xff8a8d95));
-    g.setFont (fd::font (fd::Face::Bold, 13.0f));
-    g.drawText ("IR 1", irList1.getBounds().translated (-26, 0).withWidth (24), juce::Justification::centredLeft);
-    g.drawText ("IR 2", irList2.getBounds().translated (-26, 0).withWidth (24), juce::Justification::centredLeft);
+    g.setColour (fd::panelInk());
+    g.setFont (fd::font (fd::Face::Bold, 12.5f, 0.1f));
+    g.drawText ("IR 1", irList1.getBounds().translated (-46, 0).withWidth (40), juce::Justification::centredRight);
+    g.drawText ("IR 2", irList2.getBounds().translated (-46, 0).withWidth (40), juce::Justification::centredRight);
 
-    // Mix and voicing.
-    g.setColour (juce::Colour (0xffe9e7e2));
-    g.setFont (fd::font (fd::Face::Bold, 15.0f));
-    const float titleW = fd::textWidth (fd::font (fd::Face::Bold, 15.0f), "Mix and voicing");
-    g.drawText ("Mix and voicing", juce::Rectangle<float> (44.0f, 590.0f - 218.0f, titleW + 4.0f, 18.0f), juce::Justification::centredLeft, false);
-    g.setColour (juce::Colour (0xff7b7e86));
-    g.setFont (fd::font (fd::Face::Medium, 12.5f));
-    const juce::String note ("Position and Distance shape the tone; they do not move a real mic");
-    g.drawText (note, juce::Rectangle<float> (44.0f + titleW + 10.0f, 590.0f - 218.0f + 1.0f, 500.0f, 18.0f), juce::Justification::centredLeft, false);
-    const float lineX = 44.0f + titleW + 10.0f + fd::textWidth (fd::font (fd::Face::Medium, 12.5f), note) + 16.0f;
-    g.setGradientFill (juce::ColourGradient (juce::Colours::white.withAlpha (0.14f), lineX, 590.0f - 218.0f + 9.0f, juce::Colours::transparentWhite, 1100.0f, 590.0f - 218.0f + 9.0f, false));
-    g.fillRect (lineX, 590.0f - 218.0f + 9.0f, 1100.0f - lineX, 1.0f);
+    // Mix and voicing, on its own gold panel.
+    fd::drawNineSlice (g, "gold_panel", juce::Rectangle<float> (24.0f, 361.0f, 1096.0f, 214.0f));
+    fd::drawHeading (g, { 44.0f, 380.0f, 1056.0f, 18.0f }, "Mix and voicing", "Position and Distance shape the tone; they do not move a real mic", true);
 
     // What the cabinet does to the tone.
     const auto value = [this] (int i) { return (double) knobs[(size_t) i]->getValue(); };
@@ -1815,7 +1822,7 @@ void CabPage::resized()
 
     front = at (56.0f, 244.0f, 1088.0f, 156.0f);
     panelArea = at (56.0f, 416.0f, 1088.0f, 150.0f).toNearestInt();
-    curveGlass = at (72.0f, 622.0f, 350.0f, 150.0f);
+    curveGlass = at (72.0f, 632.0f, 352.0f, 154.0f);
     onButton.setBounds (at (1070.5f, 260.0f, 55.5f, 38.0f).toNearestInt());
 
     addIr1.setBounds (at (802.0f, 442.0f, 100.0f, 32.0f).toNearestInt());
@@ -1835,7 +1842,7 @@ void CabPage::resized()
     const float xs[7] = { 454.5f, 551.5f, 649.0f, 746.0f, 843.0f, 940.5f, 1037.5f };
 
     for (size_t i = 0; i < knobs.size(); ++i)
-        knobs[i]->setBox (at (xs[i], 634.0f, 84.0f, 84.0f));
+        knobs[i]->setBox (at (xs[i], 646.0f, 84.0f, 84.0f));
 }
 
 //==============================================================================
@@ -1934,12 +1941,12 @@ void drawGlowText (juce::Graphics& g, const juce::String& text, juce::Rectangle<
 void TunerPanel::paint (juce::Graphics& g)
 {
     paintPlate (g, getLocalBounds());
-    fd::drawNineSlice (g, "glass", glass);
+    fd::drawGlass (g, glass);
 
     const bool inTune = reading.valid && std::abs (reading.cents) < 5.0f;
     const float gx = glass.getX(), gy = glass.getY(), gw = glass.getWidth();
 
-    g.setColour (juce::Colour (0xff7b7e86));
+    g.setColour (fd::creamDim());
     g.setFont (fd::font (fd::Face::SemiBold, 12.5f));
     g.drawText (juce::String::fromUTF8 ("Tuner \xc2\xb7 output is muted while this is open"), juce::Rectangle<float> (gx + 16.0f, gy + 10.0f, 500.0f, 20.0f), juce::Justification::centredLeft, false);
 
@@ -1948,7 +1955,7 @@ void TunerPanel::paint (juce::Graphics& g)
     {
         const juce::String name (amp::fx::Tuner::noteName (reading.midiNote));
         const juce::String octave (reading.midiNote / 12 - 1);
-        const auto big = fd::font (fd::Face::Display, 205.0f);
+        const auto big = fd::font (fd::Face::Fraktur, 190.0f);
         const auto small = fd::font (fd::Face::SemiBold, 40.0f);
         const float nameW = fd::textWidth (big, name), octW = fd::textWidth (small, octave), total = nameW + 6.0f + octW;
         const float x0 = gx + (gw - total) * 0.5f, baseline = gy + 191.0f;
@@ -1959,14 +1966,14 @@ void TunerPanel::paint (juce::Graphics& g)
             for (int i = 0; i < 12; ++i)
             {
                 const float a = (float) i * juce::MathConstants<float>::twoPi / 12.0f, r = (float) ring * 8.0f;
-                g.setColour (fd::ember().withAlpha (0.018f));
+                g.setColour (juce::Colour (0xffff8c1e).withAlpha (0.018f));
                 g.drawSingleLineText (name, juce::roundToInt (x0 + std::cos (a) * r), juce::roundToInt (baseline + std::sin (a) * r));
             }
 
-        g.setColour (juce::Colour (0xfffff4ec));
+        g.setGradientFill (juce::ColourGradient (juce::Colour (0xfffff0b8), 0.0f, baseline - 150.0f, juce::Colour (0xff8a5f17), 0.0f, baseline, false));
         g.drawSingleLineText (name, juce::roundToInt (x0), juce::roundToInt (baseline));
         g.setFont (small);
-        g.setColour (fd::emberText());
+        g.setColour (juce::Colour (0xfff4d584));
         g.drawSingleLineText (octave, juce::roundToInt (x0 + nameW + 6.0f), juce::roundToInt (baseline));
     }
 
@@ -1978,11 +1985,11 @@ void TunerPanel::paint (juce::Graphics& g)
         const int c = i - 25;
         const float x = sx + (float) i / 50.0f * sw;
         const bool centre = c == 0, bigMark = c % 10 == 0;
-        g.setColour (centre ? juce::Colours::white : juce::Colour (0xff3a3d44));
+        g.setColour (centre ? juce::Colours::white : juce::Colour (0xfff4e8c6).withAlpha (0.35f));
         g.fillRoundedRectangle (x - 1.0f, base - (centre ? 56.0f : bigMark ? 44.0f : 20.0f), 2.0f, centre ? 56.0f : bigMark ? 44.0f : 20.0f, 1.0f);
     }
 
-    g.setColour (juce::Colour (0xff7b7e86));
+    g.setColour (fd::creamDim());
     g.setFont (fd::font (fd::Face::SemiBold, 12.5f));
     const struct { float cents; const char* text; } labels[] = { { -50.0f, "flat" }, { -25.0f, "\xe2\x88\x92" "25" }, { 0.0f, "in tune" }, { 25.0f, "+25" }, { 50.0f, "sharp" } };
 
@@ -1993,9 +2000,9 @@ void TunerPanel::paint (juce::Graphics& g)
     {
         const float x = sx + (juce::jlimit (-50.0f, 50.0f, shownCents) + 50.0f) / 100.0f * sw;
         const auto needle = juce::Rectangle<float> (6.0f, 70.0f).withCentre ({ x, gy + 268.0f + 90.0f - 26.0f - 35.0f });
-        g.setColour (fd::ember().withAlpha (0.3f));
+        g.setColour (fd::lampOn().withAlpha (0.3f));
         g.fillRoundedRectangle (needle.expanded (7.0f), 9.0f);
-        g.setColour (inTune ? fd::emberHot() : fd::ember());
+        g.setColour (inTune ? juce::Colour (0xffffd9c4) : fd::lampOn());
         g.fillRoundedRectangle (needle, 3.0f);
     }
 
@@ -2008,9 +2015,9 @@ void TunerPanel::paint (juce::Graphics& g)
     const juce::String cents = ! reading.valid ? juce::String() : inTune ? juce::String ("in tune")
                                                                           : juce::String (juce::roundToInt (std::abs (reading.cents))) + " cents " + (reading.cents < 0.0f ? "flat" : "sharp");
     const float lampsW = 5.0f * 26.0f + 4.0f * 10.0f, cx = gx + gw * 0.5f;
-    g.setColour (juce::Colour (0xffffe1d2));
+    g.setColour (fd::cream());
     g.drawText (freq, juce::Rectangle<float> (cx - lampsW * 0.5f - 30.0f - 220.0f, rowY, 220.0f, 30.0f), juce::Justification::centredRight, false);
-    g.setColour (fd::emberText());
+    g.setColour (fd::goldHi());
     g.drawText (cents, juce::Rectangle<float> (cx + lampsW * 0.5f + 30.0f, rowY, 260.0f, 30.0f), juce::Justification::centredLeft, false);
 
     int lit = -1;
@@ -2024,17 +2031,17 @@ void TunerPanel::paint (juce::Graphics& g)
 
         if (i == lit)
         {
-            g.setColour (fd::ember().withAlpha (0.35f));
+            g.setColour (fd::lampOn().withAlpha (0.35f));
             g.fillRoundedRectangle (lamp.expanded (4.0f), 7.0f);
         }
 
-        g.setColour (i == lit ? fd::ember() : juce::Colour (0xff1a1c20));
+        g.setColour (i == lit ? fd::lampOn() : juce::Colour (0xff1c1912));
         g.fillRoundedRectangle (lamp, 5.0f);
     }
 
     // The concert pitch between the minus and plus buttons.
-    fd::drawNineSlice (g, "glass", referenceArea);
-    drawGlowText (g, "A = " + juce::String (juce::roundToInt (referenceHz)) + " Hz", referenceArea, juce::Justification::centred, juce::Colour (0xffffe1d2), fd::ember().withAlpha (0.05f), 6.0f);
+    fd::drawGlass (g, referenceArea);
+    drawGlowText (g, "A = " + juce::String (juce::roundToInt (referenceHz)) + " Hz", referenceArea, juce::Justification::centred, fd::cream(), fd::gold().withAlpha (0.05f), 6.0f);
 }
 
 void TunerPanel::resized()
@@ -2054,6 +2061,8 @@ MetronomePanel::MetronomePanel (AmpProcessor& p) : processor (p)
     beatsKnob = std::make_unique<fd::Knob> (p.apvts, "metro.beats", "Beats in a bar", [] (double v) { return juce::String (juce::roundToInt (v)); });
     levelKnob = std::make_unique<fd::Knob> (p.apvts, "metro.level", "Click level");
     bpmKnob->setXL (true);
+    for (auto* knob : { bpmKnob.get(), beatsKnob.get(), levelKnob.get() })
+        knob->setSkin (fd::Skin::Black);
 
     for (auto* knob : { bpmKnob.get(), beatsKnob.get(), levelKnob.get() })
         addAndMakeVisible (*knob);
@@ -2122,9 +2131,18 @@ void MetronomePanel::timerCallback()
 void MetronomePanel::paint (juce::Graphics& g)
 {
     paintPlate (g, getLocalBounds());
-    fd::drawNineSlice (g, "glass", glass);
+    fd::drawGlass (g, glass);
 
-    g.setColour (juce::Colour (0xff7b7e86));
+    // Dark glass behind the controls, so no text sits on the flames.
+    {
+        const juce::Rectangle<float> r (28.0f, 275.0f, 1088.0f, 275.0f);
+        g.setGradientFill (juce::ColourGradient (juce::Colour (0xf0050403), 0.0f, r.getY(), juce::Colour (0xf0120d06), 0.0f, r.getBottom(), false));
+        g.fillRoundedRectangle (r, 10.0f);
+        g.setColour (fd::gold().withAlpha (0.55f));
+        g.drawRoundedRectangle (r.reduced (0.5f), 10.0f, 1.0f);
+    }
+
+    g.setColour (fd::creamDim());
     g.setFont (fd::font (fd::Face::SemiBold, 12.5f));
     g.drawText ("Beat", juce::Rectangle<float> (glass.getX() + 16.0f, glass.getY() + 10.0f, 200.0f, 20.0f), juce::Justification::centredLeft, false);
 
@@ -2145,16 +2163,22 @@ void MetronomePanel::paint (juce::Graphics& g)
         if (lit)
         {
             const float reach = d * (accent ? 1.0f : 0.8f);
-            g.setGradientFill (juce::ColourGradient ((accent ? juce::Colour (0xffff965a) : fd::ember()).withAlpha (0.7f), r.getCentreX(), r.getCentreY(),
+            g.setGradientFill (juce::ColourGradient ((accent ? juce::Colour (0xffffaa55) : fd::lampOn()).withAlpha (0.7f), r.getCentreX(), r.getCentreY(),
                                                      juce::Colours::transparentBlack, r.getCentreX() + reach, r.getCentreY(), true));
             g.fillEllipse (r.expanded (reach * 0.7f));
         }
 
         const auto c = r.getCentre();
-        g.setGradientFill (lit ? (accent ? juce::ColourGradient (juce::Colours::white, r.getX() + d * 0.4f, r.getY() + d * 0.3f, juce::Colour (0xffff6a2b), r.getRight(), r.getBottom(), true)
-                                         : juce::ColourGradient (juce::Colour (0xfffff1e8), r.getX() + d * 0.4f, r.getY() + d * 0.3f, juce::Colour (0xff8a2a08), r.getRight(), r.getBottom(), true))
+        g.setGradientFill (lit ? (accent ? juce::ColourGradient (juce::Colours::white, r.getX() + d * 0.4f, r.getY() + d * 0.3f, juce::Colour (0xffff7a2a), r.getRight(), r.getBottom(), true)
+                                         : juce::ColourGradient (juce::Colour (0xfffff1e8), r.getX() + d * 0.4f, r.getY() + d * 0.3f, juce::Colour (0xff8a1608), r.getRight(), r.getBottom(), true))
                                : juce::ColourGradient (juce::Colour (0xff26282d), r.getX() + d * 0.4f, r.getY() + d * 0.3f, juce::Colour (0xff0a0b0d), r.getRight(), r.getBottom(), true));
         g.fillEllipse (r);
+        if (! lit)
+        {
+            g.setColour (fd::gold().withAlpha (0.55f));
+            g.drawEllipse (r.reduced (1.0f), 2.0f);
+        }
+
         juce::ignoreUnused (c);
     }
 }
@@ -2350,9 +2374,7 @@ void PresetBar::confirmDelete()
 
 void PresetBar::paint (juce::Graphics& g)
 {
-    g.setColour (juce::Colour (0xff8a8d95));
-    g.setFont (fd::font (fd::Face::SemiBold, 12.5f));
-    g.drawText (captionText, captionArea, juce::Justification::centredRight, false);
+    fd::drawCaptionPill (g, captionArea.toFloat(), captionText);
 }
 
 // Laid out from the right, as in the design: Delete, Save, the 280 px list, then the caption.
@@ -2365,7 +2387,9 @@ void PresetBar::resized()
     area.removeFromRight (10);
     saveButton.setBounds (centred (area.removeFromRight (59), 32));
     area.removeFromRight (10);
-    list.setBounds (centred (area.removeFromRight (280), 34));
+    // The caption is a pill at the bar's left; a long name (Reverb, Cabinet) narrows the list rather than sticking out.
+    const int pill = (int) std::ceil (fd::textWidth (fd::font (fd::Face::Bold, 12.5f), captionText)) + 22;
+    list.setBounds (centred (area.removeFromRight (juce::jmin (280, area.getWidth() - (16 + pill + 10))), 34));
     area.removeFromRight (10);
     captionArea = area;
 }

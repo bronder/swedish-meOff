@@ -116,3 +116,32 @@ The app is called **shred-meOff**, always spelled exactly like that (lower case 
 * Icon: `Source/UI/icon/shred-meoff.ico` (16, 24, 32, 48, 64, 128, 256 px, PNG-compressed) and `shred-meoff-<size>.png`, `shred-meoff-512.png`. 16 to 32 px use a simplified version (bigger knob, thicker arc) so it holds up in the taskbar.
 * JUCE: set `ICON_BIG`/`ICON_SMALL` in `juce_add_gui_app` / `juce_add_plugin` to the 512 px and 32 px PNGs (JUCE builds the Windows resource), or add an `.rc` with the `.ico`.
 * Other options and how to swap: `design/foundry/icons/` (`icons.html`, `render_icons.py`, then `python make_ico.py a|b|c`).
+
+## 11. The Mix (the new look, chosen by Scott)
+
+Scott chose "The Mix": the amp and plate pages in black tolex with brushed gold panels, the chain in a tweed and plush case, every pedal as flat enamel in its own colour, gold blackletter lettering, and a wall of fire behind the gear. The layout, controls and behaviour in sections 1 to 10 do not change. Only the look does.
+
+**Source of truth:** `design/foundry/reference.html?theme=mix` (add `&clean` to hide the page bar), styled by `themes/mix.css`, which imports `themes/stack.css` and overrides it. Pages: amp, comp, boost, drive, delay, reverb, cab, eq, tuner, metro, **tab** (new), and two separate windows, **record** (1000 x 720) and **irlib** (the IR library, 640 x 520). Reference renders of all of them are in `design/foundry/themes/mix/*.png` (1200 x 880, windows at their own size). `render_art.py --theme=mix` writes the matching art to `Source/UI/art_mix/` with the same file names and manifest layout as `Source/UI/art/`, plus `knob_pedal`, `gold_panel`, `wordmark`, `flames` and `win_bg`. The old art is untouched, so switching is a path change plus the code-drawn parts below.
+
+**New fonts** (OFL, already in `design/foundry/themes/fonts/`, copy into `Source/UI/fonts/`): UnifrakturCook Bold (wordmark, pedal titles, tuner note), Grenze Gotisch (group headings and tile names, weight 700). Archivo stays for everything else. Yellowtail is not used.
+
+**Colour tokens** (replace the ember set): gold `#d6b25e`, gold hi `#f1dc9c`, gold lo `#6b4e14`, panel ink (text on gold) `#17100a`, cream text `#f4ecd4`, cream dim `#a8986f`, lit lamp / needle / record `#ff4a2a`, pedal LED `#3ee6ea`, enamel yellow `#ffdf00`, enamel red `#b5121b`. Pedal enamel colours: comp `#2d7aa6`, boost `#c2402a`, **drive `#ffdf00`** (was orange), delay `#2f8f60`, reverb `#7a58c4`.
+
+**Code-drawn parts that change colour** (the art has none of these):
+- Knob value arc: dark `#17100a` on gold panels; cream `#f6ecd0` on black (top bar, EQ level); white on coloured pedals; `#b5121b` on the yellow Drive pedal. Track is the same colour at about 22 per cent.
+- Knob pointer: on amp and plate knobs a cream `#f6ecd0` line, 3.4 px, from just outside the rim into the gold-ringed cap (`knob_body`). On pedals a 6 px white dot near the rim (`#b5121b` is not used, the dot stays white) on `knob_pedal`.
+- Value windows (`.kv`) are black with gold digits `#f1dc9c` on the amp; on pedals black with yellow `#ffe84a`, with a 2 px white rim (red rim on Drive).
+- Labels: on gold panels 12.5 px Archivo ExtraBold, upper case, 0.1 em, `#17100a`. On pedals the same in white (red on Drive).
+- Group headings on gold: Grenze Gotisch 700, 25 px, `#17100a`; side headings on the dark stage: same font, `#f6dc8d`, 23 px.
+- Pedal title: UnifrakturCook 32 px in a 3 px rounded outline box, white (red on Drive), centred 20 px from the top of the pedal. The pedal art has no title.
+- Tuner note: UnifrakturCook 190 px, vertical gold gradient `#fff0b8` to `#8a5f17`. Needle `#ff4a2a`.
+- Chain tiles: name Grenze Gotisch 17 px `#f4ecd4`; lamp `#ff4a2a` when on.
+- Ladders: lit `#f1dc9c`, hot `#e8321c`.
+
+**Where the gold panels go:** every knob group that has a heading (`.gh`) sits on a `gold_panel` that extends 20 px left and right and 10 to 12 px above and below the group (see `themes/mix.css`, rule `.plate div:has(> .gh)::before`). The EQ faders and the metronome knob grid sit on a 90 per cent black glass panel with a 1 px gold edge instead, so text never lies on the flames. Cab: the lower "Mix and voicing" group is a gold panel; the IR rows sit on the gold `cab_panel`.
+
+**Tab page** (new): video glass (540 x 350) top left; on the right three gold groups (Play, Fix a note, Please check); full-width tab glass at the bottom (148 high) with six string lines, fret numbers in small dark chips, uncertain notes dashed orange with a small `?`, and a `#ff4a2a` playhead. Top bar gains a **Tab** button after Metronome; the In and Out controls move 14 px closer together to make room (see `foundry.css`, `.top` and `.io`).
+
+**Windows:** the Record window is two tolex plates side by side (controls left, camera right). The IR library is one plate with a glass list. Window background is `win_bg`. Only the client area is drawn; the title bar stays the system's.
+
+**Not verified:** the C++ for any of this. Looks were checked in Edge renders only.

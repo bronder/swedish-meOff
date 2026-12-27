@@ -140,6 +140,8 @@ AmpProcessor::AmpProcessor()
     metroAccent = apvts.getRawParameterValue ("metro.accent");
     inputLevelDb = apvts.getRawParameterValue ("input.level");
     outputLevelDb = apvts.getRawParameterValue ("output.level");
+    doublerOn = apvts.getRawParameterValue ("double.on");
+    doublerMs = apvts.getRawParameterValue ("double.ms");
 
     roomBuilder = std::make_unique<RoomBuilder> (*this);
     roomBuilder->startThread();
@@ -218,6 +220,12 @@ juce::AudioProcessorValueTreeState::ParameterLayout AmpProcessor::createParamete
     layout.add (makeKnob ("metro.level", "Metronome Level", 5.0f, 2));
     layout.add (std::make_unique<juce::AudioParameterBool> (withVersionHint ("metro.accent", 2), "Metronome Accent", true));
 
+    // The doubler: a second copy of the guitar a few ms late on the right, at the very end of the chain.
+    layout.add (std::make_unique<juce::AudioParameterBool> (withVersionHint ("double.on", 2), "Doubler On", false));
+    layout.add (std::make_unique<juce::AudioParameterFloat> (withVersionHint ("double.ms", 2), "Doubler Time",
+                                                             juce::NormalisableRange<float> (amp::fx::Doubler::minMs, amp::fx::Doubler::maxMs, 1.0f), 20.0f,
+                                                             juce::AudioParameterFloatAttributes().withStringFromValueFunction ([] (float v, int) { return juce::String (juce::roundToInt (v)) + " ms"; })));
+
     // The whole rig's input level (before the first block) and output level (after the last), in dB. 0 dB leaves the tone alone.
     const auto levelText = [] (float v, int) { return juce::String (v, 1) + " dB"; };
     layout.add (std::make_unique<juce::AudioParameterFloat> (withVersionHint ("input.level", 2), "Input Level",
@@ -283,6 +291,7 @@ void AmpProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     eqMeter.prepare (sampleRate, maxBlock, 2);
     tuner.prepare (sampleRate, maxBlock);
     metronome.prepare (sampleRate, maxBlock, 2);
+    doubler.prepare (sampleRate, maxBlock);
     tunerMute.reset (sampleRate, 0.03);
     tunerMute.setCurrentAndTargetValue (1.0f);
     inputGain.reset (sampleRate, 0.02);
@@ -414,6 +423,7 @@ void AmpProcessor::resetEffects()
     drive.reset();
     eq.reset();
     delay.reset();
+    doubler.reset();
 
     for (auto& slot : slots)
         slot.running = false;
@@ -595,6 +605,16 @@ void AmpProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuf
         }
     }
 
+    // The doubler, last in the chain and before the output level (a mono chain is copied to the right first).
+    if (numChannels >= 2)
+    {
+        if (active < 2 && doublerOn->load() > 0.5f)
+            buffer.copyFrom (1, 0, buffer, 0, 0, numSamples);
+
+        doubler.setParams ({ doublerOn->load() > 0.5f, doublerMs->load() });
+        doubler.process (channels, 2, numSamples);
+    }
+
     if (orderFadingOut || orderGain.isSmoothing())
     {
         for (int n = 0; n < numSamples; ++n)
@@ -721,15 +741,18 @@ void AmpProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuf
         }
     }
 
+    // The click: the count-in's four, and (if asked) the same click carried on through the take, in step with it. It is added to the
+    // output after the take has copied its samples, so it is never in the take, the video's sound or the clean guitar file.
+    const bool clickingTake = capturing && clickDuringTake.load() && takeStartedWithCountIn.load();
     amp::fx::MetronomeParams metro;
-    metro.running = metroRunning.load() || clicksForCountIn;
+    metro.running = metroRunning.load() || clicksForCountIn || clickingTake;
     metro.bpm = metroBpm->load();
-    metro.beatsPerBar = clicksForCountIn ? countInBeatsTotal : juce::roundToInt (metroBeats->load());
+    metro.beatsPerBar = (clicksForCountIn || clickingTake) ? countInBeatsTotal : juce::roundToInt (metroBeats->load());
     metro.level = metroLevel->load() * 0.1f;
-    metro.accent = clicksForCountIn || metroAccent->load() > 0.5f;
+    metro.accent = clicksForCountIn || clickingTake || metroAccent->load() > 0.5f;
 
-    if (clicksForCountIn)
-        metro.level = juce::jmax (metro.level, 0.35f);   // the count-in is always audible
+    if (clicksForCountIn || clickingTake)
+        metro.level = clickVolume.load() * 0.1f;   // the recording click's own volume, changeable at any moment
     metronome.setParams (metro);
     metronome.process (buffer.getArrayOfWritePointers(), numChannels, numSamples);
 
@@ -1012,6 +1035,8 @@ juce::File AmpProcessor::startRecording (int countInBeats, bool withTap)
     tapOverflow.store (false);
     tapOn.store (false);
     tapArmed.store (withTap);
+
+    takeStartedWithCountIn.store (countInBeats > 0);
 
     if (countInBeats > 0)
     {

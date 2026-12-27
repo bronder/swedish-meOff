@@ -21,7 +21,8 @@ from PIL import Image
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, '..', '..'))
-OUT = os.path.join(ROOT, 'Source', 'UI', 'art')
+THEME = next((a.split('=',1)[1] for a in sys.argv[1:] if a.startswith('--theme=')), None)   # e.g. --theme=mix -> themes/mix.css, written to Source/UI/art_mix
+OUT = os.path.join(ROOT, 'Source', 'UI', 'art_' + THEME if THEME else 'art')
 SHEET = os.path.join(HERE, '_sheet.html')
 SHOT = os.path.join(HERE, '_sheet.png')
 SCALE = 2
@@ -100,6 +101,19 @@ for pid, col in PEDALS.items():
         note='Enclosure only: no title, knobs, LED or footswitch. The title is etched in code (Archivo Expanded ExtraBold 13 px, 0.3 em spacing, #b9bcc3).')
 add('footswitch', 98, 98, 40, '<div class="fs" style="left:0;top:0;bottom:auto;margin:0"></div>')
 
+if THEME == 'mix':
+    add('knob_pedal', 256, 256, 40,
+        '<div class="pedal" style="position:static;width:256px;height:256px;margin:0;background:none;box-shadow:none"><div class="kb" style="--s:256px;cursor:default"><div class="well"></div><div class="metal"><div class="knurl"></div><div class="cap"></div></div></div></div>',
+        note='Pedal knob: black fluted skirt, silver cap, no pointer. Draw the ring and the index dot in code (white; dark red on the yellow Drive pedal).')
+    add('gold_panel', 480, 300, 24, '<div class="gp" style="width:480px;height:300px"></div>', slice=24,
+        note='Brushed gold control panel that sits behind a knob group on the tolex plate. Draw titles and labels on it in near-black.')
+    add('wordmark', 190, 44, 18, '<div class="brand" style="margin:0;display:block;white-space:nowrap;width:190px">shred-meOff</div>',
+        note='The gold blackletter wordmark for the top bar.')
+    add('flames', 1200, 880, 0, '<div style="position:absolute;inset:0;background:url(themes/flames.svg) center bottom/1200px 880px no-repeat"></div>',
+        note='The wall of fire, transparent above the flames. Already part of window_bg and plate_bg; supplied for the Record and IR windows.')
+    add('win_bg', 1000, 720, 0, '<div class="mock win" style="position:absolute;inset:0;width:1000px;height:720px"></div>', opaque=True,
+        note='Background for the Record window (1000 x 720) and the IR library; stretch or crop to the window.')
+
 
 def layout():
     x = y = rowh = 0
@@ -121,9 +135,9 @@ def build_html():
         f'<div style="position:absolute;left:{a["pad"]}px;top:{a["pad"]}px;width:{a["w"]}px;height:{a["h"]}px">{a["html"]}</div></div>'
         for a in A)
     icons = ''
-    html = f'''<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="foundry.css">
+    html = f'''<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="foundry.css">{("<link rel=stylesheet href=themes/"+THEME+".css>") if THEME else ""}
 <style>html,body{{margin:0;background:transparent!important;width:{sw}px;height:{sh}px;overflow:hidden}}*{{box-sizing:border-box}}
-.mock{{background:#07080a}}</style></head><body><div style="position:absolute;left:0;top:0;width:{sw}px;height:{sh}px">{cells}</div></body></html>'''
+.mock{{background:#07080a}}{'.mock{background:none}' if False else ''}</style></head><body><div style="position:absolute;left:0;top:0;width:{sw}px;height:{sh}px">{cells}</div></body></html>'''
     open(SHEET, 'w', encoding='utf8').write(html)
     return sw, sh
 

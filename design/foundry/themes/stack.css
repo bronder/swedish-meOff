@@ -1,0 +1,97 @@
+/* Direction C "Stack": black tolex, brushed gold control panels, white piping, white script lettering,
+   grille-cloth baffle, and a tweed-and-plush chain strip like an open guitar case. */
+@font-face{font-family:'Script';src:url('fonts/Yellowtail-Regular.ttf')}
+@font-face{font-family:'Grenze';src:url('fonts/GrenzeGotisch.ttf');font-weight:100 900}
+:root{--gold:#d6b25e;--gold-hi:#f1dc9c;--gold-lo:#6b4e14;--cream:#f4e8c6;--ember:#f6ecd0;--ember-hot:#fff;--ember-text:#f4e8c6;--ink:#f1ead6;--ink2:#e6dcc0;--mute:#9a927c;--mute2:#b3aa92;
+ --tolex:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='240' height='240'><filter id='t' x='0' y='0' width='100%' height='100%'><feTurbulence type='fractalNoise' baseFrequency='.55' numOctaves='2' seed='8'/><feDiffuseLighting lighting-color='%23fff' surfaceScale='1.8'><feDistantLight azimuth='45' elevation='58'/></feDiffuseLighting></filter><rect width='100%' height='100%' filter='url(%23t)'/></svg>");
+ --plush:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='300' height='200'><filter id='p' x='0' y='0' width='100%' height='100%'><feTurbulence type='fractalNoise' baseFrequency='.012 .09' numOctaves='3' seed='2'/><feColorMatrix type='matrix' values='0 0 0 0 .2  0 0 0 0 .05  0 0 0 0 0  0 0 0 -1.1 .95'/></filter><rect width='100%' height='100%' filter='url(%23p)'/></svg>")}
+.mock{background:linear-gradient(rgba(6,6,6,.9),rgba(6,6,6,.9)),var(--tolex),#060606}
+.mock::before{background:radial-gradient(80% 40% at 50% -6%,rgba(255,190,90,.12),transparent 70%)}
+.mock::after{opacity:.03}
+
+/* lettering */
+.brand{font-family:'Script';font-size:42px;line-height:1;letter-spacing:.005em;color:#fff;padding:0 6px 4px 2px;text-shadow:0 0 18px rgba(255,255,255,.3),0 2px 0 #000;position:relative}
+.brand::after{content:"";position:absolute;left:2px;right:6px;bottom:-1px;height:2px;border-radius:2px;background:linear-gradient(90deg,#fff,rgba(255,255,255,.1))}
+.brand i{display:none}
+.gh{font-family:'Archivo';font-weight:800;font-size:14px;letter-spacing:.14em;text-transform:uppercase;color:#17100a}
+.gh small{font-size:12px;font-weight:600;letter-spacing:.02em;text-transform:none;color:#4a3813}
+.gh::after{background:rgba(23,16,10,.5);height:1.5px}
+.logoplate{display:none}
+.side h4{font-family:'Script';font-weight:400;font-size:30px;color:#fff;line-height:1.1}
+.side p{color:#a8a08a}
+
+/* black tolex plate, white piping */
+.plate{isolation:isolate;background:linear-gradient(rgba(7,7,7,.88),rgba(7,7,7,.88)),var(--tolex),#080808;box-shadow:0 40px 80px rgba(0,0,0,.8),inset 0 0 0 1px #000,inset 0 1px 0 rgba(255,255,255,.12)}
+.plate .brush{inset:10px;border-radius:12px;background:none;border:2px solid #ecebe4;box-shadow:0 0 0 1px #000,inset 0 0 0 1px #000;pointer-events:none;z-index:-1}
+.screw{background:radial-gradient(circle at 35% 30%,#f1dc9c,#6b4e14 70%);box-shadow:0 1px 0 rgba(255,255,255,.15),inset 0 0 0 1px #2a1c05}
+.screw::after{background:#2a1c05}
+/* gold control panels behind each knob group */
+.plate div:has(> .gh){position:relative}
+.plate div:has(> .gh)::before{content:"";position:absolute;inset:-12px -20px -10px -20px;z-index:-1;border-radius:6px;background:repeating-linear-gradient(90deg,rgba(255,255,255,.14) 0 1px,transparent 1px 3px),linear-gradient(180deg,#ecd391,#cfa84e 55%,#b88f3a);box-shadow:inset 0 0 0 1px rgba(255,245,200,.55),inset 0 0 0 3px #1b1306,inset 0 0 0 4px rgba(214,178,94,.6),0 8px 16px rgba(0,0,0,.6)}
+.plate div:has(> .gh) .kl{color:#17100a;font-weight:800;letter-spacing:.1em;text-transform:uppercase;font-size:12.5px;text-shadow:none}
+.plate div:has(> .gh) .arc .trk{stroke:rgba(23,16,10,.22)}
+.plate div:has(> .gh) .arc .val{stroke:#17100a;filter:none}
+
+/* knobs: glossy black skirt, brushed black cap, cream pointer, gold ring */
+.arc .trk{stroke:rgba(255,255,255,.14)}
+.arc .val{stroke:#f6ecd0;filter:drop-shadow(0 0 3px rgba(255,240,200,.5))}
+.well{background:radial-gradient(circle,#000 62%,#0b0b0b)}
+.metal{background:conic-gradient(from 25deg,#1c1c1d,#5b5b5e 9%,#1d1d1f 20%,#070707 40%,#212123 52%,#515154 63%,#171717 76%,#050505 90%,#1c1c1d);box-shadow:0 14px 22px rgba(0,0,0,.75),0 3px 4px rgba(0,0,0,.85),inset 0 0 0 1px rgba(255,255,255,.16)}
+.cap{inset:17%;background:radial-gradient(circle at 34% 24%,#4a4a4d,#141415 60%,#080808);box-shadow:inset 0 0 0 2px #cfa84e,inset 0 0 0 3px #000,inset 0 3px 5px rgba(255,255,255,.12),0 0 0 1px #000}
+.cap::before{background:repeating-radial-gradient(circle,rgba(255,255,255,.07) 0 1px,transparent 1px 3px)}
+.ptr i{top:-6%;height:46%;width:3.4px;margin-left:-1.7px;background:#f6ecd0;box-shadow:0 0 0 1px rgba(0,0,0,.6),0 0 6px rgba(255,235,180,.5)}
+.kl{color:var(--ink)}
+.kv{color:#f1dc9c;background:#050505;box-shadow:inset 0 1px 3px #000,0 0 0 1.5px #cfa84e;text-shadow:none}
+
+/* controls */
+.btn{color:#efe7d0;background:linear-gradient(#222,#0d0d0d);box-shadow:inset 0 1px 0 rgba(255,255,255,.18),inset 0 0 0 1px #000,0 0 0 1px rgba(207,168,78,.55),0 4px 8px rgba(0,0,0,.55)}
+.btn.on{color:#17100a;background:linear-gradient(#f1dc9c,#cfa84e);box-shadow:inset 0 1px 0 rgba(255,255,255,.7),inset 0 0 0 1px #6b4e14,0 0 20px rgba(255,200,100,.25),0 4px 8px rgba(0,0,0,.55)}
+.btn.dis{color:#6b6657}
+.pad{background:linear-gradient(#1a1a1a,#0a0a0a);color:#b3aa92;box-shadow:inset 0 1px 0 rgba(255,255,255,.12),inset 0 0 0 1px #000,0 0 0 1px rgba(207,168,78,.4),0 6px 12px rgba(0,0,0,.5)}
+.pad b{font-family:'Script';font-weight:400;font-size:30px;line-height:1;color:inherit}
+.pad.sel{color:#17100a;background:linear-gradient(#f1dc9c,#cfa84e);box-shadow:inset 0 1px 0 rgba(255,255,255,.7),inset 0 0 0 1px #6b4e14,0 0 28px rgba(255,200,100,.3),0 6px 12px rgba(0,0,0,.5)}
+.pad.sel::after{background:#d4160f;box-shadow:0 0 10px #ff3b20,0 0 2px #fff}
+.sel-box{background:#040404;color:#f1ead6;box-shadow:inset 0 2px 6px #000,0 0 0 1px rgba(207,168,78,.5)}
+.chip{color:#efe7d0;background:linear-gradient(#222,#0d0d0d);box-shadow:inset 0 1px 0 rgba(255,255,255,.18),0 0 0 1px rgba(207,168,78,.55)}
+.chip.on{color:#17100a;background:linear-gradient(#f1dc9c,#cfa84e);box-shadow:inset 0 0 0 1px #6b4e14}
+.chip.on::before{background:#d4160f;box-shadow:0 0 8px #ff3b20}
+.glass{background:linear-gradient(#040404,#0a0a0a);box-shadow:inset 0 3px 12px #000,0 0 0 2px #ecebe4,0 0 0 3px #000,0 0 0 5px rgba(207,168,78,.55),0 8px 16px rgba(0,0,0,.5)}
+.glass .cap2{color:#b3aa92}
+.io .lab{color:#e6dcc0}
+.io .db{color:#f1dc9c;box-shadow:inset 0 1px 3px #000,0 0 0 1px rgba(207,168,78,.5)}
+.lad i.on{background:#f1dc9c;box-shadow:0 0 6px rgba(255,220,140,.6)}
+.lad i.hot{background:#e8321c;box-shadow:0 0 8px rgba(255,60,30,.8)}
+
+/* chain strip: tweed rim, orange plush lining */
+.chain{border:9px solid transparent;padding:0 8px;background:linear-gradient(rgba(0,0,0,.18),rgba(0,0,0,0)) padding-box,var(--plush) padding-box,linear-gradient(#d4521a,#b53d0e) padding-box,repeating-linear-gradient(58deg,#e2d3a6 0 2.5px,#85703f 2.5px 5px) border-box;box-shadow:inset 0 6px 14px rgba(0,0,0,.55),0 0 0 1px #3a2f12,0 8px 20px rgba(0,0,0,.6)}
+.tile{background:linear-gradient(rgba(8,8,8,.86),rgba(8,8,8,.86)),var(--tolex),#080808;color:#d6b25e;box-shadow:inset 0 0 0 1.5px #d8d6cc,inset 0 0 0 3px #000,0 8px 12px rgba(0,0,0,.6)}
+.tile b{color:#f4ecd4;font-family:'Archivo';font-weight:700;font-size:14.5px}
+.tile em{color:#a89f88}
+.tile .grip{background:radial-gradient(circle,#8a7a4a 0 1px,transparent 1.4px) 0 0/4px 4px}
+.tile .lamp{background:#3a1410;box-shadow:inset 0 1px 1px #000}
+.tile.on .lamp{background:#ff4a2a;box-shadow:0 0 8px #ff4a2a,0 0 2px #fff8}
+.tile.sel{color:#f1dc9c;box-shadow:inset 0 0 0 2px #f1dc9c,inset 0 0 0 3px #000,0 14px 24px rgba(0,0,0,.65),0 0 24px rgba(255,200,100,.35)}
+.tile.sel::after{background:#f1dc9c;box-shadow:0 0 10px #ffd27a}
+.wire{background:#2a0c04;height:3px}
+.wire::after{background:linear-gradient(90deg,transparent,#ffd27a,transparent)}
+
+/* preset bar: grille cloth baffle with white piping */
+.pbar{background:repeating-linear-gradient(0deg,rgba(0,0,0,.55) 0 1.6px,transparent 1.6px 5px),repeating-linear-gradient(90deg,rgba(0,0,0,.55) 0 1.6px,transparent 1.6px 5px),linear-gradient(#a2a39e,#82837f);box-shadow:inset 0 0 0 2px #ecebe4,inset 0 0 0 3px #000,0 0 0 2px #050505,0 10px 20px rgba(0,0,0,.6)}
+.pbar .cp,.cp{color:#f1ead6;background:#050505;padding:4px 9px;border-radius:6px;margin-left:4px}
+
+/* pedals: tolex body, gold panel, white script */
+.stage::before{background:radial-gradient(closest-side,rgba(255,170,70,.30),transparent)}
+.pedal{background:linear-gradient(rgba(7,7,7,.88),rgba(7,7,7,.88)),var(--tolex),#080808;box-shadow:0 46px 70px rgba(0,0,0,.9),0 0 0 1px #000,inset 0 1px 0 rgba(255,255,255,.18),inset 0 0 0 5px #000,inset 0 0 0 7px #ecebe4,inset 0 0 0 8px #000}
+.pedal .brush{inset:62px 24px auto 24px;height:414px;border-radius:8px;background:repeating-linear-gradient(90deg,rgba(255,255,255,.14) 0 1px,transparent 1px 3px),linear-gradient(180deg,#ecd391,#cfa84e 55%,#b88f3a);box-shadow:inset 0 0 0 1px rgba(255,245,200,.55),inset 0 0 0 3px #1b1306,inset 0 0 0 4px rgba(214,178,94,.6)}
+.pedal .etch{font-family:'Script';font-size:40px;letter-spacing:0;line-height:1;top:12px;color:#fff;text-transform:lowercase;text-shadow:0 0 14px rgba(255,255,255,.25),0 2px 0 #000}
+.pedal .etch::first-letter{text-transform:uppercase}
+.pedal .kl{color:#17100a;font-weight:800;letter-spacing:.1em;text-transform:uppercase;font-size:12.5px}
+.pedal .arc .trk{stroke:rgba(23,16,10,.22)}
+.pedal .arc .val{stroke:#17100a;filter:none}
+.led{background:radial-gradient(circle at 40% 30%,#fff1e8,#ff4a2a 40%,#8a1608);box-shadow:0 0 22px 4px rgba(255,74,42,.7),0 0 0 3px #1a1306,0 0 0 4px rgba(255,255,255,.5)}
+.fs{background:conic-gradient(from 10deg,#6b4e14,#f6e6b0 12%,#9a7a2a 25%,#2a1c05 40%,#c9a24c 55%,#f6e6b0 68%,#6b4e14 82%,#2a1c05 92%,#6b4e14)}
+.fs::before{background:radial-gradient(circle at 36% 26%,#f4f4f2,#9a9a96 40%,#3a3a38)}
+.jack{background:linear-gradient(90deg,#6b4e14,#f1d98c,#6b4e14)}
+.fam i{background:linear-gradient(rgba(7,7,7,.9),rgba(7,7,7,.9)),var(--tolex),#080808;box-shadow:inset 0 0 0 2px #ecebe4,inset 0 0 0 3px #000,inset 0 12px 0 -4px var(--c),0 8px 12px rgba(0,0,0,.6)}
+.fam i::after{background:radial-gradient(circle at 35% 30%,#f1dc9c,#5a3f10);top:22px}
+.fam i.me{outline:2px solid #f1dc9c;outline-offset:4px;box-shadow:inset 0 0 0 2px #ecebe4,inset 0 0 0 3px #000,inset 0 12px 0 -4px var(--c),0 0 18px rgba(255,200,100,.4),0 8px 12px rgba(0,0,0,.6)}
