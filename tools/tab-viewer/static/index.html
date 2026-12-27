@@ -42,13 +42,20 @@ const lag=()=>S?S.lag:0.05, audioT=()=>v.currentTime-lag();
 // ---------- tab strip
 function fit(c){const r=c.getBoundingClientRect(),d=window.devicePixelRatio||1,w=Math.round(r.width*d),h=Math.round(r.height*d);if(c.width!==w||c.height!==h){c.width=w;c.height=h}return d}   // check both: the video's height is only known once it has loaded
 const bendLabel=t=>{const a=t.semis;return a<=1.25?'½':a<=2.25?'full':a<=3.25?'1½':a+''};
-function tags(n){let pre='',post='';(n.tech||[]).forEach(t=>{if(t.type==='bend')post+='b'+bendLabel(t)+(t.release?' r':'');else if(t.type==='vibrato')post+=' ~~~';
-  else if(t.type==='slide'){const f0=n.fret-t.semis;pre=(f0>=0&&f0!==n.fret?f0:'')+(t.semis>0?'/':'\\')}else if(t.type==='hammer')pre='h';else if(t.type==='pull')pre='p'});return[pre,post]}
+function tabLabel(n){let pre='',post='',core=String(n.fret);const T=n.tech||[];
+  T.forEach(t=>{const k=t.type;
+    if(k==='bend')post+='b'+bendLabel(t)+(t.release?' r':'');else if(k==='vibrato')post+=' ~~~';
+    else if(k==='slide'){const f0=n.fret-t.semis;pre=(f0>=0&&f0!==n.fret?f0:'')+(t.semis>0?'/':'\\')}
+    else if(k==='slide_in')pre=t.dir==='down'?'\\':'/';else if(k==='slide_out')post+=t.dir==='up'?'/':'\\';
+    else if(k==='hammer')pre='h';else if(k==='pull')pre='p';else if(k==='tap')pre='t';
+    else if(k==='palm_mute')post+=' PM';else if(k==='harmonic')core='<'+n.fret+'>';else if(k==='dead')core='x'});
+  if(T.some(t=>t.type==='dead'))core='x';
+  return pre+core+((n.decided||n.edited)?'':'?')+post}
 function colour(n){return n.edited?'#6cb6ff':(n.decided?'#7bd88f':'#ffc857')}
 let hit=[];function drawTab(){const d=fit(tab),g=tab.getContext('2d'),W=tab.width,H=tab.height;g.clearRect(0,0,W,H);if(!S)return;
   const win=5,px=W/win,cur=audioT(),top=34*d,gap=(H-60*d)/5;hit=[];g.font=`${14*d}px system-ui`;g.textAlign='center';g.textBaseline='middle';
   for(let i=0;i<6;i++){const y=top+i*gap;g.strokeStyle='#4a525b';g.lineWidth=d;g.beginPath();g.moveTo(0,y);g.lineTo(W,y);g.stroke();g.fillStyle='#9aa3ad';g.textAlign='left';g.fillText(NAMES[i],4*d,y-9*d);g.textAlign='center'}
-  S.notes.forEach((n,k)=>{if(n.hidden)return;const x=W/2+(n.start-cur)*px;if(x<-30||x>W+30)return;const y=top+(5-n.string)*gap,[pre,post]=tags(n),t=pre+String(n.fret)+((n.decided||n.edited)?'':'?')+post;
+  S.notes.forEach((n,k)=>{if(n.hidden)return;const x=W/2+(n.start-cur)*px;if(x<-30||x>W+30)return;const y=top+(5-n.string)*gap,t=tabLabel(n);
     g.fillStyle='#15171a';const w=g.measureText(t).width+10*d;g.fillRect(x-w/2,y-10*d,w,20*d);
     if(k===sel){g.strokeStyle='#ff9f1c';g.lineWidth=2*d;g.strokeRect(x-w/2-1,y-11*d,w+2,22*d)}
     g.fillStyle=colour(n);g.fillText(t,x,y);if($('chkFing').checked&&n.finger>0){g.font=`${11*d}px system-ui`;g.fillStyle=n.fok?'#cfd6dd':'#6b737c';g.fillText(String(n.finger)+(n.fok?'':'?'),x,y-17*d);g.font=`${14*d}px system-ui`}hit.push({k,x,y,w})});
@@ -69,12 +76,18 @@ $('btnAdd').onclick=()=>{v.pause();const t=Math.max(0,audioT()),side=$('side');s
   $('aGo').onclick=async()=>{await api('/api/addnote',{start:t,string:+$('aS').value,fret:+$('aF').value});S=await api('/api/state');const k=S.notes.findIndex(n=>n.added&&Math.abs(n.start-t)<0.002);render();if(k>=0)select(k,false)}};
 // ---------- hear the note: a plucked-string sound at the pitch of the string and fret shown (open strings E A D G B e)
 const OPEN=[40,45,50,55,59,64];let AC=null;
-function playPos(string,fret){if(!$('chkSnd').checked)return;AC=AC||new (window.AudioContext||window.webkitAudioContext)();if(AC.state==='suspended')AC.resume();
-  const f=440*Math.pow(2,(OPEN[string]+fret-69)/12),sr=AC.sampleRate,N=Math.max(2,Math.round(sr/f)),dur=1.8,len=Math.round(sr*dur),buf=AC.createBuffer(1,len,sr),d=buf.getChannelData(0),ring=new Float32Array(N);
+function playPos(string,fret){playMidi(OPEN[string]+fret)}
+function playMidi(midi,mode){if(!$('chkSnd').checked)return;AC=AC||new (window.AudioContext||window.webkitAudioContext)();if(AC.state==='suspended')AC.resume();
+  const f=440*Math.pow(2,(midi-69)/12),sr=AC.sampleRate,N=Math.max(2,Math.round(sr/f)),dur=mode==='pm'?0.35:mode==='dead'?0.08:1.8,len=Math.round(sr*dur),buf=AC.createBuffer(1,len,sr),d=buf.getChannelData(0),ring=new Float32Array(N);
   let prev=0;for(let i=0;i<N;i++){const x=Math.random()*2-1;prev=prev*0.5+x*0.5;ring[i]=prev}   // soft noise burst = the pluck
   let p=0;for(let i=0;i<len;i++){const q=(p+1)%N,y=ring[p];d[i]=y*0.9;ring[p]=0.4985*(ring[p]+ring[q]);p=q;const rest=len-i;if(rest<2000)d[i]*=rest/2000}
   const src=AC.createBufferSource();src.buffer=buf;const g=AC.createGain();g.gain.value=0.7;src.connect(g);g.connect(AC.destination);src.start()}
-function playNote(n){if(n)playPos(n.string,n.fret)}
+function playNote(n){if(!n)return;const T=(n.tech||[]).map(t=>t.type);
+  if(T.includes('dead'))return playMidi(OPEN[n.string]+3,'dead');
+  if(T.includes('harmonic')){const m=n.midi,f=440*Math.pow(2,(m-69)/12);if(!$('chkSnd').checked)return;AC=AC||new (window.AudioContext||window.webkitAudioContext)();if(AC.state==='suspended')AC.resume();   // a harmonic is a pure, bell-like tone at the pitch heard
+    const o=AC.createOscillator(),o2=AC.createOscillator(),g=AC.createGain();o.frequency.value=f;o2.frequency.value=f*2;const g2=AC.createGain();g2.gain.value=0.08;o.connect(g);o2.connect(g2);g2.connect(g);g.connect(AC.destination);
+    const t0=AC.currentTime;g.gain.setValueAtTime(0,t0);g.gain.linearRampToValueAtTime(0.5,t0+0.01);g.gain.exponentialRampToValueAtTime(0.001,t0+2.0);o.start(t0);o2.start(t0);o.stop(t0+2.1);o2.stop(t0+2.1);return}
+  playMidi(OPEN[n.string]+n.fret,T.includes('palm_mute')?'pm':undefined)}
 let heardStop=null;
 function hearTake(n){if(!n)return;v.pause();v.currentTime=Math.max(0,n.start+lag()-0.05);v.play();clearTimeout(heardStop);heardStop=setTimeout(()=>v.pause(),Math.min(2500,Math.max(500,(n.end-n.start)*1000+250)))}
 function select(k,seek){sel=k;const n=S.notes[k];if(seek){v.pause();v.currentTime=n.start+lag();playNote(n)}sidebar();drawTab()}
@@ -83,9 +96,9 @@ function sidebar0(){const side=$('side');if(sel<0||!S.notes[sel]){return}const n
   let h=`<h2>Note ${sel+1}: ${pitch(n.midi)} at ${n.start.toFixed(2)} s</h2><div class="dim">${n.edited?'You set this one.':n.decided?'The camera decided this one.':'Not sure: '+(n.evidence==='camera'?'two places fit your fingers about equally.':n.evidence)}</div><div style="margin-top:8px" class="dim">Places this pitch can be played:</div>`;
   const alts=n.alts&&n.alts.length?n.alts:[[n.string,n.fret,0]];
   alts.forEach(a=>{const cur=a[0]===n.string&&a[1]===n.fret;h+=`<div class="opt ${cur?'cur':''}" data-s="${a[0]}" data-f="${a[1]}"><b>${STR[a[0]]} string, fret ${a[1]}</b><span class="dim">${a[2]?('fingers '+a[2].toFixed(2)+' away'):''}</span></div>`});
-  const tl=(n.tech||[]).map(t=>t.type==='bend'?`bend ${bendLabel(t)} step (${t.semis} semitones)${t.release?', released':''}`:t.type==='vibrato'?`vibrato ${t.depth_cents} cents wide, ${t.rate_hz} per second`:t.type==='slide'?`slide ${t.semis>0?'up':'down'} ${Math.abs(t.semis)} semitones`:`${t.type}-on/off ${t.semis} semitones`);
+  const tl=(n.tech||[]).map(t=>t.type==='bend'?`bend ${bendLabel(t)} step (${t.semis} semitones)${t.release?', released':''}`:t.type==='vibrato'?`vibrato ${t.depth_cents} cents wide, ${t.rate_hz} per second`:t.type==='slide'?`slide ${t.semis>0?'up':'down'} ${Math.abs(t.semis)} semitones (from fret ${n.fret-t.semis})`:t.type==='slide_in'?`slide in from ${t.dir==='down'?'above':'below'}`:t.type==='slide_out'?`slide out ${t.dir}`:t.type==='harmonic'?`harmonic (${t.kind||'natural'})`:t.type==='palm_mute'?'palm mute':t.type==='dead'?'dead note':t.type==='tap'?'tap':t.type==='hammer'?'hammer-on':t.type==='pull'?'pull-off':t.type);
   h+=`<div style="margin-top:10px"><b>Technique</b> <span class="dim">${n.conf?'('+n.conf+')':''}${n.tedited?' (you set this)':''}</span><div>${tl.length?tl.join('<br>'):'<span class="dim">none heard</span>'}</div>
-   <div class="row"><select id="selT"><option value="">as measured</option><option value="none">none</option><option value="b1">bend ½ step</option><option value="b2">bend full step</option><option value="b3">bend 1½ steps</option><option value="v">vibrato</option></select><button id="btnT">Set</button></div></div>`;
+   ${techEditor(n)}</div>`;
   h+=`<div style="margin-top:10px"><b>Finger</b> ${n.finger>0?`<span class="${n.fok?'':'dim'}">${n.finger} (${['index','middle','ring','pinky'][n.finger-1]})${n.fedited?' (you set this)':n.fok?'':' - camera not sure'}</span>`:'<span class="dim">'+(n.finger===0?'open string':'not seen')+'</span>'}
    <div class="row"><select id="selFg"><option value="-1">choose…</option><option value="0">open</option><option value="1">1 index</option><option value="2">2 middle</option><option value="3">3 ring</option><option value="4">4 pinky</option></select><button id="btnFg">Set</button></div></div>`;
   h+=`<div class="row"><button id="btnHear">Hear this position</button><button id="btnTake">Hear the take here</button></div>`;
@@ -93,8 +106,27 @@ function sidebar0(){const side=$('side');if(sel<0||!S.notes[sel]){return}const n
   if(n.edited&&!n.added)h+=`<div class="row"><button id="btnClear">Undo my change</button></div>`;
   h+=`<div class="row"><button id="btnDel">${n.added?'Delete the note I added':'This is not a note (remove)'}</button></div>`;
   side.innerHTML=h;side.querySelectorAll('.opt').forEach(o=>o.onclick=()=>correct(+o.dataset.s,+o.dataset.f));
-  const bD=$('btnDel');if(bD)bD.onclick=async()=>{await api('/api/delnote',{start:n.start});sel=-1;S=await api('/api/state');render();removedList()};const bH=$('btnHear');if(bH)bH.onclick=()=>playPos(n.string,n.fret);const bK=$('btnTake');if(bK)bK.onclick=()=>hearTake(n);const bT=$('btnT');if(bT)bT.onclick=()=>{const v=$('selT').value;let t;if(v==='')return tcorr({clear_fields:['tech']});if(v==='none')t=[];else if(v==='v')t=[{type:'vibrato',depth_cents:0,rate_hz:0}];else t=[{type:'bend',semis:(+v[1])*1.0,release:false}];tcorr({tech:t})};const bF=$('btnFg');if(bF)bF.onclick=()=>{const f=+$('selFg').value;if(f>=0)tcorr({finger:f})};const sS=$('selS'),sF=$('selF');if(sS&&sF){sS.onchange=()=>{const f=n.midi-OPEN[+sS.value];if(f>=0&&f<=24)sF.value=f;playPos(+sS.value,+sF.value)};sF.onchange=()=>playPos(+sS.value,+sF.value)}   // changing the string moves the fret to the one that matches the pitch heard
+  const bD=$('btnDel');if(bD)bD.onclick=async()=>{await api('/api/delnote',{start:n.start});sel=-1;S=await api('/api/state');render();removedList()};const bH=$('btnHear');if(bH)bH.onclick=()=>playNote(n);const bK=$('btnTake');if(bK)bK.onclick=()=>hearTake(n);techEditorWire(n);const bF=$('btnFg');if(bF)bF.onclick=()=>{const f=+$('selFg').value;if(f>=0)tcorr({finger:f})};const sS=$('selS'),sF=$('selF');if(sS&&sF){sS.onchange=()=>{const f=n.midi-OPEN[+sS.value];if(f>=0&&f<=24)sF.value=f;playPos(+sS.value,+sF.value)};sF.onchange=()=>playPos(+sS.value,+sF.value)}   // changing the string moves the fret to the one that matches the pitch heard
   const bs=$('btnSet');if(bs)bs.onclick=()=>correct(+$('selS').value,+$('selF').value);const bc=$('btnClear');if(bc)bc.onclick=()=>correct(0,0,true)}
+function techEditor(n){const T=n.tech||[],has=k=>T.find(t=>t.type===k),bd=has('bend'),sl=has('slide'),si=has('slide_in'),so=has('slide_out'),hm=has('harmonic');
+  const ck=(id,k,label)=>`<label class="dim" style="display:block"><input id="${id}" type="checkbox" style="width:auto" ${has(k)?'checked':''}> ${label}</label>`;
+  const sel=(id,opts,cur)=>`<select id="${id}" style="width:auto">${opts.map(o=>`<option value="${o[0]}" ${String(o[0])===String(cur)?'selected':''}>${o[1]}</option>`).join('')}</select>`;
+  return `<div class="row dim" style="gap:6px;flex-wrap:wrap">Bend ${sel('tB',[[0,'none'],[0.5,'½ step'],[1,'full step'],[1.5,'1½ steps'],[2,'2 steps']],bd?(Math.round(bd.semis*2)/2):0)}<label><input id="tBr" type="checkbox" style="width:auto" ${bd&&bd.release?'checked':''}> release</label></div>
+   <div class="row dim" style="gap:6px;flex-wrap:wrap">Slide from fret <input id="tSf" type="number" min="0" max="24" style="width:60px" value="${sl&&n.fret-sl.semis>=0?n.fret-sl.semis:''}"> <span>(ends on this note)</span></div>
+   <div class="row dim" style="gap:6px;flex-wrap:wrap">Slide in ${sel('tSi',[['','none'],['up','from below /'],['down','from above \\']],si?si.dir:'')} Slide out ${sel('tSo',[['','none'],['down','down \\'],['up','up /']],so?so.dir:'')}</div>
+   <div class="row dim" style="gap:6px;flex-wrap:wrap">Harmonic ${sel('tHm',[['','none'],['natural','natural'],['artificial','artificial']],hm?hm.kind:'')}</div>
+   ${ck('tV','vibrato','vibrato (~)')}${ck('tHa','hammer','hammer-on (h)')}${ck('tPu','pull','pull-off (p)')}${ck('tTp','tap','tap (t)')}${ck('tPm','palm_mute','palm mute (PM)')}${ck('tDe','dead','dead note (x)')}
+   <div class="row"><button id="btnT">Set techniques</button><button id="btnTn">None</button><button id="btnTm">As measured</button></div>`}
+function techEditorWire(n){const g=id=>$(id);if(!g('btnT'))return;
+  const prev=(()=>{for(let i=S.notes.indexOf(n)-1;i>=0;i--)if(!S.notes[i].hidden)return S.notes[i];return null})();
+  g('btnT').onclick=()=>{const t=[];const b=+g('tB').value;if(b>0)t.push({type:'bend',semis:b,release:g('tBr').checked});
+    if(g('tV').checked)t.push({type:'vibrato',depth_cents:0,rate_hz:0});
+    const sf=g('tSf').value;if(sf!==''&&+sf!==n.fret)t.push({type:'slide',semis:n.fret-(+sf)});
+    if(g('tSi').value)t.push({type:'slide_in',dir:g('tSi').value});if(g('tSo').value)t.push({type:'slide_out',dir:g('tSo').value});
+    const d=prev?n.midi-prev.midi:1;if(g('tHa').checked)t.push({type:'hammer',semis:d||1});if(g('tPu').checked)t.push({type:'pull',semis:d||-1});
+    if(g('tTp').checked)t.push({type:'tap'});if(g('tPm').checked)t.push({type:'palm_mute'});if(g('tDe').checked)t.push({type:'dead'});if(g('tHm').value)t.push({type:'harmonic',kind:g('tHm').value});
+    tcorr({tech:t})};
+  g('btnTn').onclick=()=>tcorr({tech:[]});g('btnTm').onclick=()=>tcorr({clear_fields:['tech']})}
 async function tcorr(b){const n=S.notes[sel];await api('/api/correct',Object.assign({start:n.start},b));S=await api('/api/state');render();sidebar()}
 async function correct(s,f,clear){const n=S.notes[sel];await api('/api/correct',{start:n.start,string:s,fret:f,clear:!!clear});S=await api('/api/state');render();sidebar();playNote(S.notes[sel])}
 document.addEventListener('keydown',e=>{if(['INPUT','SELECT'].includes(e.target.tagName))return;
