@@ -1,0 +1,5 @@
+hand_detector.onnx and hand_landmarks_detector.onnx
+
+These are the two hand models of Google's MediaPipe Hand Landmarker (hand_landmarker.task, Apache License 2.0,
+https://ai.google.dev/edge/mediapipe/solutions/vision/hand_landmarker), converted once from TFLite to ONNX with
+tools/tab-viewer/scripts/hand_models/tfl2onnx.py. The weights are unchanged (stored as 32-bit floats). The licence is in MEDIAPIPE_LICENSE.txt.

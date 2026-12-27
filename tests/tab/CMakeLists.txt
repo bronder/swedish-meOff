@@ -13,3 +13,7 @@ add_executable (notes_check notes_check.cpp ${SRC}/Notes.cpp ${SRC}/BasicPitch.c
 target_include_directories (notes_check PRIVATE ${ORT}/include)
 target_link_libraries (notes_check PRIVATE ${ORT}/lib/onnxruntime.lib)
 add_custom_command (TARGET notes_check POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different ${ORT}/lib/onnxruntime.dll $<TARGET_FILE_DIR:notes_check>)
+add_executable (hands_check hands_check.cpp ${SRC}/Hands.cpp)
+target_include_directories (hands_check PRIVATE ${ORT}/include)
+target_link_libraries (hands_check PRIVATE ${ORT}/lib/onnxruntime.lib)
+add_custom_command (TARGET hands_check POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different ${ORT}/lib/onnxruntime.dll $<TARGET_FILE_DIR:hands_check>)
