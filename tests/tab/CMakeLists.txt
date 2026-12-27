@@ -1,0 +1,10 @@
+# Stand-alone checks for the tab engine (no JUCE). Needs third_party/onnxruntime (see third_party/DEPENDENCIES.md).
+cmake_minimum_required (VERSION 3.22)
+project (TabEngineChecks CXX)
+set (CMAKE_CXX_STANDARD 17)
+set (ORT "${CMAKE_CURRENT_SOURCE_DIR}/../../third_party/onnxruntime")
+set (SRC "${CMAKE_CURRENT_SOURCE_DIR}/../../Source/Tab")
+add_executable (basicpitch_check basicpitch_check.cpp ${SRC}/BasicPitch.cpp ${SRC}/Resample.cpp)
+target_include_directories (basicpitch_check PRIVATE ${ORT}/include)
+target_link_libraries (basicpitch_check PRIVATE ${ORT}/lib/onnxruntime.lib)
+add_custom_command (TARGET basicpitch_check POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different ${ORT}/lib/onnxruntime.dll $<TARGET_FILE_DIR:basicpitch_check>)
