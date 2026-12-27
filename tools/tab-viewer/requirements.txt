@@ -1,0 +1,10 @@
+numpy
+scipy
+soundfile
+onnxruntime
+resampy
+librosa
+pretty_midi
+mir_eval
+mediapipe
+opencv-python-headless
