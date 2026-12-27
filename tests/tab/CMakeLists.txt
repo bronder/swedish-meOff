@@ -8,3 +8,8 @@ add_executable (basicpitch_check basicpitch_check.cpp ${SRC}/BasicPitch.cpp ${SR
 target_include_directories (basicpitch_check PRIVATE ${ORT}/include)
 target_link_libraries (basicpitch_check PRIVATE ${ORT}/lib/onnxruntime.lib)
 add_custom_command (TARGET basicpitch_check POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different ${ORT}/lib/onnxruntime.dll $<TARGET_FILE_DIR:basicpitch_check>)
+add_executable (curves_check curves_check.cpp ${SRC}/Curves.cpp ${SRC}/Resample.cpp)
+add_executable (notes_check notes_check.cpp ${SRC}/Notes.cpp ${SRC}/BasicPitch.cpp ${SRC}/Curves.cpp ${SRC}/Resample.cpp)
+target_include_directories (notes_check PRIVATE ${ORT}/include)
+target_link_libraries (notes_check PRIVATE ${ORT}/lib/onnxruntime.lib)
+add_custom_command (TARGET notes_check POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different ${ORT}/lib/onnxruntime.dll $<TARGET_FILE_DIR:notes_check>)
