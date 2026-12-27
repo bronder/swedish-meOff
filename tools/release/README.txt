@@ -1,9 +1,9 @@
-shred-meOff 0.2.0 for Windows (64-bit)
+shred-meOff 0.3.0 for Windows (64-bit)
 ======================================
 
 A two-channel guitar amp with pedals, a cabinet that loads your own impulse
 responses, EQ, tuner, metronome and recorder (sound, or webcam video with the
-amp as the soundtrack).  https://shred.meoff.dev
+amp as the soundtrack, up to 1080p at 60 frames a second).  https://shred.meoff.dev
 
 WHAT IS IN THIS ZIP
   shred-meOff.exe            the standalone app. Run it from anywhere.
@@ -33,7 +33,8 @@ YOUR FILES
   The app keeps presets, impulse responses and recordings in an "AmpSim" folder
   in your user folder (C:\Users\<you>\AmpSim). Put impulse response files
   (WAV, AIFF, FLAC, Ogg, Opus, MP3, WMA) in its IRs folder (made the first time you open the Cab page). No impulse
-  responses are included. To remove everything, delete the app files and that
+  responses are included. Every recording also keeps the raw guitar, before the
+  amp, as a separate "(clean guitar)" WAV next to the take. To remove everything, delete the app files and that
   folder; settings are in %APPDATA%\shred-meOff.
 
 SOURCE
