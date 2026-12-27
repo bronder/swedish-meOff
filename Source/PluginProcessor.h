@@ -14,6 +14,7 @@
 #include "dsp/fx/Drive.h"
 #include "dsp/fx/Eq10.h"
 #include "dsp/fx/EqMeter.h"
+#include "dsp/fx/Doubler.h"
 #include "dsp/fx/Metronome.h"
 #include "dsp/fx/Tuner.h"
 
@@ -128,6 +129,13 @@ public:
     bool isMetronomeRunning() const { return metroRunning.load(); }
     int getMetronomeBeat() const { return metronome.getBeat(); }
 
+    // The recording click: the four count-in clicks and, if wanted, the same click kept going during the take. The volume (0..10) is its own,
+    // apart from the metronome page's Click level. Heard on the output only, never in the take, the video's sound or the clean guitar file.
+    void setClickVolume (float volume) { clickVolume.store (juce::jlimit (0.0f, 10.0f, volume)); }
+    float getClickVolume() const { return clickVolume.load(); }
+    void setClickDuringTake (bool keepGoing) { clickDuringTake.store (keepGoing); }
+    bool getClickDuringTake() const { return clickDuringTake.load(); }
+
     // Recording the mixed output (after the output level, without the metronome) to a WAV file, written off the audio thread.
     // startRecording returns the file, or an empty File if it couldn't start. Never overwrites an earlier take.
     static juce::File recordingFolder();
@@ -219,6 +227,10 @@ private:
     amp::fx::EqMeter eqMeter;
     amp::fx::Tuner tuner;
     amp::fx::Metronome metronome;
+    amp::fx::Doubler doubler;
+    std::atomic<float> clickVolume { 7.0f };
+    std::atomic<bool> clickDuringTake { false };
+    std::atomic<bool> takeStartedWithCountIn { false };
     std::atomic<bool> tunerOpen { false }, metroRunning { false };
     std::atomic<float>* metroBpm = nullptr, * metroBeats = nullptr, * metroLevel = nullptr, * metroAccent = nullptr;
     juce::SmoothedValue<float> tunerMute { 1.0f };
@@ -251,6 +263,7 @@ private:
     std::atomic<float> delayMs { 0.0f };
     std::atomic<double> hostBpm { 0.0 };
     std::atomic<float>* inputLevelDb = nullptr, * outputLevelDb = nullptr;
+    std::atomic<float>* doublerOn = nullptr, * doublerMs = nullptr;
     juce::SmoothedValue<float> inputGain { 1.0f }, outputGain { 1.0f };
 
     std::atomic<std::uint32_t> chainPacked { 0 };      // the order the user wants

@@ -38,9 +38,10 @@ void drawLadder (juce::Graphics& g, float x, float y, float level)
 TopBar::TopBar (AmpProcessor& p)
     : processor (p),
       inKnob (p.apvts, "input.level", "Input level", decibels),
-      outKnob (p.apvts, "output.level", "Output level", decibels)
+      outKnob (p.apvts, "output.level", "Output level", decibels),
+      doubleKnob (p.apvts, "double.ms", "Doubler time", [] (double v) { return juce::String (v, 1) + " ms"; })
 {
-    for (auto* knob : { &inKnob, &outKnob })
+    for (auto* knob : { &inKnob, &outKnob, &doubleKnob })
     {
         knob->setShowText (false, false);
         knob->setSkin (fd::Skin::Black);
@@ -51,6 +52,15 @@ TopBar::TopBar (AmpProcessor& p)
     outKnob.onValueChange = [this] { repaint (966, 24, 80, 36); };
     inKnob.setTooltip ("Input level (double-click for 0 dB)");
     outKnob.setTooltip ("Output level (double-click for 0 dB)");
+    doubleKnob.setTooltip ("Doubler time: how many milliseconds late the second guitar is (double-click for 20 ms)");
+    doubleKnob.onValueChange = [this] { repaint (400, 24, 140, 36); };
+
+    // The doubler: a second copy of the guitar a few ms late, spread to the right, so one guitar sounds like two.
+    doubleButton.setClickingTogglesState (true);
+    doubleButton.getProperties().set ("chip", true);
+    doubleButton.setTooltip ("Doubler: one guitar sounds like two. The time to the right sets how far apart they are. Heard in recordings too.");
+    addAndMakeVisible (doubleButton);
+    doubleAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (p.apvts, "double.on", doubleButton);
 
 }
 
@@ -69,6 +79,8 @@ void TopBar::resized()
 {
     inKnob.setBox ({ 614.0f, 20.0f, 44.0f, 44.0f });
     outKnob.setBox ({ 920.0f, 20.0f, 44.0f, 44.0f });
+    doubleButton.setBounds (300, 25, 98, 34);
+    doubleKnob.setBox ({ 408.0f, 20.0f, 44.0f, 44.0f });
 }
 
 void TopBar::paint (juce::Graphics& g)
@@ -85,6 +97,7 @@ void TopBar::paint (juce::Graphics& g)
 
     fd::drawReadout (g, { 668.0f, 31.0f, 62.0f, 21.5f }, decibels (inKnob.getValue()), 13.0f, fd::Skin::Black);
     fd::drawReadout (g, { 974.0f, 31.0f, 62.0f, 21.5f }, decibels (outKnob.getValue()), 13.0f, fd::Skin::Black);
+    fd::drawReadout (g, { 462.0f, 31.0f, 62.0f, 21.5f }, juce::String (doubleKnob.getValue(), 1) + " ms", 13.0f, fd::Skin::Black);
     drawLadder (g, 742.0f, 34.0f, inLevel);
     drawLadder (g, 1048.0f, 34.0f, outLevel);
 }

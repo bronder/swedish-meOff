@@ -5,6 +5,7 @@
 // written to a folder named AmpSimJuceCheck in the temporary directory.
 #include <juce_audio_devices/juce_audio_devices.h>
 #include "PluginProcessor.h"
+#include "dsp/fx/Doubler.h"
 #include "Normalize.h"
 #include "Video/CameraFeed.h"
 #include "Video/CameraControls.h"
@@ -1019,6 +1020,250 @@ int main()
         check (! q.isCountingIn() && ! q.isRecording() && ! cancelled.existsAsFile(), "cancelling it leaves no file and no take");
     }
 
+
+
+    //----------------------------------------------------------------------------------------------------
+    std::cout << "\nThe doubler\n";
+    {
+        constexpr double fs = 48000.0;
+        const auto makeSine = [&] (double hz, int count) { std::vector<float> v ((size_t) count); for (int i = 0; i < count; ++i) v[(size_t) i] = 0.5f * (float) std::sin (2.0 * 3.14159265358979 * hz * i / fs); return v; };
+        const auto runDoubler = [&] (const std::vector<float>& in, bool on, float ms, std::vector<float>& left, std::vector<float>& right, int onFrom = 0)
+        {
+            amp::fx::Doubler d;
+            d.prepare (fs, 512);
+            d.setParams ({ onFrom == 0 ? on : false, ms });
+            d.reset();
+            left = in;
+            right = in;
+
+            for (size_t start = 0; start < in.size(); start += 512)
+            {
+                const int n = (int) std::min<size_t> (512, in.size() - start);
+
+                if (onFrom != 0 && (int) start >= onFrom)
+                    d.setParams ({ on, ms });
+
+                float* channels[2] = { left.data() + start, right.data() + start };
+                d.process (channels, 2, n);
+            }
+        };
+        const auto rms = [] (const std::vector<float>& v, size_t from) { double sum = 0.0; for (size_t i = from; i < v.size(); ++i) sum += (double) v[i] * v[i]; return std::sqrt (sum / (double) (v.size() - from)); };
+
+        // Noise as a guitar stand-in.
+        std::vector<float> noise (48000 * 2);
+        juce::Random random (7);
+
+        for (auto& x : noise)
+            x = 0.3f * (random.nextFloat() * 2.0f - 1.0f);
+
+        std::vector<float> l, r;
+        runDoubler (noise, false, 20.0f, l, r);
+        check (l == noise && r == noise, "off: the sound passes untouched");
+
+        runDoubler (noise, true, 20.0f, l, r);
+        check (l == noise, "on: the left side is exactly the guitar, so its level is unchanged");
+        const double levelDb = 20.0 * std::log10 (rms (r, 24000) / rms (noise, 24000));
+        std::cout << "   right side level against the guitar: " << levelDb << " dB\n";
+        check (std::abs (levelDb) < 1.5, "on: the right side is as loud as the guitar (within 1.5 dB)");
+        check (std::abs (r[30000] - noise[30000]) > 1.0e-3f, "on: the right side really is a different, delayed copy");
+
+        // Mono: no hollow notches, no loss of level.
+        double worstDb = 1.0e9, bestDb = -1.0e9;
+
+        for (double hz : { 60.0, 100.0, 175.0, 300.0, 700.0, 1500.0, 3000.0, 6000.0 })
+        {
+            const auto sine = makeSine (hz, 48000 * 2);
+            std::vector<float> a, b, c, e;
+            runDoubler (sine, true, 20.0f, a, b);
+            runDoubler (sine, false, 20.0f, c, e);
+            std::vector<float> sumOn (sine.size()), sumOff (sine.size());
+
+            for (size_t i = 0; i < sine.size(); ++i)
+            {
+                sumOn[i] = 0.5f * (a[i] + b[i]);
+                sumOff[i] = 0.5f * (c[i] + e[i]);
+            }
+
+            const double db = 20.0 * std::log10 (rms (sumOn, 24000) / rms (sumOff, 24000));
+            worstDb = std::min (worstDb, db);
+            bestDb = std::max (bestDb, db);
+        }
+
+        std::cout << "   in a mono sum, against the plain guitar: from " << worstDb << " to +" << bestDb << " dB across 60 Hz to 6 kHz\n";
+        check (worstDb > -9.0, "in mono no frequency is thinned out by more than 9 dB (no hollow comb)");
+        check (bestDb < 3.5, "and none is boosted by more than 3.5 dB");
+
+        // No clicks: changing the time while playing, and switching on and off.
+        const auto sine = makeSine (440.0, 48000 * 3);
+        const auto maxStep = [] (const std::vector<float>& v, size_t from) { float worst = 0.0f; for (size_t i = from + 1; i < v.size(); ++i) worst = std::max (worst, std::abs (v[i] - v[i - 1])); return worst; };
+        std::vector<float> a, b;
+        runDoubler (sine, true, 20.0f, a, b);
+        const float plainStep = maxStep (b, 24000);
+
+        amp::fx::Doubler d;
+        d.prepare (fs, 512);
+        d.setParams ({ true, 10.0f });
+        d.reset();
+        std::vector<float> left = sine, right = sine;
+
+        for (size_t start = 0; start < sine.size(); start += 512)
+        {
+            if (start >= 72000)
+                d.setParams ({ true, 38.0f });   // a jump of 28 ms in one go
+
+            const int n = (int) std::min<size_t> (512, sine.size() - start);
+            float* channels[2] = { left.data() + start, right.data() + start };
+            d.process (channels, 2, n);
+        }
+
+        const float jumpStep = maxStep (right, 48000);
+        std::cout << "   largest step between samples: steady " << plainStep << ", after a jump of the time " << jumpStep << "\n";
+        check (jumpStep < plainStep * 2.5f + 0.02f, "turning the time while playing doesn't click");
+
+        runDoubler (sine, true, 20.0f, a, b, 48000);   // switched on after one second
+        check (maxStep (b, 0) < plainStep * 2.0f + 0.02f, "switching on doesn't click");
+
+        // The doubler is part of the rig: saved with it, last in the chain, heard by the whole output.
+        AmpProcessor q;
+        prepare (q);
+        setClean (q);
+        check (q.apvts.getParameter ("double.on") != nullptr && q.apvts.getParameter ("double.ms") != nullptr, "the processor has the two doubler parameters");
+        check (q.apvts.getRawParameterValue ("double.on")->load() < 0.5f && std::abs (q.apvts.getRawParameterValue ("double.ms")->load() - 20.0f) < 0.01f, "off by default, 20 ms");
+        const auto input = [] (juce::int64 n) { return 0.2f * (float) std::sin (0.05 * (double) n); };
+        const auto render = [&] (bool on)
+        {
+            AmpProcessor rig;
+            prepare (rig);
+            setClean (rig);
+            rig.apvts.getParameter ("double.on")->setValueNotifyingHost (on ? 1.0f : 0.0f);
+            juce::MidiBuffer midi;
+            std::vector<float> left, right;
+
+            for (int blockIndex = 0; blockIndex < 400; ++blockIndex)
+            {
+                juce::AudioBuffer<float> buffer (2, blockSize);
+                buffer.clear();
+
+                for (int i = 0; i < blockSize; ++i)
+                    buffer.setSample (0, i, input ((juce::int64) blockIndex * blockSize + i));
+
+                rig.processBlock (buffer, midi);
+
+                for (int i = 0; i < blockSize; ++i)
+                {
+                    left.push_back (buffer.getSample (0, i));
+                    right.push_back (buffer.getSample (1, i));
+                }
+            }
+
+            return std::make_pair (left, right);
+        };
+
+        const auto off = render (false);
+        const auto on = render (true);
+        double leftDiff = 0.0, rightDiff = 0.0;
+
+        for (size_t i = 50000; i < off.first.size(); ++i)
+        {
+            leftDiff = std::max (leftDiff, (double) std::abs (on.first[i] - off.first[i]));
+            rightDiff = std::max (rightDiff, (double) std::abs (on.second[i] - off.second[i]));
+        }
+
+        check (leftDiff < 1.0e-5, "in the rig the left channel is the same with the doubler on");
+        check (rightDiff > 1.0e-3, "and the right channel changes (the doubling is in the output)");
+    }
+    //----------------------------------------------------------------------------------------------------
+    std::cout << "\nThe click can carry on through the take, at its own volume\n";
+    {
+        const auto runTake = [&] (bool keepClicking, float volume, bool changeVolumeLive, float& takePeak, float& guitarPeak, float& clickEarly, float& clickLate, float& clickAfter)
+        {
+            AmpProcessor q;
+            prepare (q);
+            setClean (q);
+
+            if (auto* tempo = q.apvts.getParameter ("metro.bpm"))
+                tempo->setValueNotifyingHost (tempo->convertTo0to1 (120.0f));   // a beat is 22050 samples at 44.1 kHz
+
+            q.setClickVolume (volume);
+            q.setClickDuringTake (keepClicking);
+            const auto wav = q.startRecording (4, true);
+            juce::MidiBuffer midi;
+            juce::int64 processed = 0, startedAt = -1;
+            takePeak = guitarPeak = clickEarly = clickLate = clickAfter = 0.0f;
+            const juce::int64 takeStart = 4 * 22050;
+            const juce::int64 takeLength = 4 * 22050;   // four more beats of take
+
+            while (processed < takeStart + takeLength)
+            {
+                juce::AudioBuffer<float> buffer (2, blockSize);
+                buffer.clear();
+
+                if (changeVolumeLive && processed >= takeStart + 2 * 22050 && q.getClickVolume() != 3.0f)
+                    q.setClickVolume (3.0f);
+
+                q.processBlock (buffer, midi);
+
+                if (startedAt < 0 && q.isRecording())
+                    startedAt = processed;
+
+                const float magnitude = buffer.getMagnitude (0, blockSize);
+
+                if (startedAt < 0)
+                    clickEarly = std::max (clickEarly, magnitude);
+                else if (processed < takeStart + 2 * 22050)
+                    clickLate = std::max (clickLate, magnitude);
+                else
+                    if (processed >= takeStart + 2 * 22050 + 2048)   // past the tail of a click that began just before the change
+                        clickAfter = std::max (clickAfter, magnitude);
+
+                processed += blockSize;
+            }
+
+            std::vector<float> l (8192), r (8192);
+            int n;
+
+            while ((n = q.pullAudioTap (l.data(), r.data(), 8192)) > 0)
+                for (int i = 0; i < n; ++i)
+                    takePeak = std::max ({ takePeak, std::abs (l[(size_t) i]), std::abs (r[(size_t) i]) });
+
+            q.stopRecording();
+            const auto guitar = q.getLastGuitarRecording();
+            juce::WavAudioFormat format;
+
+            if (std::unique_ptr<juce::AudioFormatReader> reader { format.createReaderFor (guitar.createInputStream().release(), true) })
+            {
+                juce::AudioBuffer<float> got (1, (int) reader->lengthInSamples);
+                reader->read (&got, 0, got.getNumSamples(), 0, true, false);
+                guitarPeak = got.getMagnitude (0, got.getNumSamples());
+            }
+
+            wav.deleteFile();
+            guitar.deleteFile();
+        };
+
+        float takePeak, guitarPeak, early, late, after;
+        runTake (false, 7.0f, false, takePeak, guitarPeak, early, late, after);
+        check (early > 0.2f, "the count-in clicks are heard");
+        check (late < 1.0e-4f, "with the switch off the click stops when the take starts (as before)");
+
+        runTake (true, 7.0f, false, takePeak, guitarPeak, early, late, after);
+        std::cout << "   click peaks: count-in " << early << ", early in the take " << late << "\n";
+        check (early > 0.2f && late > 0.2f, "with the switch on the click carries on through the take, as loud as the count-in");
+        check (takePeak < 1.0e-3f, "and it is not in the take (nor the video's sound, which comes from the same tap)");
+        check (guitarPeak < 1.0e-4f, "nor in the clean guitar file");
+
+        float quietEarly, quietLate, quietAfter;
+        runTake (true, 2.0f, false, takePeak, guitarPeak, quietEarly, quietLate, quietAfter);
+        check (quietEarly < early * 0.5f && quietLate < late * 0.5f, "a lower click volume makes a quieter click");
+
+        runTake (true, 7.0f, true, takePeak, guitarPeak, early, late, after);
+        std::cout << "   after turning it down: " << after << " (was " << late << ")\n";
+        check (after < late * 0.3f && after > 0.01f, "the volume can be turned down in the middle of a take, and the click follows");
+
+        float mutedEarly;
+        runTake (true, 0.0f, false, takePeak, guitarPeak, mutedEarly, quietLate, quietAfter);
+        check (mutedEarly < 1.0e-4f && quietLate < 1.0e-4f, "volume 0 is silent");
+    }
     //----------------------------------------------------------------------------------------------------
     std::cout << "\nThe raw guitar is saved beside each take\n";
     {

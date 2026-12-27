@@ -86,6 +86,25 @@ public:
         normalizeChip.setTooltip ("After the take, turn it up to a good listening level with one fixed gain (never clipping, never turning it down). "
                                   "Your Output knob and what you hear are not touched.");
 
+        clickChip.getProperties().set ("chip", true);
+        clickChip.setClickingTogglesState (true);
+        clickChip.setToggleState (clickKeep, juce::dontSendNotification);
+        clickChip.onClick = [this] { clickKeep = clickChip.getToggleState(); processor.setClickDuringTake (clickKeep); saveSettings(); };
+        clickChip.setTooltip ("Keep the click going while you record, at the same tempo and in step with the count-in. You hear it; it is never in the take, the video's sound or the clean guitar file.");
+
+        clickSlider.setSliderStyle (juce::Slider::LinearHorizontal);
+        clickSlider.setTextBoxStyle (juce::Slider::NoTextBox, true, 0, 0);
+        clickSlider.setRange (0.0, 10.0, 0.5);
+        clickSlider.setDoubleClickReturnValue (true, 7.0);
+        clickSlider.setValue (clickVol, juce::dontSendNotification);
+        clickSlider.setColour (juce::Slider::thumbColourId, juce::Colour (0xff17100a));
+        clickSlider.setColour (juce::Slider::trackColourId, juce::Colour (0xff050505));
+        clickSlider.setColour (juce::Slider::backgroundColourId, juce::Colour (0xff050505));
+        clickSlider.onValueChange = [this] { clickVol = clickSlider.getValue(); processor.setClickVolume ((float) clickVol); saveSettings(); repaint (clickArea); };
+        clickSlider.setTooltip ("How loud the count-in clicks (and the click while recording) are. You can change it at any moment. The Metronome page has its own Click level; this one is separate. Double-click for 7.");
+        processor.setClickVolume ((float) clickVol);
+        processor.setClickDuringTake (clickKeep);
+
         for (auto* chip : { &audioChip, &videoChip })
         {
             chip->getProperties().set ("chip", true);
@@ -193,7 +212,8 @@ public:
                          (juce::Component*) &tempoDown, (juce::Component*) &tempoUp,
                          (juce::Component*) &tapButton, (juce::Component*) &folderButton, (juce::Component*) &showButton,
                          (juce::Component*) &playButton, (juce::Component*) &cameraChoice, (juce::Component*) &qualityChoice, (juce::Component*) &rateChoice,
-                         (juce::Component*) &syncSlider, (juce::Component*) &bpmSlider, (juce::Component*) &normalizeChip })
+                         (juce::Component*) &syncSlider, (juce::Component*) &bpmSlider, (juce::Component*) &normalizeChip,
+                         (juce::Component*) &clickSlider, (juce::Component*) &clickChip })
             addAndMakeVisible (c);
 
         bpmSlider.setVisible (false);
@@ -285,7 +305,10 @@ public:
         tempoUp.setBounds (264, 502, 40, 34);
         tapButton.setBounds (316, 502, 100, 34);
         bpmArea = { 144, 502, 116, 34 };
-        normalizeChip.setBounds (24, 548, 200, 30);
+        clickSlider.setBounds (100, 548, leftWidth - 100 - 24 - 74, 30);
+        clickArea = { leftWidth - 24 - 62, 552, 62, 22 };
+        clickChip.setBounds (24, 600, 280, 30);
+        normalizeChip.setBounds (24, 642, 200, 30);
         folderButton.setBounds (24, getHeight() - 54, 128, 32);
         showButton.setBounds (162, getHeight() - 54, 128, 32);
         playButton.setBounds (300, getHeight() - 54, 116, 32);
@@ -356,6 +379,11 @@ public:
         g.setFont (fd::font (fd::Face::SemiBold, 13.0f));
         g.drawText ("4 clicks at this tempo, then it records", juce::Rectangle<int> (130, 458, leftWidth - 150, 32), juce::Justification::centredLeft, false);
         caption (g, "TEMPO", 24, 510);
+        caption (g, "CLICK", 24, 556);
+        fd::drawReadout (g, clickArea.toFloat(), juce::String (clickVol, 1), 14.0f);
+        g.setColour (juce::Colour (0xff3d2e0e));
+        g.setFont (fd::font (fd::Face::Medium, 11.5f));
+        g.drawText ("Volume of the recording click. The Metronome page has its own.", juce::Rectangle<int> (24, 580, leftWidth - 48, 16), juce::Justification::centredLeft, false);
 
         // The tempo, shared with the metronome.
         fd::drawReadout (g, bpmArea.toFloat(), juce::String (juce::roundToInt (bpmSlider.getValue())) + " BPM", 15.0f);
@@ -411,7 +439,7 @@ public:
         g.setFont (fd::font (fd::Face::Medium, 12.5f));
         g.setColour (errorText ? fd::enamelRed() : juce::Colour (0xff3d2e0e));
         g.drawFittedText (statusText.isEmpty() ? "Recordings are kept in " + AmpProcessor::recordingFolder().getFullPathName() : statusText,
-                          { 24, 592, leftWidth - 48, 46 }, juce::Justification::topLeft, 2);
+                          { 24, 684, leftWidth - 48, 46 }, juce::Justification::topLeft, 2);
 
         if (videoMode)
             paintCamera (g);
@@ -510,6 +538,8 @@ private:
 
         videoMode = values["mode"] == "video";
         normalize = values["normalize"] != "0";
+        clickVol = juce::jlimit (0.0, 10.0, values.containsKey ("clickvol") ? values["clickvol"].getDoubleValue() : 7.0);
+        clickKeep = values["clickkeep"] == "1";
         cameraName = values["camera"];
         layoutText = values["cameras"];
         quality = values["quality"] == "fullhd" ? 2 : values["quality"] == "standard" ? 0 : 1;
@@ -524,7 +554,7 @@ private:
             return;
 
         settingsFile().getParentDirectory().createDirectory();
-        settingsFile().replaceWithText ("mode=" + juce::String (videoMode ? "video" : "audio") + "\nnormalize=" + juce::String (normalize ? 1 : 0)
+        settingsFile().replaceWithText ("mode=" + juce::String (videoMode ? "video" : "audio") + "\nnormalize=" + juce::String (normalize ? 1 : 0) + "\nclickvol=" + juce::String (clickVol, 1) + "\nclickkeep=" + juce::String (clickKeep ? 1 : 0)
                                         + "\ncamera=" + cameraName + "\ncameras=" + layoutText + "\nquality=" + (quality == 2 ? "fullhd" : quality == 1 ? "hd" : "standard") + "\nfps=" + juce::String (fps)
                                         + "\nsync=" + juce::String (syncMs) + "\nwidth=" + juce::String (videoSize.x) + "\nheight=" + juce::String (videoSize.y) + "\n");
     }
@@ -1502,6 +1532,11 @@ private:
 
     std::shared_ptr<int> life = std::make_shared<int> (0);
     juce::TextButton normalizeChip { "Normalize the take" };
+    juce::TextButton clickChip { "Keep clicking while recording" };
+    juce::Slider clickSlider;
+    juce::Rectangle<int> clickArea;
+    double clickVol = 7.0;
+    bool clickKeep = false;
     bool normalize = true;
     std::vector<std::unique_ptr<Source>> sources;
     int selected = 0;
