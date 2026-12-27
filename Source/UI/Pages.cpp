@@ -537,7 +537,7 @@ void PedalPage::paintSideText (juce::Graphics& g, juce::Rectangle<float> column,
 
         for (int i = 0; i < 5; ++i)
         {
-            const auto r = juce::Rectangle<float> (x + (float) i * 54.0f, y, 44.0f, 68.0f);
+            const auto r = juce::Rectangle<float> (x + 8.0f + (float) i * 54.0f, y, 44.0f, 68.0f);   // indented so the gold outline of the first one is not cut by the page edge
             const auto tint = pedalTint[family[i]];
             g.setColour (juce::Colours::black.withAlpha (0.45f));
             g.fillRoundedRectangle (r.translated (0.0f, 6.0f).expanded (1.0f, 0.0f), 10.0f);
