@@ -100,12 +100,6 @@ public:
         audioChip.setTooltip ("Record the amp's sound to a WAV file");
         videoChip.setTooltip ("Record the webcam, with the amp's sound as the soundtrack, to an MP4 file (a WAV of the take is kept too)");
 
-        startChoice.addItem ("Straight away", 1);
-        startChoice.addItem ("3-second countdown", 2);
-        startChoice.addItem ("4-beat count-in (clicks)", 3);
-        startChoice.setSelectedId (startId, juce::dontSendNotification);
-        startChoice.onChange = [this] { startId = startChoice.getSelectedId(); saveSettings(); repaint(); };
-        startChoice.setTooltip ("What happens when you press Record. The count-in clicks are not recorded.");
 
         bpmSlider.setSliderStyle (juce::Slider::LinearBar);
         bpmSlider.setTextBoxStyle (juce::Slider::NoTextBox, true, 0, 0);
@@ -196,7 +190,7 @@ public:
         addChildComponent (centreButton);
 
         for (auto* c : { (juce::Component*) &recordButton, (juce::Component*) &audioChip, (juce::Component*) &videoChip,
-                         (juce::Component*) &startChoice, (juce::Component*) &tempoDown, (juce::Component*) &tempoUp,
+                         (juce::Component*) &tempoDown, (juce::Component*) &tempoUp,
                          (juce::Component*) &tapButton, (juce::Component*) &folderButton, (juce::Component*) &showButton,
                          (juce::Component*) &playButton, (juce::Component*) &cameraChoice, (juce::Component*) &qualityChoice, (juce::Component*) &rateChoice,
                          (juce::Component*) &syncSlider, (juce::Component*) &bpmSlider, (juce::Component*) &normalizeChip })
@@ -244,8 +238,6 @@ public:
     {
         demo = video;
         videoMode = video;
-        startId = start > 0 ? start : startId;
-        startChoice.setSelectedId (startId, juce::dontSendNotification);
         audioChip.setToggleState (! video, juce::dontSendNotification);
         videoChip.setToggleState (video, juce::dontSendNotification);
         cameraChoice.clear (juce::dontSendNotification);
@@ -289,7 +281,6 @@ public:
         recordButton.setBounds (24, 388, leftWidth - 48, 56);
         audioChip.setBounds (24, 118, 140, 34);
         videoChip.setBounds (172, 118, 170, 34);
-        startChoice.setBounds (100, 458, leftWidth - 124, 32);
         tempoDown.setBounds (100, 502, 40, 34);
         tempoUp.setBounds (264, 502, 40, 34);
         tapButton.setBounds (316, 502, 100, 34);
@@ -360,7 +351,10 @@ public:
         caption (g, "SOURCE", 24, 100);
         caption (g, "LEVEL", 24, 166);
         drawLadder (g, { 24.0f, 186.0f, (float) leftWidth - 48.0f, 20.0f });
-        caption (g, "START", 24, 466);
+        caption (g, "COUNT-IN", 24, 466);
+        g.setColour (fd::panelInk());
+        g.setFont (fd::font (fd::Face::SemiBold, 13.0f));
+        g.drawText ("4 clicks at this tempo, then it records", juce::Rectangle<int> (130, 458, leftWidth - 150, 32), juce::Justification::centredLeft, false);
         caption (g, "TEMPO", 24, 510);
 
         // The tempo, shared with the metronome.
@@ -515,7 +509,6 @@ private:
                 values.set (line.upToFirstOccurrenceOf ("=", false, false).trim(), line.fromFirstOccurrenceOf ("=", false, false).trim());
 
         videoMode = values["mode"] == "video";
-        startId = juce::jlimit (1, 3, values.containsKey ("start") ? values["start"].getIntValue() : 2);
         normalize = values["normalize"] != "0";
         cameraName = values["camera"];
         layoutText = values["cameras"];
@@ -531,7 +524,7 @@ private:
             return;
 
         settingsFile().getParentDirectory().createDirectory();
-        settingsFile().replaceWithText ("mode=" + juce::String (videoMode ? "video" : "audio") + "\nnormalize=" + juce::String (normalize ? 1 : 0) + "\nstart=" + juce::String (startId)
+        settingsFile().replaceWithText ("mode=" + juce::String (videoMode ? "video" : "audio") + "\nnormalize=" + juce::String (normalize ? 1 : 0)
                                         + "\ncamera=" + cameraName + "\ncameras=" + layoutText + "\nquality=" + (quality == 2 ? "fullhd" : quality == 1 ? "hd" : "standard") + "\nfps=" + juce::String (fps)
                                         + "\nsync=" + juce::String (syncMs) + "\nwidth=" + juce::String (videoSize.x) + "\nheight=" + juce::String (videoSize.y) + "\n");
     }
@@ -1092,7 +1085,7 @@ private:
 
         const bool idle = state == State::Idle;
 
-        for (auto* c : { (juce::Component*) &audioChip, (juce::Component*) &videoChip, (juce::Component*) &startChoice,
+        for (auto* c : { (juce::Component*) &audioChip, (juce::Component*) &videoChip,
                          (juce::Component*) &cameraChoice, (juce::Component*) &qualityChoice, (juce::Component*) &rateChoice, (juce::Component*) &normalizeChip })
             c->setEnabled (idle && (c != &cameraChoice || shred::CameraFeed::cameras().size() > 0));
 
@@ -1131,14 +1124,9 @@ private:
                 statusText = videoNotReady();
                 errorText = true;
             }
-            else if (startId == 2)
-            {
-                state = State::Countdown;
-                countdownEnd = (double) juce::Time::getMillisecondCounter() + 3000.0;
-            }
             else
             {
-                beginRecording (startId == 3);
+                beginRecording (true);   // always the four clicks, so you can come in on the beat
             }
         }
 
@@ -1501,7 +1489,7 @@ private:
     juce::TextButton recordButton { "Record" }, audioChip { "Audio only" }, videoChip { "Video + audio" },
                      tempoDown { "-" }, tempoUp { "+" }, tapButton { "Tap" }, folderButton { "Open folder" },
                      showButton { "Show take" }, playButton { "Play take" };
-    juce::ComboBox startChoice, cameraChoice, qualityChoice, rateChoice;
+    juce::ComboBox cameraChoice, qualityChoice, rateChoice;
     int fps = 30;
     juce::Slider bpmSlider, syncSlider, moveSlider[3];
     juce::TextButton centreButton { "Centre" };
@@ -1533,7 +1521,7 @@ private:
     bool sizeDirty = false;
     int noteTicks = 0;
     int quality = 1;   // 0 standard (480p), 1 HD (720p), 2 Full HD (1080p)
-    int startId = 2, openingTicks = 0;
+    int openingTicks = 0;
     double countdownEnd = 0.0, lastSeconds = 0.0, syncMs = 0.0;
     juce::int64 lastBytes = 0;
     float level = 0.0f, shown = 0.0f;

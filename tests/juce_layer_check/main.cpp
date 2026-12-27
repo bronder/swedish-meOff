@@ -1009,7 +1009,7 @@ int main()
         std::cout << "   take began in the block at sample " << startedAt << "; " << pulled << " samples tapped (expected " << expectedLength << ")\n";
         check (startedAt >= 4 * 22050 - blockSize && startedAt <= 4 * 22050, "the take starts in the block holding the beat after the fourth click");
         check (pulled == expectedLength, "and it starts on that beat exactly, to the sample");
-        check (clickPeak > 0.02f, "the clicks are audible during the count-in");
+        check (clickPeak > 0.2f, "the clicks are clearly audible during the count-in (peak above 0.2, about -14 dBFS)");
         check (tapPeak < 1.0e-3f, "and the clicks are not in the take");
         check (q.getLastRecording().deleteFile(), "the take's file is removed again (it was only a check)");
 

@@ -729,7 +729,7 @@ void AmpProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuf
     metro.accent = clicksForCountIn || metroAccent->load() > 0.5f;
 
     if (clicksForCountIn)
-        metro.level = juce::jmax (metro.level, 0.35f);   // the count-in is always audible
+        metro.level = juce::jmax (metro.level, 0.6f);   // the count-in is always clearly audible (about -11 dBFS at the loudest click)
     metronome.setParams (metro);
     metronome.process (buffer.getArrayOfWritePointers(), numChannels, numSamples);
 
