@@ -91,6 +91,17 @@ AmpEditor::AmpEditor (AmpProcessor& p)
     content.addAndMakeVisible (rigPresets);
     content.addAndMakeVisible (blockPresets);
 
+    // Art with a soft shadow round it (buttons, drop-downs, the bars) must paint past its own bounds, or the shadow is cut off in squares under the rounded corners.
+    std::function<void (juce::Component&)> unclip = [&unclip] (juce::Component& c)
+    {
+        if (dynamic_cast<juce::Button*> (&c) != nullptr || dynamic_cast<juce::ComboBox*> (&c) != nullptr || dynamic_cast<ui::PresetBar*> (&c) != nullptr || dynamic_cast<ui::ToolBar*> (&c) != nullptr)
+            c.setPaintingIsUnclipped (true);
+
+        for (auto* child : c.getChildren())
+            unclip (*child);
+    };
+    unclip (content);
+
     toolBar.recButton.onClick = [this] { toggleRecording(); };
     toolBar.tunerButton.onClick = [this] { showTool (toolBar.tunerButton.getToggleState() ? &tunerPanel : nullptr); };
     toolBar.metroButton.onClick = [this] { showTool (toolBar.metroButton.getToggleState() ? &metronomePanel : nullptr); };

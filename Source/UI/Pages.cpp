@@ -2387,7 +2387,9 @@ void PresetBar::resized()
     area.removeFromRight (10);
     saveButton.setBounds (centred (area.removeFromRight (59), 32));
     area.removeFromRight (10);
-    list.setBounds (centred (area.removeFromRight (280), 34));
+    // The caption is a pill at the bar's left; a long name (Reverb, Cabinet) narrows the list rather than sticking out.
+    const int pill = (int) std::ceil (fd::textWidth (fd::font (fd::Face::Bold, 12.5f), captionText)) + 22;
+    list.setBounds (centred (area.removeFromRight (juce::jmin (280, area.getWidth() - (16 + pill + 10))), 34));
     area.removeFromRight (10);
     captionArea = area;
 }
