@@ -3,8 +3,10 @@
 // What the file manager calls the place deleted files go.
 #if JUCE_MAC
  #define SHRED_BIN_NAME "Trash"
+ #define SHRED_BIN_VERB "Trash"      // the multi-IR button: "Trash 3 IRs"
 #else
  #define SHRED_BIN_NAME "Recycle Bin"
+ #define SHRED_BIN_VERB "Recycle"    // "Recycle 3 IRs"
 #endif
 
 namespace ui
@@ -1196,7 +1198,7 @@ private:
         use1.setEnabled (n == 1);
         use2.setEnabled (n == 1);
         trash.setEnabled (n > 0);
-        trash.setButtonText (n > 1 ? "Trash " + juce::String (n) + " IRs" : "Move to " SHRED_BIN_NAME);
+        trash.setButtonText (n > 1 ? SHRED_BIN_VERB " " + juce::String (n) + " IRs" : "Move to " SHRED_BIN_NAME);
     }
 
     void refresh()
@@ -1567,7 +1569,7 @@ void CabPage::removeLoadedIr (int slot)
     }
 
     scanIrFolder();
-    juce::String text = "Moved \"" + shortName (file) + "\" to the Recycle Bin.";
+    juce::String text = "Moved \"" + shortName (file) + "\" to the " SHRED_BIN_NAME ".";
 
     if (next != juce::File {})
     {
