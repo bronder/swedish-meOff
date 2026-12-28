@@ -412,15 +412,15 @@ juce::String Mp4Writer::remuxWithSound (const juce::File& source, const juce::Fi
     return {};
 }
 
-#else
+#elif ! JUCE_MAC   // macOS: Mp4WriterMac.mm
 
 struct Mp4Writer::Impl {};
 Mp4Writer::Mp4Writer() {}
 Mp4Writer::~Mp4Writer() {}
-juce::String Mp4Writer::open (const juce::File&, int, int, int, int) { return "Video recording is only available on Windows."; }
+juce::String Mp4Writer::open (const juce::File&, int, int, int, int) { return "Video recording is only available on Windows and macOS."; }
 bool Mp4Writer::writeVideo (const juce::uint8*, int, int, int, juce::int64) { return false; }
 bool Mp4Writer::writeAudio (const juce::int16*, int, juce::int64) { return false; }
 juce::String Mp4Writer::finish() { return {}; }
-juce::String Mp4Writer::remuxWithSound (const juce::File&, const juce::File&, double, const juce::File&) { return "Video recording is only available on Windows."; }
+juce::String Mp4Writer::remuxWithSound (const juce::File&, const juce::File&, double, const juce::File&) { return "Video recording is only available on Windows and macOS."; }
 #endif
 }

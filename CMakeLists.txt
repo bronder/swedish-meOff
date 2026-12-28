@@ -62,6 +62,13 @@ target_sources (AmpSim PRIVATE
     Source/Video/VideoRecorder.cpp
     Source/dsp/AmpDSP.cpp)
 
+# macOS: the MP4 writer is Objective-C++ (AVFoundation), built with ARC.
+if (APPLE)
+    target_sources (AmpSim PRIVATE Source/Video/Mp4WriterMac.mm)
+    set_source_files_properties (Source/Video/Mp4WriterMac.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+    target_link_libraries (AmpSim PRIVATE "-framework AVFoundation" "-framework CoreMedia" "-framework CoreVideo" "-framework VideoToolbox")
+endif ()
+
 target_compile_definitions (AmpSim PUBLIC
     JUCE_WEB_BROWSER=0
     JUCE_USE_CURL=0
