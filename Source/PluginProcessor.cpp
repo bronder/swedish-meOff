@@ -1430,9 +1430,14 @@ bool AmpProcessor::deleteIrFile (const juce::File& file, juce::String& problem)
         return false;
     }
 
+#if JUCE_MAC
+    const char* binName = "Trash";
+#else
+    const char* binName = "Recycle Bin";
+#endif
     if (! file.moveToTrash())
     {
-        problem = "Couldn't move \"" + file.getFileName() + "\" to the Recycle Bin. Is another program using it?";
+        problem = "Couldn't move \"" + file.getFileName() + "\" to the " + juce::String (binName) + ". Is another program using it?";
         return false;
     }
 

@@ -42,7 +42,12 @@ juce_add_plugin (AmpSim
     NEEDS_MIDI_OUTPUT            FALSE
     IS_MIDI_EFFECT               FALSE
     EDITOR_WANTS_KEYBOARD_FOCUS  FALSE
-    COPY_PLUGIN_AFTER_BUILD      FALSE)
+    COPY_PLUGIN_AFTER_BUILD      FALSE
+    # macOS asks the user before the app may use the interface's input and the webcam; these are the texts it shows.
+    MICROPHONE_PERMISSION_ENABLED TRUE
+    MICROPHONE_PERMISSION_TEXT   "shred-meOff needs your audio input to play and record your guitar."
+    CAMERA_PERMISSION_ENABLED    TRUE
+    CAMERA_PERMISSION_TEXT       "shred-meOff uses the camera to film your playing alongside the recording.")
 
 target_sources (AmpSim PRIVATE
     Source/PluginProcessor.cpp
