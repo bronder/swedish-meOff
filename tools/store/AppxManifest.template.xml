@@ -3,7 +3,7 @@
          xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
          xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
          IgnorableNamespaces="uap rescap">
-  <!-- Name and Publisher are placeholders until the Partner Center values are known. -->
+  <!-- Name and Publisher come from Partner Center (Product identity); passed in by make-msix.ps1. -->
   <Identity Name="@NAME@" Publisher="@PUBLISHER@" Version="@VERSION@" ProcessorArchitecture="x64" />
   <Properties>
     <DisplayName>shred-meOff</DisplayName>

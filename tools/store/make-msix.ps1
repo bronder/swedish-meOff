@@ -1,7 +1,7 @@
 # Builds an MSIX (or a loose-file layout for local testing) from a Release build made with -DSHRED_STATIC_RUNTIME=ON.
 #   powershell -File tools/store/make-msix.ps1 -Build build-store -Out out [-Version 0.4.2.0] [-Name ...] [-Publisher "CN=..."] [-Pack]
 param([Parameter(Mandatory)][string]$Build, [Parameter(Mandatory)][string]$Out, [string]$Version='0.4.1.0',
-      [string]$Name='meOff.shredmeOff.Dev', [string]$Publisher='CN=Placeholder', [string]$PublisherDisplay='meOff', [switch]$Pack)
+      [string]$Name='DoubleSlopStudiosLLC.shred-meOff', [string]$Publisher='CN=FFF6985C-780C-45EA-9559-F9CE39A95EF7', [string]$PublisherDisplay='Double Slop Studios LLC', [switch]$Pack)
 $ErrorActionPreference='Stop'
 $root=Resolve-Path "$PSScriptRoot/../.."
 $layout=Join-Path $Out 'layout'; Remove-Item $layout -Recurse -Force -ErrorAction SilentlyContinue
