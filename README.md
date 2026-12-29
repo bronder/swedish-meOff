@@ -45,6 +45,12 @@ rig, as files in `AmpSim/Presets`.
   (30 ms to 1.2 s for 60 dB), and **Depth** is how far down it goes (12 dB to silence). It opens in about half a millisecond, so the
   pick is kept, it shuts only after the level has stayed 6 dB under the threshold for 40 ms (a note dying near the threshold does not
   flutter), and it adds no latency. Drag it anywhere in the chain; after the amp it listens to both sides together. Starts off.
+- **Metronome** (the **Metronome** button in the tools bar) has **Tempo**, **Beats in a bar**, **Click level**, **Tap** and an accent on beat 1.
+  Its **Speed trainer** starts at the Tempo and makes the click faster by **Faster by** BPM (1 to 20) every **Every** bars (1 to 32), up to **Up to**
+  (30 to 300 BPM), and then stays there. The tempo changes only on the first beat of a bar, to the sample, so the click never drifts. The strip beside the
+  switch shows the plan (for example "100 to 160, 12 steps, 24 bars to the top"), and while it is running the tempo now, the bar and when the next
+  step comes. It belongs to the page's own **Start**: the four-click count-in before a take and the click kept going through it stay at the plain
+  Tempo. Stop and Start begin again at the Tempo. It starts off, is saved with the rig and the plugin state, and adds no latency.
 - **Compressor**, **Boost** and **Drive** sit before the amp by default. **Delay** and
   **EQ** sit after the cabinet by default. All of them start switched off.
 - **Cab** has two IR slots (the drop-down lists the audio files in `AmpSim/IRs` in your
@@ -82,6 +88,7 @@ chain, so moving a block never changes what an automation lane controls.
 | `tests/dsp_tests.cpp` | Checks for the model. Builds with any C++17 compiler |
 | `tests/juce_layer_check/` | Checks for the JUCE layer. Needs the app's compiler and CMake |
 | `tests/chain_tests.cpp`, `tests/fx_tests.cpp` | Checks for the chain order rules and the effects |
+| `tools/trainer/` | Times the metronome's click, plain and with the speed trainer (`bench.cpp`) |
 | `tools/gate/` | Renders a dry guitar recording with the gate off and on, level-matched, for listening (`gate_clips.cpp`, `make_clips.py`) |
 | `tests/ui_snapshot/` | Draws every page to PNG with no window, to look at the interface |
 | `tests/render_demo.cpp` | Renders a synthesised riff through the amp to WAV |

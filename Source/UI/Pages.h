@@ -264,7 +264,33 @@ private:
     juce::Rectangle<float> glass, referenceArea;
 };
 
-/** The metronome: start and stop, tempo, beats in a bar, loudness, and a light that follows the beat. */
+/** A whole-number setting with a minus and a plus (they repeat when held) and its value in a readout window, bound to a parameter. */
+class Stepper : public juce::Component,
+                public juce::SettableTooltipClient
+{
+public:
+    Stepper (juce::AudioProcessorValueTreeState&, const juce::String& parameterId, const juce::String& labelText,
+             std::function<juce::String (int)> format);
+
+    void paint (juce::Graphics&) override;
+    void resized() override;
+    void setDimmed (bool shouldDim) { if (dimmed != shouldDim) { dimmed = shouldDim; repaint(); } }
+    int getValue() const { return value; }
+    void nudge (int by);
+
+private:
+    juce::RangedAudioParameter* parameter = nullptr;
+    juce::TextButton minus { juce::String::fromUTF8 ("\xe2\x88\x92") }, plus { "+" };
+    juce::String labelText;
+    std::function<juce::String (int)> format;
+    std::unique_ptr<juce::ParameterAttachment> attachment;
+    int value = 0;
+    bool dimmed = false;
+    juce::Rectangle<float> readout;
+};
+
+/** The metronome: start and stop, tempo, beats in a bar, loudness, a light that follows the beat, and the speed trainer
+    (the tempo steps up every few bars) with its readout. */
 class MetronomePanel : public Page,
                        private juce::Timer
 {
@@ -278,14 +304,17 @@ public:
 private:
     void timerCallback() override;
     void tap();
+    juce::String trainerSummary (juce::String& second) const;
 
     AmpProcessor& processor;
-    juce::TextButton startButton { "Start" }, tapButton { "Tap" }, accentButton { "Accent beat 1" };
+    juce::TextButton startButton { "Start" }, tapButton { "Tap" }, accentButton { "Accent beat 1" }, trainerButton { "Speed trainer" };
     std::unique_ptr<fd::Knob> bpmKnob, beatsKnob, levelKnob;
-    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> accentAttachment;
+    std::unique_ptr<Stepper> stepStepper, everyStepper, topStepper;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> accentAttachment, trainerAttachment;
     std::vector<double> taps;
-    int beat = 0, beatsInBar = 4;
-    juce::Rectangle<float> glass;
+    int beat = 0, beatsInBar = 4, trainerBar = 0, ticks = 0;
+    float liveBpm = 0.0f;
+    juce::Rectangle<float> glass, trainerBand;
 };
 
 /** A preset picker: a list, Save and Delete. For the whole rig (block -1) or one block (setBlock changes which). */

@@ -1081,6 +1081,7 @@ struct MetT
     void start() { p.running = true; } void stop() { p.running = false; } bool isRunning() const { return p.running; }
     int getCurrentBeat() const { return m.getBeat(); }
     void process (float* const* ch, int n, int len) { m.setParams (p); m.process (ch, n, len); }
+    void trainer (float step, int every, float top) { p.trainer = true; p.stepBpm = step; p.everyBars = every; p.topBpm = top; }
 };
 
 void testMetronome()
@@ -1181,6 +1182,81 @@ void testMetronome()
         MetT c; c.prepare (48000.0, 512); c.setTempo (5000.0f); c.start();
         const auto fast = onsets (render (c, 48000, 512).first);
         check (fast.size() == 5, "tempo limited to 300 bpm");
+    }
+
+    // Speed trainer: bar k plays at min (top, start + step * (k / every)); the speed changes only on a downbeat, no drift, any block size.
+    for (double rate : { 44100.0, 48000.0, 96000.0 })
+        for (int block : { 1, 64, 477, 4096 })
+        {
+            const float start = 100.0f, step = 7.0f, top = 128.0f;
+            const int every = 2, beats = 4, bars = 14;
+            MetT m; m.prepare (rate, block); m.setTempo (start); m.setBeatsPerBar (beats); m.trainer (step, every, top); m.start();
+
+            // The exact schedule: each click lands where the running sum of the beat lengths puts it.
+            std::vector<double> want; double t = 0.0; std::vector<int> barOf;
+            for (int bar = 0; bar < bars; ++bar)
+            {
+                const double bpm = std::min ((double) top, (double) start + (double) step * (double) (bar / every));
+                for (int b = 0; b < beats; ++b) { want.push_back (t); barOf.push_back (bar); t += 60.0 * rate / bpm; }
+            }
+            const int total = (int) std::ceil (want.back()) + 1000;
+            const auto o = onsets (render (m, total, block).first);
+            double worst = 0.0;
+            for (size_t k = 0; k < o.size() && k < want.size(); ++k)
+                worst = std::max (worst, std::abs ((double) o[k] - std::ceil (want[k])));
+            if (rate == 48000.0 && block == 64)
+            {
+                std::printf ("  trainer %.0f +%.0f every %d bars to %.0f, %.0f Hz: %zu clicks, worst position error %.1f samples; tempo per bar", (double) start, (double) step, every, (double) top, rate, o.size(), worst);
+                for (int bar = 0; bar < 8; ++bar) std::printf (" %.1f", 60.0 * rate / ((double) o[(size_t) bar * 4 + 1] - (double) o[(size_t) bar * 4]));
+                std::printf ("\n");
+            }
+            check (o.size() == want.size() && worst <= 1.5, "the trainer's clicks land where the stepped tempo puts them (no drift)");
+        }
+
+    {
+        // Gets to the top and stays; a starting tempo at or above the top never slows down; the step is capped by the range.
+        MetT m; m.prepare (48000.0, 256); m.setTempo (150.0f); m.setBeatsPerBar (1); m.trainer (20.0f, 1, 120.0f); m.start();
+        const auto o = onsets (render (m, 48000 * 6, 256).first);
+        bool even = true; for (size_t k = 2; k < o.size(); ++k) even = even && std::abs ((o[k] - o[k - 1]) - (o[1] - o[0])) <= 1;
+        check (o.size() == 15 && even, "a start above the top just stays at the start tempo");
+
+        MetT u; u.prepare (48000.0, 256); u.setTempo (60.0f); u.setBeatsPerBar (1); u.trainer (20.0f, 1, 300.0f); u.start();
+        const auto fast = onsets (render (u, 48000 * 10, 256).first);
+        const int last = fast.back() - fast[fast.size() - 2];
+        check (std::abs (last - (int) std::lround (48000.0 * 60.0 / 240.0)) <= 1 || std::abs (last - (int) std::lround (48000.0 * 60.0 / 300.0)) <= 1, "it climbs towards the top");
+
+        // With the trainer off nothing changed: same clicks as a plain metronome.
+        MetT a; a.prepare (48000.0, 477); a.setTempo (133.0f); a.start();
+        MetT b; b.prepare (48000.0, 477); b.setTempo (133.0f); b.p.stepBpm = 15.0f; b.p.everyBars = 1; b.p.topBpm = 250.0f; b.start();
+        check (render (a, 48000 * 5, 477).first == render (b, 48000 * 5, 477).first, "with the trainer off the click is exactly the plain metronome's");
+
+        // The light and the readout: bar counts from 1, tempo shows, both return to 0 on stop.
+        MetT r; r.prepare (48000.0, 256); r.setTempo (120.0f); r.setBeatsPerBar (4); r.trainer (10.0f, 1, 200.0f); r.start();
+        render (r, 48000 * 2 + 100, 256);   // clicks at 0, .5, 1, 1.5, 2: five clicks, the fifth is the first of bar 2
+        check (r.m.getTrainerBar() == 2 && std::abs (r.m.getCurrentBpm() - 130.0f) < 0.01f, "the readout reports bar 2 at 130 bpm");
+        r.stop(); render (r, 100, 256);
+        check (r.m.getTrainerBar() == 0 && r.m.getCurrentBpm() == 0.0f, "and both clear when it stops");
+
+        // Stop and start again: back to the starting tempo and bar 1.
+        r.start();
+        render (r, 100, 256);
+        check (r.m.getTrainerBar() == 1 && std::abs (r.m.getCurrentBpm() - 120.0f) < 0.01f, "starting again begins at the starting tempo");
+
+        // Switching the trainer on mid-run starts the count from there; off, the plain tempo returns at the next beat.
+        MetT s; s.prepare (48000.0, 256); s.setTempo (120.0f); s.setBeatsPerBar (4); s.start();
+        render (s, 48000 * 3, 256);
+        s.trainer (30.0f, 1, 240.0f);
+        render (s, 48000 * 7 / 2, 256);   // the next downbeats are at 4 s (bar 1) and 6 s (bar 2, 150 bpm); this ends at 6.5 s
+        check (s.m.getTrainerBar() >= 2 && s.m.getCurrentBpm() > 120.0f, "switching it on mid-run starts climbing");
+        s.p.trainer = false;
+        render (s, 48000 * 3, 256);
+        check (s.m.getTrainerBar() == 0 && std::abs (s.m.getCurrentBpm() - 120.0f) < 0.01f, "switching it off returns to the plain tempo");
+
+        // Extreme settings stay finite and in range.
+        MetT x; x.prepare (96000.0, 64); x.setTempo (-5.0f); x.trainer (1.0e9f, -3, -1.0f); x.start();
+        const auto xo = render (x, 96000 * 5, 64).first;
+        bool fin = true; for (float v : xo) fin = fin && std::isfinite (v) && std::abs (v) < 1.0f;
+        check (fin && x.m.getCurrentBpm() >= 30.0f && x.m.getCurrentBpm() <= 300.0f, "extreme trainer settings stay finite and in range");
     }
 }
 } // namespace

@@ -138,6 +138,10 @@ AmpProcessor::AmpProcessor()
     metroBeats = apvts.getRawParameterValue ("metro.beats");
     metroLevel = apvts.getRawParameterValue ("metro.level");
     metroAccent = apvts.getRawParameterValue ("metro.accent");
+    metroTrainer = apvts.getRawParameterValue ("metro.trainer");
+    metroStep = apvts.getRawParameterValue ("metro.step");
+    metroEvery = apvts.getRawParameterValue ("metro.every");
+    metroTop = apvts.getRawParameterValue ("metro.top");
     inputLevelDb = apvts.getRawParameterValue ("input.level");
     outputLevelDb = apvts.getRawParameterValue ("output.level");
     doublerOn = apvts.getRawParameterValue ("double.on");
@@ -219,6 +223,12 @@ juce::AudioProcessorValueTreeState::ParameterLayout AmpProcessor::createParamete
     layout.add (std::make_unique<juce::AudioParameterInt> (withVersionHint ("metro.beats", 2), "Metronome Beats", 1, 12, 4));
     layout.add (makeKnob ("metro.level", "Metronome Level", 5.0f, 2));
     layout.add (std::make_unique<juce::AudioParameterBool> (withVersionHint ("metro.accent", 2), "Metronome Accent", true));
+
+    // The speed trainer: from the tempo above, up by Step every Every bars, until Top. Off by default.
+    layout.add (std::make_unique<juce::AudioParameterBool> (withVersionHint ("metro.trainer", 2), "Speed Trainer", false));
+    layout.add (std::make_unique<juce::AudioParameterInt> (withVersionHint ("metro.step", 2), "Speed Trainer Step", 1, 20, 5));
+    layout.add (std::make_unique<juce::AudioParameterInt> (withVersionHint ("metro.every", 2), "Speed Trainer Bars", 1, 32, 4));
+    layout.add (std::make_unique<juce::AudioParameterInt> (withVersionHint ("metro.top", 2), "Speed Trainer Top Tempo", 30, 300, 160));
 
     // The doubler: a second copy of the guitar a few ms late on the right, at the very end of the chain.
     layout.add (std::make_unique<juce::AudioParameterBool> (withVersionHint ("double.on", 2), "Doubler On", false));
@@ -758,6 +768,12 @@ void AmpProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuf
     metro.beatsPerBar = (clicksForCountIn || clickingTake) ? countInBeatsTotal : juce::roundToInt (metroBeats->load());
     metro.level = metroLevel->load() * 0.1f;
     metro.accent = clicksForCountIn || clickingTake || metroAccent->load() > 0.5f;
+
+    // The speed trainer belongs to the metronome page only: the count-in and the click kept going through a take run at the set tempo.
+    metro.trainer = ! (clicksForCountIn || clickingTake) && metroTrainer->load() > 0.5f;
+    metro.stepBpm = metroStep->load();
+    metro.everyBars = juce::roundToInt (metroEvery->load());
+    metro.topBpm = metroTop->load();
 
     if (clicksForCountIn || clickingTake)
         metro.level = clickVolume.load() * 0.1f;   // the recording click's own volume, changeable at any moment

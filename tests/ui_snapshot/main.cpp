@@ -297,6 +297,47 @@ int main (int argc, char** argv)
         processor.setMetronomeRunning (false);
     }
 
+    // The speed trainer: switched on and idle (the plan), then running a few bars in (the live tempo).
+    {
+        const auto set = [&] (const char* id, float v) { auto* q = processor.apvts.getParameter (id); q->setValueNotifyingHost (q->convertTo0to1 (v)); };
+        set ("metro.bpm", 100.0f);
+        set ("metro.step", 10.0f);
+        set ("metro.every", 2.0f);
+        set ("metro.top", 160.0f);
+        set ("metro.trainer", 1.0f);
+        amp->openTool (2);
+        juce::MessageManager::getInstance()->runDispatchLoopUntil (300);
+        editor->resized();
+
+        const auto save = [&] (const char* name)
+        {
+            const auto image = editor->createComponentSnapshot (editor->getLocalBounds(), true, 1.0f);
+            juce::FileOutputStream out (folder.getChildFile (name));
+            out.setPosition (0);
+            out.truncate();
+            juce::PNGImageFormat().writeImageToStream (image, out);
+        };
+
+        save ("metronome_trainer.png");
+
+        processor.setMetronomeRunning (true);
+        juce::AudioBuffer<float> buffer (2, 256);
+        juce::MidiBuffer midi;
+
+        // About ten seconds in: a few bars up the ladder, on the last beat of a bar.
+        for (int block = 0; block < (int) (10.3 * 48000.0 / 256.0); ++block)
+        {
+            buffer.clear();
+            processor.processBlock (buffer, midi);
+        }
+
+        juce::MessageManager::getInstance()->runDispatchLoopUntil (300);
+        editor->resized();
+        save ("metronome_trainer_running.png");
+        processor.setMetronomeRunning (false);
+        set ("metro.trainer", 0.0f);
+    }
+
     // The tuner with a note playing: a low A, a little sharp, fed through the processor.
     amp->openTool (1);
     {

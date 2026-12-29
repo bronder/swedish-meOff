@@ -15,7 +15,7 @@ Checked against master and the other worktrees on 2026-12-29: none of these exis
 
 | Idea | V | C | S | Total | Notes |
 | --- | --- | --- | --- | --- | --- |
-| Speed trainer (the metronome steps its tempo up every N bars, with a loop of bars) | 4 | 5 | 5 | 14 | The metronome and its count-in already exist; mostly UI and a little timing |
+| Speed trainer (the metronome steps its tempo up every N bars) | 4 | 5 | 5 | 14 | **Done in round 2** (the loop-of-bars part is the next idea below) |
 | Tremolo (depth, rate, wave shape, tempo sync) | 3 | 5 | 5 | 13 | Simple, safe, post-amp block; the delay's tempo sync can be reused |
 | Factory presets (clean, crunch, lead, rhythm, with the gate set for each) | 4 | 4 | 4 | 12 | Needs Scott's ears; offer them as short clips to choose from |
 | Chorus (then phaser, flanger on the same modulated delay) | 3 | 4 | 4 | 11 | One block with a mode switch is the small version |
@@ -30,6 +30,8 @@ Checked against master and the other worktrees on 2026-12-29: none of these exis
 | More drive types / amp voices | 4 | 2 | 2 | 8 | Each wants A/B listening; best done with Scott choosing |
 | Harmonizer (fixed intervals) | 3 | 2 | 2 | 7 | Pitch shifting that sounds good is a project of its own |
 | Noise gate | 4 | 5 | 5 | 14 | **Done in round 1** |
+| Metronome extras: silent-bar "drop-out" practice, subdivisions (eighths, triplets), a loop of N bars with count-in | 4 | 4 | 4 | 12 | Builds on the trainer's per-bar tempo; the click voice and bar counter are already there |
+| Tap tempo from the keyboard or a MIDI note (works with the trainer, the delay and Record) | 3 | 4 | 4 | 11 | Tap exists on the Metronome page and the Record window; this is only the input |
 
 ## Round log
 
@@ -68,3 +70,35 @@ the digit. They are in `C:\Users\scott\AmpSim\GateClips`, not in the repository.
 (the measured pick keeps its peak, but a lookahead would be more exact at the cost of latency, which was not worth it). The Mac build was not compiled.
 
 **Next (see the backlog above):** speed trainer, tremolo, then factory presets (or A/B and undo).
+
+### Round 2: speed trainer (2026-12-29)
+
+**Shipped.** A **Speed trainer** on the Metronome page. A switch, **Faster by** (1 to 20 BPM), **Every** (1 to 32 bars), **Up to** (30 to 300 BPM), and a strip that
+shows the plan while idle ("100 to 160, 12 steps, 24 bars to the top") and, while it runs, the tempo now, the bar number and when the next step comes. It starts at the
+page's Tempo and holds at the top once it gets there; a start at or above the top just stays at the start. The tempo changes only on a downbeat, so every click of a bar
+is spaced at that bar's tempo and nothing drifts. Stop and Start begin again at the Tempo; switching it on mid-run counts from that moment. New parameters
+`metro.trainer`, `metro.step`, `metro.every`, `metro.top` (off, 5, 4, 160), saved with the rig and the plugin state; a session from before them loads with it off.
+The lamps on the page are a little smaller (60 px, was 78) to make room for the strip.
+
+**Left alone on purpose.** The trainer applies to the page's own Start only. The Record count-in (four clicks), the click volume, "keep clicking while recording" and
+the click never being in the take all run at the plain Tempo (the processor turns the trainer off for them), so none of what Scott asked for in Record changed.
+Chord Studio and Song Builder only read `metro.bpm`, which still means the starting tempo; `Metronome.h` gained fields but kept every old one, so the merge should be trivial.
+
+**Tests.** `tests/fx_tests.cpp`: every click lands on the stepped schedule (position error 0.0 samples) at 44.1, 48 and 96 kHz with blocks of 1, 64, 477 and 4096; a start above
+the top holds; the climb reaches the top; with the trainer off the output is bit-identical to the plain metronome's; the readout (bar, tempo) starts, advances and clears;
+switching it on and off mid-run; extreme settings (negative, huge) stay finite and in range. `tests/juce_layer_check`: through the real processor at 44.1, 48 and 96 kHz,
+mono and stereo output, 64-sample blocks: twelve clicks at 120, 140, 160, 180 BPM each within 4 samples of the schedule (measured 2.5 to 3.3, which is the click rising from zero
+past the detection threshold), the readout, no added latency, count-in and kept-on click unaffected with the trainer on, switching it on and off every block makes no click louder
+than a click, save and reload, and an old session. DSP, effect, chain and JUCE-layer checks pass; Release standalone and VST3 build. `tests/ui_snapshot` gained the
+trainer idle and running shots (looked at; the first version had the strip's text under the last stepper, fixed).
+`tools/trainer/bench.cpp`: the metronome costs 0.015% of a core at 48 kHz, 0.03% at 96 kHz with or without the trainer (stopped: 0.0005%); nothing measurable was added.
+
+**Learned.**
+- `AudioParameterInt` clamps in the parameter, so a test that sets Step to 30 silently gets 20 (the click timing came out wrong, not the DSP). Set values inside the range, and read them back.
+- The click is a sine from zero, so a threshold detector hears it 1 to 3 samples after its start, more at 96 kHz; tolerances on measured click positions have to allow that.
+- Making the beat interval depend on the bar (not on the tempo knob at that instant) is what keeps the tempo from changing mid-bar when the knob moves; the plain metronome still takes a tempo change on the next beat as before.
+
+**Not verified.** How it feels to play along with, in particular whether +5 every 4 bars is the right default, and the strip's wording. Nothing was listened to this round: it changes
+when clicks come, not how the amp sounds, so there are no clips. The Mac build was not compiled (no platform code was added). Chord Studio's tempo use was not run against it.
+
+**Next (see the backlog above):** tremolo, factory presets, or metronome extras (the trainer's silent-bar drop-out is the natural follow-on).

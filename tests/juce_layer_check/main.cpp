@@ -1289,6 +1289,174 @@ int main()
         }
     }
     //----------------------------------------------------------------------------------------------------
+    std::cout << "\nThe speed trainer (measured on the output of the whole processor)\n";
+    {
+        const auto setInt = [] (AmpProcessor& p, const char* id, float v) { auto* q = p.apvts.getParameter (id); q->setValueNotifyingHost (q->convertTo0to1 (v)); };
+        const auto value = [] (AmpProcessor& p, const char* id) { auto* q = p.apvts.getParameter (id); return q->convertFrom0to1 (q->getValue()); };
+
+        // Every click start on the output, from silence; the output is optionally mono. Also the loudest sample seen.
+        const auto clicks = [] (AmpProcessor& q, int block, int channels, juce::int64 total, float* loudest = nullptr, const std::function<void (juce::int64)>& each = {})
+        {
+            std::vector<juce::int64> found;
+            juce::MidiBuffer midi;
+            juce::int64 processed = 0, lastLoud = -100000;
+
+            while (processed < total)
+            {
+                if (each) each (processed);
+                juce::AudioBuffer<float> buffer (channels, block);
+                buffer.clear();
+                q.processBlock (buffer, midi);
+
+                for (int i = 0; i < block; ++i)
+                {
+                    const float v = std::abs (buffer.getSample (0, i));
+
+                    if (loudest != nullptr) *loudest = std::max (*loudest, v);
+
+                    if (v > 0.02f)
+                    {
+                        if (processed + i - lastLoud > 3000)
+                            found.push_back (processed + i);
+
+                        lastLoud = processed + i;
+                    }
+                }
+
+                processed += block;
+            }
+
+            return found;
+        };
+
+        {
+            AmpProcessor fresh;
+            check (value (fresh, "metro.trainer") < 0.5f && value (fresh, "metro.step") == 5.0f && value (fresh, "metro.every") == 4.0f && value (fresh, "metro.top") == 160.0f,
+                   "the trainer starts off, at +5 BPM every 4 bars up to 160");
+        }
+
+        for (const double fs : { 44100.0, 48000.0, 96000.0 })
+            for (const int channels : { 1, 2 })
+            {
+                const std::string label = " (" + std::to_string ((int) fs) + " Hz, " + (channels == 1 ? "mono" : "stereo") + ", blocks of 64)";
+                AmpProcessor q;
+                q.setPlayConfigDetails (1, channels, fs, 64);
+                q.prepareToPlay (fs, 64);
+                setClean (q);
+                const int latencyOff = q.getLatencySamples();
+                setInt (q, "metro.bpm", 120.0f);
+                setInt (q, "metro.beats", 2);
+                setInt (q, "metro.step", 20);
+                setInt (q, "metro.every", 1);
+                setInt (q, "metro.top", 180);
+                q.apvts.getParameter ("metro.trainer")->setValueNotifyingHost (1.0f);
+                check (q.getLatencySamples() == latencyOff, "the trainer adds no latency" + label);
+                q.setMetronomeRunning (true);
+
+                // 120 for one bar (two beats of 0.5 s), then 140, 160 and 180 for ever, a bar each.
+                std::vector<double> want;
+                double t = 0.0;
+
+                for (int bar = 0; bar < 6; ++bar)
+                    for (int b = 0; b < 2; ++b)
+                    {
+                        want.push_back (t * fs);
+                        t += 60.0 / std::min (180.0, 120.0 + 20.0 * bar);
+                    }
+
+                const auto found = clicks (q, 64, channels, (juce::int64) (t * fs) - 500);   // the thirteenth click would start at t
+                double worst = 0.0;
+
+                for (size_t k = 0; k < std::min (found.size(), want.size()); ++k)
+                    worst = std::max (worst, std::abs ((double) found[k] - want[k]));
+
+                std::cout << "   " << found.size() << " clicks, worst position error " << worst << " samples, first click at " << (found.empty() ? -1 : (int) found[0]) << label << "\n";
+                check (found.size() == want.size() && worst <= 4.0, "twelve clicks at 120, 140, 160, then 180 BPM, each within 4 samples of the stepped tempo (a click rises from zero, so it is heard a sample or three after its start)" + label);
+                check (q.getTrainerBar() == 6 && std::abs (q.getMetronomeBpm() - 180.0f) < 0.01f, "the page's readout says bar 6 at 180" + label);
+                q.setMetronomeRunning (false);
+                clicks (q, 64, channels, 4096);
+                check (q.getTrainerBar() == 0 && q.getMetronomeBpm() == 0.0f, "and clears when stopped" + label);
+            }
+
+        // The Record count-in and the click kept through a take run at the plain tempo even with the trainer on.
+        for (const double fs : { 44100.0, 96000.0 })
+        {
+            AmpProcessor q;
+            prepare (q, fs, 64);
+            setClean (q);
+            setInt (q, "metro.bpm", 100.0f);
+            setInt (q, "metro.step", 20);
+            setInt (q, "metro.every", 1);
+            setInt (q, "metro.top", 200);
+            q.apvts.getParameter ("metro.trainer")->setValueNotifyingHost (1.0f);
+            q.setClickDuringTake (true);
+            const double beat = 60.0 * fs / 100.0;
+            const auto wav = q.startRecording (4, false);
+            const auto found = clicks (q, 64, 2, (juce::int64) (beat * 8.5));
+            q.stopRecording();
+            wav.deleteFile();
+            q.getLastGuitarRecording().deleteFile();
+            bool even = found.size() == 9;
+
+            for (size_t k = 1; k < found.size(); ++k)
+                even = even && std::abs ((double) (found[k] - found[k - 1]) - beat) <= 3.0;
+
+            check (even, "count-in and kept-on click: nine clicks, one beat apart at the set tempo, trainer on (" + std::to_string ((int) fs) + " Hz)");
+            check (q.getTrainerBar() == 0 && ! q.isMetronomeRunning(), "and the trainer's bar count is not touched by them");
+        }
+
+        // Switching it on and off every block while the metronome runs: finite, never louder than one click, nothing odd.
+        {
+            AmpProcessor q;
+            prepare (q, 48000.0, 64);
+            setClean (q);
+            setInt (q, "metro.bpm", 200.0f);
+            setInt (q, "metro.step", 20);
+            setInt (q, "metro.every", 1);
+            setInt (q, "metro.top", 300);
+            q.setMetronomeRunning (true);
+            float loudest = 0.0f;
+            bool on = false;
+            const auto found = clicks (q, 64, 2, 48000 * 6, &loudest, [&] (juce::int64)
+            {
+                on = ! on;
+                q.apvts.getParameter ("metro.trainer")->setValueNotifyingHost (on ? 1.0f : 0.0f);
+            });
+            check (std::isfinite (loudest) && loudest <= 0.81f && found.size() > 10, "switching the trainer on and off every block keeps the click clean");
+        }
+
+        // Saved with the plugin's state; a session saved before the trainer loads with it off, on its defaults.
+        {
+            AmpProcessor src;
+            src.apvts.getParameter ("metro.trainer")->setValueNotifyingHost (1.0f);
+            setInt (src, "metro.step", 9);
+            setInt (src, "metro.every", 7);
+            setInt (src, "metro.top", 211);
+            juce::MemoryBlock state;
+            src.getStateInformation (state);
+            AmpProcessor dst;
+            dst.setStateInformation (state.getData(), (int) state.getSize());
+            check (value (dst, "metro.trainer") > 0.5f && value (dst, "metro.step") == 9.0f && value (dst, "metro.every") == 7.0f && value (dst, "metro.top") == 211.0f,
+                   "the trainer's switch and settings come back from saved state");
+
+            auto xml = AmpProcessor::getXmlFromBinary (state.getData(), (int) state.getSize());
+            auto tree = juce::ValueTree::fromXml (*xml);
+
+            for (int i = tree.getNumChildren() - 1; i >= 0; --i)
+                if (tree.getChild (i).getProperty ("id").toString().startsWith ("metro.t") || tree.getChild (i).getProperty ("id").toString().startsWith ("metro.step")
+                    || tree.getChild (i).getProperty ("id").toString().startsWith ("metro.every") || tree.getChild (i).getProperty ("id").toString().startsWith ("metro.top"))
+                    tree.removeChild (i, nullptr);
+
+            auto oldXml = tree.createXml();
+            juce::MemoryBlock oldState;
+            AmpProcessor::copyXmlToBinary (*oldXml, oldState);
+            dst.setStateInformation (oldState.getData(), (int) oldState.getSize());
+            check (value (dst, "metro.trainer") < 0.5f && value (dst, "metro.step") == 5.0f && value (dst, "metro.every") == 4.0f && value (dst, "metro.top") == 160.0f,
+                   "a session from before the trainer loads with it off, on its defaults");
+        }
+    }
+
+    //----------------------------------------------------------------------------------------------------
     std::cout << "\nThe doubler: the right side of the output, later by exactly the time\n";
     {
         constexpr double fs = 48000.0;
