@@ -10,6 +10,7 @@
 #include "dsp/fx/Boost.h"
 #include "dsp/fx/CabSim.h"
 #include "dsp/fx/Compressor.h"
+#include "dsp/fx/Gate.h"
 #include "dsp/fx/Delay.h"
 #include "dsp/fx/Drive.h"
 #include "dsp/fx/Eq10.h"
@@ -88,6 +89,12 @@ public:
     // The order of the blocks in the signal chain. Saved in the state (as text, so it is not an automatable
     // parameter) and read by the audio thread through an atomic. setChainOrder ignores an order that breaks
     // the rules (see Blocks.h). The change broadcaster tells the editor, on the message thread.
+    // What the gate's page draws (the loudest input sample of the last block and the lowest gain it was given, in dB, and
+    // where it opens). Safe to call from the message thread; only meaningful while the gate is on.
+    float getGateInputDb() const { return gate.getInputDb(); }
+    float getGateGainDb() const  { return gate.getGainDb(); }
+    float getGateOpenDb() const  { return gate.getOpenDb(); }
+
     blocks::Order getChainOrder() const;
     void setChainOrder (const blocks::Order&);
     juce::ChangeBroadcaster chainBroadcaster;
@@ -252,6 +259,7 @@ private:
     juce::AudioBuffer<float> guitarCopy;           // the raw input of this block, for the take's guitar file
 
     amp::Amp engine;
+    amp::fx::Gate gate;
     amp::fx::Compressor compressor;
     amp::fx::Boost boost;
     amp::fx::Drive drive;
@@ -266,8 +274,8 @@ private:
     std::atomic<float>* doublerOn = nullptr, * doublerMs = nullptr;
     juce::SmoothedValue<float> inputGain { 1.0f }, outputGain { 1.0f };
 
-    std::atomic<std::uint32_t> chainPacked { 0 };      // the order the user wants
-    std::uint32_t activePacked = 0;                    // the order the audio is running; follows after a short fade
+    std::atomic<std::uint64_t> chainPacked { 0 };      // the order the user wants
+    std::uint64_t activePacked = 0;                    // the order the audio is running; follows after a short fade
     bool orderFadingOut = false;
     juce::SmoothedValue<float> orderGain;
     std::atomic<float> inputPeak { 0.0f }, outputPeak { 0.0f };

@@ -300,6 +300,7 @@ void AmpProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     outputGain.setCurrentAndTargetValue (juce::Decibels::decibelsToGain (outputLevelDb->load()));
 
     // The effect blocks.
+    gate.prepare (sampleRate, maxBlock, 2);
     compressor.prepare (sampleRate, maxBlock, 2);
     boost.prepare (sampleRate, maxBlock, 2);
     drive.prepare (sampleRate, maxBlock, 2);
@@ -318,6 +319,7 @@ void AmpProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
         slot.running = false;
     }
 
+    slots[blocks::Gate].latency  = gate.getLatencySamples();
     slots[blocks::Comp].latency  = compressor.getLatencySamples();
     slots[blocks::Boost].latency = boost.getLatencySamples();
     slots[blocks::Drive].latency = drive.getLatencySamples();
@@ -331,7 +333,7 @@ void AmpProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     activePacked = chainPacked.load();
 
     // The oversampling filters delay the audio; tell the host so it can line it back up. The room adds none.
-    setLatencySamples (engine.getLatencySamples() + cabSim.getLatencySamples() + compressor.getLatencySamples()
+    setLatencySamples (engine.getLatencySamples() + cabSim.getLatencySamples() + gate.getLatencySamples() + compressor.getLatencySamples()
                        + boost.getLatencySamples() + drive.getLatencySamples() + eq.getLatencySamples() + delay.getLatencySamples());
 }
 
@@ -418,6 +420,7 @@ void AmpProcessor::applyPendingRoom (double sampleRate)
 
 void AmpProcessor::resetEffects()
 {
+    gate.reset();
     compressor.reset();
     boost.reset();
     drive.reset();
@@ -532,6 +535,11 @@ void AmpProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuf
     {
         switch (b)
         {
+            case blocks::Gate:
+                gate.setParams ({ knobValue (blocks::Gate, 0), knobValue (blocks::Gate, 1), knobValue (blocks::Gate, 2) });
+                runEffect (slots[b], gate, blockOn (blocks::Gate), channels, active, numSamples);
+                break;
+
             case blocks::Comp:
                 compressor.setParams ({ knobValue (blocks::Comp, 0), knobValue (blocks::Comp, 1), knobValue (blocks::Comp, 2), 1.0f });   // blend: no longer a control, fully compressed
                 runEffect (slots[b], compressor, blockOn (blocks::Comp), channels, active, numSamples);

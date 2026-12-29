@@ -3,6 +3,7 @@
 
         g++ -std=c++17 -O2 -I Source tests/fx_tests.cpp -o fx_tests
 */
+#include "dsp/fx/Gate.h"
 #include "dsp/fx/Compressor.h"
 #include "dsp/fx/Boost.h"
 #include "dsp/fx/Drive.h"
@@ -1184,8 +1185,215 @@ void testMetronome()
 }
 } // namespace
 
+//==============================================================================
+// Gate
+std::vector<float> noiseAt (double db, int n, unsigned seed = 7)
+{
+    std::mt19937 rng (seed);
+    std::uniform_real_distribution<float> u (-1.0f, 1.0f);
+    const float a = (float) std::pow (10.0, db / 20.0) * 1.7320508f;   // uniform noise: rms = a / sqrt (3)
+    std::vector<float> v ((size_t) n);
+    for (auto& x : v) x = a * u (rng);
+    return v;
+}
+
+std::vector<float> runBlocks (amp::fx::Gate& g, std::vector<float> v, int block)
+{
+    for (size_t i = 0; i < v.size(); i += (size_t) block)
+    {
+        float* p = v.data() + i;
+        g.process (&p, 1, (int) std::min<size_t> ((size_t) block, v.size() - i));
+    }
+    return v;
+}
+
+void testGate()
+{
+    std::printf ("\nGate\n");
+    using amp::fx::Gate;
+    using amp::fx::GateParams;
+
+    for (double rate : { 44100.0, 48000.0, 96000.0 })
+    {
+        std::printf ("  at %.0f Hz\n", rate);
+        const int sec = (int) rate;
+        Gate g;
+        g.prepare (rate, 64, 2);
+        GateParams p;   // the defaults: opens at about -59 dBFS, 130 ms release, 60 dB deep
+        g.setParams (p);
+        g.reset();
+
+        // Open, a loud note passes untouched (a +20 dB input too).
+        for (float amplitude : { 0.5f, 10.0f })
+        {
+            g.reset();
+            const auto in = sine (440.0, amplitude, sec / 2, rate);
+            const auto out = runBlocks (g, in, 64);
+            double worst = 0.0;
+            for (size_t i = 0; i < in.size(); ++i) worst = std::max (worst, (double) std::abs (out[i] - in[i]));
+            std::printf ("    loud note (%.1f): largest change %.2e\n", amplitude, worst);
+            check (worst < 1.0e-6, "an open gate passes a loud note unchanged");
+        }
+
+        // Noise under the threshold is taken down by the depth once it has settled; a note over it is not touched.
+        {
+            g.reset();
+            const auto in = noiseAt (-78.0, sec * 2);
+            const auto out = runBlocks (g, in, 64);
+            const double before = rmsDb (in, (size_t) sec, (size_t) sec * 2), after = rmsDb (out, (size_t) sec, (size_t) sec * 2);
+            std::printf ("    -78 dB hiss (peaks near -73): %.1f dB in, %.1f dB out (%.1f dB down)\n", before, after, before - after);
+            check (before - after > 55.0, "hiss under the threshold is taken down by about the depth");
+            check (! g.isOpen(), "the gate is shut on hiss");
+        }
+
+        // The attack: a note that starts after a gated silence keeps its first milliseconds.
+        {
+            g.reset();
+            auto in = noiseAt (-80.0, sec);
+            const size_t start = (size_t) sec * 3 / 4;
+            const auto note = sine (330.0, 0.3f, (int) (rate * 0.2), rate);
+            for (size_t i = 0; i < note.size(); ++i) in[start + i] += note[i];
+            const auto out = runBlocks (g, in, 64);
+            const size_t ms = (size_t) (rate * 0.001);
+            double peakIn = 0.0, peakOut = 0.0, firstIn = 0.0, firstOut = 0.0;
+            for (size_t i = start; i < start + 5 * ms; ++i) { peakIn = std::max (peakIn, (double) std::abs (in[i])); peakOut = std::max (peakOut, (double) std::abs (out[i])); }
+            for (size_t i = start; i < start + 2 * ms; ++i) { firstIn += (double) in[i] * in[i]; firstOut += (double) out[i] * out[i]; }
+            std::printf ("    pick: first 5 ms peak %.3f in, %.3f out; first 2 ms energy %.2f dB of the input\n", peakIn, peakOut, 10.0 * std::log10 (firstOut / firstIn));
+            check (peakOut > 0.9 * peakIn, "the pick's first 5 ms keep their peak");
+            check (10.0 * std::log10 (firstOut / firstIn) > -3.0, "the first 2 ms lose less than 3 dB of energy");
+        }
+
+        // The release: a quiet tone left after a loud note falls at 60 dB per release time. Depth at its maximum so there is room to measure.
+        {
+            GateParams q;
+            q.depth = 1.0f;
+            q.release = 0.5f;   // 30 ms * 40^0.5 = 190 ms for 60 dB
+            g.setParams (q);
+            g.reset();
+            auto in = sine (440.0, 0.5f, sec / 5, rate);
+            const auto tone = sine (440.0, 0.0004f, sec * 2, rate);   // -68 dBFS: under the 6 dB of hysteresis below the threshold
+            in.insert (in.end(), tone.begin(), tone.end());
+            const auto out = runBlocks (g, in, 64);
+            const size_t base = (size_t) sec / 5;
+            const auto level = [&] (double t) { double e = 0.0; const size_t a = base + (size_t) (t * rate), n = (size_t) (rate * 0.02);
+                                                for (size_t i = a; i < a + n; ++i) e += (double) out[i] * out[i] / ((double) tone[i - base] * tone[i - base] + 1.0e-30);
+                                                return 10.0 * std::log10 (e / (double) n); };
+            // The gain (the output over the input, in dB) every 5 ms; the times it crosses -10 dB and -50 dB give the slope.
+            double t10 = -1.0, t50 = -1.0, prev = 0.0;
+            bool steady = true;
+            for (double t = 0.0; t < 1.0; t += 0.005)
+            {
+                const double gdb = level (t);
+                if (t10 < 0.0 && gdb < -10.0) t10 = t;
+                if (t50 < 0.0 && gdb < -50.0) t50 = t;
+                if (t10 >= 0.0 && gdb > prev + 0.5) steady = false;   // never comes back up while it fades
+                prev = gdb;
+            }
+            const double slope = 40.0 / (t50 - t10);   // dB per second
+            std::printf ("    release: -10 dB at %.3f s, -50 dB at %.3f s: %.0f dB/s (wanted %.0f)\n", t10, t50, slope, 60.0 / 0.19);
+            check (t10 > 0.0 && t50 > t10, "the gain falls once the gate has shut");
+            check (steady, "the gain only falls during the release");
+            check (std::abs (slope - 60.0 / 0.19) < 0.15 * (60.0 / 0.19), "60 dB takes the release time, within 15%");
+            g.setParams (p);
+        }
+
+        // A note hovering around the threshold does not flutter.
+        {
+            g.reset();
+            const double openDb = -75.0 + 45.0 * p.threshold;
+            std::vector<float> in ((size_t) sec * 2);
+            for (size_t i = 0; i < in.size(); ++i)
+            {
+                const double swing = std::sin (amp::twoPi * 5.0 * (double) i / rate) * 3.0;   // +-3 dB, 5 times a second
+                in[i] = (float) (std::pow (10.0, (openDb - 6.0 + 1.5 + swing) / 20.0) * std::sin (amp::twoPi * 200.0 * (double) i / rate));
+            }
+            int flips = 0;
+            bool last = true;
+            for (size_t i = 0; i < in.size(); ++i)
+            {
+                float v = in[i], * pv = &v;
+                g.process (&pv, 1, 1);
+                if (g.isOpen() != last) { ++flips; last = g.isOpen(); }
+            }
+            std::printf ("    hovering at the threshold: %d change(s) in 2 s\n", flips);
+            check (flips <= 1, "a note hovering between the two thresholds closes the gate once at most, it does not flutter");
+        }
+
+        // Stereo: the loud side holds both open.
+        {
+            g.reset();
+            const auto left = sine (440.0, 0.5f, sec / 4, rate);
+            const auto right = noiseAt (-75.0, sec / 4);
+            std::vector<float> l = left, r = right;
+            for (size_t i = 0; i < l.size(); i += 64)
+            {
+                float* ch[2] = { l.data() + i, r.data() + i };
+                g.process (ch, 2, (int) std::min<size_t> (64, l.size() - i));
+            }
+            check (r == right, "the two channels share one gain (the loud side holds the quiet one open)");
+        }
+
+        // The block size makes no difference to what comes out.
+        {
+            auto in = noiseAt (-72.0, sec);
+            const auto burst = sine (196.0, 0.4f, sec / 3, rate);
+            for (size_t i = 0; i < burst.size(); ++i) in[sec / 3 + i] += burst[i];
+            g.reset();
+            const auto a = runBlocks (g, in, 64);
+            g.reset();
+            const auto b = runBlocks (g, in, 997);
+            g.reset();
+            const auto c = runBlocks (g, in, 1);
+            check (a == b && a == c, "the result does not depend on the block size");
+        }
+
+        // Switching on in the middle of a note does not mute it, and the meter reads the input.
+        {
+            g.reset();
+            auto in = sine (440.0, 0.25f, 480, rate);
+            const auto out = runBlocks (g, in, 480);
+            check (out == in, "right after reset the gate is open");
+            check (std::abs (g.getInputDb() - 20.0f * std::log10 (0.25f)) < 0.1f, "the meter reads the loudest input sample");
+            check (g.getGainDb() > -0.01f, "the gain meter reads 0 dB when open");
+        }
+    }
+
+    // Silence, extreme settings and a long silence give no NaN or denormals.
+    {
+        Gate g;
+        g.prepare (48000.0, 64, 1);
+        bool finite = true;
+        std::mt19937 rng (3);
+        std::uniform_int_distribution<int> pick (0, 1);
+
+        for (int round = 0; round < 40; ++round)
+        {
+            GateParams q { (float) pick (rng), (float) pick (rng), (float) pick (rng) };
+            g.setParams (q);
+            std::vector<float> v (4800, 0.0f);
+
+            if (round % 3 == 1) v = sine (110.0, 8.0f, 4800);
+            if (round % 3 == 2) v = noiseAt (-110.0, 4800);
+
+            v = runBlocks (g, v, 64);
+
+            for (float x : v)
+                finite = finite && std::isfinite (x) && std::abs (x) < 100.0f;
+        }
+
+        check (finite, "extreme settings, silence and loud input stay finite");
+        g.setParams (GateParams {});
+        std::vector<float> zeros (48000, 0.0f);
+        zeros = runBlocks (g, zeros, 64);
+        bool allZero = true;
+        for (float x : zeros) allZero = allZero && x == 0.0f;
+        check (allZero, "silence in gives exact silence out");
+    }
+}
+
 int main()
 {
+    testGate();
     testCompressor();
     testBoost();
     testDrive();

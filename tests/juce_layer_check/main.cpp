@@ -458,6 +458,140 @@ int main()
     }
 
     //----------------------------------------------------------------------------------------------------
+    std::cout << "\nNoise gate\n";
+    {
+        const auto setKnob = [] (AmpProcessor& p, const char* id, float knob) { auto* q = p.apvts.getParameter (id); q->setValueNotifyingHost (q->convertTo0to1 (knob)); };
+        const auto gateOn = [] (AmpProcessor& p, bool on) { p.apvts.getParameter ("gate.on")->setValueNotifyingHost (on ? 1.0f : 0.0f); };
+
+        for (double sr : { 44100.0, 48000.0, 96000.0 })
+            for (int channels : { 1, 2 })
+            {
+                const std::string where = " (" + std::to_string ((int) sr) + " Hz, " + (channels == 1 ? "mono" : "stereo") + " out, 64 samples)";
+                const int n = (int) sr;   // one second of signal after the warm-up
+                std::vector<float> note ((size_t) n), hiss ((size_t) n);
+                std::uint32_t noise = 12345u;
+
+                for (int i = 0; i < n; ++i)
+                {
+                    noise = noise * 1664525u + 1013904223u;
+                    note[(size_t) i] = 0.3f * (float) std::sin (2.0 * 3.14159265358979 * 220.0 * i / sr);
+                    hiss[(size_t) i] = 0.00008f * ((float) (int) (noise >> 9) / 4194304.0f);   // peaks near -82 dBFS
+                }
+
+                const auto fresh = [&] (bool on, double sampleRate)
+                {
+                    auto p = std::make_unique<AmpProcessor>();
+                    p->setPlayConfigDetails (1, channels, sampleRate, 64);
+                    p->prepareToPlay (sampleRate, 64);
+                    setClean (*p);
+                    setCabinet (*p, false);
+                    gateOn (*p, on);
+                    return p;
+                };
+
+                // The gate shuts during the second of silence before the note, so the note's first 20 ms are its opening (checked in the
+                // effect checks: the pick keeps its peak); after that it is open and must change nothing.
+                auto offRun = run (*fresh (false, sr), note, 64, channels)[0];
+                auto onRun = run (*fresh (true, sr), note, 64, channels)[0];
+                const size_t skip = (size_t) (sr * 0.02);
+                offRun.erase (offRun.begin(), offRun.begin() + (std::ptrdiff_t) skip);
+                onRun.erase (onRun.begin(), onRun.begin() + (std::ptrdiff_t) skip);
+                report ("a loud note comes through an open gate unchanged, after its first 20 ms" + where, onRun, offRun);
+
+                const auto hissOff = run (*fresh (false, sr), hiss, 64, channels)[0];
+                const auto hissOn = run (*fresh (true, sr), hiss, 64, channels)[0];
+                const auto tail = [] (const std::vector<float>& v) { double e = 0.0; for (size_t i = v.size() / 2; i < v.size(); ++i) e += (double) v[i] * v[i]; return 10.0 * std::log10 (e / (double) (v.size() / 2) + 1e-30); };
+                std::cout << "      hiss " << tail (hissOff) << " dB with the gate off, " << tail (hissOn) << " dB with it on\n";
+                check (tail (hissOff) - tail (hissOn) > 40.0, "hiss under the threshold is taken down by more than 40 dB" + where);
+
+                auto a = fresh (false, sr), b = fresh (true, sr);
+                check (a->getLatencySamples() == b->getLatencySamples(), "the gate adds no latency" + where);
+
+                // Switched on and off every block while a note plays: no clicks beyond what the note itself does, and nothing blows up.
+                auto flip = fresh (true, sr);
+                juce::MidiBuffer midi;
+                double worstStep = 0.0, worstNote = 0.0, last = 0.0;
+                bool finite = true;
+
+                for (int blockNo = 0; blockNo < 400; ++blockNo)
+                {
+                    gateOn (*flip, blockNo % 2 == 0);
+                    juce::AudioBuffer<float> buffer (channels, 64);
+
+                    for (int i = 0; i < 64; ++i)
+                    {
+                        buffer.setSample (0, i, note[(size_t) ((blockNo * 64 + i) % n)]);
+
+                        for (int c = 1; c < channels; ++c)
+                            buffer.setSample (c, i, 0.0f);
+                    }
+
+                    flip->processBlock (buffer, midi);
+
+                    for (int i = 0; i < 64; ++i)
+                    {
+                        const double v = buffer.getSample (0, i);
+                        finite = finite && std::isfinite (v);
+
+                        if (blockNo > 40)
+                            worstStep = std::max (worstStep, std::abs (v - last));
+
+                        last = v;
+                    }
+                }
+
+                for (size_t i = 1; i < offRun.size(); ++i)
+                    worstNote = std::max (worstNote, (double) std::abs (offRun[i] - offRun[i - 1]));
+
+                std::cout << "      switching every block: largest step " << worstStep << " against " << worstNote << " for the note alone\n";
+                check (finite && worstStep < 1.2 * worstNote, "switching the gate on and off every block makes no clicks" + where);
+            }
+
+        // Settings and place in the chain survive a save and a reload; a session from before the gate loads with it off and in front.
+        {
+            AmpProcessor src;
+            gateOn (src, true);
+            setKnob (src, "gate.threshold", 7.5f);
+            setKnob (src, "gate.release", 2.0f);
+            setKnob (src, "gate.depth", 3.0f);
+            src.setChainOrder (blocks::moved (src.getChainOrder(), blocks::Gate, blocks::Delay));
+            juce::MemoryBlock state;
+            src.getStateInformation (state);
+
+            AmpProcessor dst;
+            dst.setStateInformation (state.getData(), (int) state.getSize());
+            const auto value = [] (AmpProcessor& p, const char* id) { auto* q = p.apvts.getParameter (id); return q->convertFrom0to1 (q->getValue()); };
+            check (value (dst, "gate.on") > 0.5f && std::abs (value (dst, "gate.threshold") - 7.5f) < 0.05f
+                       && std::abs (value (dst, "gate.release") - 2.0f) < 0.05f && std::abs (value (dst, "gate.depth") - 3.0f) < 0.05f,
+                   "the gate's switch and knobs come back from saved state");
+            check (dst.getChainOrder() == src.getChainOrder() && dst.getChainOrder()[blocks::Count - 3] == blocks::Gate, "its place in the chain comes back");
+
+            auto xml = AmpProcessor::getXmlFromBinary (state.getData(), (int) state.getSize());
+            auto tree = juce::ValueTree::fromXml (*xml);
+
+            for (int i = tree.getNumChildren() - 1; i >= 0; --i)
+                if (tree.getChild (i).getProperty ("id").toString().startsWith ("gate."))
+                    tree.removeChild (i, nullptr);
+
+            tree.setProperty (AmpProcessor::chainOrderProperty, "comp,boost,drive,amp,cab,eq,delay,reverb", nullptr);
+            auto oldXml = tree.createXml();
+            juce::MemoryBlock oldState;
+            AmpProcessor::copyXmlToBinary (*oldXml, oldState);
+            dst.setStateInformation (oldState.getData(), (int) oldState.getSize());
+            check (value (dst, "gate.on") < 0.5f && std::abs (value (dst, "gate.threshold") - 3.5f) < 0.05f, "a session from before the gate loads with it off, on its defaults");
+            check (dst.getChainOrder() == blocks::fromString ("gate,comp,boost,drive,amp,cab,eq,delay,reverb"), "and the gate goes in front of the compressor");
+
+            // A block preset.
+            const juce::String name = "layer check gate";
+            setKnob (src, "gate.threshold", 6.0f);
+            check (src.savePreset (blocks::Gate, name).ok, "the gate's page preset saves");
+            setKnob (src, "gate.threshold", 1.0f);
+            check (src.loadPreset (blocks::Gate, name).ok && std::abs (value (src, "gate.threshold") - 6.0f) < 0.05f, "and loads back");
+            check (src.deletePreset (blocks::Gate, name), "and is removed again");
+        }
+    }
+
+    //----------------------------------------------------------------------------------------------------
     std::cout << "\nMono output\n";
 
     AmpProcessor monoOut;
@@ -709,7 +843,7 @@ int main()
         setTo (p, "drive.drive", 7.0f);
         setTo (p, "drive.on", 1.0f);
         setTo (p, "output.level", -3.0f);
-        p.setChainOrder ({ blocks::Boost, blocks::Comp, blocks::Drive, blocks::Amp, blocks::Cab, blocks::Eq, blocks::Delay, blocks::Reverb });
+        p.setChainOrder ({ blocks::Boost, blocks::Gate, blocks::Comp, blocks::Drive, blocks::Amp, blocks::Cab, blocks::Eq, blocks::Delay, blocks::Reverb });
 
         check (p.savePreset (-1, rigName).ok, "a rig preset saves");
         check (p.listPresets (-1).contains (rigName), "and shows in the list");

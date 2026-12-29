@@ -132,6 +132,11 @@ private:
     std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> divisionAttachment;
     std::vector<double> taps;
     juce::String lastReadout, lastSide;
+
+    // The gate's picture: the last few seconds of what goes in and what comes out, in dB.
+    static constexpr int gateTrace = 150;
+    std::array<float, gateTrace> gateIn {}, gateOut {};
+    int gateHead = 0;
 };
 
 /** A block made of one panel of knobs and an on/off switch: the pedals, the delay and the reverb. */

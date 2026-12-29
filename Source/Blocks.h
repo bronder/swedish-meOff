@@ -22,7 +22,8 @@
 
 namespace blocks
 {
-enum Id : int { Comp, Boost, Drive, Amp, Cab, Eq, Delay, Reverb, Count };
+// Gate is last in this list (the ids index the table, and a block's id never changes) but first in the default chain order.
+enum Id : int { Comp, Boost, Drive, Amp, Cab, Eq, Delay, Reverb, Gate, Count };
 
 constexpr int maxKnobs = 11;
 
@@ -67,13 +68,15 @@ inline constexpr Info table[Count] =
       { { "delay.time", "Time", 3.5f }, { "delay.feedback", "Repeats", 3.0f }, { "delay.mix", "Mix", 3.0f }, { "delay.tone", "Tone", 6.0f } } },
     { "reverb", "Reverb",     "Reverb", "reverb.on", true,  true,  true,  4,
       { { "room", "Room", 5.0f }, { "reverb.decay", "Decay", 5.0f }, { "reverb.size", "Size", 5.0f }, { "reverb.tone", "Tone", 5.0f } } },
+    { "gate",   "Noise Gate", "Gate",   "gate.on",   true,  false, true, 3,
+      { { "gate.threshold", "Threshold", 3.5f }, { "gate.release", "Release", 4.0f }, { "gate.depth", "Depth", 7.0f } } },
 };
 
 inline const Info& info (int id) { return table[id]; }
 
 using Order = std::array<int, Count>;
 
-inline Order defaultOrder() { return { Comp, Boost, Drive, Amp, Cab, Eq, Delay, Reverb }; }
+inline Order defaultOrder() { return { Gate, Comp, Boost, Drive, Amp, Cab, Eq, Delay, Reverb }; }
 
 inline int indexOf (const Order& order, int block)
 {
@@ -100,18 +103,18 @@ inline bool isValid (const Order& order)
     return indexOf (order, Amp) < indexOf (order, Cab);
 }
 
-/** Four bits a block, so the whole order fits an atomic the audio thread can read. */
-inline std::uint32_t pack (const Order& order)
+/** Four bits a block, so the whole order fits an atomic the audio thread can read (sixteen blocks at most). */
+inline std::uint64_t pack (const Order& order)
 {
-    std::uint32_t value = 0;
+    std::uint64_t value = 0;
 
     for (int i = 0; i < Count; ++i)
-        value |= (std::uint32_t) order[(size_t) i] << (4 * i);
+        value |= (std::uint64_t) order[(size_t) i] << (4 * i);
 
     return value;
 }
 
-inline Order unpack (std::uint32_t value)
+inline Order unpack (std::uint64_t value)
 {
     Order order {};
 

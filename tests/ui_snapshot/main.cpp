@@ -216,6 +216,40 @@ int main (int argc, char** argv)
             continue;
 
         amp->selectBlock (block);
+
+        if (block == blocks::Gate)
+        {
+            // The gate on, fed hiss and a few plucked notes that die away, one block per tick of the page's 30 Hz timer, so the picture has something to draw.
+            processor.apvts.getParameter ("gate.on")->setValueNotifyingHost (1.0f);
+            juce::Random random (5);
+            double phase = 0.0;
+            juce::AudioBuffer<float> buffer (2, 256);
+            juce::MidiBuffer midi;
+
+            for (int tick = 0; tick < 160; ++tick)
+            {
+                const double sinceNote = (double) (tick % 48) * 1536.0 / 48000.0;
+                const bool playing = tick % 48 < 33;
+
+                for (int part = 0; part < 6; ++part)
+                {
+                    for (int i = 0; i < 256; ++i)
+                    {
+                        const double t = sinceNote + (part * 256 + i) / 48000.0;
+                        const float hiss = (random.nextFloat() * 2.0f - 1.0f) * 0.0002f;
+                        const float note = playing ? (float) (std::exp (-t * 2.2) * 0.2 * std::sin (phase)) : 0.0f;
+                        phase += juce::MathConstants<double>::twoPi * (tick < 48 ? 196.0 : tick < 96 ? 247.0 : 330.0) / 48000.0;
+                        buffer.setSample (0, i, hiss + note);
+                        buffer.setSample (1, i, 0.0f);
+                    }
+
+                    processor.processBlock (buffer, midi);
+                }
+
+                juce::MessageManager::getInstance()->runDispatchLoopUntil (33);
+            }
+        }
+
         editor->resized();
         const auto image = editor->createComponentSnapshot (editor->getLocalBounds(), true, 1.0f);
         const auto file = folder.getChildFile (juce::String (blocks::info (block).key) + ".png");

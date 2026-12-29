@@ -12,7 +12,7 @@ The app's own settings (audio device, last-used state) live in
 ## Controls
 
 The window shows the signal chain as a strip of blocks across the top, in order:
-input, then **Comp, Boost, Drive, Amp, Cab, EQ, Delay, Reverb**, then output. Click a
+input, then **Gate, Comp, Boost, Drive, Amp, Cab, EQ, Delay, Reverb**, then output. Click a
 block to open its page. Click the light on a block to switch it on or off. Drag an
 effect to move it anywhere in the chain; the amp and the cabinet stay where they are
 (the cabinet is always after the amp). The window can be resized (the shape stays 1200 x 938;
@@ -39,6 +39,12 @@ rig, as files in `AmpSim/Presets`.
 
 - **Amp** has **Channel 1 (clean)** and **Channel 2 (gain)**, each with its own **Gain**
   and **Volume**, and shared **Bass**, **Mid**, **Treble** and **Presence** (5 is flat).
+- **Gate** (noise gate) sits first, before everything else, so the hiss and hum in front of a high-gain amp are not turned up.
+  **Threshold** is how loud a note must be to open it (-75 dB to -30 dB; the page draws the last few seconds of your level with the line
+  where it opens, so set it just above the hiss between notes), **Release** is how slowly it fades shut once a note has died away
+  (30 ms to 1.2 s for 60 dB), and **Depth** is how far down it goes (12 dB to silence). It opens in about half a millisecond, so the
+  pick is kept, it shuts only after the level has stayed 6 dB under the threshold for 40 ms (a note dying near the threshold does not
+  flutter), and it adds no latency. Drag it anywhere in the chain; after the amp it listens to both sides together. Starts off.
 - **Compressor**, **Boost** and **Drive** sit before the amp by default. **Delay** and
   **EQ** sit after the cabinet by default. All of them start switched off.
 - **Cab** has two IR slots (the drop-down lists the audio files in `AmpSim/IRs` in your
@@ -76,6 +82,7 @@ chain, so moving a block never changes what an automation lane controls.
 | `tests/dsp_tests.cpp` | Checks for the model. Builds with any C++17 compiler |
 | `tests/juce_layer_check/` | Checks for the JUCE layer. Needs the app's compiler and CMake |
 | `tests/chain_tests.cpp`, `tests/fx_tests.cpp` | Checks for the chain order rules and the effects |
+| `tools/gate/` | Renders a dry guitar recording with the gate off and on, level-matched, for listening (`gate_clips.cpp`, `make_clips.py`) |
 | `tests/ui_snapshot/` | Draws every page to PNG with no window, to look at the interface |
 | `tests/render_demo.cpp` | Renders a synthesised riff through the amp to WAV |
 | `tools/voicing/` | The tools that voiced channel 2 against a reference recording, and keep its levels calibrated |

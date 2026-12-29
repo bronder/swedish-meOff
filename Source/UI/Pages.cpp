@@ -325,6 +325,13 @@ PedalPage::PedalPage (AmpProcessor& p, int blockId)
     if (block == blocks::Comp)
         setUpAttackSwitch();
 
+    if (block == blocks::Gate)
+    {
+        gateIn.fill (-120.0f);
+        gateOut.fill (-120.0f);
+        startTimerHz (30);
+    }
+
     foot = std::make_unique<FootSwitch>();
     foot->setTitle (juce::String (info.name) + " on or off");
     foot->setTooltip ("Switch " + juce::String (info.name) + " on or off");
@@ -451,6 +458,17 @@ void PedalPage::tapTempo()
 
 void PedalPage::timerCallback()
 {
+    if (block == blocks::Gate)
+    {
+        const bool on = foot->getToggleState();
+        const float in = on ? processor.getGateInputDb() : -120.0f;
+        gateIn[(size_t) gateHead] = in;
+        gateOut[(size_t) gateHead] = on ? in + processor.getGateGainDb() : -120.0f;
+        gateHead = (gateHead + 1) % gateTrace;
+        repaint (glass.toNearestInt());
+        return;
+    }
+
     const juce::String text = juce::String (juce::roundToInt (processor.getDelayMs())) + " ms";
     juce::String side;
 
@@ -478,7 +496,7 @@ double PedalPage::knobValue (int index) const
 namespace
 {
 const juce::Colour pedalTint[] = { juce::Colour (0xff2d7aa6), juce::Colour (0xffc2402a), juce::Colour (0xffffdf00), juce::Colour (0xff000000),
-                                   juce::Colour (0xff000000), juce::Colour (0xff000000), juce::Colour (0xff2f8f60), juce::Colour (0xff7a58c4) };
+                                   juce::Colour (0xff000000), juce::Colour (0xff000000), juce::Colour (0xff2f8f60), juce::Colour (0xff7a58c4), juce::Colour (0xff4b6a73) };
 
 // Wraps text to a width and draws it; returns the y after the last line.
 float drawWrapped (juce::Graphics& g, const juce::String& text, float x, float y, float maxW, const juce::Font& font, float lineH)
@@ -527,7 +545,8 @@ void PedalPage::paintSideText (juce::Graphics& g, juce::Rectangle<float> column,
             "Sits before the amp, third in the chain. Drag its tile in the strip to move it.",
             "", "", "",
             "Echoes after the cabinet. Set the time by hand, by tapping, or by a note length at the tempo. Host follows your DAW.",
-            "The small room after the cabinet. At 5 each it is the room the amp was voiced with; Room at 0 takes it out of the signal path." };
+            "The small room after the cabinet. At 5 each it is the room the amp was voiced with; Room at 0 takes it out of the signal path.",
+            "Shuts the sound off between notes, so the hiss and hum in front of a high-gain amp are not turned up. Threshold is how loud a note must be to open it, Release how slowly it fades, Depth how far it closes. It opens fast enough to keep the pick." };
 
         float y = column.getY() + 6.0f;
         g.setColour (juce::Colour (0xfff6dc8d));
@@ -541,12 +560,12 @@ void PedalPage::paintSideText (juce::Graphics& g, juce::Rectangle<float> column,
         fd::drawGrenze (g, "The pedal family", juce::Rectangle<float> (x, y - 4.0f, 260.0f, 26.0f), 23.0f);
         y += 28.0f + 6.0f;
 
-        // The five pedals, each in its own colour; this one outlined in gold.
-        const int family[5] = { blocks::Comp, blocks::Boost, blocks::Drive, blocks::Delay, blocks::Reverb };
+        // The six pedals, each in its own colour; this one outlined in gold.
+        const int family[6] = { blocks::Gate, blocks::Comp, blocks::Boost, blocks::Drive, blocks::Delay, blocks::Reverb };
 
-        for (int i = 0; i < 5; ++i)
+        for (int i = 0; i < 6; ++i)
         {
-            const auto r = juce::Rectangle<float> (x + 8.0f + (float) i * 54.0f, y, 44.0f, 68.0f);   // indented so the gold outline of the first one is not cut by the page edge
+            const auto r = juce::Rectangle<float> (x + 8.0f + (float) i * 44.0f, y, 36.0f, 60.0f);   // indented so the gold outline of the first one is not cut by the page edge
             const auto tint = pedalTint[family[i]];
             g.setColour (juce::Colours::black.withAlpha (0.45f));
             g.fillRoundedRectangle (r.translated (0.0f, 6.0f).expanded (1.0f, 0.0f), 10.0f);
@@ -556,7 +575,7 @@ void PedalPage::paintSideText (juce::Graphics& g, juce::Rectangle<float> column,
             g.drawHorizontalLine ((int) r.getY() + 1, r.getX() + 8.0f, r.getRight() - 8.0f);
             g.setColour (juce::Colours::black.withAlpha (0.6f));
             g.drawRoundedRectangle (r.reduced (0.5f), 9.0f, 1.0f);
-            const auto knob = juce::Rectangle<float> (16.0f, 16.0f).withCentre ({ r.getCentreX(), r.getY() + 18.0f });
+            const auto knob = juce::Rectangle<float> (14.0f, 14.0f).withCentre ({ r.getCentreX(), r.getY() + 16.0f });
             g.setGradientFill (juce::ColourGradient (juce::Colour (0xfff3f4f6), knob.getX() + 5.0f, knob.getY() + 4.0f, juce::Colour (0xff1a1a1a), knob.getRight(), knob.getBottom(), true));
             g.fillEllipse (knob);
 
@@ -569,7 +588,7 @@ void PedalPage::paintSideText (juce::Graphics& g, juce::Rectangle<float> column,
             }
         }
 
-        y += 68.0f + 18.0f;
+        y += 60.0f + 18.0f;
         g.setColour (body);
         drawWrapped (g, "Each pedal has its own enamel colour, so you can tell them apart at a glance.", x, y, maxW, bodyFont, lineH);
     }
@@ -581,7 +600,8 @@ void PedalPage::paintSideText (juce::Graphics& g, juce::Rectangle<float> column,
             "White is what you play. Orange is what comes out. The shape follows the Drive and Level knobs.",
             "", "", "",
             "Each echo is quieter than the last. Repeats sets how fast they die away.",
-            "How the room fades after a note. A longer Decay stretches the tail." };
+            "How the room fades after a note. A longer Decay stretches the tail.",
+            "White is what you play, in the last few seconds. Orange is what comes out. The gold line is where the gate opens." };
 
         g.setColour (body);
         drawWrapped (g, note[block], x, glass.getBottom() + 14.0f - 3.0f, maxW, bodyFont, lineH);
@@ -595,7 +615,7 @@ void PedalPage::paintPicture (juce::Graphics& g, juce::Rectangle<float> area)
     g.reduceClipRegion (area.reduced (3.0f).toNearestInt());
     g.setOrigin (area.getPosition().toInt());
 
-    static const char* caption[blocks::Count] = { "Input and output", "Input and output", "Input and output", "", "", "", "Repeats", "Decay" };
+    static const char* caption[blocks::Count] = { "Input and output", "Input and output", "Input and output", "", "", "", "Repeats", "Decay", "Level, last 5 seconds" };
     g.setColour (fd::creamDim());
     g.setFont (fd::font (fd::Face::SemiBold, 12.5f));
     g.drawText (caption[block], juce::Rectangle<float> (16.0f, 8.0f, 200.0f, 20.0f), juce::Justification::centredLeft, false);
@@ -641,6 +661,52 @@ void PedalPage::paintPicture (juce::Graphics& g, juce::Rectangle<float> area)
         }
 
         fd::strokeGlow (g, path, fd::ember(), 2.5f, 6.0f);
+        return;
+    }
+
+    if (block == blocks::Gate)
+    {
+        // Level against time, newest on the right: the input (white), what comes out (orange), and the opening threshold (gold).
+        const float top = py, bottom = py + ph, left = px, width = pw;
+        const auto yOf = [=] (float db) { return bottom - juce::jlimit (0.0f, 1.0f, (db + 90.0f) / 80.0f) * (bottom - top); };   // -90 dB at the bottom, -10 dB at the top
+        g.setColour (juce::Colours::white.withAlpha (0.07f));
+
+        for (float db = -80.0f; db <= -20.0f; db += 20.0f)
+            g.drawHorizontalLine ((int) yOf (db), left, left + width);
+
+        const auto trace = [&] (const std::array<float, gateTrace>& values)
+        {
+            juce::Path path;
+
+            for (int i = 0; i < gateTrace; ++i)
+            {
+                const float x = left + width * (float) i / (float) (gateTrace - 1), y = yOf (values[(size_t) ((gateHead + i) % gateTrace)]);
+                if (i == 0) path.startNewSubPath (x, y); else path.lineTo (x, y);
+            }
+
+            return path;
+        };
+
+        const float openDb = -75.0f + 4.5f * (float) knobValue (0);
+        g.setColour (fd::gold().withAlpha (0.85f));
+        g.drawHorizontalLine ((int) yOf (openDb), left, left + width);
+        g.setColour (fd::gold().withAlpha (0.12f));
+        g.fillRect (left, yOf (openDb) - 1.0f, width, 3.0f);
+        g.setFont (fd::font (fd::Face::SemiBold, 11.5f));
+        g.setColour (fd::gold());
+        g.drawText (juce::String (juce::roundToInt (openDb)) + " dB", juce::Rectangle<float> (left + width - 70.0f, yOf (openDb) - 17.0f, 66.0f, 15.0f), juce::Justification::centredRight, false);
+
+        g.setColour (juce::Colours::white.withAlpha (0.55f));
+        g.strokePath (trace (gateIn), juce::PathStrokeType (1.5f, juce::PathStrokeType::curved));
+        fd::strokeGlow (g, trace (gateOut), fd::ember(), 2.5f, 6.0f);
+
+        if (! foot->getToggleState())
+        {
+            g.setColour (fd::creamDim());
+            g.setFont (fd::font (fd::Face::SemiBold, 13.0f));
+            g.drawText ("Gate is off", juce::Rectangle<float> (left, top + 60.0f, width, 20.0f), juce::Justification::centred, false);
+        }
+
         return;
     }
 
@@ -693,7 +759,7 @@ void PedalPage::paint (juce::Graphics& g)
     paintSideText (g, glass.withHeight (0.0f), true);
 
     // The enclosure, its jacks and its etched title.
-    static const char* art[blocks::Count] = { "pedal_comp", "pedal_boost", "pedal_drive", "", "", "", "pedal_delay", "pedal_reverb" };
+    static const char* art[blocks::Count] = { "pedal_comp", "pedal_boost", "pedal_drive", "", "", "", "pedal_delay", "pedal_reverb", "pedal_gate" };
     fd::drawArt (g, art[block], pedal);
 
     {
@@ -802,6 +868,12 @@ void PedalPage::resized()
             knobs[1]->setBox (at (540.0f, 458.0f, 120.0f, 120.0f));
             break;
 
+        case blocks::Gate:   // Threshold and Release on top, Depth beneath
+            knobs[0]->setBox (at (446.0f, 276.0f, 132.0f, 132.0f));
+            knobs[1]->setBox (at (622.0f, 276.0f, 132.0f, 132.0f));
+            knobs[2]->setBox (at (540.0f, 458.0f, 120.0f, 120.0f));
+            break;
+
         case blocks::Reverb:
             knobs[0]->setXL (true);
             knobs[0]->setBox (at (536.0f, 298.0f, 128.0f, 128.0f));
@@ -843,6 +915,16 @@ std::function<juce::String (double)> formatFor (const juce::String& id)
     if (id == "delay.time")
         return [] (double v) { const double ms = 40.0 * std::pow (25.0, v / 10.0);
                                return ms >= 995.0 ? juce::String ("1.0 s") : juce::String (juce::roundToInt (ms)) + " ms"; };
+
+    if (id == "gate.threshold")
+        return [] (double v) { return juce::String (juce::roundToInt (-75.0 + 4.5 * v)) + " dB"; };
+
+    if (id == "gate.release")
+        return [] (double v) { const double ms = 30.0 * std::pow (40.0, v / 10.0);
+                               return ms >= 995.0 ? juce::String (ms / 1000.0, 1) + " s" : juce::String (juce::roundToInt (ms)) + " ms"; };
+
+    if (id == "gate.depth")
+        return [] (double v) { return "-" + juce::String (juce::roundToInt (12.0 + 6.8 * v)) + " dB"; };
 
     if (id == "reverb.decay")
         return [spread] (double v) { return juce::String (0.9 * spread (v), 2) + " s"; };

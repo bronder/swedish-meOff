@@ -29,7 +29,8 @@ void ChainStrip::layoutItems()
 
     // Tiles 98 x 92 on the rail, the first 16 px from its left edge and the last 16 px from its right, the rest even.
     const int count = (int) items.size();
-    const float tileW = 98.0f, tileH = 92.0f, margin = 16.0f;
+    const float tileH = 92.0f, margin = 16.0f;
+    const float tileW = juce::jmin (98.0f, (((float) getWidth() - 2.0f * margin) - 12.0f * (float) juce::jmax (0, count - 1)) / (float) juce::jmax (1, count));   // narrower with more blocks, keeping a gap for the wire
     const float gap = ((float) getWidth() - 2.0f * margin - tileW * (float) count) / (float) juce::jmax (1, count - 1);
     const float y = ((float) getHeight() - tileH) * 0.5f;
 
