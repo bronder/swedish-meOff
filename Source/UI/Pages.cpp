@@ -1,5 +1,14 @@
 #include "Pages.h"
 
+// What the file manager calls the place deleted files go.
+#if JUCE_MAC
+ #define SHRED_BIN_NAME "Trash"
+ #define SHRED_BIN_VERB "Trash"      // the multi-IR button: "Trash 3 IRs"
+#else
+ #define SHRED_BIN_NAME "Recycle Bin"
+ #define SHRED_BIN_VERB "Recycle"    // "Recycle 3 IRs"
+#endif
+
 namespace ui
 {
 static float titleHeightFor (int panelHeight) { return juce::jlimit (16.0f, 24.0f, (float) panelHeight * 0.075f); }
@@ -1104,7 +1113,7 @@ public:
         trash.onClick = [this] { trashSelected(); };
         use1.setTooltip ("Listen to the selected IR in slot 1");
         use2.setTooltip ("Listen to the selected IR in slot 2");
-        trash.setTooltip ("Move the selected IRs to the Recycle Bin (Delete key). Restore them from there if you change your mind.");
+        trash.setTooltip ("Move the selected IRs to the " SHRED_BIN_NAME " (Delete key). Restore them from there if you change your mind.");
 
         message.setJustificationType (juce::Justification::centredLeft);
         message.setMinimumHorizontalScale (1.0f);
@@ -1189,7 +1198,7 @@ private:
         use1.setEnabled (n == 1);
         use2.setEnabled (n == 1);
         trash.setEnabled (n > 0);
-        trash.setButtonText (n > 1 ? "Recycle " + juce::String (n) + " IRs" : "Move to Recycle Bin");
+        trash.setButtonText (n > 1 ? SHRED_BIN_VERB " " + juce::String (n) + " IRs" : "Move to " SHRED_BIN_NAME);
     }
 
     void refresh()
@@ -1285,7 +1294,7 @@ private:
         if (files.size() > 0)
             list.selectRow (juce::jmin (firstRow, files.size() - 1));   // ready to go on with the next one
 
-        juce::String text = "Moved " + juce::String (moved) + (moved == 1 ? " IR" : " IRs") + " to the Recycle Bin.";
+        juce::String text = "Moved " + juce::String (moved) + (moved == 1 ? " IR" : " IRs") + " to the " SHRED_BIN_NAME ".";
 
         if (resetSlot)
             text << " A cabinet slot that used one was reset.";
@@ -1300,7 +1309,7 @@ private:
     AmpProcessor& processor;
     juce::ListBox list;
     juce::Array<juce::File> files;
-    juce::TextButton use1 { "Use as IR 1" }, use2 { "Use as IR 2" }, trash { "Move to Recycle Bin" };
+    juce::TextButton use1 { "Use as IR 1" }, use2 { "Use as IR 2" }, trash { "Move to " SHRED_BIN_NAME };
     juce::Label message;
 };
 
@@ -1356,9 +1365,9 @@ CabPage::CabPage (AmpProcessor& p)
     manageIr1.onClick = manageIr2.onClick = [this] { openManager(); };
 
     for (auto* button : { &removeIr1, &removeIr2 })
-        button->setTooltip ("Move the IR in this slot to the Recycle Bin and load the next one in the list. Only copies in the IR folder are removed, never the original.");
+        button->setTooltip ("Move the IR in this slot to the " SHRED_BIN_NAME " and load the next one in the list. Only copies in the IR folder are removed, never the original.");
     for (auto* button : { &manageIr1, &manageIr2 })
-        button->setTooltip ("Open the IR library: pick several IRs and move them to the Recycle Bin together.");
+        button->setTooltip ("Open the IR library: pick several IRs and move them to the " SHRED_BIN_NAME " together.");
 
     irStatus.setJustificationType (juce::Justification::centredLeft);
     irStatus.setColour (juce::Label::textColourId, fd::panelInk());
@@ -1560,7 +1569,7 @@ void CabPage::removeLoadedIr (int slot)
     }
 
     scanIrFolder();
-    juce::String text = "Moved \"" + shortName (file) + "\" to the Recycle Bin.";
+    juce::String text = "Moved \"" + shortName (file) + "\" to the " SHRED_BIN_NAME ".";
 
     if (next != juce::File {})
     {

@@ -67,10 +67,10 @@ double partialRise (const std::vector<float>& xp, double t, int midi)
 }
 }
 
-Curves computeCurves (const float* mono, size_t n, int sampleRate)
+Curves computeCurves (const float* mono, size_t n, int sampleRate, double peakLevel)
 {
     float peak = 1e-9f; for (size_t i = 0; i < n; ++i) peak = std::max (peak, std::fabs (mono[i]));
-    std::vector<float> x (n); for (size_t i = 0; i < n; ++i) x[i] = mono[i] / peak * 0.7f;
+    std::vector<float> x (n); for (size_t i = 0; i < n; ++i) x[i] = peakLevel > 0 ? mono[i] / peak * (float) peakLevel : mono[i];
     Curves c; c.x22k = resample (x.data(), n, sampleRate, kCurveRate);
     c.pitch = pitchCurve (c.x22k); c.env = envCurve (c.x22k); c.attack = attackCurve (c.x22k);
     return c;

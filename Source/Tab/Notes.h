@@ -8,7 +8,8 @@ struct Note { double start = 0, end = 0; int midi = 0; double strength = 0; bool
 
 // The guitar track's curves, computed once and shared by the rules that need them.
 struct Curves { std::vector<float> x22k; std::vector<double> pitch, env; AttackCurve attack; };
-Curves computeCurves (const float* mono, size_t n, int sampleRate);
+// peakLevel: the track is scaled so its loudest sample is this before the curves are made (0.7, as the note finder does); 0 leaves it as it is (what the technique step uses).
+Curves computeCurves (const float* mono, size_t n, int sampleRate, double peakLevel = 0.7);
 
 // recover_legato: hammer-ons and pull-offs the model's onset test missed (a new steady pitch that no heard note accounts for).
 std::vector<Note> recoverLegato (const Curves& c, std::vector<Note> notes, double minLen = 0.08);
