@@ -12,3 +12,4 @@ third_party/_dl/
 third_party/opencv/
 out/
 build-store/
+build-shots/

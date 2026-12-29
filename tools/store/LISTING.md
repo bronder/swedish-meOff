@@ -4,21 +4,23 @@ Name: shred-meOff (version 0.5.0)
 Category: Music (or Photo & video if Music is refused for a recorder); Free
 
 Short description (under 100 chars):
-A two-channel guitar amp with pedals, your own cabinet IRs, a tuner, metronome and recorder.
+A guitar amp with ASIO support, pedals, your own cabinet IRs, a tuner, metronome and recorder.
 
 Description:
-shred-meOff is a guitar amp for your PC. Play through a two-channel amp and a row of pedals,
+shred-meOff is a guitar amp for your PC, with ASIO support for low-latency playing through your audio interface. Play through a two-channel amp and a row of pedals,
 load your own cabinet impulse responses, and record yourself in sound or with your webcam.
 
+- ASIO driver support: pick your interface's ASIO driver in the app's audio settings
 - Two amp channels with pedals, EQ and a doubler
 - Cabinet section that loads your own impulse response files (a built-in cabinet is included)
 - Tuner, metronome and a recorder with a four-click count-in
 - Records audio, or webcam video up to 1080p at 60 frames a second, with the amp as the soundtrack
-- ASIO driver support for low-latency playing
 - Your presets, IRs and recordings live in the AmpSim folder in your home folder
 
 Open source (GNU AGPL v3): https://github.com/bronder/swedish-meOff
 Website: https://shred.meoff.dev
+
+ASIO is a trademark and software of Steinberg Media Technologies GmbH.
 
 Notes for certification:
 - Full-trust desktop app; it needs the microphone/audio input and optionally the webcam.
@@ -38,3 +40,5 @@ https://github.com/bronder/swedish-meOff (LICENSE). Third-party notices: THIRD-P
 Privacy policy facts (for the website page): no network connections, no account, no telemetry; audio input is
 used only to play through the amp; the webcam only in Video + audio mode, where the page shows a live camera preview before recording starts, and the picture is only written to a video file when a take is recorded; everything stays on the PC in the
 AmpSim folder of the user's home folder, which uninstalling does not delete.
+
+Search keywords (as submitted, ASIO included): see the Partner Center submission; wording was set there.
