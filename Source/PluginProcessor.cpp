@@ -129,6 +129,9 @@ AmpProcessor::AmpProcessor()
             fxPtrs[b].knob[k] = apvts.getRawParameterValue (info.knobs[k].id);
     }
 
+    tremSync = apvts.getRawParameterValue ("trem.sync");
+    tremHost = apvts.getRawParameterValue ("trem.host");
+    tremDivision = apvts.getRawParameterValue ("trem.division");
     delayPingPong = apvts.getRawParameterValue ("delay.pingpong");
     delaySync = apvts.getRawParameterValue ("delay.sync");
     delayHost = apvts.getRawParameterValue ("delay.host");
@@ -216,6 +219,17 @@ juce::AudioProcessorValueTreeState::ParameterLayout AmpProcessor::createParamete
         divisions.add (name);
 
     layout.add (std::make_unique<juce::AudioParameterChoice> (withVersionHint ("delay.division", 2), "Delay Note", divisions, 1));
+
+    // The tremolo's extras: a tempo mode (one cycle is one note at the host's tempo or the Metronome page's tempo).
+    layout.add (std::make_unique<juce::AudioParameterBool> (withVersionHint ("trem.sync", 2), "Tremolo Tempo Mode", false));
+    layout.add (std::make_unique<juce::AudioParameterBool> (withVersionHint ("trem.host", 2), "Tremolo Follow Host Tempo", false));
+
+    juce::StringArray tremoloDivisions;
+
+    for (const char* name : amp::fx::tremoloDivisionNames)
+        tremoloDivisions.add (name);
+
+    layout.add (std::make_unique<juce::AudioParameterChoice> (withVersionHint ("trem.division", 2), "Tremolo Note", tremoloDivisions, 3));
 
     // The metronome: tempo, beats in a bar, loudness and the accent on beat 1.
     layout.add (std::make_unique<juce::AudioParameterFloat> (withVersionHint ("metro.bpm", 2), "Metronome Tempo",
@@ -311,6 +325,7 @@ void AmpProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 
     // The effect blocks.
     gate.prepare (sampleRate, maxBlock, 2);
+    tremolo.prepare (sampleRate, maxBlock, 2);
     compressor.prepare (sampleRate, maxBlock, 2);
     boost.prepare (sampleRate, maxBlock, 2);
     drive.prepare (sampleRate, maxBlock, 2);
@@ -330,6 +345,7 @@ void AmpProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     }
 
     slots[blocks::Gate].latency  = gate.getLatencySamples();
+    slots[blocks::Trem].latency  = tremolo.getLatencySamples();
     slots[blocks::Comp].latency  = compressor.getLatencySamples();
     slots[blocks::Boost].latency = boost.getLatencySamples();
     slots[blocks::Drive].latency = drive.getLatencySamples();
@@ -343,7 +359,7 @@ void AmpProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     activePacked = chainPacked.load();
 
     // The oversampling filters delay the audio; tell the host so it can line it back up. The room adds none.
-    setLatencySamples (engine.getLatencySamples() + cabSim.getLatencySamples() + gate.getLatencySamples() + compressor.getLatencySamples()
+    setLatencySamples (engine.getLatencySamples() + cabSim.getLatencySamples() + gate.getLatencySamples() + tremolo.getLatencySamples() + compressor.getLatencySamples()
                        + boost.getLatencySamples() + drive.getLatencySamples() + eq.getLatencySamples() + delay.getLatencySamples());
 }
 
@@ -431,6 +447,7 @@ void AmpProcessor::applyPendingRoom (double sampleRate)
 void AmpProcessor::resetEffects()
 {
     gate.reset();
+    tremolo.reset();
     compressor.reset();
     boost.reset();
     drive.reset();
@@ -549,6 +566,24 @@ void AmpProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuf
                 gate.setParams ({ knobValue (blocks::Gate, 0), knobValue (blocks::Gate, 1), knobValue (blocks::Gate, 2) });
                 runEffect (slots[b], gate, blockOn (blocks::Gate), channels, active, numSamples);
                 break;
+
+            case blocks::Trem:
+            {
+                // In tempo mode one cycle is one note: at the host's tempo (if asked and it has one), else the Metronome page's tempo.
+                float hz = 0.0f;
+
+                if (tremSync->load() > 0.5f)
+                {
+                    const double host = hostBpm.load();
+                    const double bpm = (tremHost->load() > 0.5f && host > 0.0) ? host : (double) metroBpm->load();
+                    hz = (float) amp::fx::tremoloSyncHz (bpm, (int) tremDivision->load());
+                }
+
+                tremoloHz.store (hz > 0.0f ? hz : amp::fx::tremoloRateHz (knobValue (blocks::Trem, 0)));
+                tremolo.setParams ({ knobValue (blocks::Trem, 0), knobValue (blocks::Trem, 1), knobValue (blocks::Trem, 2), hz });
+                runEffect (slots[b], tremolo, blockOn (blocks::Trem), channels, active, numSamples);
+                break;
+            }
 
             case blocks::Comp:
                 compressor.setParams ({ knobValue (blocks::Comp, 0), knobValue (blocks::Comp, 1), knobValue (blocks::Comp, 2), 1.0f });   // blend: no longer a control, fully compressed
@@ -1158,6 +1193,9 @@ juce::StringArray AmpProcessor::blockParameterIds (int block)
 
     if (block == blocks::Delay)
         ids.addArray ({ "delay.pingpong", "delay.sync", "delay.host", "delay.tempo", "delay.division" });
+
+    if (block == blocks::Trem)
+        ids.addArray ({ "trem.sync", "trem.host", "trem.division" });
 
     return ids;
 }

@@ -591,6 +591,215 @@ int main()
         }
     }
 
+
+    //----------------------------------------------------------------------------------------------------
+    std::cout << "\nTremolo\n";
+    {
+        const auto setKnob = [] (AmpProcessor& p, const char* id, float knob) { auto* q = p.apvts.getParameter (id); q->setValueNotifyingHost (q->convertTo0to1 (knob)); };
+        const auto tremOn = [] (AmpProcessor& p, bool on) { p.apvts.getParameter ("trem.on")->setValueNotifyingHost (on ? 1.0f : 0.0f); };
+        const auto value = [] (AmpProcessor& p, const char* id) { auto* q = p.apvts.getParameter (id); return q->convertFrom0to1 (q->getValue()); };
+
+        for (double sr : { 44100.0, 48000.0, 96000.0 })
+            for (int channels : { 1, 2 })
+            {
+                const std::string where = " (" + std::to_string ((int) sr) + " Hz, " + (channels == 1 ? "mono" : "stereo") + " out, 64 samples)";
+                const int n = (int) (5.0 * sr);   // five seconds of a steady tone after the warm-up
+                std::vector<float> tone ((size_t) n);
+
+                for (int i = 0; i < n; ++i)
+                    tone[(size_t) i] = 0.3f * (float) std::sin (2.0 * 3.14159265358979 * 220.0 * i / sr);
+
+                const auto fresh = [&] (bool on)
+                {
+                    auto p = std::make_unique<AmpProcessor>();
+                    p->setPlayConfigDetails (1, channels, sr, 64);
+                    p->prepareToPlay (sr, 64);
+                    setClean (*p);
+                    setCabinet (*p, false);
+                    tremOn (*p, on);
+                    return p;
+                };
+
+                // The level of the tone in 5 ms windows, as a fraction of the same tone with the tremolo off.
+                const auto envelope = [&] (const std::vector<float>& with, const std::vector<float>& without)
+                {
+                    const size_t win = (size_t) (sr * 0.005);
+                    std::vector<double> e;
+
+                    for (size_t i = (size_t) sr; i + win <= with.size(); i += win)   // skip the first second (the tremolo's smoothing and the amp settle)
+                    {
+                        double a = 0.0, b = 0.0;
+
+                        for (size_t k = 0; k < win; ++k) { a += (double) with[i + k] * with[i + k]; b += (double) without[i + k] * without[i + k]; }
+
+                        e.push_back (std::sqrt (a / std::max (b, 1.0e-30)));
+                    }
+
+                    return e;
+                };
+
+                const auto cycles = [] (const std::vector<double>& e, double mid)
+                {
+                    int count = 0;
+
+                    for (size_t i = 1; i < e.size(); ++i)
+                        count += (e[i - 1] >= mid && e[i] < mid);
+
+                    return count;
+                };
+
+                const auto off = run (*fresh (false), tone, 64, channels)[0];
+
+                // Rate 7.5 on the knob is 0.4 * 35^0.75 = 5.8 Hz; depth 10 goes to silence, depth 5 to half.
+                for (float depthKnob : { 10.0f, 5.0f })
+                {
+                    auto p = fresh (true);
+                    setKnob (*p, "trem.rate", 7.5f);
+                    setKnob (*p, "trem.depth", depthKnob);
+                    const auto onRun = run (*p, tone, 64, channels);
+                    const auto e = envelope (onRun[0], off);
+                    const double hi = *std::max_element (e.begin(), e.end()), lo = *std::min_element (e.begin(), e.end());
+                    const double hz = 0.4 * std::pow (35.0, 0.75);
+                    std::cout << "      depth " << depthKnob << ": level between " << lo << " and " << hi << " of the dry tone, " << cycles (e, 0.5 * (1.0 + lo)) << " cycles in " << (n / sr - 1.0) << " s (" << hz << " Hz expected)\n";
+                    check (hi < 1.02 && hi > 0.95, "the top of the wave is the level the tone had" + where);
+                    check (std::abs (lo - (1.0 - depthKnob / 10.0)) < 0.06, "the bottom is 1 minus depth" + where);
+                    check (std::abs (cycles (e, 0.5 * (1.0 + lo)) - hz * (n / sr - 1.0)) <= 1.5, "the Rate knob's speed" + where);
+
+                    if (channels == 2)
+                        check (maxDiff (onRun[0], onRun[1]) < 1e-6, "both channels carry the same signal" + where);
+                }
+
+                // Tempo mode: 1/8 at 120 BPM is 4 Hz, taken from the Metronome tempo (and, with Host on and no host tempo, the same).
+                for (bool host : { false, true })
+                {
+                    auto p = fresh (true);
+                    setKnob (*p, "trem.depth", 10.0f);
+                    setKnob (*p, "trem.rate", 0.0f);   // out of the way: in tempo mode it must not matter
+                    p->apvts.getParameter ("metro.bpm")->setValueNotifyingHost (p->apvts.getParameter ("metro.bpm")->convertTo0to1 (120.0f));
+                    p->apvts.getParameter ("trem.sync")->setValueNotifyingHost (1.0f);
+                    p->apvts.getParameter ("trem.host")->setValueNotifyingHost (host ? 1.0f : 0.0f);
+                    p->apvts.getParameter ("trem.division")->setValueNotifyingHost (p->apvts.getParameter ("trem.division")->convertTo0to1 (3.0f));
+                    const auto e = envelope (run (*p, tone, 64, channels)[0], off);
+                    const int c = cycles (e, 0.5);
+                    std::cout << "      tempo mode, 1/8 at 120 BPM" << (host ? " with Host on and no host tempo" : "") << ": " << c << " cycles in " << (n / sr - 1.0) << " s (16 expected)\n";
+                    check (std::abs (c - 16) <= 1, std::string ("tempo mode follows the Metronome tempo") + (host ? " when there is no host tempo" : "") + where);
+                }
+
+                auto a = fresh (false), b = fresh (true);
+                check (a->getLatencySamples() == b->getLatencySamples(), "the tremolo adds no latency" + where);
+
+                // Switched on and off every block while a tone plays: no clicks beyond what the tone itself does, and nothing blows up.
+                auto flip = fresh (true);
+                setKnob (*flip, "trem.depth", 10.0f);
+                setKnob (*flip, "trem.rate", 10.0f);
+                juce::MidiBuffer midi;
+                double worstStep = 0.0, worstTone = 0.0, last = 0.0;
+                bool finite = true;
+
+                for (int blockNo = 0; blockNo < 600; ++blockNo)
+                {
+                    tremOn (*flip, blockNo % 2 == 0);
+                    juce::AudioBuffer<float> buffer (channels, 64);
+
+                    for (int i = 0; i < 64; ++i)
+                    {
+                        buffer.setSample (0, i, tone[(size_t) ((blockNo * 64 + i) % n)]);
+
+                        for (int c = 1; c < channels; ++c)
+                            buffer.setSample (c, i, 0.0f);
+                    }
+
+                    flip->processBlock (buffer, midi);
+
+                    for (int i = 0; i < 64; ++i)
+                    {
+                        const double v = buffer.getSample (0, i);
+                        finite = finite && std::isfinite (v);
+
+                        if (blockNo > 60)
+                            worstStep = std::max (worstStep, std::abs (v - last));
+
+                        last = v;
+                    }
+                }
+
+                for (size_t i = (size_t) sr + 1; i < off.size(); ++i)
+                    worstTone = std::max (worstTone, (double) std::abs (off[i] - off[i - 1]));
+
+                std::cout << "      switching every block at 14 Hz, full depth: largest step " << worstStep << " against " << worstTone << " for the tone alone\n";
+                check (finite && worstStep < 1.2 * worstTone, "switching the tremolo on and off every block makes no clicks" + where);
+
+                // Silence in, silence out; and a very loud input stays finite.
+                auto quiet = fresh (true);
+                const auto silent = run (*quiet, std::vector<float> ((size_t) sr, 0.0f), 64, channels)[0];
+                check (peakOf (silent) == 0.0, "silence in gives silence out" + where);
+                auto loud = fresh (true);
+                setKnob (*loud, "trem.shape", 10.0f);
+                std::vector<float> shout ((size_t) sr);
+
+                for (size_t i = 0; i < shout.size(); ++i)
+                    shout[i] = 8.0f * (float) std::sin (2.0 * 3.14159265358979 * 110.0 * (double) i / sr);
+
+                const auto shouted = run (*loud, shout, 64, channels)[0];
+                bool allFinite = true;
+
+                for (float v : shouted)
+                    allFinite = allFinite && std::isfinite (v);
+
+                check (allFinite, "a +18 dBFS input with a square wave stays finite" + where);
+            }
+
+        // Settings and place in the chain survive a save and a reload; a session from before the tremolo loads with it off and in place.
+        {
+            AmpProcessor src;
+            tremOn (src, true);
+            setKnob (src, "trem.rate", 2.5f);
+            setKnob (src, "trem.depth", 8.0f);
+            setKnob (src, "trem.shape", 5.0f);
+            src.apvts.getParameter ("trem.sync")->setValueNotifyingHost (1.0f);
+            src.apvts.getParameter ("trem.host")->setValueNotifyingHost (1.0f);
+            src.apvts.getParameter ("trem.division")->setValueNotifyingHost (src.apvts.getParameter ("trem.division")->convertTo0to1 (5.0f));
+            src.setChainOrder (blocks::moved (src.getChainOrder(), blocks::Trem, blocks::Comp));
+            juce::MemoryBlock state;
+            src.getStateInformation (state);
+
+            AmpProcessor dst;
+            dst.setStateInformation (state.getData(), (int) state.getSize());
+            check (value (dst, "trem.on") > 0.5f && std::abs (value (dst, "trem.rate") - 2.5f) < 0.05f && std::abs (value (dst, "trem.depth") - 8.0f) < 0.05f
+                       && std::abs (value (dst, "trem.shape") - 5.0f) < 0.05f,
+                   "the tremolo's switch and knobs come back from saved state");
+            check (value (dst, "trem.sync") > 0.5f && value (dst, "trem.host") > 0.5f && (int) value (dst, "trem.division") == 5, "and so do tempo mode, Host and the note");
+            check (dst.getChainOrder() == src.getChainOrder() && blocks::indexOf (dst.getChainOrder(), blocks::Trem) == blocks::indexOf (dst.getChainOrder(), blocks::Comp) - 1,
+                   "its place in the chain comes back");
+
+            auto xml = AmpProcessor::getXmlFromBinary (state.getData(), (int) state.getSize());
+            auto tree = juce::ValueTree::fromXml (*xml);
+
+            for (int i = tree.getNumChildren() - 1; i >= 0; --i)
+                if (tree.getChild (i).getProperty ("id").toString().startsWith ("trem."))
+                    tree.removeChild (i, nullptr);
+
+            tree.setProperty (AmpProcessor::chainOrderProperty, "gate,comp,boost,drive,amp,cab,eq,delay,reverb", nullptr);
+            auto oldXml = tree.createXml();
+            juce::MemoryBlock oldState;
+            AmpProcessor::copyXmlToBinary (*oldXml, oldState);
+            dst.setStateInformation (oldState.getData(), (int) oldState.getSize());
+            check (value (dst, "trem.on") < 0.5f && std::abs (value (dst, "trem.rate") - 6.0f) < 0.05f && std::abs (value (dst, "trem.depth") - 5.0f) < 0.05f
+                       && value (dst, "trem.sync") < 0.5f && (int) value (dst, "trem.division") == 3,
+                   "a session from before the tremolo loads with it off, on its defaults");
+            check (dst.getChainOrder() == blocks::defaultOrder(), "and the tremolo goes between the EQ and the delay");
+
+            // A block preset: knobs and tempo mode, not the switch.
+            const juce::String name = "layer check tremolo";
+            setKnob (src, "trem.depth", 3.0f);
+            check (src.savePreset (blocks::Trem, name).ok, "the tremolo's page preset saves");
+            setKnob (src, "trem.depth", 9.0f);
+            src.apvts.getParameter ("trem.sync")->setValueNotifyingHost (0.0f);
+            check (src.loadPreset (blocks::Trem, name).ok && std::abs (value (src, "trem.depth") - 3.0f) < 0.05f && value (src, "trem.sync") > 0.5f, "and loads back, with tempo mode");
+            check (src.deletePreset (blocks::Trem, name), "and is removed again");
+        }
+    }
+
     //----------------------------------------------------------------------------------------------------
     std::cout << "\nMono output\n";
 
@@ -843,7 +1052,7 @@ int main()
         setTo (p, "drive.drive", 7.0f);
         setTo (p, "drive.on", 1.0f);
         setTo (p, "output.level", -3.0f);
-        p.setChainOrder ({ blocks::Boost, blocks::Gate, blocks::Comp, blocks::Drive, blocks::Amp, blocks::Cab, blocks::Eq, blocks::Delay, blocks::Reverb });
+        p.setChainOrder ({ blocks::Boost, blocks::Gate, blocks::Comp, blocks::Drive, blocks::Amp, blocks::Cab, blocks::Eq, blocks::Trem, blocks::Delay, blocks::Reverb });
 
         check (p.savePreset (-1, rigName).ok, "a rig preset saves");
         check (p.listPresets (-1).contains (rigName), "and shows in the list");

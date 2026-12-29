@@ -35,6 +35,18 @@ int main()
     check (indexOf (moved (d, Gate, Amp), Gate) == indexOf (moved (d, Gate, Amp), Amp) - 1, "the gate can sit right before the amp");
     check (moved (d, Gate, -1)[Count - 1] == Gate, "the gate can go to the very end");
 
+    // The tremolo: after the EQ and before the delay by default; an order saved before it gains it in that place, the rest unchanged.
+    check (indexOf (d, Trem) == indexOf (d, Eq) + 1 && indexOf (d, Trem) == indexOf (d, Delay) - 1 && indexOf (d, Trem) > indexOf (d, Cab), "the tremolo is after the EQ and before the delay by default");
+    const Order beforeTrem = fromString ("gate,comp,boost,drive,amp,cab,eq,delay,reverb");
+    check (beforeTrem == d, "an order saved before the tremolo gains it between the EQ and the delay, the rest unchanged");
+    const Order movedEq = fromString ("gate,comp,boost,drive,amp,cab,delay,reverb,eq");
+    check (indexOf (movedEq, Trem) == indexOf (movedEq, Eq) + 1 && isValid (movedEq), "if the EQ was dragged away, the missing tremolo lands just after it (its default neighbour)");
+    check (info (Trem).onId != nullptr && ! info (Trem).defaultOn && info (Trem).movable, "the tremolo starts off and can be dragged");
+    check (unpack (pack (moved (d, Trem, Comp))) == moved (d, Trem, Comp) && isValid (moved (d, Trem, Comp)), "a moved tremolo survives pack/unpack (40 bits)");
+    check (indexOf (moved (d, Trem, Amp), Trem) == indexOf (moved (d, Trem, Amp), Amp) - 1, "the tremolo can sit right before the amp");
+    check (moved (d, Trem, -1)[Count - 1] == Trem, "the tremolo can go to the very end");
+    check (info (Trem).numKnobs == 3 && std::string (info (Trem).knobs[0].id) == "trem.rate" && std::string (info (Trem).onId) == "trem.on", "its parameter ids are trem.on, trem.rate, trem.depth, trem.shape");
+
     const Order eqFirst = moved (d, Eq, Comp);
     check (indexOf (eqFirst, Eq) == indexOf (eqFirst, Comp) - 1 && isValid (eqFirst), "EQ can be dragged in front of the compressor");
     const Order delayBeforeAmp = moved (d, Delay, Amp);

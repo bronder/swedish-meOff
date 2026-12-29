@@ -125,7 +125,7 @@ Scott chose "The Mix": the amp and plate pages in black tolex with brushed gold 
 
 **New fonts** (OFL, already in `design/foundry/themes/fonts/`, copy into `Source/UI/fonts/`): UnifrakturCook Bold (wordmark, pedal titles, tuner note), Grenze Gotisch (group headings and tile names, weight 700). Archivo stays for everything else. Yellowtail is not used.
 
-**Colour tokens** (replace the ember set): gold `#d6b25e`, gold hi `#f1dc9c`, gold lo `#6b4e14`, panel ink (text on gold) `#17100a`, cream text `#f4ecd4`, cream dim `#a8986f`, lit lamp / needle / record `#ff4a2a`, pedal LED `#3ee6ea`, enamel yellow `#ffdf00`, enamel red `#b5121b`. Pedal enamel colours: comp `#2d7aa6`, boost `#c2402a`, **drive `#ffdf00`** (was orange), delay `#2f8f60`, reverb `#7a58c4`.
+**Colour tokens** (replace the ember set): gold `#d6b25e`, gold hi `#f1dc9c`, gold lo `#6b4e14`, panel ink (text on gold) `#17100a`, cream text `#f4ecd4`, cream dim `#a8986f`, lit lamp / needle / record `#ff4a2a`, pedal LED `#3ee6ea`, enamel yellow `#ffdf00`, enamel red `#b5121b`. Pedal enamel colours: comp `#2d7aa6`, boost `#c2402a`, **drive `#ffdf00`** (was orange), delay `#2f8f60`, reverb `#7a58c4`, gate `#4b6a73`, tremolo `#a84a6a` (`pedal_trem.png` is the comp pedal's art with the hue turned, drawn at the same 400 x 578 as the others).
 
 **Code-drawn parts that change colour** (the art has none of these):
 - Knob value arc: dark `#17100a` on gold panels; cream `#f6ecd0` on black (top bar, EQ level); white on coloured pedals; `#b5121b` on the yellow Drive pedal. Track is the same colour at about 22 per cent.

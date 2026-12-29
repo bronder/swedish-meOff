@@ -105,6 +105,8 @@ private:
     class FootSwitch;
 
     void setUpDelayControls();
+    void setUpTremoloControls();
+    void updateTremoloControls();
     void setUpAttackSwitch();
     void updateDelayControls();
     void tapTempo();

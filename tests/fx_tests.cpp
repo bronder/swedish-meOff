@@ -4,6 +4,7 @@
         g++ -std=c++17 -O2 -I Source tests/fx_tests.cpp -o fx_tests
 */
 #include "dsp/fx/Gate.h"
+#include "dsp/fx/Tremolo.h"
 #include "dsp/fx/Compressor.h"
 #include "dsp/fx/Boost.h"
 #include "dsp/fx/Drive.h"
@@ -1467,8 +1468,231 @@ void testGate()
     }
 }
 
+//==============================================================================
+// Tremolo
+template <class E> std::vector<float> runInBlocks (E& e, std::vector<float> v, int block)
+{
+    for (size_t i = 0; i < v.size(); i += (size_t) block)
+    {
+        float* p = v.data() + i;
+        e.process (&p, 1, (int) std::min<size_t> ((size_t) block, v.size() - i));
+    }
+    return v;
+}
+
+void testTremolo()
+{
+    std::printf ("\nTremolo\n");
+    using amp::fx::Tremolo;
+    using amp::fx::TremoloParams;
+
+    // The wave itself: full at phase 0.5 and nothing at phase 0 for every shape; a sine, a triangle exactly at 0.5, a square at 1.
+    {
+        bool ends = true;
+        for (float shape : { 0.0f, 0.2f, 0.5f, 0.8f, 1.0f })
+            ends = ends && amp::fx::tremoloWave (0.0f, shape) < 1.0e-5f && amp::fx::tremoloWave (0.5f, shape) > 0.99999f;
+        check (ends, "every shape is at the bottom at phase 0 and at the top at phase 0.5");
+        check (std::abs (amp::fx::tremoloWave (0.25f, 0.0f) - 0.5f) < 1.0e-5f && std::abs (amp::fx::tremoloWave (0.125f, 0.5f) - 0.25f) < 1.0e-6f,
+               "shape 0 is a sine and shape 0.5 a straight-line triangle");
+
+        const auto nearEnds = [] (float shape)
+        {
+            int n = 0;
+            for (int i = 0; i < 1000; ++i) { const float w = amp::fx::tremoloWave ((float) i / 1000.0f, shape); n += (w > 0.95f || w < 0.05f); }
+            return n / 1000.0;
+        };
+        std::printf("      time within 5%% of the top or bottom: sine %.0f%%, triangle %.0f%%, square %.0f%%\n", 100 * nearEnds (0.0f), 100 * nearEnds (0.5f), 100 * nearEnds (1.0f));
+        check (nearEnds (1.0f) > 0.8 && nearEnds (0.0f) < 0.35 && nearEnds (0.5f) < 0.2, "the square sits at its two levels most of the time, the sine and triangle do not");
+    }
+
+    check (std::abs (amp::fx::tremoloSyncHz (120.0, 3) - 4.0) < 1.0e-9 && std::abs (amp::fx::tremoloSyncHz (100.0, 1) - 100.0 / 60.0) < 1.0e-9
+               && std::abs (amp::fx::tremoloSyncHz (90.0, 4) - 4.5) < 1.0e-9 && std::abs (amp::fx::tremoloSyncHz (60.0, 0) - 0.5) < 1.0e-9,
+           "tempo mode: 1/8 at 120 BPM is 4 Hz, 1/4 at 100 is 1.67 Hz, 1/8 triplet at 90 is 4.5 Hz, 1/2 at 60 is 0.5 Hz");
+    check (std::abs (amp::fx::tremoloRateHz (0.0f) - 0.4f) < 1.0e-5f && std::abs (amp::fx::tremoloRateHz (1.0f) - 14.0f) < 1.0e-3f, "the Rate knob runs 0.4 Hz to 14 Hz");
+
+    for (double rate : { 44100.0, 48000.0, 96000.0 })
+    {
+        std::printf ("  at %.0f Hz\n", rate);
+        const int sec = (int) rate;
+        const std::vector<float> dc ((size_t) (10 * sec), 1.0f);
+
+        // Depth 0 changes nothing, for any shape or rate.
+        {
+            Tremolo t;
+            t.prepare (rate, 512, 1);
+            t.setParams ({ 0.9f, 0.0f, 1.0f, 0.0f });
+            t.reset();
+            const auto in = sine (220.0, 0.5f, sec, rate);
+            const auto out = runInBlocks (t, in, 64);
+            check (out == in, "depth 0 passes the signal bit for bit");
+        }
+
+        // Depth 1 goes from full level to silence; depth 0.5 from full to half; never above full level.
+        for (float depth : { 1.0f, 0.5f, 0.2f })
+        {
+            Tremolo t;
+            t.prepare (rate, 512, 1);
+            t.setParams ({ 0.5f, depth, 0.0f, 3.0f });
+            t.reset();
+            const auto out = runInBlocks (t, dc, 64);
+            const auto from = out.begin() + sec;   // after the first second, the smoothing is long settled
+            const float hi = *std::max_element (from, out.end()), lo = *std::min_element (from, out.end());
+            std::printf ("      depth %.1f: highest %.5f, lowest %.5f (expected 1 and %.2f)\n", depth, hi, lo, 1.0f - depth);
+            check (hi <= 1.0f && hi > 0.9995f, "the top of the wave is full level and never above");
+            check (std::abs (lo - (1.0f - depth)) < 0.003f, "the bottom is 1 minus depth");
+        }
+
+        // The speed: cycles counted over ten seconds of a constant level.
+        for (float hz : { 0.5f, 2.0f, 4.0f, 9.0f, 14.0f })
+        {
+            Tremolo t;
+            t.prepare (rate, 512, 1);
+            t.setParams ({ 0.5f, 1.0f, 0.0f, hz });
+            t.reset();
+            const auto out = runInBlocks (t, dc, 64);
+            int cycles = 0;
+            for (size_t i = 1; i < out.size(); ++i)
+                cycles += (out[i - 1] >= 0.5f && out[i] < 0.5f);
+            check (std::abs (cycles - (int) std::lround (10.0f * hz)) <= 1, ("a rate of " + std::to_string (hz) + " Hz makes the right number of cycles in 10 s").c_str());
+        }
+
+        // The Rate knob: 0 is 0.4 Hz (4 cycles in 10 s), 1 is 14 Hz (140).
+        for (auto [knob, expected] : { std::pair<float, int> { 0.0f, 4 }, std::pair<float, int> { 1.0f, 140 } })
+        {
+            Tremolo t;
+            t.prepare (rate, 512, 1);
+            t.setParams ({ knob, 1.0f, 0.0f, 0.0f });
+            t.reset();
+            const auto out = runInBlocks (t, dc, 64);
+            int cycles = 0;
+            for (size_t i = 1; i < out.size(); ++i)
+                cycles += (out[i - 1] >= 0.5f && out[i] < 0.5f);
+            check (std::abs (cycles - expected) <= 1, "the Rate knob's ends are 0.4 Hz and 14 Hz");
+        }
+
+        // Starting up: right after a reset the level is full and falls, so a note on a fresh switch-on is not ducked.
+        {
+            Tremolo t;
+            t.prepare (rate, 512, 1);
+            t.setParams ({ 0.5f, 1.0f, 0.0f, 2.0f });
+            t.reset();
+            std::vector<float> v ((size_t) (rate * 0.01), 1.0f);
+            v = runInBlocks (t, v, 16);
+            check (v.front() > 0.9999f && v.back() < v.front(), "after a reset it starts at full level and starts falling");
+        }
+
+        // No clicks: the biggest step in the gain from one sample to the next, at the fastest rate with the hardest edges,
+        // and while all three knobs are thrown from one end to the other.
+        {
+            Tremolo t;
+            t.prepare (rate, 512, 1);
+            t.setParams ({ 1.0f, 1.0f, 1.0f, 0.0f });
+            t.reset();
+            auto out = runInBlocks (t, dc, 64);
+            float worst = 0.0f;
+            for (size_t i = (size_t) sec; i < out.size(); ++i) worst = std::max (worst, std::abs (out[i] - out[i - 1]));
+            std::printf ("      14 Hz square at depth 1: largest step %.4f\n", worst);
+            check (worst < 0.02f, "a 14 Hz square at full depth moves the level by under 2% a sample");
+
+            Tremolo u;
+            u.prepare (rate, 512, 1);
+            u.setParams ({ 0.0f, 0.0f, 0.0f, 0.0f });
+            u.reset();
+            std::vector<float> v ((size_t) (4 * sec), 1.0f);
+            float step = 0.0f, last = 1.0f;
+
+            for (size_t i = 0; i < v.size(); i += 64)
+            {
+                if (i < (size_t) sec && i + 64 >= (size_t) sec) u.setParams ({ 1.0f, 1.0f, 1.0f, 0.0f });
+                if (i < (size_t) (2 * sec) && i + 64 >= (size_t) (2 * sec)) u.setParams ({ 0.0f, 0.5f, 0.0f, 0.0f });
+                if (i < (size_t) (3 * sec) && i + 64 >= (size_t) (3 * sec)) u.setParams ({ 0.7f, 1.0f, 0.5f, 7.0f });
+                float* p = v.data() + i;
+                u.process (&p, 1, (int) std::min<size_t> (64, v.size() - i));
+            }
+
+            for (size_t i = 0; i < v.size(); ++i) { step = std::max (step, std::abs (v[i] - last)); last = v[i]; }
+            std::printf ("      all knobs thrown at once: largest step %.4f\n", step);
+            check (step < 0.025f, "throwing every knob from one end to the other does not click");
+        }
+
+        // The result does not depend on the block size.
+        {
+            const auto in = sine (330.0, 0.4f, 3 * sec, rate);
+            std::vector<std::vector<float>> results;
+
+            for (int block : { 1, 64, 997 })
+            {
+                Tremolo t;
+                t.prepare (rate, 1024, 1);
+                t.setParams ({ 0.7f, 0.8f, 0.3f, 0.0f });
+                t.reset();
+                results.push_back (runInBlocks (t, in, block));
+            }
+
+            check (results[0] == results[1] && results[1] == results[2], "blocks of 1, 64 and 997 give the same samples");
+        }
+
+        // Two channels get the same gain, so the sound stays centred; and it is never louder than it came in.
+        {
+            Tremolo t;
+            t.prepare (rate, 512, 2);
+            t.setParams ({ 0.7f, 0.9f, 0.6f, 0.0f });
+            t.reset();
+            const auto a = sine (200.0, 0.5f, sec, rate), b = sine (310.0, 0.25f, sec, rate);
+            auto l = a, r = b;
+            bool same = true, quieter = true;
+
+            for (size_t i = 0; i < l.size(); i += 64)
+            {
+                float* ch[2] = { l.data() + i, r.data() + i };
+                t.process (ch, 2, (int) std::min<size_t> (64, l.size() - i));
+            }
+
+            for (size_t i = 0; i < l.size(); ++i)
+            {
+                same = same && std::abs (l[i] * b[i] - r[i] * a[i]) < 1.0e-6f;   // l/a == r/b, without dividing
+                quieter = quieter && std::abs (l[i]) <= std::abs (a[i]) + 1.0e-7f && std::abs (r[i]) <= std::abs (b[i]) + 1.0e-7f;
+            }
+
+            check (same, "left and right are scaled by the same gain");
+            check (quieter, "the output is never louder than the input");
+        }
+
+        // Silence, a very loud input, and extreme settings.
+        {
+            Tremolo t;
+            t.prepare (rate, 512, 1);
+            std::vector<float> zeros ((size_t) sec, 0.0f);
+            zeros = runInBlocks (t, zeros, 64);
+            bool allZero = true;
+            for (float x : zeros) allZero = allZero && x == 0.0f;
+            check (allZero, "silence in gives exact silence out");
+
+            std::mt19937 rng (3);
+            std::uniform_real_distribution<float> any (-3.0f, 4.0f);
+            bool fine = true;
+
+            for (int trial = 0; trial < 60; ++trial)
+            {
+                t.setParams ({ any (rng), any (rng), any (rng), trial % 3 == 0 ? any (rng) * 1.0e5f : 0.0f });
+                if (trial % 7 == 0) t.reset();
+                auto v = sine (440.0, 100.0f, 2000, rate);   // +40 dBFS
+                const auto in = v;
+                v = runInBlocks (t, v, 64);
+
+                for (size_t i = 0; i < v.size(); ++i)
+                    fine = fine && std::isfinite (v[i]) && std::abs (v[i]) <= std::abs (in[i]) + 1.0e-4f;
+            }
+
+            check (fine, "wild settings (out of range, huge rates) and +40 dBFS input stay finite and never louder than the input");
+            check (t.getLatencySamples() == 0, "it adds no latency");
+        }
+    }
+}
+
 int main()
 {
+    testTremolo();
     testGate();
     testCompressor();
     testBoost();

@@ -250,6 +250,33 @@ int main (int argc, char** argv)
             }
         }
 
+        if (block == blocks::Trem)
+        {
+            // The tremolo on, with a steady tone running through it a little while, so the dots on its picture are somewhere in the cycle.
+            processor.apvts.getParameter ("trem.on")->setValueNotifyingHost (1.0f);
+            processor.apvts.getParameter ("trem.depth")->setValueNotifyingHost (0.8f);
+            juce::AudioBuffer<float> buffer (2, 256);
+            juce::MidiBuffer midi;
+            double phase = 0.0;
+
+            for (int tick = 0; tick < 40; ++tick)
+            {
+                for (int part = 0; part < 6; ++part)
+                {
+                    for (int i = 0; i < 256; ++i)
+                    {
+                        buffer.setSample (0, i, (float) (0.2 * std::sin (phase)));
+                        buffer.setSample (1, i, 0.0f);
+                        phase += juce::MathConstants<double>::twoPi * 220.0 / 48000.0;
+                    }
+
+                    processor.processBlock (buffer, midi);
+                }
+
+                juce::MessageManager::getInstance()->runDispatchLoopUntil (33);
+            }
+        }
+
         editor->resized();
         const auto image = editor->createComponentSnapshot (editor->getLocalBounds(), true, 1.0f);
         const auto file = folder.getChildFile (juce::String (blocks::info (block).key) + ".png");
@@ -258,6 +285,23 @@ int main (int argc, char** argv)
         out.truncate();
         juce::PNGImageFormat().writeImageToStream (image, out);
         std::cout << file.getFullPathName() << '\n';
+    }
+
+    // The tremolo in tempo mode (the Rate knob steps aside), square wave.
+    {
+        const auto set = [&] (const char* id, float v) { auto* q = processor.apvts.getParameter (id); q->setValueNotifyingHost (q->convertTo0to1 (v)); };
+        set ("trem.sync", 1.0f);
+        set ("trem.shape", 10.0f);
+        set ("trem.division", 4.0f);
+        set ("metro.bpm", 100.0f);
+        amp->selectBlock (blocks::Trem);
+        juce::MessageManager::getInstance()->runDispatchLoopUntil (300);
+        editor->resized();
+        const auto image = editor->createComponentSnapshot (editor->getLocalBounds(), true, 1.0f);
+        juce::FileOutputStream out (folder.getChildFile ("trem_tempo.png"));
+        out.setPosition (0);
+        out.truncate();
+        juce::PNGImageFormat().writeImageToStream (image, out);
     }
 
     amp->selectBlock (blocks::Amp);

@@ -12,7 +12,7 @@ The app's own settings (audio device, last-used state) live in
 ## Controls
 
 The window shows the signal chain as a strip of blocks across the top, in order:
-input, then **Gate, Comp, Boost, Drive, Amp, Cab, EQ, Delay, Reverb**, then output. Click a
+input, then **Gate, Comp, Boost, Drive, Amp, Cab, EQ, Trem, Delay, Reverb**, then output. Click a
 block to open its page. Click the light on a block to switch it on or off. Drag an
 effect to move it anywhere in the chain; the amp and the cabinet stay where they are
 (the cabinet is always after the amp). The window can be resized (the shape stays 1200 x 938;
@@ -45,6 +45,13 @@ rig, as files in `AmpSim/Presets`.
   (30 ms to 1.2 s for 60 dB), and **Depth** is how far down it goes (12 dB to silence). It opens in about half a millisecond, so the
   pick is kept, it shuts only after the level has stayed 6 dB under the threshold for 40 ms (a note dying near the threshold does not
   flutter), and it adds no latency. Drag it anywhere in the chain; after the amp it listens to both sides together. Starts off.
+- **Trem** (tremolo) sits after the EQ and before the delay, so the repeats are tremolo'd too (drag it anywhere). **Rate** runs 0.4 to 14 Hz,
+  **Depth** is how far the level falls (0 not at all, 10 to silence) and **Shape** goes from a sine through a triangle to a soft square (the corners are
+  rounded over a few milliseconds, so even the square does not click). The top of the wave is always full level, so it never makes the guitar louder:
+  depth only takes level away. **Tempo** makes one cycle one note (1/2, 1/4, dotted 1/8, 1/8, 1/8 triplet or 1/16) at the Metronome page's tempo, or at your
+  DAW's tempo with **Host** (plugin only; with no host tempo it uses the Metronome's); the Rate knob steps aside while Tempo is on. It starts at the top of
+  the wave when you switch it on, runs free (it does not lock to the DAW's bar position), adds no latency and starts off. The page draws two cycles of the wave
+  as you have set it, with a dot where it is now.
 - **Metronome** (the **Metronome** button in the tools bar) has **Tempo**, **Beats in a bar**, **Click level**, **Tap** and an accent on beat 1.
   Its **Speed trainer** starts at the Tempo and makes the click faster by **Faster by** BPM (1 to 20) every **Every** bars (1 to 32), up to **Up to**
   (30 to 300 BPM), and then stays there. The tempo changes only on the first beat of a bar, to the sample, so the click never drifts. The strip beside the
@@ -89,6 +96,7 @@ chain, so moving a block never changes what an automation lane controls.
 | `tests/juce_layer_check/` | Checks for the JUCE layer. Needs the app's compiler and CMake |
 | `tests/chain_tests.cpp`, `tests/fx_tests.cpp` | Checks for the chain order rules and the effects |
 | `tools/trainer/` | Times the metronome's click, plain and with the speed trainer (`bench.cpp`) |
+| `tools/tremolo/` | Times the tremolo (`bench.cpp`) and renders a dry guitar recording with it off and on in three shapes, on one shared gain, for listening (`tremolo_clips.cpp`, `make_clips.py`) |
 | `tools/gate/` | Renders a dry guitar recording with the gate off and on, level-matched, for listening (`gate_clips.cpp`, `make_clips.py`) |
 | `tests/ui_snapshot/` | Draws every page to PNG with no window, to look at the interface |
 | `tests/render_demo.cpp` | Renders a synthesised riff through the amp to WAV |

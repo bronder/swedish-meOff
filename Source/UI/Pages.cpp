@@ -325,6 +325,9 @@ PedalPage::PedalPage (AmpProcessor& p, int blockId)
     if (block == blocks::Comp)
         setUpAttackSwitch();
 
+    if (block == blocks::Trem)
+        setUpTremoloControls();
+
     if (block == blocks::Gate)
     {
         gateIn.fill (-120.0f);
@@ -420,6 +423,46 @@ void PedalPage::setUpDelayControls()
     startTimerHz (8);
 }
 
+// The tremolo's tempo mode: one cycle is one note, at the host's tempo (Host) or the Metronome page's tempo. In tempo mode the Rate knob steps aside.
+void PedalPage::setUpTremoloControls()
+{
+    auto& apvts = processor.apvts;
+
+    for (auto* button : { &syncButton, &hostButton })
+    {
+        button->setClickingTogglesState (true);
+        button->getProperties().set ("chip", true);
+        addAndMakeVisible (*button);
+    }
+
+    buttonAttachments.push_back (std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (apvts, "trem.sync", syncButton));
+    buttonAttachments.push_back (std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (apvts, "trem.host", hostButton));
+    syncButton.setTooltip ("On: one cycle is one note at a tempo, and the Rate knob steps aside. The tempo is the Metronome page's, or your DAW's with Host.");
+    hostButton.setTooltip ("Follow the tempo of the program running the plugin (not available in the standalone app, which uses the Metronome tempo).");
+
+    for (int i = 0; i < amp::fx::tremoloDivisionCount; ++i)
+        divisionBox.addItem (amp::fx::tremoloDivisionNames[i], i + 1);
+
+    divisionAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (apvts, "trem.division", divisionBox);
+    divisionBox.setTitle ("Tremolo note");
+    addAndMakeVisible (divisionBox);
+
+    for (auto* b : { &syncButton, &hostButton })
+        b->onStateChange = [this] { updateTremoloControls(); };
+
+    updateTremoloControls();
+    startTimerHz (30);
+}
+
+void PedalPage::updateTremoloControls()
+{
+    const bool sync = syncButton.getToggleState();
+    knobs[0]->setEnabled (! sync);
+    knobs[0]->setAlpha (sync ? 0.35f : 1.0f);
+    divisionBox.setEnabled (sync);
+    hostButton.setEnabled (sync);
+}
+
 // In tempo mode the Time knob gives way to Tempo, and the note and tap controls apply.
 void PedalPage::updateDelayControls()
 {
@@ -458,6 +501,13 @@ void PedalPage::tapTempo()
 
 void PedalPage::timerCallback()
 {
+    if (block == blocks::Trem)
+    {
+        updateTremoloControls();
+        repaint (glass.toNearestInt());
+        return;
+    }
+
     if (block == blocks::Gate)
     {
         const bool on = foot->getToggleState();
@@ -496,7 +546,7 @@ double PedalPage::knobValue (int index) const
 namespace
 {
 const juce::Colour pedalTint[] = { juce::Colour (0xff2d7aa6), juce::Colour (0xffc2402a), juce::Colour (0xffffdf00), juce::Colour (0xff000000),
-                                   juce::Colour (0xff000000), juce::Colour (0xff000000), juce::Colour (0xff2f8f60), juce::Colour (0xff7a58c4), juce::Colour (0xff4b6a73) };
+                                   juce::Colour (0xff000000), juce::Colour (0xff000000), juce::Colour (0xff2f8f60), juce::Colour (0xff7a58c4), juce::Colour (0xff4b6a73), juce::Colour (0xffa84a6a) };
 
 // Wraps text to a width and draws it; returns the y after the last line.
 float drawWrapped (juce::Graphics& g, const juce::String& text, float x, float y, float maxW, const juce::Font& font, float lineH)
@@ -546,7 +596,8 @@ void PedalPage::paintSideText (juce::Graphics& g, juce::Rectangle<float> column,
             "", "", "",
             "Echoes after the cabinet. Set the time by hand, by tapping, or by a note length at the tempo. Host follows your DAW.",
             "The small room after the cabinet. At 5 each it is the room the amp was voiced with; Room at 0 takes it out of the signal path.",
-            "Shuts the sound off between notes, so the hiss and hum in front of a high-gain amp are not turned up. Threshold is how loud a note must be to open it, Release how slowly it fades, Depth how far it closes. It opens fast enough to keep the pick." };
+            "Shuts the sound off between notes, so the hiss and hum in front of a high-gain amp are not turned up. Threshold is how loud a note must be to open it, Release how slowly it fades, Depth how far it closes. It opens fast enough to keep the pick.",
+            "The level rising and falling, like the tremolo in an old amp. Rate is how fast, Depth how far the level falls (the top is always full level, so it never gets louder), Shape goes from a smooth sine through a triangle to a soft square chop. Tempo makes one cycle one note." };
 
         float y = column.getY() + 6.0f;
         g.setColour (juce::Colour (0xfff6dc8d));
@@ -560,12 +611,12 @@ void PedalPage::paintSideText (juce::Graphics& g, juce::Rectangle<float> column,
         fd::drawGrenze (g, "The pedal family", juce::Rectangle<float> (x, y - 4.0f, 260.0f, 26.0f), 23.0f);
         y += 28.0f + 6.0f;
 
-        // The six pedals, each in its own colour; this one outlined in gold.
-        const int family[6] = { blocks::Gate, blocks::Comp, blocks::Boost, blocks::Drive, blocks::Delay, blocks::Reverb };
+        // The seven pedals, each in its own colour; this one outlined in gold.
+        const int family[7] = { blocks::Gate, blocks::Comp, blocks::Boost, blocks::Drive, blocks::Trem, blocks::Delay, blocks::Reverb };
 
-        for (int i = 0; i < 6; ++i)
+        for (int i = 0; i < 7; ++i)
         {
-            const auto r = juce::Rectangle<float> (x + 8.0f + (float) i * 44.0f, y, 36.0f, 60.0f);   // indented so the gold outline of the first one is not cut by the page edge
+            const auto r = juce::Rectangle<float> (x + 8.0f + (float) i * 37.0f, y, 30.0f, 60.0f);   // indented so the gold outline of the first one is not cut by the page edge
             const auto tint = pedalTint[family[i]];
             g.setColour (juce::Colours::black.withAlpha (0.45f));
             g.fillRoundedRectangle (r.translated (0.0f, 6.0f).expanded (1.0f, 0.0f), 10.0f);
@@ -575,7 +626,7 @@ void PedalPage::paintSideText (juce::Graphics& g, juce::Rectangle<float> column,
             g.drawHorizontalLine ((int) r.getY() + 1, r.getX() + 8.0f, r.getRight() - 8.0f);
             g.setColour (juce::Colours::black.withAlpha (0.6f));
             g.drawRoundedRectangle (r.reduced (0.5f), 9.0f, 1.0f);
-            const auto knob = juce::Rectangle<float> (14.0f, 14.0f).withCentre ({ r.getCentreX(), r.getY() + 16.0f });
+            const auto knob = juce::Rectangle<float> (12.0f, 12.0f).withCentre ({ r.getCentreX(), r.getY() + 16.0f });
             g.setGradientFill (juce::ColourGradient (juce::Colour (0xfff3f4f6), knob.getX() + 5.0f, knob.getY() + 4.0f, juce::Colour (0xff1a1a1a), knob.getRight(), knob.getBottom(), true));
             g.fillEllipse (knob);
 
@@ -601,7 +652,8 @@ void PedalPage::paintSideText (juce::Graphics& g, juce::Rectangle<float> column,
             "", "", "",
             "Each echo is quieter than the last. Repeats sets how fast they die away.",
             "How the room fades after a note. A longer Decay stretches the tail.",
-            "White is what you play, in the last few seconds. Orange is what comes out. The gold line is where the gate opens." };
+            "White is what you play, in the last few seconds. Orange is what comes out. The gold line is where the gate opens.",
+            "The level over two cycles, from full at the top down to where Depth takes it. The gold dots show where it is now." };
 
         g.setColour (body);
         drawWrapped (g, note[block], x, glass.getBottom() + 14.0f - 3.0f, maxW, bodyFont, lineH);
@@ -615,7 +667,7 @@ void PedalPage::paintPicture (juce::Graphics& g, juce::Rectangle<float> area)
     g.reduceClipRegion (area.reduced (3.0f).toNearestInt());
     g.setOrigin (area.getPosition().toInt());
 
-    static const char* caption[blocks::Count] = { "Input and output", "Input and output", "Input and output", "", "", "", "Repeats", "Decay", "Level, last 5 seconds" };
+    static const char* caption[blocks::Count] = { "Input and output", "Input and output", "Input and output", "", "", "", "Repeats", "Decay", "Level, last 5 seconds", "Level over two cycles" };
     g.setColour (fd::creamDim());
     g.setFont (fd::font (fd::Face::SemiBold, 12.5f));
     g.drawText (caption[block], juce::Rectangle<float> (16.0f, 8.0f, 200.0f, 20.0f), juce::Justification::centredLeft, false);
@@ -710,6 +762,82 @@ void PedalPage::paintPicture (juce::Graphics& g, juce::Rectangle<float> area)
         return;
     }
 
+    if (block == blocks::Trem)
+    {
+        // The level over two cycles: full at the top, "1 - depth" at the bottom, with a dot where the oscillator is now.
+        const float top = py + 14.0f, bottom = py + ph - 8.0f, left = px, width = pw;
+        const float depth = (float) knobValue (1) / 10.0f, shape = (float) knobValue (2) / 10.0f;
+        const bool on = foot->getToggleState();
+        const auto levelOf = [=] (float phase) { return 1.0f - depth * (1.0f - amp::fx::tremoloWave (phase, shape)); };
+        const auto yOf = [=] (float level) { return bottom - level * (bottom - top); };
+
+        g.setColour (juce::Colours::white.withAlpha (0.07f));
+        g.drawHorizontalLine ((int) yOf (1.0f), left, left + width);
+        g.drawHorizontalLine ((int) yOf (0.5f), left, left + width);
+        g.drawHorizontalLine ((int) yOf (0.0f), left, left + width);
+
+        juce::Path curve;
+        const int steps = 240;
+
+        for (int i = 0; i <= steps; ++i)
+        {
+            const float t = (float) i / (float) steps;   // 0..1 over two cycles; the wave starts at its top, as it does when switched on
+            const float x = left + width * t, y = yOf (levelOf (std::fmod (t * 2.0f + 0.5f, 1.0f)));
+            if (i == 0) curve.startNewSubPath (x, y); else curve.lineTo (x, y);
+        }
+
+        juce::Path fill (curve);
+        fill.lineTo (left + width, bottom);
+        fill.lineTo (left, bottom);
+        fill.closeSubPath();
+        g.setColour (fd::ember().withAlpha (on ? 0.10f : 0.04f));
+        g.fillPath (fill);
+
+        if (on)
+            fd::strokeGlow (g, curve, fd::ember(), 2.5f, 6.0f);
+        else
+        {
+            g.setColour (juce::Colours::white.withAlpha (0.4f));
+            g.strokePath (curve, juce::PathStrokeType (1.5f, juce::PathStrokeType::curved));
+        }
+
+        const float lowDb = depth >= 0.999f ? -100.0f : 20.0f * std::log10 (1.0f - depth);
+        g.setFont (fd::font (fd::Face::SemiBold, 11.5f));
+        g.setColour (fd::creamDim());
+        g.drawText ("full level", juce::Rectangle<float> (left + 4.0f, yOf (1.0f) - 17.0f, 100.0f, 15.0f), juce::Justification::centredLeft, false);
+        g.drawText (depth >= 0.999f ? juce::String ("silence") : juce::String (juce::roundToInt (lowDb)) + " dB", juce::Rectangle<float> (left + 4.0f, yOf (1.0f - depth) + 2.0f, 100.0f, 15.0f), juce::Justification::centredLeft, false);
+
+        if (on)
+        {
+            const float phase = processor.getTremoloPhase();
+            const float shifted = std::fmod (phase + 0.5f, 1.0f);   // the drawing starts at the top (phase 0.5); the dot is that far into the cycle
+            g.setColour (fd::gold());
+
+            for (int cycle = 0; cycle < 2; ++cycle)
+            {
+                const float t = ((float) cycle + shifted) * 0.5f;
+                const juce::Point<float> dot (left + width * t, yOf (levelOf (phase)));
+                g.setColour (fd::gold().withAlpha (0.3f));
+                g.fillEllipse (juce::Rectangle<float> (16.0f, 16.0f).withCentre (dot));
+                g.setColour (fd::goldHi());
+                g.fillEllipse (juce::Rectangle<float> (8.0f, 8.0f).withCentre (dot));
+            }
+
+            g.setFont (fd::font (fd::Face::SemiBold, 12.5f));
+            g.setColour (fd::goldHi());
+            const float hz = processor.getTremoloHz();
+            g.drawText (juce::String (hz, hz < 10.0f ? 2 : 1) + " Hz", juce::Rectangle<float> (left + width - 90.0f, py - 38.0f, 86.0f, 18.0f), juce::Justification::centredRight, false);
+        }
+        else
+        {
+            g.setColour (fd::creamDim());
+            g.setFont (fd::font (fd::Face::SemiBold, 13.0f));
+            g.drawText ("Tremolo is off", juce::Rectangle<float> (left, top + ph * 0.5f - 10.0f, width, 20.0f), juce::Justification::centred, false);
+        }
+
+        return;
+    }
+
     // Comp, boost and drive: the same sine in and what comes out of the pedal.
     g.setColour (juce::Colours::white.withAlpha (0.07f));
     g.drawHorizontalLine ((int) (py + ph * 0.5f), px, px + pw);
@@ -759,7 +887,7 @@ void PedalPage::paint (juce::Graphics& g)
     paintSideText (g, glass.withHeight (0.0f), true);
 
     // The enclosure, its jacks and its etched title.
-    static const char* art[blocks::Count] = { "pedal_comp", "pedal_boost", "pedal_drive", "", "", "", "pedal_delay", "pedal_reverb", "pedal_gate" };
+    static const char* art[blocks::Count] = { "pedal_comp", "pedal_boost", "pedal_drive", "", "", "", "pedal_delay", "pedal_reverb", "pedal_gate", "pedal_trem" };
     fd::drawArt (g, art[block], pedal);
 
     {
@@ -874,6 +1002,15 @@ void PedalPage::resized()
             knobs[2]->setBox (at (540.0f, 458.0f, 120.0f, 120.0f));
             break;
 
+        case blocks::Trem:   // Rate and Depth on top, Shape beneath, the tempo controls under that
+            knobs[0]->setBox (at (446.0f, 276.0f, 132.0f, 132.0f));
+            knobs[1]->setBox (at (622.0f, 276.0f, 132.0f, 132.0f));
+            knobs[2]->setBox (at (548.0f, 452.0f, 104.0f, 104.0f));
+            syncButton.setBounds (at (438.0f, 610.0f, 84.0f, 34.0f).toNearestInt());
+            hostButton.setBounds (at (530.0f, 610.0f, 66.0f, 34.0f).toNearestInt());
+            divisionBox.setBounds (at (604.0f, 610.0f, 158.0f, 34.0f).toNearestInt());
+            break;
+
         case blocks::Reverb:
             knobs[0]->setXL (true);
             knobs[0]->setBox (at (536.0f, 298.0f, 128.0f, 128.0f));
@@ -925,6 +1062,17 @@ std::function<juce::String (double)> formatFor (const juce::String& id)
 
     if (id == "gate.depth")
         return [] (double v) { return "-" + juce::String (juce::roundToInt (12.0 + 6.8 * v)) + " dB"; };
+
+    if (id == "trem.rate")
+        return [] (double v) { const double hz = 0.4 * std::pow (35.0, v / 10.0);
+                               return juce::String (hz, hz < 10.0 ? 1 : 0) + " Hz"; };
+
+    if (id == "trem.depth")
+        return [] (double v) { return juce::String (juce::roundToInt (v * 10.0)) + "%"; };
+
+    if (id == "trem.shape")
+        return [] (double v) { return v < 0.5 ? juce::String ("Sine") : v < 4.5 ? juce::String ("Sine-tri") : v < 5.5 ? juce::String ("Triangle")
+                                    : v < 9.5 ? juce::String ("Tri-square") : juce::String ("Square"); };
 
     if (id == "reverb.decay")
         return [spread] (double v) { return juce::String (0.9 * spread (v), 2) + " s"; };

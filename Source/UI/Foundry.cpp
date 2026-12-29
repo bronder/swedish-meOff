@@ -73,6 +73,7 @@ ArtInfo artInfo (const juce::String& name)
         { "cab_panel", { 1144, 150, 20, 24 } },    { "speaker", { 120, 120, 40, 0 } },     { "footswitch", { 98, 98, 40, 0 } },
         { "pedal_comp", { 400, 578, 120, 0 } },    { "pedal_boost", { 400, 578, 120, 0 } }, { "pedal_drive", { 400, 578, 120, 0 } },
         { "pedal_delay", { 520, 578, 120, 0 } },   { "pedal_reverb", { 400, 578, 120, 0 } },
+        { "pedal_gate", { 400, 578, 120, 0 } },     { "pedal_trem", { 400, 578, 120, 0 } },
         { "knob_pedal", { 256, 256, 40, 0 } },     { "gold_panel", { 480, 300, 24, 24 } }, { "wordmark", { 190, 44, 18, 0 } },
         { "flames", { 1200, 880, 0, 0 } },         { "win_bg", { 1000, 720, 0, 0 } },
     };

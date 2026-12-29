@@ -16,7 +16,7 @@ Checked against master and the other worktrees on 2026-12-29: none of these exis
 | Idea | V | C | S | Total | Notes |
 | --- | --- | --- | --- | --- | --- |
 | Speed trainer (the metronome steps its tempo up every N bars) | 4 | 5 | 5 | 14 | **Done in round 2** (the loop-of-bars part is the next idea below) |
-| Tremolo (depth, rate, wave shape, tempo sync) | 3 | 5 | 5 | 13 | Simple, safe, post-amp block; the delay's tempo sync can be reused |
+| Tremolo (depth, rate, wave shape, tempo sync) | 3 | 5 | 5 | 13 | **Done in round 3** (the extras are the next idea below) |
 | Factory presets (clean, crunch, lead, rhythm, with the gate set for each) | 4 | 4 | 4 | 12 | Needs Scott's ears; offer them as short clips to choose from |
 | Chorus (then phaser, flanger on the same modulated delay) | 3 | 4 | 4 | 11 | One block with a mode switch is the small version |
 | Wah (pedal position, auto-wah by pick strength) | 4 | 4 | 3 | 11 | Position wants a MIDI or mouse control to be useful |
@@ -32,6 +32,8 @@ Checked against master and the other worktrees on 2026-12-29: none of these exis
 | Noise gate | 4 | 5 | 5 | 14 | **Done in round 1** |
 | Metronome extras: silent-bar "drop-out" practice, subdivisions (eighths, triplets), a loop of N bars with count-in | 4 | 4 | 4 | 12 | Builds on the trainer's per-bar tempo; the click voice and bar counter are already there |
 | Tap tempo from the keyboard or a MIDI note (works with the trainer, the delay and Record) | 3 | 4 | 4 | 11 | Tap exists on the Metronome page and the Record window; this is only the input |
+
+| Tremolo extras: lock to the DAW's bar position, a stereo auto-pan mode, a tap for the rate | 2 | 4 | 4 | 10 | Round 3 left it free-running and centred on purpose; the host's position is already read for tempo |
 
 ## Round log
 
@@ -102,3 +104,48 @@ trainer idle and running shots (looked at; the first version had the strip's tex
 when clicks come, not how the amp sounds, so there are no clips. The Mac build was not compiled (no platform code was added). Chord Studio's tempo use was not run against it.
 
 **Next (see the backlog above):** tremolo, factory presets, or metronome extras (the trainer's silent-bar drop-out is the natural follow-on).
+
+### Round 3: tremolo (2026-12-29)
+
+**Shipped.** A **Trem** block (tremolo), after the EQ and before the delay by default (draggable anywhere, off by default). **Rate** (0.4 to 14 Hz), **Depth** (0 to silence)
+and **Shape** (a sine at 0, a triangle at 5, a soft square at 10; the corners are rounded over a few milliseconds so the square does not click), and a **Tempo** mode: one cycle
+is one note (1/2, 1/4, dotted 1/8, 1/8, 1/8 triplet, 1/16) at the Metronome page's tempo, or at the DAW's with **Host** (with no host tempo it falls back to the Metronome's;
+the Rate knob steps aside while Tempo is on). The top of the wave is always exactly full level, so the pedal never makes the guitar louder; depth only takes level away (the
+clips are about 2.7 dB quieter in RMS at depth 6, peaks matched to the same gain, which is the nature of the effect, not a bug). Both channels share one oscillator, so it stays centred.
+Switching on starts at the top of the wave and falls from there. Rate, depth and shape are smoothed (20 ms). No latency, no allocation. The page draws two cycles of the wave as set
+(so the shape and depth can be seen before they are heard), a gold dot for each cycle showing where the oscillator is now, the level at the bottom in dB, and the speed in Hz (live, so
+tempo mode shows the real rate). New parameters `trem.on`, `trem.rate`, `trem.depth`, `trem.shape`, `trem.sync`, `trem.host`, `trem.division` (all new; off, 6, 5, 0, off, off, 1/8),
+saved with the rig, the plugin state and as a page preset (the knobs, tempo mode, Host and the note; not the switch). An order or a session saved before it gains it between the EQ and
+the delay, off. A new rose pedal (a hue-turned copy of the comp pedal's art, since the other pedals are made the same way), a chain icon, and a seventh pedal in the family strip.
+
+**Also fixed.** `pedal_gate` had no entry in `Foundry.cpp`'s art table, so the gate's pedal art was drawn squashed into the pedal's rectangle without its shadow margin; it has its entry now
+(`400 x 578`, like the others).
+
+**Tests.** `tests/fx_tests.cpp` (tremolo section, at 44.1, 48 and 96 kHz): depth 0 passes the signal bit for bit; the top of the wave is full level (never above) and the bottom is
+1 minus depth at depths 1, 0.5 and 0.2; cycles counted over ten seconds match 0.5, 2, 4, 9 and 14 Hz within one, and the Rate knob's ends are 0.4 and 14 Hz; after a reset it starts at full level and falls;
+the biggest gain step is 0.8% of full level a sample at 14 Hz, hard square, depth 1 (44.1 kHz), and the same when all three knobs are thrown from one end to the other; blocks of 1, 64 and 997
+give identical samples; both channels get the same gain and it is never louder than the input; silence in is exact silence; wild settings (out of range, rates of 1e5) at +40 dBFS stay finite
+and never louder than the input; the wave's shapes (the square is within 5% of its two levels 88% of the time, the sine 29%, the triangle 10%); the tempo-mode arithmetic.
+`tests/chain_tests.cpp`: where it lands in the default order and in older saved orders, 40-bit packing, dragging it. `tests/juce_layer_check`: through the real processor at 44.1, 48 and 96 kHz,
+mono and stereo output, 64-sample blocks: the level swings between 1.00 and 1 minus depth (measured 0.9995 and 0.0006 at depth 10; 0.9998 and 0.5002 at 5) at the right number of cycles in 4 s,
+tempo mode counts 16 cycles at 1/8 and 120 BPM (also with Host on and no host tempo), no latency added, switching it on and off every block at 14 Hz makes no larger a step than the tone itself
+(0.00119 against 0.00119), silence in is silence out, a +18 dBFS square-wave input stays finite, save and reload (knobs, switches, note, place in the chain), a session from before it, and a page preset.
+DSP, effect, chain and JUCE-layer checks pass; Release standalone and VST3 build. `tests/ui_snapshot` gained the tremolo running and in tempo mode; looked at, and the first version had the Shape value
+hidden behind the Tempo buttons (fixed: the knob is smaller and the buttons are lower).
+`tools/tremolo/bench.cpp`: stereo, at 44.1 / 48 / 96 kHz: sine 0.052% / 0.054% / 0.114% of a core, triangle 0.065% / 0.052% / 0.121%, square 0.124% / 0.124% / 0.244%; the amp's channel 2 is 9.4% / 10.1% / 12.5%,
+so the dearest tremolo is 1.3% to 2.0% of the amp. Switched off it is not run, so with it off nothing was added to the cost.
+
+**Listening clips** (made from the dry recording `2026-12-26 15-24-56 (clean guitar)`, drive channel at gain 6, built-in cabinet, tremolo after it, one shared gain for the whole set, peak -3 dBFS):
+`1 off`, `2 sine 4 Hz depth 6`, `3 triangle 4 Hz depth 6`, `4 square 4 Hz depth 6`, `5 sine 1-8 at 100 BPM depth 6` in `C:\Users\scott\AmpSim\TremoloClips`, not in the repository. Whether the sine, triangle or
+square is the one you want on a given riff, and whether 80% of full depth is a good default, is for ears.
+
+**Learned.**
+- The tremolo's speed in tempo mode is only right in the processor if the Metronome page's tempo is the one used; with the trainer running it is the starting tempo (`metro.bpm`), not the trainer's current step.
+- The gate's art entry was missing from `Foundry.cpp` and nothing complained (`artInfo` returns 1 x 1 for a name it does not know and the drawing still works, just wrongly): add an entry for every new art file.
+- `tests/juce_layer_check`'s `run()` always puts a one-second warm-up (44100 samples) before the input, whatever the sample rate under test.
+- Measuring an effect's level swing through the amp is easier as the ratio of 5 ms RMS windows with the effect on and off than as sample values (the guitar tone is AC).
+
+**Not verified.** How it sounds on a real rig (the clips are the way to judge), and how it behaves in a DAW (the tempo-follow path reads the host's tempo the same way the delay does, but no
+host was run). The tremolo is free-running, so it is not locked to the DAW's bar position: in tempo mode it has the right speed but not necessarily the right phase against the beat. The Mac build was not compiled.
+
+**Next (see the backlog above):** metronome extras (silent-bar drop-out), A/B compare with undo, or factory presets (with clips to choose from). Not another effect: rounds 1 and 3 were effects.

@@ -22,8 +22,8 @@
 
 namespace blocks
 {
-// Gate is last in this list (the ids index the table, and a block's id never changes) but first in the default chain order.
-enum Id : int { Comp, Boost, Drive, Amp, Cab, Eq, Delay, Reverb, Gate, Count };
+// Gate and Trem are last in this list (the ids index the table, and a block's id never changes) but sit elsewhere in the default chain order.
+enum Id : int { Comp, Boost, Drive, Amp, Cab, Eq, Delay, Reverb, Gate, Trem, Count };
 
 constexpr int maxKnobs = 11;
 
@@ -70,13 +70,15 @@ inline constexpr Info table[Count] =
       { { "room", "Room", 5.0f }, { "reverb.decay", "Decay", 5.0f }, { "reverb.size", "Size", 5.0f }, { "reverb.tone", "Tone", 5.0f } } },
     { "gate",   "Noise Gate", "Gate",   "gate.on",   true,  false, true, 3,
       { { "gate.threshold", "Threshold", 3.5f }, { "gate.release", "Release", 4.0f }, { "gate.depth", "Depth", 7.0f } } },
+    { "trem",   "Tremolo",    "Trem",   "trem.on",   true,  false, true, 3,
+      { { "trem.rate", "Rate", 6.0f }, { "trem.depth", "Depth", 5.0f }, { "trem.shape", "Shape", 0.0f } } },
 };
 
 inline const Info& info (int id) { return table[id]; }
 
 using Order = std::array<int, Count>;
 
-inline Order defaultOrder() { return { Gate, Comp, Boost, Drive, Amp, Cab, Eq, Delay, Reverb }; }
+inline Order defaultOrder() { return { Gate, Comp, Boost, Drive, Amp, Cab, Eq, Trem, Delay, Reverb }; }
 
 inline int indexOf (const Order& order, int block)
 {

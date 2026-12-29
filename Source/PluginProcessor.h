@@ -11,6 +11,7 @@
 #include "dsp/fx/CabSim.h"
 #include "dsp/fx/Compressor.h"
 #include "dsp/fx/Gate.h"
+#include "dsp/fx/Tremolo.h"
 #include "dsp/fx/Delay.h"
 #include "dsp/fx/Drive.h"
 #include "dsp/fx/Eq10.h"
@@ -94,6 +95,11 @@ public:
     float getGateInputDb() const { return gate.getInputDb(); }
     float getGateGainDb() const  { return gate.getGainDb(); }
     float getGateOpenDb() const  { return gate.getOpenDb(); }
+
+    // What the tremolo's page draws: where in its cycle it is (0..1) and the lowest gain of the last block, and the cycles a second now (the Rate knob, or a tempo and a note).
+    float getTremoloPhase() const { return tremolo.getPhase(); }
+    float getTremoloGain() const  { return tremolo.getGain(); }
+    float getTremoloHz() const    { return tremoloHz.load(); }
 
     blocks::Order getChainOrder() const;
     void setChainOrder (const blocks::Order&);
@@ -263,6 +269,9 @@ private:
 
     amp::Amp engine;
     amp::fx::Gate gate;
+    amp::fx::Tremolo tremolo;
+    std::atomic<float> tremoloHz { 0.0f };
+    std::atomic<float>* tremSync = nullptr, * tremHost = nullptr, * tremDivision = nullptr;
     amp::fx::Compressor compressor;
     amp::fx::Boost boost;
     amp::fx::Drive drive;
