@@ -1,6 +1,6 @@
 # Microsoft Store listing draft (shred-meOff)
 
-Name: shred-meOff
+Name: shred-meOff (version 0.5.0)
 Category: Music (or Photo & video if Music is refused for a recorder); Free
 
 Short description (under 100 chars):
@@ -26,7 +26,7 @@ Notes for certification:
 - No account, no network use, no collected data. A privacy policy URL is required for Win32 apps (policy 10.5.1).
 - Cabinet IRs are the user's own; none ship in the package.
 
-Screenshots: 1366x768 or larger, at least 1 (take from the running app).
+Screenshots: out/store-screenshots/ (amp, cab, drive, delay, tuner pages, drawn by tests/ui_snapshot with no camera and no personal files; the Record page is left out because it prints the user's folder path).
 
 License terms (Partner Center "License terms" field):
 Without our own terms the Store's Standard Application License Terms apply, which forbid reverse engineering and
@@ -36,5 +36,5 @@ https://github.com/bronder/swedish-meOff (LICENSE). Third-party notices: THIRD-P
 (Microsoft requires a custom licence to be no more restrictive than the Microsoft Usage Rules; the AGPL is not.)
 
 Privacy policy facts (for the website page): no network connections, no account, no telemetry; audio input is
-used only to play through the amp; the webcam only when recording a video; everything stays on the PC in the
+used only to play through the amp; the webcam only in Video + audio mode, where the page shows a live camera preview before recording starts, and the picture is only written to a video file when a take is recorded; everything stays on the PC in the
 AmpSim folder of the user's home folder, which uninstalling does not delete.
