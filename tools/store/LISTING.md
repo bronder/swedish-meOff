@@ -26,7 +26,7 @@ Notes for certification:
 - No account, no network use, no collected data. A privacy policy URL is required for Win32 apps (policy 10.5.1).
 - Cabinet IRs are the user's own; none ship in the package.
 
-Screenshots: out/store-screenshots/ (amp, cab, drive, delay, tuner pages, drawn by tests/ui_snapshot with no camera and no personal files; the Record page is left out because it prints the user's folder path).
+Screenshots: out/store-screenshots/ (amp, cab, drive, delay, tuner pages, drawn by tests/ui_snapshot with no camera and no personal files; shred-meOff-record.png (Video + audio mode) and shred-meOff-metronome.png (running) were added later; the Record shot has its folder path replaced by C:\Users\you\AmpSim\Recordings).
 
 License terms (Partner Center "License terms" field):
 Without our own terms the Store's Standard Application License Terms apply, which forbid reverse engineering and

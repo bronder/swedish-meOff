@@ -240,6 +240,29 @@ int main (int argc, char** argv)
         juce::PNGImageFormat().writeImageToStream (image, out);
     }
 
+    // The metronome running, caught a little way into the second beat so a beat light is lit.
+    {
+        amp->openTool (2);
+        processor.setMetronomeRunning (true);
+        juce::AudioBuffer<float> buffer (2, 256);
+        juce::MidiBuffer midi;
+
+        for (int block = 0; block < 150; ++block)
+        {
+            buffer.clear();
+            processor.processBlock (buffer, midi);
+        }
+
+        juce::MessageManager::getInstance()->runDispatchLoopUntil (300);
+        editor->resized();
+        const auto image = editor->createComponentSnapshot (editor->getLocalBounds(), true, 1.0f);
+        juce::FileOutputStream out (folder.getChildFile ("metronome_running.png"));
+        out.setPosition (0);
+        out.truncate();
+        juce::PNGImageFormat().writeImageToStream (image, out);
+        processor.setMetronomeRunning (false);
+    }
+
     // The tuner with a note playing: a low A, a little sharp, fed through the processor.
     amp->openTool (1);
     {
