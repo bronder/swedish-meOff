@@ -27,3 +27,14 @@ Notes for certification:
 - Cabinet IRs are the user's own; none ship in the package.
 
 Screenshots: 1366x768 or larger, at least 1 (take from the running app).
+
+License terms (Partner Center "License terms" field):
+Without our own terms the Store's Standard Application License Terms apply, which forbid reverse engineering and
+extra copies and contradict the AGPL. So set custom terms: "shred-meOff is free software under the GNU Affero
+General Public License, version 3. The licence text and the complete source code are at
+https://github.com/bronder/swedish-meOff (LICENSE). Third-party notices: THIRD-PARTY-NOTICES.txt in the app."
+(Microsoft requires a custom licence to be no more restrictive than the Microsoft Usage Rules; the AGPL is not.)
+
+Privacy policy facts (for the website page): no network connections, no account, no telemetry; audio input is
+used only to play through the amp; the webcam only when recording a video; everything stays on the PC in the
+AmpSim folder of the user's home folder, which uninstalling does not delete.
