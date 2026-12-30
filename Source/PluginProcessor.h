@@ -13,6 +13,7 @@
 #include "dsp/fx/Gate.h"
 #include "dsp/fx/Tremolo.h"
 #include "MidiControl.h"
+#include "NamHost.h"
 #include "dsp/fx/Modulation.h"
 #include "dsp/fx/Delay.h"
 #include "dsp/fx/Drive.h"
@@ -119,6 +120,13 @@ public:
     int getHiddenMask() const;
     void setBlockHidden (int block, bool hidden);
     static const juce::Identifier hiddenBlocksProperty;
+
+    // Neural Amp Modeler profiles, one per amp channel (0 = channel 1, 1 = channel 2). The file is saved with the rig as the property namPath1 / namPath2;
+    // the parameters amp.source1 / amp.source2 choose between the built-in preamp and the profile, amp.match levels profiles to a common loudness.
+    NamHost nam;
+    void loadNamProfile (int channel, const juce::File&);
+    void clearNamProfile (int channel);
+    static const juce::Identifier namPathProperty1, namPathProperty2;
     static const juce::Identifier rigPresetProperty;   // the whole-rig preset last loaded or saved, so it can be shown as selected after a restart
 
     juce::String currentRigPreset() const { return apvts.state.getProperty (rigPresetProperty).toString(); }

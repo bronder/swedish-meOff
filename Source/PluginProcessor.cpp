@@ -11,6 +11,9 @@ namespace
 // Knobs read 0-10 like the real thing; the engine wants 0-1.
 constexpr float knobScale = 0.1f;
 
+// A profile's trim: the Gain knob (0..1) reads centre = 0 dB, plus or minus 12 dB, as a linear gain.
+inline float decibelsToGainFor (float knob01) { return std::pow (10.0f, (knob01 - 0.5f) * 24.0f * 0.05f); }
+
 // The room's wet level against the dry sound at the middle of its knob (5), about 12 dB down.
 // It scales linearly with the knob.
 constexpr float roomWetPerKnobUnit = 0.12f / 5.0f;
@@ -110,6 +113,8 @@ const juce::Identifier AmpProcessor::cabIrProperty { "cabIrFile" };
 const juce::Identifier AmpProcessor::cabIr2Property { "cabIr2File" };
 const juce::Identifier AmpProcessor::chainOrderProperty { "chainOrder" };
 const juce::Identifier AmpProcessor::hiddenBlocksProperty { "hiddenBlocks" };
+const juce::Identifier AmpProcessor::namPathProperty1 { "namPath1" };
+const juce::Identifier AmpProcessor::namPathProperty2 { "namPath2" };
 const juce::Identifier AmpProcessor::rigPresetProperty { "rigPreset" };
 
 //==============================================================================
@@ -553,6 +558,11 @@ juce::AudioProcessorValueTreeState::ParameterLayout AmpProcessor::createParamete
 {
     juce::AudioProcessorValueTreeState::ParameterLayout layout;
 
+    // Which preamp each channel uses: the built-in one or a Neural Amp Modeler profile (added after the first release, so version 2).
+    layout.add (std::make_unique<juce::AudioParameterChoice> (withVersionHint ("amp.source1", 2), "Channel 1 Source", juce::StringArray { "Built-in", "NAM" }, 0));
+    layout.add (std::make_unique<juce::AudioParameterChoice> (withVersionHint ("amp.source2", 2), "Channel 2 Source", juce::StringArray { "Built-in", "NAM" }, 0));
+    layout.add (std::make_unique<juce::AudioParameterBool> (withVersionHint ("amp.match", 2), "Match Profile Levels", true));
+
     layout.add (std::make_unique<juce::AudioParameterBool> (withVersionHint ("channel"), "Channel", false,
                                                             juce::AudioParameterBoolAttributes()
                                                                 .withStringFromValueFunction ([] (bool second, int)
@@ -729,6 +739,7 @@ void AmpProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     tuner.prepare (sampleRate, maxBlock);
     metronome.prepare (sampleRate, maxBlock, 2);
     doubler.prepare (sampleRate, maxBlock);
+    nam.prepare (sampleRate, maxBlock);
     tunerMute.reset (sampleRate, 0.03);
     tunerMute.setCurrentAndTargetValue (1.0f);
     inputGain.reset (sampleRate, 0.02);
@@ -950,6 +961,10 @@ void AmpProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuf
     };
 
     amp::Params params;
+    // A channel runs its profile only when the source says NAM and a profile is loaded; its Gain knob is then the trim in front of the profile (centre = 0 dB, +-12 dB).
+    const bool useNam1 = apvts.getRawParameterValue ("amp.source1")->load() > 0.5f && nam.hasModel (0);
+    const bool useNam2 = apvts.getRawParameterValue ("amp.source2")->load() > 0.5f && nam.hasModel (1);
+    const bool match = apvts.getRawParameterValue ("amp.match")->load() > 0.5f;
     params.channel  = apvts.getRawParameterValue ("channel")->load() > 0.5f ? 1.0f : 0.0f;
     params.gain1    = knob ("gain1");
     params.volume1  = knob ("volume1");
@@ -959,6 +974,10 @@ void AmpProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuf
     params.mid      = knob ("mid");
     params.treble   = knob ("treble");
     params.presence = knob ("presence");
+    params.nam1 = useNam1;
+    params.nam2 = useNam2;
+    params.namIn1 = decibelsToGainFor (knob ("gain1")) * (match ? nam.levelMatchGain (0) : 1.0f);
+    params.namIn2 = decibelsToGainFor (knob ("gain2")) * (match ? nam.levelMatchGain (1) : 1.0f);
 
     // Never more than was prepared for, should a host misbehave.
     const int numChannels = juce::jmin (buffer.getNumChannels(), dryCopy.getNumChannels());
@@ -1062,7 +1081,9 @@ void AmpProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuf
                 break;
 
             case blocks::Amp:
-                engine.process (channels, 1, numSamples, params);
+                nam.blockBegin();
+                engine.process (channels, 1, numSamples, params, nam.stage (0), nam.stage (1));
+                nam.blockEnd();
 
                 for (int channel = 1; channel < numChannels; ++channel)
                     buffer.copyFrom (channel, 0, buffer, 0, 0, numSamples);
@@ -1484,6 +1505,17 @@ void AmpProcessor::applyState (const juce::ValueTree& loaded)
 
     chainPacked.store (blocks::pack (blocks::fromString (apvts.state.getProperty (chainOrderProperty, juce::var()).toString().toStdString())));
     chainBroadcaster.sendChangeMessage();
+
+    // The profiles the rig names: load them (or let go of the ones it no longer names).
+    for (int slot = 0; slot < 2; ++slot)
+    {
+        const auto path = apvts.state.getProperty (slot == 0 ? namPathProperty1 : namPathProperty2).toString();
+
+        if (path.isEmpty())
+            nam.clear (slot);
+        else if (nam.status (slot).path != path)
+            nam.load (slot, juce::File (path));
+    }
 
     // The recalled state may name another cabinet. Before audio starts there
     // is no sample rate to load it at; prepareToPlay does that instead.
@@ -1936,6 +1968,21 @@ bool AmpProcessor::deletePreset (int block, const juce::String& name)
 }
 
 //==============================================================================
+void AmpProcessor::loadNamProfile (int channel, const juce::File& file)
+{
+    apvts.state.setProperty (channel == 0 ? namPathProperty1 : namPathProperty2, file.getFullPathName(), nullptr);
+    nam.load (channel, file);
+}
+
+void AmpProcessor::clearNamProfile (int channel)
+{
+    apvts.state.removeProperty (channel == 0 ? namPathProperty1 : namPathProperty2, nullptr);
+    nam.clear (channel);
+
+    if (auto* source = apvts.getParameter (channel == 0 ? "amp.source1" : "amp.source2"))
+        source->setValueNotifyingHost (0.0f);
+}
+
 blocks::Order AmpProcessor::getChainOrder() const
 {
     return blocks::unpack (chainPacked.load());

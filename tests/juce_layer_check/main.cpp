@@ -52,6 +52,16 @@ void check (bool ok, const std::string& what)
         ++failures;
 }
 
+double rmsOfRun (const std::vector<float>& x)
+{
+    double s = 0.0;
+
+    for (auto v : x)
+        s += (double) v * v;
+
+    return std::sqrt (s / (double) std::max<size_t> (1, x.size()));
+}
+
 double peakOf (const std::vector<float>& x)
 {
     double peak = 0.0;
@@ -4140,6 +4150,130 @@ int main()
         quiet.deleteFile();
         loud.deleteFile();
         silent.deleteFile();
+    }
+
+    //----------------------------------------------------------------------------------------------------
+    // Neural Amp Modeler profiles, with the test models of NeuralAmpModelerCore (an A1 and an A2 generation file, trained at 48 kHz).
+    {
+        std::cout << "\nProfiles (NAM)\n";
+        const juce::File examples (NAM_EXAMPLES);
+        const auto waitFor = [] (AmpProcessor& proc, int channel)
+        {
+            for (int i = 0; i < 600 && proc.nam.status (channel).loading; ++i)
+                juce::Thread::sleep (50);
+        };
+
+        std::vector<float> guitar (16384);
+
+        for (size_t i = 0; i < guitar.size(); ++i)
+            guitar[i] = 0.25f * std::sin (2.0f * 3.14159265f * 196.0f * (float) i / (float) rate) + 0.05f * std::sin (2.0f * 3.14159265f * 1750.0f * (float) i / (float) rate);
+
+        for (const char* modelFile : { "wavenet_a1_standard.nam", "A2.nam" })
+        {
+            const auto model = examples.getChildFile (modelFile);
+            std::cout << " " << modelFile << "\n";
+
+            for (double hostRate : { 44100.0, 48000.0, 96000.0 })
+            {
+                AmpProcessor q;
+                prepare (q, hostRate);
+                setClean (q);
+                setCabinet (q, false);
+                q.apvts.getParameter ("gain1")->setValueNotifyingHost (0.5f);   // centre of the profile trim: 0 dB
+                const Stereo builtIn = run (q, guitar);
+
+                q.apvts.getParameter ("amp.source1")->setValueNotifyingHost (1.0f);
+                const Stereo noProfile = run (q, guitar);
+                std::cout << "   (difference " << maxDiff (noProfile[0], builtIn[0]) << " against a peak of " << peakOf (builtIn[0]) << ")\n";
+                check (maxDiff (noProfile[0], builtIn[0]) < 1.0e-6, std::to_string ((int) hostRate) + " Hz: NAM chosen with no profile loaded still plays the built-in preamp");
+
+                q.loadNamProfile (0, model);
+                waitFor (q, 0);
+                const auto st = q.nam.status (0);
+                check (st.loaded && st.error.isEmpty() && st.name.isNotEmpty(), "the profile loads (" + st.name.toStdString() + ", " + (st.resampled ? "resampled from " + std::to_string ((int) st.modelRate) : std::string ("no resampling")) + ")");
+
+                if (! st.loaded)
+                    continue;
+
+                q.prepareToPlay (hostRate, blockSize);   // the settings are kept and the profile is made again for the rate
+                waitFor (q, 0);
+                const Stereo viaNam = run (q, guitar);
+                check (peakOf (viaNam[0]) > 0.005 && peakOf (viaNam[0]) < 1.0, "the profile plays: a finite signal below full scale (peak " + std::to_string (peakOf (viaNam[0])) + ")");
+                check (maxDiff (viaNam[0], builtIn[0]) > 0.01, "and it is not the built-in preamp");
+                check (maxDiff (viaNam[0], viaNam[1]) == 0.0, "left and right are the same, as with the built-in preamp");
+
+                if (hostRate == 44100.0)
+                {
+                    q.apvts.getParameter ("gain1")->setValueNotifyingHost (0.9f);
+                    const Stereo hot = run (q, guitar);
+                    std::cout << "   (level with the trim at +9.6 dB: " << rmsOfRun (hot[0]) << ", at 0 dB: " << rmsOfRun (viaNam[0]) << ")\n";
+                    check (std::abs (rmsOfRun (hot[0]) - rmsOfRun (viaNam[0])) > 0.01 * rmsOfRun (viaNam[0]), "the Gain knob, as the trim in front of the profile, changes what reaches the profile");
+                    q.apvts.getParameter ("gain1")->setValueNotifyingHost (0.5f);
+
+                    q.apvts.getParameter ("amp.match")->setValueNotifyingHost (0.0f);
+                    const Stereo unmatched = run (q, guitar);
+                    check (st.hasLoudness ? maxDiff (unmatched[0], viaNam[0]) > 1.0e-3 : true, "level matching changes the level of a profile that carries a loudness");
+                    q.apvts.getParameter ("amp.match")->setValueNotifyingHost (1.0f);
+
+                    // The rig carries the profile: saved, loaded into a new processor, the same sound.
+                    juce::MemoryBlock state;
+                    q.getStateInformation (state);
+                    AmpProcessor other;
+                    prepare (other, hostRate);
+                    other.setStateInformation (state.getData(), (int) state.getSize());
+                    waitFor (other, 0);
+                    check (other.nam.status (0).loaded && other.nam.status (0).path == model.getFullPathName(), "the profile is part of the saved rig and loads back");
+                    setCabinet (other, false);
+                    const Stereo again = run (other, guitar), first = run (q, guitar);
+                    std::cout << "   (difference " << maxDiff (again[0], first[0]) << " against a peak of " << peakOf (first[0]) << ")\n";
+                    { size_t at = 0; double worst = 0.0; for (size_t i = 0; i < again[0].size(); ++i) if (std::abs (again[0][i] - first[0][i]) > worst) { worst = std::abs (again[0][i] - first[0][i]); at = i; } std::cout << "   (worst at sample " << at << " of " << again[0].size() << ")\n"; }
+                    // The rate conversion keeps its own phase from run to run, so compare the level, not the samples.
+                    check (std::abs (rmsOfRun (again[0]) - rmsOfRun (first[0])) < 0.02 * rmsOfRun (first[0]), "and plays the same (same level)");
+
+                    // A file that is not a profile is refused and the profile in use stays.
+                    const auto text = dir.getChildFile ("not-a-profile.nam");
+                    text.replaceWithText ("this is not json");
+                    q.loadNamProfile (0, text);
+                    waitFor (q, 0);
+                    const auto failed = q.nam.status (0);
+                    check (failed.error.isNotEmpty() && q.nam.hasModel (0), "a bad file gives a message and leaves the profile in use");
+                    const Stereo stillThere = run (q, guitar);
+                    check (peakOf (stillThere[0]) > 0.005, "and the sound carries on");
+                    q.loadNamProfile (0, model);
+                    waitFor (q, 0);
+
+                    // Switching while audio runs, and loading a new file while audio runs, must not break anything.
+                    juce::MidiBuffer midi;
+                    bool finite = true;
+
+                    for (int b = 0; b < 400; ++b)
+                    {
+                        juce::AudioBuffer<float> buffer (2, blockSize);
+
+                        for (int i = 0; i < blockSize; ++i)
+                            buffer.setSample (0, i, guitar[(size_t) ((b * blockSize + i) % (int) guitar.size())]);
+
+                        if (b % 40 == 0) q.apvts.getParameter ("amp.source1")->setValueNotifyingHost ((b / 40) % 2 == 0 ? 0.0f : 1.0f);
+                        if (b == 120)    q.loadNamProfile (0, examples.getChildFile ("lstm.nam"));
+                        if (b == 260)    q.loadNamProfile (0, model);
+
+                        q.processBlock (buffer, midi);
+
+                        for (int i = 0; i < blockSize; ++i)
+                            finite = finite && std::isfinite (buffer.getSample (0, i));
+                    }
+
+                    check (finite, "switching source and loading other profiles while audio runs stays finite");
+                    waitFor (q, 0);
+
+                    q.clearNamProfile (0);
+                    check (! q.nam.hasModel (0) && q.apvts.getRawParameterValue ("amp.source1")->load() < 0.5f
+                               && q.apvts.state.getProperty (AmpProcessor::namPathProperty1).toString().isEmpty(), "clearing goes back to the built-in preamp and forgets the file");
+                    const Stereo back = run (q, guitar);
+                    check (peakOf (back[0]) > 0.0 && maxDiff (back[0], builtIn[0]) < 1.0e-3, "which sounds as it did before");
+                }
+            }
+        }
     }
 
     // The checks remove the takes they make; sweep up the raw-guitar files they leave when a take's WAV was deleted (only files made during this run).

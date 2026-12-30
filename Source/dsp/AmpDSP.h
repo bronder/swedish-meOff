@@ -34,6 +34,18 @@ struct Params
     float mid      = 0.5f;
     float treble   = 0.5f;
     float presence = 0.5f;
+
+    // A channel can run a captured profile (Neural Amp Modeler) instead of the built-in preamp. namIn is the linear gain in front of the profile.
+    bool  nam1 = false, nam2 = false;
+    float namIn1 = 1.0f, namIn2 = 1.0f;
+};
+
+/** Something outside the amp that replaces a channel's preamp (a captured profile): mono in, mono out, same rate as the host. */
+struct ExternalStage
+{
+    virtual ~ExternalStage() = default;
+    virtual void process (const float* in, float* out, int numSamples) = 0;
+    virtual int latencySamples() const = 0;
 };
 
 namespace detail
@@ -574,7 +586,8 @@ public:
     void reset();
 
     /** Processes planar audio in place. numChannels must be 1 or 2. */
-    void process (float* const* channels, int numChannels, int numSamples, const Params& params);
+    void process (float* const* channels, int numChannels, int numSamples, const Params& params,
+                  ExternalStage* stage1 = nullptr, ExternalStage* stage2 = nullptr);
 
     /** Delay through the oversampling filters, in host samples. */
     int getLatencySamples() const { return oversampler.getLatencySamples(); }
@@ -589,6 +602,12 @@ private:
     std::array<detail::CleanChannel, maxChannels> clean;
     std::array<detail::DriveChannel, maxChannels> drive;
     std::array<detail::OutputStage, maxChannels> tone;
+    std::array<detail::OutputStage, maxChannels> toneExternal;   // the same tone stack and power stage at the host rate, for a profile's sound
+    std::vector<float> extIn, extOut1, extOut2;
+    std::array<std::vector<float>, 2> extDelay;
+    std::array<int, 2> extDelayPos {}, extDelayLength {};
+    std::array<float, 2> lastExtGain { { 1.0f, 1.0f } };
+    int maxBlock = 512;
 
     detail::Ramp gain1Ramp, gain2Ramp, volume1Ramp, volume2Ramp, channelRamp,
                  bassRamp, midRamp, trebleRamp, presenceRamp;

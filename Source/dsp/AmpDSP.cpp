@@ -4,9 +4,18 @@ namespace amp
 {
 Amp::Amp() { prepare (44100.0, 512); }
 
-void Amp::prepare (double newSampleRate, int /*maxBlockSize*/)
+void Amp::prepare (double newSampleRate, int maxBlockSize)
 {
     sampleRate = newSampleRate;
+    maxBlock = std::max (1, maxBlockSize);
+    extIn.assign ((size_t) maxBlock, 0.0f);
+    extOut1.assign ((size_t) maxBlock, 0.0f);
+    extOut2.assign ((size_t) maxBlock, 0.0f);
+
+    for (auto& d : extDelay)
+        d.assign (512, 0.0f);
+
+    for (auto& t : toneExternal)  t.prepare (newSampleRate);
 
     // 4x below 96 kHz pushes the point where harmonics fold back out to four
     // times the host Nyquist; 2x is plenty beyond that.
@@ -36,14 +45,34 @@ void Amp::reset()
     for (auto& c : clean)  c.reset();
     for (auto& c : drive)  c.reset();
     for (auto& t : tone)   t.reset();
+    for (auto& t : toneExternal)  t.reset();
+    for (auto& d : extDelay)  std::fill (d.begin(), d.end(), 0.0f);
     needsSnap = true;
 }
 
-void Amp::process (float* const* channels, int numChannelsIn, int numSamples, const Params& params)
+void Amp::process (float* const* channels, int numChannelsIn, int numSamples, const Params& params, ExternalStage* stage1, ExternalStage* stage2)
 {
     const int numChannels = std::min (numChannelsIn, maxChannels);
     if (numChannels <= 0 || numSamples <= 0)
         return;
+
+    // Longer than the blocks prepared for (a host that misbehaves): work through it in pieces.
+    if (numSamples > maxBlock)
+    {
+        float* piece[maxChannels] = {};
+
+        for (int done = 0; done < numSamples; done += maxBlock)
+        {
+            for (int c = 0; c < numChannels; ++c)
+                piece[c] = channels[c] + done;
+
+            process (piece, numChannels, std::min (maxBlock, numSamples - done), params, stage1, stage2);
+        }
+
+        return;
+    }
+
+    const bool use1 = stage1 != nullptr && params.nam1, use2 = stage2 != nullptr && params.nam2;
 
     gain1Ramp.setTarget    (params.gain1);
     gain2Ramp.setTarget    (params.gain2);
@@ -67,6 +96,62 @@ void Amp::process (float* const* channels, int numChannelsIn, int numSamples, co
     const int factor = oversampler.getFactor();
     float up[detail::Oversampler::maxFactor];
 
+    // A channel that runs a profile: the guitar (the mean of the channels) goes through its trim and the profile at the host rate, then is delayed
+    // so it lines up with the built-in path (whose oversampling filters add a few samples), before the tone stack and the power stage.
+    const float* ext[2] = { nullptr, nullptr };
+
+    if (use1 || use2)
+    {
+        for (int n = 0; n < numSamples; ++n)
+        {
+            float s = channels[0][n];
+            if (numChannels > 1) s = 0.5f * (s + channels[1][n]);
+            extIn[(size_t) n] = s;
+        }
+
+        const int builtInLatency = getLatencySamples();
+
+        for (int k = 0; k < 2; ++k)
+        {
+            auto* stage = k == 0 ? stage1 : stage2;
+
+            if (! (k == 0 ? use1 : use2))
+                continue;
+
+            auto& out = k == 0 ? extOut1 : extOut2;
+            const float target = k == 0 ? params.namIn1 : params.namIn2;
+            std::vector<float>& scratch = out;
+
+            for (int n = 0; n < numSamples; ++n)   // the trim moves to a new value over the block, so turning the knob does not click
+                scratch[(size_t) n] = extIn[(size_t) n] * (lastExtGain[(size_t) k] + (target - lastExtGain[(size_t) k]) * (float) (n + 1) / (float) numSamples);
+
+            lastExtGain[(size_t) k] = target;
+            stage->process (scratch.data(), scratch.data(), numSamples);
+
+            auto& delay = extDelay[(size_t) k];
+            const int length = std::min ((int) delay.size() - 1, std::max (0, builtInLatency - stage->latencySamples()));
+            int& pos = extDelayPos[(size_t) k];
+
+            if (length != extDelayLength[(size_t) k])
+            {
+                std::fill (delay.begin(), delay.end(), 0.0f);
+                extDelayLength[(size_t) k] = length;
+                pos = 0;
+            }
+
+            if (length > 0)
+                for (int n = 0; n < numSamples; ++n)
+                {
+                    const float x = scratch[(size_t) n];
+                    scratch[(size_t) n] = delay[(size_t) pos];
+                    delay[(size_t) pos] = x;
+                    pos = (pos + 1) % length;
+                }
+
+            ext[k] = scratch.data();
+        }
+    }
+
     for (int n = 0; n < numSamples; ++n)
     {
         advanceControls();
@@ -83,13 +168,19 @@ void Amp::process (float* const* channels, int numChannelsIn, int numSamples, co
 
             for (int k = 0; k < factor; ++k)
             {
-                const float y = cleanGain * clean[c].process (up[k])
-                              + driveGain * drive[c].process (up[k]);
+                // Both built-in preamps keep running (their state stays warm), but a channel that runs a profile is left out of the mix here.
+                const float y = (use1 ? 0.0f : cleanGain) * clean[c].process (up[k])
+                              + (use2 ? 0.0f : driveGain) * drive[c].process (up[k]);
 
                 float out = 0.0f;
 
                 if (oversampler.push (c, k, tone[c].process (y), out))
+                {
+                    if (use1 || use2)
+                        out += toneExternal[c].process ((use1 ? cleanGain * ext[0][n] : 0.0f) + (use2 ? driveGain * ext[1][n] : 0.0f));
+
                     channels[c][n] = out * volumeTrim;
+                }
             }
         }
     }
@@ -118,6 +209,7 @@ void Amp::advanceControls()
     if (low != lastTone[0] || middle != lastTone[1] || high != lastTone[2] || pres != lastTone[3])
     {
         for (auto& t : tone)  t.setTone (low, middle, high, pres);
+        for (auto& t : toneExternal)  t.setTone (low, middle, high, pres);
         lastTone = { { low, middle, high, pres } };
     }
 }

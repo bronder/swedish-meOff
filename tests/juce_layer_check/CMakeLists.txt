@@ -21,12 +21,14 @@ FetchContent_Declare (JUCE
     GIT_TAG        9.0.7
     GIT_SHALLOW    TRUE)
 FetchContent_MakeAvailable (JUCE)
+include (${CMAKE_CURRENT_SOURCE_DIR}/../../cmake/Nam.cmake)
 
 juce_add_console_app (AmpSimJuceCheck)
 
 target_sources (AmpSimJuceCheck PRIVATE
     main.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../../Source/PluginProcessor.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../Source/NamHost.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../../Source/PluginEditor.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../../Source/UI/ChainStrip.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../../Source/UI/Pages.cpp
@@ -48,11 +50,13 @@ target_compile_definitions (AmpSimJuceCheck PUBLIC
     JUCE_USE_CAMERA=1
     JUCE_ASIO=1)
 
+target_compile_definitions (AmpSimJuceCheck PRIVATE NAM_EXAMPLES="${SHRED_NAM_CORE_DIR}/example_models")
 target_link_libraries (AmpSimJuceCheck PRIVATE
     juce::juce_audio_utils
     juce::juce_audio_formats
     juce::juce_video
     juce::juce_dsp
+    ShredNam
     juce::juce_recommended_config_flags)
 
 # One long main() with many checks: give it a bigger stack than the 1 MB default.

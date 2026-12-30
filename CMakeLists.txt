@@ -51,6 +51,7 @@ juce_add_plugin (AmpSim
 
 target_sources (AmpSim PRIVATE
     Source/PluginProcessor.cpp
+    Source/NamHost.cpp
     Source/PluginEditor.cpp
     Source/UI/ChainStrip.cpp
     Source/UI/Pages.cpp
@@ -91,6 +92,7 @@ if (MSVC)
 endif ()
 
 include (cmake/FoundryArt.cmake)
+include (cmake/Nam.cmake)
 amp_use_foundry_art (AmpSim)
 
 target_link_libraries (AmpSim PRIVATE
@@ -98,6 +100,7 @@ target_link_libraries (AmpSim PRIVATE
     juce::juce_audio_formats    # decoding IR files
     juce::juce_video            # the webcam (Windows DirectShow, nothing extra to ship)
     juce::juce_dsp
+    ShredNam
     juce::juce_recommended_config_flags
     juce::juce_recommended_warning_flags)
 

@@ -799,6 +799,113 @@ void testPickLiftLeavesNoiseAlone()
     check (spread < 1.5, "the pick lift does not pump the hum and hiss between notes");
 }
 
+double rmsOf (const std::vector<float>& v, size_t from, size_t to)
+{
+    double s = 0.0;
+    for (size_t i = from; i < to; ++i) s += (double) v[i] * v[i];
+    return std::sqrt (s / (double) (to - from));
+}
+
+// A channel that runs an outside stage (a captured profile) instead of the built-in preamp.
+struct FakeStage : amp::ExternalStage
+{
+    float gain = 1.0f;
+    int lat = 0;
+    void process (const float* in, float* out, int n) override { for (int i = 0; i < n; ++i) out[i] = gain * in[i]; }
+    int latencySamples() const override { return lat; }
+};
+
+void testExternalStage()
+{
+    std::printf ("external stage (profile)\n");
+    const double rate = 48000.0;
+    const int total = 48000;
+    std::vector<float> in ((size_t) total);
+
+    for (int i = 0; i < total; ++i)
+        in[(size_t) i] = 0.2f * std::sin (2.0f * amp::pi * 220.0f * (float) i / (float) rate) + 0.05f * std::sin (2.0f * amp::pi * 1500.0f * (float) i / (float) rate);
+
+    const auto render = [&] (amp::Params p, amp::ExternalStage* s1, amp::ExternalStage* s2, int block)
+    {
+        amp::Amp amp;
+        amp.prepare (rate, 1024);
+        std::vector<float> x = in;
+
+        for (int at = 0; at < total; at += block)
+        {
+            float* ch[1] = { x.data() + at };
+            amp.process (ch, 1, std::min (block, total - at), p, s1, s2);
+        }
+
+        return x;
+    };
+
+    amp::Params p;
+    const auto plain = render (p, nullptr, nullptr, 64);
+    FakeStage unity;
+    const auto withStageOff = render (p, &unity, &unity, 64);
+    check (plain == withStageOff, "with the profile switched off the output is bit for bit what it was");
+
+    amp::Params q = p;
+    q.nam1 = true;
+    FakeStage silent;
+    silent.gain = 0.0f;
+    const auto quiet = render (q, &silent, &silent, 64);
+    check (peak (quiet) < 1.0e-6f, "a channel running a silent profile is silent: the built-in preamp is out of the mix");
+
+    q.nam1 = true;
+    q.namIn1 = 1.0f;
+    const auto a = render (q, &unity, &unity, 64), b = render (q, &unity, &unity, 977), c = render (q, &unity, &unity, 1);
+    bool same = true;
+
+    for (size_t i = 0; i < a.size(); ++i)
+        same = same && std::abs (a[i] - b[i]) < 1.0e-6f && std::abs (a[i] - c[i]) < 1.0e-6f;
+
+    check (allFinite (a) && peak (a) > 0.01f && peak (a) < 1.0f, "a profile channel makes a finite signal below full scale");
+    check (same, "and the block size (64, 977, 1) does not change it");
+
+    FakeStage louder;
+    louder.gain = 2.0f;
+    const auto loud = render (q, &louder, &louder, 64);
+    check (rmsOf (loud, 24000, 48000) > rmsOf (a, 24000, 48000) * 1.5, "a louder profile is louder (the tone stack and power stage follow it)");
+
+    // The trim in front of the profile.
+    amp::Params t = q;
+    t.namIn1 = 0.25f;
+    const auto trimmed = render (t, &unity, &unity, 64);
+    check (rmsOf (trimmed, 24000, 48000) < rmsOf (a, 24000, 48000) * 0.5, "the trim lowers what reaches the profile");
+
+    // Channel 2 as profile, channel 1 built in, and a switch between them mid-run: nothing jumps.
+    amp::Params s = p;
+    s.nam2 = true;
+    amp::Amp amp;
+    amp.prepare (rate, 1024);
+    std::vector<float> x = in;
+    float biggestStep = 0.0f;
+
+    for (int at = 0; at < total; at += 64)
+    {
+        s.channel = at < total / 2 ? 0.0f : 1.0f;
+        float* ch[1] = { x.data() + at };
+        amp.process (ch, 1, 64, s, &unity, &unity);
+    }
+
+    for (int i = 1; i < total; ++i)
+        biggestStep = std::max (biggestStep, std::abs (x[(size_t) i] - x[(size_t) i - 1]));
+
+    check (allFinite (x) && biggestStep < 0.5f, "switching from a built-in channel to a profile channel is smooth");
+
+    // A host block larger than the prepared size is handled in pieces.
+    {
+        amp::Amp big;
+        big.prepare (rate, 256);
+        std::vector<float> y = in;
+        float* ch[1] = { y.data() };
+        big.process (ch, 1, total, q, &unity, &unity);
+        check (allFinite (y) && peak (y) > 0.01f, "a block larger than the prepared size still works");
+    }
+}
+
 int main()
 {
     testOversampler();
@@ -811,6 +918,7 @@ int main()
     testSwitchingAndRobustness();
     testRoomImpulse();
     testPickLiftLeavesNoiseAlone();
+    testExternalStage();
 
     if (failures == 0)
         std::printf ("\nAll checks passed.\n");
