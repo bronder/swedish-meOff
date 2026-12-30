@@ -106,6 +106,15 @@ target_link_libraries (AmpSim PRIVATE
     juce::juce_recommended_config_flags
     juce::juce_recommended_warning_flags)
 
+# AmpSim is a static library that the Standalone and VST3 targets link. The NAM model types register themselves in static initialisers that nothing
+# refers to, so the linker would drop them from that library (the app then said "No config parser registered for architecture: ..." for most
+# profiles). Put the NAM object files straight into each final target, where nothing is dropped.
+foreach (t AmpSim_Standalone AmpSim_VST3)
+    if (TARGET ${t})
+        target_sources (${t} PRIVATE $<TARGET_OBJECTS:ShredNam>)
+    endif ()
+endforeach ()
+
 # The tab engine (Source/Tab, plain C++, no JUCE). Off by default: nothing in the app uses it yet, and it needs the two libraries kept out of git
 # (third_party/onnxruntime and the small OpenCV build, see third_party/DEPENDENCIES.md). Turn on with -DSHRED_TAB_ENGINE=ON; the app then links the
 # static library `TabEngine`, defines SHRED_TAB_ENGINE=1 and, on Windows, ships onnxruntime.dll beside the program. How to call it: docs/tab-engine-interface.md.

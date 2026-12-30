@@ -541,10 +541,32 @@ AmpProcessor::AmpProcessor()
 
     rigHistory = std::make_unique<RigHistory> (*this);
     midiPump = std::make_unique<MidiPump> (*this);
+
+    // SHRED_NAM_SELFTEST=<file.nam> SHRED_NAM_SELFTEST_OUT=<result file>: load that profile into channel 1 of the real app, write what happened to the
+    // result file and quit. For checking a build (the model types must all be linked in); does nothing when the variable is not set.
+    if (const auto test = juce::SystemStats::getEnvironmentVariable ("SHRED_NAM_SELFTEST", {}); test.isNotEmpty())
+    {
+        struct SelfTest : juce::Timer
+        {
+            SelfTest (AmpProcessor& p, juce::File f, juce::File o) : proc (p), file (f), out (o) { startTimer (2000); }   // after the app has restored its saved state
+            void timerCallback() override
+            {
+                if (! started) { started = true; proc.loadNamProfile (0, file); startTimer (200); return; }
+                const auto s = proc.nam.status (0);
+                if (s.loading && ++ticks < 150) return;
+                stopTimer();
+                out.replaceWithText ((s.loaded ? "loaded: " + s.name : "error: " + s.error + " [" + s.path + "]") + "\n");
+                if (auto* app = juce::JUCEApplicationBase::getInstance()) app->quit();
+            }
+            AmpProcessor& proc; juce::File file, out; int ticks = 0; bool started = false;
+        };
+        namSelfTest.reset (new SelfTest (*this, juce::File (test), juce::File (juce::SystemStats::getEnvironmentVariable ("SHRED_NAM_SELFTEST_OUT", "namselftest.txt"))));
+    }
 }
 
 AmpProcessor::~AmpProcessor()
 {
+    namSelfTest.reset();
     midiPump.reset();
     rigHistory.reset();
     stopRecording();

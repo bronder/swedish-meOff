@@ -124,6 +124,7 @@ public:
     // Neural Amp Modeler profiles, one per amp channel (0 = channel 1, 1 = channel 2). The file is saved with the rig as the property namPath1 / namPath2;
     // the parameters amp.source1 / amp.source2 choose between the built-in preamp and the profile, amp.match levels profiles to a common loudness.
     NamHost nam;
+    std::unique_ptr<juce::Timer> namSelfTest;   // see the end of the constructor
     /** True while the channel in use plays a profile that includes its own cabinet (or the player chose no cab): the Cab block is then bypassed. */
     bool cabBypassedByProfile() const;
     void loadNamProfile (int channel, const juce::File&);
