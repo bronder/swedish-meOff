@@ -291,8 +291,9 @@ private:
     juce::Rectangle<float> readout;
 };
 
-/** The metronome: start and stop, tempo, beats in a bar, loudness, a light that follows the beat, and the speed trainer
-    (the tempo steps up every few bars) with its readout. */
+/** The metronome: start and stop, tempo, beats in a bar, loudness, a light that follows the beat, subdivisions (quieter clicks
+    between the beats), the speed trainer (the tempo steps up every few bars) and silent bars (play some bars, then leave some out),
+    each with its readout. */
 class MetronomePanel : public Page,
                        private juce::Timer
 {
@@ -307,16 +308,18 @@ private:
     void timerCallback() override;
     void tap();
     juce::String trainerSummary (juce::String& second) const;
+    juce::String dropoutSummary (juce::String& second) const;
 
     AmpProcessor& processor;
-    juce::TextButton startButton { "Start" }, tapButton { "Tap" }, accentButton { "Accent beat 1" }, trainerButton { "Speed trainer" };
+    juce::TextButton startButton { "Start" }, tapButton { "Tap" }, accentButton { "Accent beat 1" }, trainerButton { "Speed trainer" },
+                     dropoutButton { "Silent bars" };
     std::unique_ptr<fd::Knob> bpmKnob, beatsKnob, levelKnob;
-    std::unique_ptr<Stepper> stepStepper, everyStepper, topStepper;
-    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> accentAttachment, trainerAttachment;
+    std::unique_ptr<Stepper> stepStepper, everyStepper, topStepper, subdivStepper, playStepper, silentStepper;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> accentAttachment, trainerAttachment, dropoutAttachment;
     std::vector<double> taps;
-    int beat = 0, beatsInBar = 4, trainerBar = 0, ticks = 0;
+    int beat = 0, beatsInBar = 4, trainerBar = 0, dropPos = 0, ticks = 0;
     float liveBpm = 0.0f;
-    juce::Rectangle<float> glass, trainerBand;
+    juce::Rectangle<float> glass, trainerBand, dropoutBand;
 };
 
 /** A preset picker: a list, Save and Delete. For the whole rig (block -1) or one block (setBlock changes which). */

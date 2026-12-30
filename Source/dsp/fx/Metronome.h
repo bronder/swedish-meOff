@@ -14,7 +14,16 @@
    Speed trainer: with it on, the tempo is fixed per bar. Bar k (0 for the first) plays at
    min (top, bpm + step * floor (k / everyBars)), and the bar's clicks are all spaced at that tempo, so the speed only ever changes
    on a downbeat, to the sample, with no drift. The count restarts when the metronome starts and when the trainer is switched on.
-   A starting tempo at or above the top just stays where it is. */
+   A starting tempo at or above the top just stays where it is.
+
+   Subdivisions: with 2, 3 or 4 ticks to the beat, quieter clicks fall between the beats, spaced exactly 1/n of the
+   beat (the beat's tempo is latched at the beat, so a tempo change still waits for the next beat). The beat lights
+   follow the beats only.
+
+   Silent bars (drop-out practice): with it on, the click plays `playBars` bars and then stays silent for `silentBars`,
+   and repeats. The bars and beats are still counted (so the trainer still climbs and the tempo is exact when the
+   click comes back); only the sound is left out, subdivisions included. The cycle starts at the first bar after it is
+   switched on or the metronome is started. */
 #pragma once
 #include <algorithm>
 #include <atomic>
@@ -35,6 +44,13 @@ struct MetronomeParams
     float stepBpm = 5.0f;      // 1..20
     int   everyBars = 4;       // 1..32
     float topBpm = 160.0f;     // 30..300
+
+    int   subdivision = 1;     // ticks to the beat: 1 (off), 2 (eighths), 3 (triplets), 4 (sixteenths)
+
+    // Silent bars: play `playBars` bars, then `silentBars` of nothing, and again.
+    bool  dropout = false;
+    int   playBars = 2;        // 1..8
+    int   silentBars = 1;      // 1..8
 };
 
 class Metronome
@@ -55,9 +71,16 @@ public:
         beatInBar = 0;
         barIndex = 0;
         wasTrainer = false;
+        wasDropout = false;
+        subIndex = 0;
+        subsNow = 1;
+        dropIndex = 0;
+        barSilent = false;
+        tickInterval = 0.0;
         liveBpm = 0.0;
         beat.store (0);
         bar.store (0);
+        dropPos.store (0);
         shownBpm.store (0.0f);
     }
 
@@ -74,13 +97,21 @@ public:
             beatInBar = 0;
             barIndex = 0;
             wasTrainer = false;
+            subIndex = 0;
+            dropIndex = 0;
+            barSilent = false;
         }
         else if (! run && wasRunning)
         {
             beat.store (0);
             bar.store (0);
+            dropPos.store (0);
             shownBpm.store (0.0f);
         }
+
+        if (params.dropout && ! wasDropout)
+            dropIndex = 0;
+        wasDropout = params.dropout;
 
         if (params.trainer && ! wasTrainer)
             barIndex = 0;
@@ -98,6 +129,9 @@ public:
         const double topBpm = std::max (startBpm, (double) std::min (300.0f, std::max (30.0f, params.topBpm)));
         const double stepBpm = (double) std::min (20.0f, std::max (1.0f, params.stepBpm));
         const int every = std::min (32, std::max (1, params.everyBars));
+        const int subs = std::min (4, std::max (1, params.subdivision));
+        const int playBars = std::min (8, std::max (1, params.playBars));
+        const int cycleBars = playBars + std::min (8, std::max (1, params.silentBars));
         const bool useAccent = params.accent && inBar > 1;
         const double decay = std::exp (-1.0 / (rate * 0.007));
 
@@ -107,34 +141,73 @@ public:
             {
                 if (samplesToNext <= 0.0)
                 {
-                    const bool first = beatInBar % inBar == 0;
-
-                    if (first && params.trainer)
+                    if (subIndex == 0)
                     {
-                        // A new bar: the tempo for all of it, set here and nowhere else.
-                        liveBpm = std::min (topBpm, startBpm + stepBpm * (double) (barIndex / every));
-                        bar.store (barIndex + 1);
-                        shownBpm.store ((float) liveBpm);
-                        ++barIndex;
+                        const bool first = beatInBar % inBar == 0;
+
+                        if (first)
+                        {
+                            // A new bar: whether it is heard is decided here and nowhere else.
+                            if (params.dropout)
+                            {
+                                const int pos = dropIndex % cycleBars;
+                                barSilent = pos >= playBars;
+                                dropPos.store (pos + 1);
+                                ++dropIndex;
+                            }
+                            else
+                            {
+                                barSilent = false;
+                                dropPos.store (0);
+                            }
+                        }
+
+                        if (first && params.trainer)
+                        {
+                            // The tempo for all of the bar, set here and nowhere else.
+                            liveBpm = std::min (topBpm, startBpm + stepBpm * (double) (barIndex / every));
+                            bar.store (barIndex + 1);
+                            shownBpm.store ((float) liveBpm);
+                            ++barIndex;
+                        }
+                        else if (! params.trainer)
+                        {
+                            liveBpm = startBpm;   // a tempo change applies from the next beat, as before
+                            shownBpm.store ((float) liveBpm);
+                            bar.store (0);
+                        }
+
+                        if (liveBpm <= 0.0)
+                            liveBpm = startBpm;
+
+                        subsNow = subs;
+                        tickInterval = 60.0 * rate / liveBpm / (double) subsNow;
+                        const bool heard = ! (barSilent && params.dropout);
+
+                        if (heard)
+                        {
+                            voiceOn = true;
+                            phase = 0.0;
+                            env = 1.0;
+                            voiceGain = peak * (first && useAccent ? 1.0 : 0.6);
+                            phaseStep = 2.0 * 3.14159265358979323846 * (first && useAccent ? 1600.0 : 1000.0) / rate;
+                        }
+
+                        beat.store (heard ? beatInBar % inBar + 1 : 0);
+                        beatInBar = (beatInBar % inBar + 1) % inBar;
                     }
-                    else if (! params.trainer)
+                    else if (! (barSilent && params.dropout))
                     {
-                        liveBpm = startBpm;   // a tempo change applies from the next beat, as before
-                        shownBpm.store ((float) liveBpm);
-                        bar.store (0);
+                        // Between the beats: a quieter click, a little lower so it reads as "not the beat".
+                        voiceOn = true;
+                        phase = 0.0;
+                        env = 1.0;
+                        voiceGain = peak * 0.28;
+                        phaseStep = 2.0 * 3.14159265358979323846 * 800.0 / rate;
                     }
 
-                    if (liveBpm <= 0.0)
-                        liveBpm = startBpm;
-
-                    voiceOn = true;
-                    phase = 0.0;
-                    env = 1.0;
-                    voiceGain = peak * (first && useAccent ? 1.0 : 0.6);
-                    phaseStep = 2.0 * 3.14159265358979323846 * (first && useAccent ? 1600.0 : 1000.0) / rate;
-                    beat.store (beatInBar % inBar + 1);
-                    beatInBar = (beatInBar % inBar + 1) % inBar;
-                    samplesToNext += 60.0 * rate / liveBpm;
+                    samplesToNext += tickInterval;
+                    subIndex = (subIndex + 1) % subsNow;
                 }
                 samplesToNext -= 1.0;
             }
@@ -159,14 +232,18 @@ public:
     int getTrainerBar() const { return bar.load(); }
     float getCurrentBpm() const { return shownBpm.load(); }
 
+    /** Message thread: with silent bars on, the place in the play-then-silent cycle of the bar now sounding (1-based), else 0. */
+    int getDropoutPosition() const { return dropPos.load(); }
+
 private:
     MetronomeParams params;
-    std::atomic<int> beat { 0 }, bar { 0 };
+    std::atomic<int> beat { 0 }, bar { 0 }, dropPos { 0 };
     std::atomic<float> shownBpm { 0.0f };
 
     double rate = 48000.0;
-    bool wasRunning = false, voiceOn = false, wasTrainer = false;
-    int beatInBar = 0, barIndex = 0;
+    bool wasRunning = false, voiceOn = false, wasTrainer = false, wasDropout = false, barSilent = false;
+    int beatInBar = 0, barIndex = 0, subIndex = 0, subsNow = 1, dropIndex = 0;
+    double tickInterval = 0.0;
     double liveBpm = 0.0;
     double samplesToNext = 0.0, phase = 0.0, phaseStep = 0.0, env = 0.0, voiceGain = 0.0;
 };

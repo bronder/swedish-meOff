@@ -2361,8 +2361,25 @@ MetronomePanel::MetronomePanel (AmpProcessor& p) : processor (p)
     everyStepper->setTooltip ("How many bars it plays at each tempo before the next step");
     topStepper->setTooltip ("The tempo where it stops getting faster");
 
-    for (auto* s : { stepStepper.get(), everyStepper.get(), topStepper.get() })
+    subdivStepper = std::make_unique<Stepper> (p.apvts, "metro.subdiv", "Click between beats", [] (int v)
+    {
+        static const char* names[] = { "Beats only", "Eighths", "Triplets", "Sixteenths" };
+        return juce::String (names[juce::jlimit (0, 3, v)]);
+    });
+    playStepper = std::make_unique<Stepper> (p.apvts, "metro.playbars", "Click for", [] (int v) { return juce::String (v) + (v == 1 ? " bar" : " bars"); });
+    silentStepper = std::make_unique<Stepper> (p.apvts, "metro.silentbars", "Then silent for", [] (int v) { return juce::String (v) + (v == 1 ? " bar" : " bars"); });
+    subdivStepper->setTooltip ("Add quieter clicks between the beats: eighths, triplets or sixteenths. Only for this page's Start; the Record count-in is unaffected.");
+    playStepper->setTooltip ("How many bars the click plays before it drops out");
+    silentStepper->setTooltip ("How many bars it stays silent before the click comes back. The beats are still counted, so you have to keep the time");
+
+    for (auto* s : { stepStepper.get(), everyStepper.get(), topStepper.get(), subdivStepper.get(), playStepper.get(), silentStepper.get() })
         addAndMakeVisible (*s);
+
+    dropoutButton.setClickingTogglesState (true);
+    dropoutButton.getProperties().set ("chip", true);
+    dropoutButton.setTooltip ("Practise keeping time: the click plays some bars and then drops out for some, again and again. Only for this page's Start; the Record count-in is unaffected.");
+    dropoutAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (p.apvts, "metro.dropout", dropoutButton);
+    addAndMakeVisible (dropoutButton);
 
     trainerButton.setClickingTogglesState (true);
     trainerButton.getProperties().set ("chip", true);
@@ -2446,6 +2463,37 @@ juce::String MetronomePanel::trainerSummary (juce::String& second) const
     return juce::String (start) + " to " + juce::String (top);
 }
 
+juce::String MetronomePanel::dropoutSummary (juce::String& second) const
+{
+    const auto value = [this] (const char* id) { return processor.apvts.getRawParameterValue (id)->load(); };
+    const bool on = value ("metro.dropout") > 0.5f;
+    const int play = juce::roundToInt (value ("metro.playbars")), silent = juce::roundToInt (value ("metro.silentbars"));
+    const auto bars = [] (int n) { return juce::String (n) + (n == 1 ? " bar" : " bars"); };
+
+    if (! on)
+    {
+        second = "Switch it on to practise holding the time with no click";
+        return "Off";
+    }
+
+    if (dropPos > 0 && processor.isMetronomeRunning())
+    {
+        if (dropPos <= play)
+        {
+            const int left = play - dropPos + 1;
+            second = "Click, silent in " + bars (left);
+            return "Click";
+        }
+
+        const int left = play + silent - dropPos + 1;
+        second = "Click returns in " + bars (left);
+        return "Silent";
+    }
+
+    second = "Then " + bars (silent) + " with no click, and again";
+    return bars (play) + " on";
+}
+
 void MetronomePanel::timerCallback()
 {
     const bool running = processor.isMetronomeRunning();
@@ -2454,9 +2502,22 @@ void MetronomePanel::timerCallback()
     const int tb = running ? processor.getTrainerBar() : 0;
     const float bpmNow = running ? processor.getMetronomeBpm() : 0.0f;
     const bool trainerOn = processor.apvts.getRawParameterValue ("metro.trainer")->load() > 0.5f;
+    const bool dropoutOn = processor.apvts.getRawParameterValue ("metro.dropout")->load() > 0.5f;
+    const int dp = running ? processor.getMetronomeDropoutPosition() : 0;
 
     for (auto* s : { stepStepper.get(), everyStepper.get(), topStepper.get() })
         s->setDimmed (! trainerOn);
+
+    for (auto* s : { playStepper.get(), silentStepper.get() })
+        s->setDimmed (! dropoutOn);
+
+    subdivStepper->setDimmed (juce::roundToInt (processor.apvts.getRawParameterValue ("metro.subdiv")->load()) == 0);
+
+    if (dp != dropPos)
+    {
+        dropPos = dp;
+        repaint (dropoutBand.toNearestInt());
+    }
 
     if (b != beat || inBar != beatsInBar)
     {
@@ -2475,7 +2536,10 @@ void MetronomePanel::timerCallback()
     {
         // The summary also follows the knobs, so look again a few times a second.
         if (++ticks % 8 == 0)
+        {
             repaint (trainerBand.toNearestInt());
+            repaint (dropoutBand.toNearestInt());
+        }
     }
 
     if (startButton.getToggleState() != processor.isMetronomeRunning())
@@ -2492,7 +2556,7 @@ void MetronomePanel::paint (juce::Graphics& g)
 
     // Dark glass behind the controls, so no text sits on the flames.
     {
-        const juce::Rectangle<float> r (28.0f, 275.0f, 1088.0f, 275.0f);
+        const juce::Rectangle<float> r (28.0f, 287.0f, 1088.0f, 273.0f);
         g.setGradientFill (juce::ColourGradient (juce::Colour (0xf0050403), 0.0f, r.getY(), juce::Colour (0xf0120d06), 0.0f, r.getBottom(), false));
         g.fillRoundedRectangle (r, 10.0f);
         g.setColour (fd::gold().withAlpha (0.55f));
@@ -2505,10 +2569,10 @@ void MetronomePanel::paint (juce::Graphics& g)
 
     // One lamp a beat, 60 px with 22 between, centred; the first is the accent.
     const int count = juce::jlimit (1, 12, beatsInBar);
-    const float d = count > 8 ? 44.0f : 60.0f, gap = count > 8 ? 14.0f : 22.0f;
+    const float d = count > 8 ? 36.0f : 46.0f, gap = count > 8 ? 10.0f : 20.0f;
     const float total = d * (float) count + gap * (float) (count - 1);
     float x = glass.getCentreX() - total * 0.5f;
-    const float y = glass.getY() + 36.0f;
+    const float y = glass.getY() + 30.0f;
 
     for (int i = 1; i <= count; ++i, x += d + gap)
     {
@@ -2536,27 +2600,39 @@ void MetronomePanel::paint (juce::Graphics& g)
         }
     }
 
-    // The speed trainer's band, along the bottom of the glass: a rule, then what it will do or is doing.
+    // The bands along the bottom of the glass: a rule, then what the speed trainer or the silent bars will do or are doing.
+    const auto drawBand = [&] (const juce::Rectangle<float>& band, bool on, bool live, const juce::String& first, const juce::String& second)
     {
         g.setColour (fd::gold().withAlpha (0.25f));
-        g.fillRect (juce::Rectangle<float> (trainerBand.getX() + 14.0f, trainerBand.getY(), trainerBand.getWidth() - 28.0f, 1.0f));
+        g.fillRect (juce::Rectangle<float> (band.getX() + 14.0f, band.getY(), band.getWidth() - 28.0f, 1.0f));
 
-        juce::String second;
-        const auto first = trainerSummary (second);
-        const bool on = processor.apvts.getRawParameterValue ("metro.trainer")->load() > 0.5f;
-        const auto text = juce::Rectangle<float> (trainerBand.getRight() - 224.0f, trainerBand.getY() + 18.0f, 210.0f, 80.0f);
+        const auto text = juce::Rectangle<float> (band.getRight() - 224.0f, band.getY() + 5.0f, 210.0f, 72.0f);
 
         g.setColour (fd::creamDim());
         g.setFont (fd::font (fd::Face::SemiBold, 12.5f));
-        g.drawText (trainerBar > 0 && on && processor.isMetronomeRunning() ? "Now" : "Plan", text.withHeight (18.0f), juce::Justification::centredLeft, false);
+        g.drawText (live ? "Now" : "Plan", text.withHeight (16.0f), juce::Justification::centredLeft, false);
 
         g.setColour (on ? fd::goldHi() : fd::creamDim());
-        g.setFont (fd::font (fd::Face::Bold, 22.0f));
-        g.drawText (first, text.withTrimmedTop (18.0f).withHeight (30.0f), juce::Justification::centredLeft, false);
+        g.setFont (fd::font (fd::Face::Bold, 21.0f));
+        g.drawText (first, text.withTrimmedTop (17.0f).withHeight (28.0f), juce::Justification::centredLeft, false);
 
         g.setColour (fd::creamDim());
         g.setFont (fd::font (fd::Face::Medium, 12.0f));
-        g.drawFittedText (second, text.withTrimmedTop (50.0f).toNearestInt(), juce::Justification::topLeft, 2);
+        g.drawFittedText (second, text.withTrimmedTop (46.0f).withHeight (26.0f).toNearestInt(), juce::Justification::topLeft, 2);
+    };
+
+    {
+        juce::String second;
+        const auto first = trainerSummary (second);
+        const bool on = processor.apvts.getRawParameterValue ("metro.trainer")->load() > 0.5f;
+        drawBand (trainerBand, on, trainerBar > 0 && on && processor.isMetronomeRunning(), first, second);
+    }
+
+    {
+        juce::String second;
+        const auto first = dropoutSummary (second);
+        const bool on = processor.apvts.getRawParameterValue ("metro.dropout")->load() > 0.5f;
+        drawBand (dropoutBand, on, dropPos > 0 && on && processor.isMetronomeRunning(), first, second);
     }
 }
 
@@ -2564,18 +2640,26 @@ void MetronomePanel::resized()
 {
     const auto at = [] (float x, float y, float w, float h) { return juce::Rectangle<float> (x - 28.0f, y - 218.0f, w, h); };
 
-    glass = at (72.0f, 246.0f, 1056.0f, 230.0f);
-    trainerBand = at (72.0f, 356.0f, 1056.0f, 120.0f);
-    trainerButton.setBounds (at (102.0f, 394.0f, 190.0f, 40.0f).toNearestInt());
-    stepStepper->setBounds (at (318.0f, 382.0f, 176.0f, 66.0f).toNearestInt());
-    everyStepper->setBounds (at (512.0f, 382.0f, 176.0f, 66.0f).toNearestInt());
-    topStepper->setBounds (at (706.0f, 382.0f, 176.0f, 66.0f).toNearestInt());
-    bpmKnob->setBox (at (135.5f, 508.0f, 190.0f, 190.0f));
-    beatsKnob->setBox (at (457.0f, 543.0f, 130.0f, 130.0f));
-    levelKnob->setBox (at (703.5f, 543.0f, 130.0f, 130.0f));
-    startButton.setBounds (at (901.5f, 551.5f, 226.5f, 56.0f).toNearestInt());
-    tapButton.setBounds (at (901.5f, 619.5f, 226.5f, 44.0f).toNearestInt());
-    accentButton.setBounds (at (901.5f, 675.5f, 226.5f, 34.0f).toNearestInt());
+    // The glass: the beat lights (and the subdivision control) on top, then the speed trainer, then the silent bars.
+    glass = at (72.0f, 246.0f, 1056.0f, 242.0f);
+    subdivStepper->setBounds (at (922.0f, 254.0f, 190.0f, 66.0f).toNearestInt());
+    trainerBand = at (72.0f, 330.0f, 1056.0f, 78.0f);
+    trainerButton.setBounds (at (102.0f, 351.0f, 190.0f, 40.0f).toNearestInt());
+    stepStepper->setBounds (at (318.0f, 338.0f, 176.0f, 66.0f).toNearestInt());
+    everyStepper->setBounds (at (512.0f, 338.0f, 176.0f, 66.0f).toNearestInt());
+    topStepper->setBounds (at (706.0f, 338.0f, 176.0f, 66.0f).toNearestInt());
+    dropoutBand = at (72.0f, 408.0f, 1056.0f, 78.0f);
+    dropoutButton.setBounds (at (102.0f, 429.0f, 190.0f, 40.0f).toNearestInt());
+    playStepper->setBounds (at (318.0f, 416.0f, 176.0f, 66.0f).toNearestInt());
+    silentStepper->setBounds (at (512.0f, 416.0f, 176.0f, 66.0f).toNearestInt());
+
+    const float dy = 12.0f;   // the controls below sit a little lower to make room for the second band
+    bpmKnob->setBox (at (135.5f, 508.0f + dy, 190.0f, 190.0f));
+    beatsKnob->setBox (at (457.0f, 543.0f + dy, 130.0f, 130.0f));
+    levelKnob->setBox (at (703.5f, 543.0f + dy, 130.0f, 130.0f));
+    startButton.setBounds (at (901.5f, 551.5f + dy, 226.5f, 56.0f).toNearestInt());
+    tapButton.setBounds (at (901.5f, 619.5f + dy, 226.5f, 44.0f).toNearestInt());
+    accentButton.setBounds (at (901.5f, 675.5f + dy, 226.5f, 34.0f).toNearestInt());
 }
 
 //==============================================================================

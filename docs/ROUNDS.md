@@ -30,7 +30,7 @@ Checked against master and the other worktrees on 2026-12-29: none of these exis
 | More drive types / amp voices | 4 | 2 | 2 | 8 | Each wants A/B listening; best done with Scott choosing |
 | Harmonizer (fixed intervals) | 3 | 2 | 2 | 7 | Pitch shifting that sounds good is a project of its own |
 | Noise gate | 4 | 5 | 5 | 14 | **Done in round 1** |
-| Metronome extras: silent-bar "drop-out" practice, subdivisions (eighths, triplets), a loop of N bars with count-in | 4 | 4 | 4 | 12 | Builds on the trainer's per-bar tempo; the click voice and bar counter are already there |
+| Metronome extras: silent-bar "drop-out" practice, subdivisions (eighths, triplets), a loop of N bars with count-in | 4 | 4 | 4 | 12 | **Silent bars and subdivisions done in round 5**; the loop of N bars with count-in is left |
 | Tap tempo from the keyboard or a MIDI note (works with the trainer, the delay and Record) | 3 | 4 | 4 | 11 | Tap exists on the Metronome page and the Record window; this is only the input |
 
 | Tremolo extras: lock to the DAW's bar position, a stereo auto-pan mode, a tap for the rate | 2 | 4 | 4 | 10 | Round 3 left it free-running and centred on purpose; the host's position is already read for tempo |
@@ -186,3 +186,29 @@ a few pixels moves nothing; an order made by dragging saves and loads back the s
 smaller). The Mac build was not compiled. The merge with the Chords and Song branch was not tried.
 
 **Next (see the backlog above):** metronome extras (silent-bar drop-out), A/B compare with undo, or factory presets. Not another strip round until the new effects fill it.
+
+### Round 5: metronome extras, silent bars and subdivisions (2026-12-29)
+
+**Shipped.** Two additions to the Metronome page, both off by default and both for the page's own Start only (the Record count-in and the kept-on click stay plain beats).
+**Click between beats** (Beats only, Eighths, Triplets, Sixteenths) puts quieter, lower clicks (0.28 of the peak, 800 Hz, against 0.6 and 1 kHz for a beat) exactly 1/n of a beat
+apart, latched at each beat so a tempo change still waits for the next beat. **Silent bars** plays **Click for** 1 to 8 bars and then drops the click for **Then silent for** 1 to 8 bars, and repeats; the bar and
+beat counters keep running (so the speed trainer climbs through silent bars and the click comes back at the right tempo, to the sample), the beat lights go dark in a silent bar, and a
+second strip on the glass says "2 bars on" while idle and "Click, silent in 1 bar" / "Silent, click returns in 2 bars" while running. The cycle starts at the first bar after it is switched on or Start is pressed
+(a bar already sounding finishes); switching it off in a silent bar brings the click back at the next beat. New parameters `metro.subdiv` (choice, default Beats only), `metro.dropout`,
+`metro.playbars` (2), `metro.silentbars` (1): saved with the rig and plugin state, a session from before them loads with both off. The glass grew from 230 to 242 px to hold the second strip (lamps
+smaller, 46 px, 36 px past eight beats) and the controls below sit 12 px lower; nothing else on any page moved.
+
+**Tests.** `tests/fx_tests.cpp` (44.1, 48, 96 kHz, blocks of 1, 64, 477, 4096): sub clicks land exactly 1/n of a beat apart (0.0 samples error, 2, 3 and 4 to the beat) with the beats keeping their
+accent and a level of 0.46 of a beat click; off is bit-identical to the plain metronome; a mid-beat tempo change keeps the beat in flight; silent bars: the clicks of the bars that play are on the grid and a silent bar
+is exactly zero (with and without subdivisions); the readout (cycle position, lights dark, clear on stop); switching off mid-bar and on mid-run; with the speed trainer the audible bars sit at the stepped tempo; extreme
+settings stay finite. `tests/juce_layer_check` through the real processor at 44.1, 48 and 96 kHz, mono and stereo, 64-sample blocks: sixteen clicks with the silent bar empty, no latency added, the count-in and kept-on
+click unaffected with sixteenths and silent bars set, toggling both every block keeps the click clean, save/reload and a session from before. `tests/ui_snapshot`: idle and running pictures (looked at). DSP, effect, chain and JUCE-layer checks pass; Release standalone and VST3 build.
+
+**Learned.**
+- The JUCE check's click detector is a fixed threshold, so the quieter sub clicks are heard later (8 samples at 96 kHz); the tolerance there scales with the rate.
+- In Git Bash `cmake --build ... -- /m` becomes `M:/`; use `--parallel 8` and `MSYS_NO_PATHCONV=1`.
+- Tests that render "N bars" must stop short of the next downbeat or they count one click too many.
+
+**Not verified.** Whether the sub-click level and pitch read well against a real feel, and whether 2 bars on / 1 off is the right default. Nothing was listened to (it changes when clicks come). The Mac build was not compiled.
+
+**Next:** the loop of N bars with count-in; tap tempo from a key or MIDI note.

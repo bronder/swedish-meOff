@@ -1259,6 +1259,137 @@ void testMetronome()
         bool fin = true; for (float v : xo) fin = fin && std::isfinite (v) && std::abs (v) < 1.0f;
         check (fin && x.m.getCurrentBpm() >= 30.0f && x.m.getCurrentBpm() <= 300.0f, "extreme trainer settings stay finite and in range");
     }
+
+    // Subdivisions: quieter clicks fall exactly 1/n of a beat apart, at any rate and block size; the beats keep their own level.
+    for (double rate : { 44100.0, 48000.0, 96000.0 })
+        for (int block : { 1, 64, 477 })
+            for (int subs : { 2, 3, 4 })
+            {
+                const float bpm = 100.0f;
+                MetT m; m.prepare (rate, block); m.setTempo (bpm); m.setBeatsPerBar (4); m.p.subdivision = subs; m.start();
+                const double tick = 60.0 * rate / (double) bpm / (double) subs;
+                const int clicks = 4 * 4 * subs;                       // four bars
+                const int total = (int) std::ceil ((double) (clicks - 1) * tick) + 2000;
+                const auto out = render (m, total, block).first;
+                const auto o = onsets (out);
+                double worst = 0.0;
+                for (size_t k = 0; k < o.size(); ++k)
+                    worst = std::max (worst, std::abs ((double) o[k] - std::ceil ((double) k * tick)));
+                auto peakAt = [&] (int at) { float pk = 0; for (int i = at; i < std::min (total, at + 1500); ++i) pk = std::max (pk, std::abs (out[(size_t) i])); return pk; };
+                const float beatPk = peakAt (o[1 * subs]), subPk = peakAt (o[1]), accentPk = peakAt (o[0]);
+                if (rate == 48000.0 && block == 64)
+                    std::printf ("  %d to the beat at 48000 Hz: %zu clicks, worst position error %.1f samples, sub click %.2f of a beat click\n", subs, o.size(), worst, (double) (subPk / beatPk));
+                check ((int) o.size() == clicks && worst <= 1.5, "subdivision clicks land exactly 1/n of a beat apart (no drift)");
+                check (subPk < beatPk * 0.6f && subPk > beatPk * 0.2f && accentPk > beatPk * 1.4f, "between-beat clicks are quieter than the beats, which keep their accent");
+            }
+
+    {
+        // Off is the plain metronome, bit for bit, and a tempo change waits for the next beat (the beat in flight keeps its spacing).
+        MetT a; a.prepare (48000.0, 477); a.setTempo (133.0f); a.start();
+        MetT b; b.prepare (48000.0, 477); b.setTempo (133.0f); b.p.subdivision = 1; b.p.dropout = false; b.p.playBars = 3; b.p.silentBars = 5; b.start();
+        check (render (a, 48000 * 5, 477).first == render (b, 48000 * 5, 477).first, "subdivision off and silent bars off leave the click exactly the plain metronome's");
+
+        MetT t; t.prepare (48000.0, 256); t.setTempo (60.0f); t.setBeatsPerBar (4); t.p.subdivision = 2; t.start();
+        auto first = render (t, 48000 / 4, 256).first;   // 0.25 s in: the beat at 0, the sub click at 0.5 s is still to come
+        t.setTempo (120.0f);
+        auto second = render (t, 48000 * 2, 256).first;
+        first.insert (first.end(), second.begin(), second.end());
+        const auto o = onsets (first);
+        check (o.size() >= 4 && std::abs (o[1] - 24000) <= 1 && std::abs (o[2] - 48000) <= 1 && std::abs (o[3] - 60000) <= 1,
+               "a tempo change mid-beat keeps the beat in flight (sub click at 0.5 s, next beat at 1 s) and speeds up from the next beat");
+    }
+
+    // Silent bars: play N bars, leave M out, again. The beats are still counted, only the sound is left out.
+    for (double rate : { 44100.0, 48000.0, 96000.0 })
+        for (int block : { 1, 64, 477, 4096 })
+            for (int subs : { 1, 2 })
+            {
+                const float bpm = 100.0f;
+                const int play = 2, silent = 1, bars = 9, beats = 4;
+                MetT m; m.prepare (rate, block); m.setTempo (bpm); m.setBeatsPerBar (beats); m.p.subdivision = subs;
+                m.p.dropout = true; m.p.playBars = play; m.p.silentBars = silent; m.start();
+                const double spb = 60.0 * rate / (double) bpm, tick = spb / (double) subs, barLen = spb * beats;
+                const int total = (int) std::floor (barLen * bars);   // ends with a silent bar, so the next downbeat is not in it
+                const auto out = render (m, total, block).first;
+                const auto o = onsets (out);
+
+                std::vector<double> want;
+                for (int bar = 0; bar < bars; ++bar)
+                    if (bar % (play + silent) < play)
+                        for (int k = 0; k < beats * subs; ++k)
+                            want.push_back ((double) bar * barLen + (double) k * tick);
+                double worst = 0.0;
+                for (size_t k = 0; k < o.size() && k < want.size(); ++k)
+                    worst = std::max (worst, std::abs ((double) o[k] - std::ceil (want[k])));
+                check (o.size() == want.size() && worst <= 1.5, "silent bars: the clicks of the bars that play land on the grid, none in the others");
+
+                // Exactly nothing in the middle of a silent bar (the tail of the last click is over by then).
+                bool quiet = true;
+                for (int bar = play; bar < bars; bar += play + silent)
+                    for (int i = (int) (barLen * bar + 0.2 * rate); i < (int) (barLen * (bar + silent)) - 5; ++i)
+                        quiet = quiet && out[(size_t) i] == 0.0f;
+                check (quiet, "a silent bar is exactly silent");
+            }
+
+    {
+        // The readout: where in the cycle the bar sounding now is; the lights are dark in a silent bar; all clear when off or stopped.
+        const double rate = 48000.0, barLen = 4.0 * 60.0 * rate / 120.0;   // 2 s
+        MetT m; m.prepare (rate, 256); m.setTempo (120.0f); m.setBeatsPerBar (4); m.p.dropout = true; m.p.playBars = 2; m.p.silentBars = 2; m.start();
+        auto at = [&] (double bars, int& pos, int& beatNow) { MetT& mm = m; (void) mm; pos = m.m.getDropoutPosition(); beatNow = m.getCurrentBeat(); (void) bars; };
+        int pos = 0, b = 0;
+        render (m, (int) (barLen * 0.5), 256); at (0.5, pos, b);
+        check (pos == 1 && b == 2, "bar 1 of the cycle, the lights on (the second beat is the last to have sounded)");
+        render (m, (int) barLen, 256); at (1.5, pos, b);
+        check (pos == 2 && b >= 1, "bar 2 of the cycle");
+        render (m, (int) barLen, 256); at (2.5, pos, b);
+        check (pos == 3 && b == 0, "bar 3: silent, the lights are dark");
+        render (m, (int) barLen, 256); at (3.5, pos, b);
+        check (pos == 4 && b == 0, "bar 4: silent");
+        render (m, (int) barLen, 256); at (4.5, pos, b);
+        check (pos == 1 && b >= 1, "back to bar 1 of the cycle, lights on");
+        m.stop(); render (m, 100, 256); at (0, pos, b);
+        check (pos == 0 && b == 0, "stopping clears it");
+
+        // Switching it off in the middle of a silent bar brings the click back at once (at the next beat).
+        MetT s; s.prepare (rate, 256); s.setTempo (120.0f); s.setBeatsPerBar (4); s.p.dropout = true; s.p.playBars = 1; s.p.silentBars = 3; s.start();
+        render (s, (int) (barLen * 1.2), 256);                  // into the first silent bar
+        s.p.dropout = false;
+        const auto out = render (s, (int) (barLen * 0.6), 256).first;   // 0.7 s on: beats at 2.5 s and 3.0 s are in here? 1.2 bars = 2.4 s, so 2.5 s is next
+        check (! onsets (out).empty() && onsets (out)[0] < (int) (0.2 * rate), "switching silent bars off mid-bar brings the click back at the next beat");
+
+        // Switching it on mid-run: the bar already sounding finishes, then the cycle starts with its play bars.
+        MetT n; n.prepare (rate, 256); n.setTempo (120.0f); n.setBeatsPerBar (4); n.start();
+        render (n, (int) (barLen * 0.5), 256);
+        n.p.dropout = true; n.p.playBars = 1; n.p.silentBars = 1;
+        const auto outN = render (n, (int) (barLen * 2.45), 256).first;   // from 1 s to 5.9 s: the rest of bar 1 (2 clicks), bar 2 plays (4), bar 3 is silent
+        const auto oN = onsets (outN);
+        check (oN.size() == 2 + 4 && oN.back() < (int) (barLen * 2.0), "switching it on mid-run lets the bar finish, then plays one and drops one");
+    }
+
+    {
+        // With the trainer: the bars count the same whether heard or not, so a click that returns is at the stepped tempo.
+        const double rate = 48000.0;
+        MetT m; m.prepare (rate, 64); m.setTempo (100.0f); m.setBeatsPerBar (4); m.trainer (10.0f, 1, 300.0f);
+        m.p.dropout = true; m.p.playBars = 1; m.p.silentBars = 1; m.start();
+        std::vector<double> want; double t = 0.0;
+        for (int bar = 0; bar < 8; ++bar)
+        {
+            const double bpm = 100.0 + 10.0 * (double) bar;
+            for (int b = 0; b < 4; ++b) { if (bar % 2 == 0) want.push_back (t); t += 60.0 * rate / bpm; }
+        }
+        const auto o = onsets (render (m, (int) t, 64).first);
+        double worst = 0.0;
+        for (size_t k = 0; k < o.size() && k < want.size(); ++k) worst = std::max (worst, std::abs ((double) o[k] - std::ceil (want[k])));
+        std::printf ("  trainer + silent bars: %zu clicks of %zu, worst error %.1f\n", o.size(), want.size(), worst);
+        check (o.size() == want.size() && worst <= 1.5, "silent bars with the speed trainer: audible bars are at the stepped tempo");
+
+        // Extreme settings stay finite and bounded.
+        MetT x; x.prepare (96000.0, 64); x.setTempo (300.0f); x.setBeatsPerBar (12); x.p.subdivision = 99; x.p.dropout = true; x.p.playBars = -4; x.p.silentBars = 1000000;
+        x.start();
+        const auto xo = render (x, 96000 * 4, 64).first;
+        bool fin = true; for (float v : xo) fin = fin && std::isfinite (v) && std::abs (v) < 1.0f;
+        check (fin, "extreme subdivision and silent-bar settings stay finite and in range");
+    }
 }
 } // namespace
 

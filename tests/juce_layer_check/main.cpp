@@ -1666,6 +1666,173 @@ int main()
     }
 
     //----------------------------------------------------------------------------------------------------
+    std::cout << "\nMetronome subdivisions and silent bars (measured on the output of the whole processor)\n";
+    {
+        const auto setInt = [] (AmpProcessor& p, const char* id, float v) { auto* q = p.apvts.getParameter (id); q->setValueNotifyingHost (q->convertTo0to1 (v)); };
+        const auto value = [] (AmpProcessor& p, const char* id) { auto* q = p.apvts.getParameter (id); return q->convertFrom0to1 (q->getValue()); };
+
+        const auto clicks = [] (AmpProcessor& q, int block, int channels, juce::int64 total, float* loudest = nullptr, const std::function<void (juce::int64)>& each = {})
+        {
+            std::vector<juce::int64> found;
+            juce::MidiBuffer midi;
+            juce::int64 processed = 0, lastLoud = -100000;
+
+            while (processed < total)
+            {
+                if (each) each (processed);
+                juce::AudioBuffer<float> buffer (channels, block);
+                buffer.clear();
+                q.processBlock (buffer, midi);
+
+                for (int i = 0; i < block; ++i)
+                {
+                    const float v = std::abs (buffer.getSample (0, i));
+
+                    if (loudest != nullptr) *loudest = std::max (*loudest, v);
+
+                    if (v > 0.02f)
+                    {
+                        if (processed + i - lastLoud > 3000)
+                            found.push_back (processed + i);
+
+                        lastLoud = processed + i;
+                    }
+                }
+
+                processed += block;
+            }
+
+            return found;
+        };
+
+        {
+            AmpProcessor fresh;
+            check (value (fresh, "metro.subdiv") == 0.0f && value (fresh, "metro.dropout") < 0.5f && value (fresh, "metro.playbars") == 2.0f && value (fresh, "metro.silentbars") == 1.0f,
+                   "subdivisions start at beats only and silent bars start off (play 2, silent 1)");
+        }
+
+        for (const double fs : { 44100.0, 48000.0, 96000.0 })
+            for (const int channels : { 1, 2 })
+            {
+                const std::string label = " (" + std::to_string ((int) fs) + " Hz, " + (channels == 1 ? "mono" : "stereo") + ", blocks of 64)";
+                AmpProcessor q;
+                q.setPlayConfigDetails (1, channels, fs, 64);
+                q.prepareToPlay (fs, 64);
+                setClean (q);
+                const int latencyOff = q.getLatencySamples();
+                setInt (q, "metro.bpm", 100.0f);
+                setInt (q, "metro.beats", 4);
+                setInt (q, "metro.subdiv", 1.0f);       // eighths
+                setInt (q, "metro.playbars", 1.0f);
+                setInt (q, "metro.silentbars", 1.0f);
+                q.apvts.getParameter ("metro.dropout")->setValueNotifyingHost (1.0f);
+                check (q.getLatencySamples() == latencyOff, "subdivisions and silent bars add no latency" + label);
+                q.setMetronomeRunning (true);
+
+                // Bar 0 plays eight clicks (beats and eighths), bar 1 is silent, bar 2 plays eight again.
+                const double tick = 60.0 * fs / 100.0 / 2.0, barLen = tick * 8.0;
+                std::vector<double> want;
+
+                for (int bar : { 0, 2 })
+                    for (int k = 0; k < 8; ++k)
+                        want.push_back ((double) bar * barLen + (double) k * tick);
+
+                const auto found = clicks (q, 64, channels, (juce::int64) (barLen * 3.0 - 500.0));
+                double worst = 0.0;
+
+                for (size_t k = 0; k < std::min (found.size(), want.size()); ++k)
+                    worst = std::max (worst, std::abs ((double) found[k] - want[k]));
+
+                std::cout << "   " << found.size() << " clicks, worst position error " << worst << " samples" << label << "\n";
+                // The between-beat clicks are quiet, so the detector (a fixed threshold on a sine rising from zero) hears them up to 8 samples late at 96 kHz.
+                check (found.size() == want.size() && worst <= 5.0 * fs / 48000.0, "sixteen clicks: eight in bar 1, none in the silent bar, eight in bar 3, each on its place (to within what the threshold detector can hear)" + label);
+                check (q.getMetronomeDropoutPosition() == 1, "the page's readout is on the first bar of the cycle again" + label);
+                q.setMetronomeRunning (false);
+                clicks (q, 64, channels, 4096);
+                check (q.getMetronomeDropoutPosition() == 0, "and clears when stopped" + label);
+            }
+
+        // The Record count-in and the click kept through a take stay plain beats, whatever is set on the page.
+        for (const double fs : { 44100.0, 96000.0 })
+        {
+            AmpProcessor q;
+            prepare (q, fs, 64);
+            setClean (q);
+            setInt (q, "metro.bpm", 100.0f);
+            setInt (q, "metro.subdiv", 3.0f);
+            setInt (q, "metro.playbars", 1.0f);
+            setInt (q, "metro.silentbars", 8.0f);
+            q.apvts.getParameter ("metro.dropout")->setValueNotifyingHost (1.0f);
+            q.setClickDuringTake (true);
+            const double beat = 60.0 * fs / 100.0;
+            const auto wav = q.startRecording (4, false);
+            const auto found = clicks (q, 64, 2, (juce::int64) (beat * 8.5));
+            q.stopRecording();
+            wav.deleteFile();
+            q.getLastGuitarRecording().deleteFile();
+            bool even = found.size() == 9;
+
+            for (size_t k = 1; k < found.size(); ++k)
+                even = even && std::abs ((double) (found[k] - found[k - 1]) - beat) <= 3.0;
+
+            check (even, "count-in and kept-on click: nine clicks, one beat apart, with sixteenths and silent bars set (" + std::to_string ((int) fs) + " Hz)");
+            check (q.getMetronomeDropoutPosition() == 0, "and the silent-bar cycle is not touched by them");
+        }
+
+        // Switching both on and off every block while the metronome runs: finite, never louder than one click.
+        {
+            AmpProcessor q;
+            prepare (q, 48000.0, 64);
+            setClean (q);
+            setInt (q, "metro.bpm", 200.0f);
+            setInt (q, "metro.playbars", 1.0f);
+            q.setMetronomeRunning (true);
+            float loudest = 0.0f;
+            bool on = false;
+            const auto found = clicks (q, 64, 2, 48000 * 6, &loudest, [&] (juce::int64)
+            {
+                on = ! on;
+                setInt (q, "metro.subdiv", on ? 3.0f : 0.0f);
+                q.apvts.getParameter ("metro.dropout")->setValueNotifyingHost (on ? 1.0f : 0.0f);
+            });
+            check (std::isfinite (loudest) && loudest <= 0.81f && found.size() > 10, "switching them on and off every block keeps the click clean");
+        }
+
+        // Saved with the plugin's state; a session saved before them loads with both off, on their defaults.
+        {
+            AmpProcessor src;
+            src.apvts.getParameter ("metro.dropout")->setValueNotifyingHost (1.0f);
+            setInt (src, "metro.subdiv", 2.0f);
+            setInt (src, "metro.playbars", 6.0f);
+            setInt (src, "metro.silentbars", 3.0f);
+            juce::MemoryBlock state;
+            src.getStateInformation (state);
+            AmpProcessor dst;
+            dst.setStateInformation (state.getData(), (int) state.getSize());
+            check (value (dst, "metro.dropout") > 0.5f && value (dst, "metro.subdiv") == 2.0f && value (dst, "metro.playbars") == 6.0f && value (dst, "metro.silentbars") == 3.0f,
+                   "subdivision, silent bars and their settings come back from saved state");
+
+            auto xml = AmpProcessor::getXmlFromBinary (state.getData(), (int) state.getSize());
+            auto tree = juce::ValueTree::fromXml (*xml);
+
+            for (int i = tree.getNumChildren() - 1; i >= 0; --i)
+            {
+                const auto id = tree.getChild (i).getProperty ("id").toString();
+
+                if (id == "metro.subdiv" || id == "metro.dropout" || id == "metro.playbars" || id == "metro.silentbars")
+                    tree.removeChild (i, nullptr);
+            }
+
+            auto oldXml = tree.createXml();
+            juce::MemoryBlock oldState;
+            AmpProcessor::copyXmlToBinary (*oldXml, oldState);
+            dst.setStateInformation (oldState.getData(), (int) oldState.getSize());
+            check (value (dst, "metro.dropout") < 0.5f && value (dst, "metro.subdiv") == 0.0f && value (dst, "metro.playbars") == 2.0f && value (dst, "metro.silentbars") == 1.0f,
+                   "a session from before them loads with both off, on their defaults");
+        }
+    }
+
+    //----------------------------------------------------------------------------------------------------
     std::cout << "\nThe doubler: the right side of the output, later by exactly the time\n";
     {
         constexpr double fs = 48000.0;

@@ -142,6 +142,7 @@ public:
     bool isMetronomeRunning() const { return metroRunning.load(); }
     int getMetronomeBeat() const { return metronome.getBeat(); }
     int getTrainerBar() const { return metronome.getTrainerBar(); }       // 1-based, 0 when stopped or the trainer is off
+    int getMetronomeDropoutPosition() const { return metronome.getDropoutPosition(); }   // place in the play/silent cycle, 0 when it is off or stopped
     float getMetronomeBpm() const { return metronome.getCurrentBpm(); }   // the tempo being clicked now, 0 when stopped
 
     // The recording click: the four count-in clicks and, if wanted, the same click kept going during the take. The volume (0..10) is its own,
@@ -249,6 +250,7 @@ private:
     std::atomic<bool> tunerOpen { false }, metroRunning { false };
     std::atomic<float>* metroBpm = nullptr, * metroBeats = nullptr, * metroLevel = nullptr, * metroAccent = nullptr;
     std::atomic<float>* metroTrainer = nullptr, * metroStep = nullptr, * metroEvery = nullptr, * metroTop = nullptr;
+    std::atomic<float>* metroSubdiv = nullptr, * metroDropout = nullptr, * metroPlayBars = nullptr, * metroSilentBars = nullptr;
     juce::SmoothedValue<float> tunerMute { 1.0f };
 
     juce::TimeSliceThread recordThread { "shred-meOff recorder" };

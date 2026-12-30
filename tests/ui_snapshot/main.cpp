@@ -515,6 +515,49 @@ int main (int argc, char** argv)
         set ("metro.trainer", 0.0f);
     }
 
+    // Subdivisions and silent bars: switched on and idle (the plan), then running into a silent bar (lights dark, "Silent").
+    {
+        const auto set = [&] (const char* id, float v) { auto* q = processor.apvts.getParameter (id); q->setValueNotifyingHost (q->convertTo0to1 (v)); };
+        set ("metro.bpm", 120.0f);
+        set ("metro.subdiv", 1.0f);
+        set ("metro.playbars", 2.0f);
+        set ("metro.silentbars", 2.0f);
+        set ("metro.dropout", 1.0f);
+        amp->openTool (2);
+        juce::MessageManager::getInstance()->runDispatchLoopUntil (300);
+        editor->resized();
+
+        const auto save = [&] (const char* name)
+        {
+            const auto image = editor->createComponentSnapshot (editor->getLocalBounds(), true, 1.0f);
+            juce::FileOutputStream out (folder.getChildFile (name));
+            out.setPosition (0);
+            out.truncate();
+            juce::PNGImageFormat().writeImageToStream (image, out);
+        };
+
+        save ("metronome_silent.png");
+
+        processor.setMetronomeRunning (true);
+        juce::AudioBuffer<float> buffer (2, 256);
+        juce::MidiBuffer midi;
+
+        // 2 s a bar: five seconds in is the middle of the third bar, the first silent one.
+        for (int block = 0; block < (int) (5.0 * 48000.0 / 256.0); ++block)
+        {
+            buffer.clear();
+            processor.processBlock (buffer, midi);
+        }
+
+        juce::MessageManager::getInstance()->runDispatchLoopUntil (300);
+        editor->resized();
+        save ("metronome_silent_running.png");
+        check (processor.getMetronomeDropoutPosition() == 3 && processor.getMetronomeBeat() == 0, "the page's silent-bar readout is on the first silent bar, lights dark");
+        processor.setMetronomeRunning (false);
+        set ("metro.dropout", 0.0f);
+        set ("metro.subdiv", 0.0f);
+    }
+
     // The tuner with a note playing: a low A, a little sharp, fed through the processor.
     amp->openTool (1);
     {

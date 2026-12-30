@@ -59,6 +59,10 @@ rig, as files in `AmpSim/Presets`.
   switch shows the plan (for example "100 to 160, 12 steps, 24 bars to the top"), and while it is running the tempo now, the bar and when the next
   step comes. It belongs to the page's own **Start**: the four-click count-in before a take and the click kept going through it stay at the plain
   Tempo. Stop and Start begin again at the Tempo. It starts off, is saved with the rig and the plugin state, and adds no latency.
+  **Click between beats** (top right of the page) adds quieter clicks between the beats: eighths, triplets or sixteenths, exactly 1/n of a beat apart (the
+  beat lights follow the beats only). **Silent bars** is for practising time: the click plays **Click for** 1 to 8 bars, then stays silent for **Then silent for**
+  1 to 8 bars, and again. The bars and beats are still counted (so the speed trainer still climbs and the tempo is exact when the click returns); the lights go dark in
+  a silent bar and the strip says how many bars until the click is back. Both start off, belong to the page's own Start like the trainer, are saved with the rig and the plugin state, and add no latency.
 - **Compressor**, **Boost** and **Drive** sit before the amp by default. **Delay** and
   **EQ** sit after the cabinet by default. All of them start switched off.
 - **Cab** has two IR slots (the drop-down lists the audio files in `AmpSim/IRs` in your

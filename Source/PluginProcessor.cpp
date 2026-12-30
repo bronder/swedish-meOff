@@ -145,6 +145,10 @@ AmpProcessor::AmpProcessor()
     metroStep = apvts.getRawParameterValue ("metro.step");
     metroEvery = apvts.getRawParameterValue ("metro.every");
     metroTop = apvts.getRawParameterValue ("metro.top");
+    metroSubdiv = apvts.getRawParameterValue ("metro.subdiv");
+    metroDropout = apvts.getRawParameterValue ("metro.dropout");
+    metroPlayBars = apvts.getRawParameterValue ("metro.playbars");
+    metroSilentBars = apvts.getRawParameterValue ("metro.silentbars");
     inputLevelDb = apvts.getRawParameterValue ("input.level");
     outputLevelDb = apvts.getRawParameterValue ("output.level");
     doublerOn = apvts.getRawParameterValue ("double.on");
@@ -243,6 +247,13 @@ juce::AudioProcessorValueTreeState::ParameterLayout AmpProcessor::createParamete
     layout.add (std::make_unique<juce::AudioParameterInt> (withVersionHint ("metro.step", 2), "Speed Trainer Step", 1, 20, 5));
     layout.add (std::make_unique<juce::AudioParameterInt> (withVersionHint ("metro.every", 2), "Speed Trainer Bars", 1, 32, 4));
     layout.add (std::make_unique<juce::AudioParameterInt> (withVersionHint ("metro.top", 2), "Speed Trainer Top Tempo", 30, 300, 160));
+
+    // Subdivisions (quieter clicks between the beats) and silent bars (play some bars, then leave some out). Both off by default.
+    layout.add (std::make_unique<juce::AudioParameterChoice> (withVersionHint ("metro.subdiv", 2), "Metronome Subdivision",
+                                                              juce::StringArray { "Beats only", "Eighths", "Triplets", "Sixteenths" }, 0));
+    layout.add (std::make_unique<juce::AudioParameterBool> (withVersionHint ("metro.dropout", 2), "Silent Bars", false));
+    layout.add (std::make_unique<juce::AudioParameterInt> (withVersionHint ("metro.playbars", 2), "Silent Bars Play", 1, 8, 2));
+    layout.add (std::make_unique<juce::AudioParameterInt> (withVersionHint ("metro.silentbars", 2), "Silent Bars Silent", 1, 8, 1));
 
     // The doubler: a second copy of the guitar a few ms late on the right, at the very end of the chain.
     layout.add (std::make_unique<juce::AudioParameterBool> (withVersionHint ("double.on", 2), "Doubler On", false));
@@ -809,6 +820,13 @@ void AmpProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuf
     metro.stepBpm = metroStep->load();
     metro.everyBars = juce::roundToInt (metroEvery->load());
     metro.topBpm = metroTop->load();
+
+    // Subdivisions and silent bars are the page's too; the count-in and the kept-on click stay plain beats.
+    const bool plainClick = clicksForCountIn || clickingTake;
+    metro.subdivision = plainClick ? 1 : juce::jlimit (0, 3, juce::roundToInt (metroSubdiv->load())) + 1;
+    metro.dropout = ! plainClick && metroDropout->load() > 0.5f;
+    metro.playBars = juce::roundToInt (metroPlayBars->load());
+    metro.silentBars = juce::roundToInt (metroSilentBars->load());
 
     if (clicksForCountIn || clickingTake)
         metro.level = clickVolume.load() * 0.1f;   // the recording click's own volume, changeable at any moment
