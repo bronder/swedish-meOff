@@ -42,6 +42,7 @@ public:
     void hideBlock (int block);
     void addBlock (int block, int section);
     void tidyUp();
+    void setModMode (int mode);   // 0 Chorus, 1 Flanger, 2 Phaser: the Mod tile's menu
     bool anyCustom() const;
 
     void paint (juce::Graphics&) override;

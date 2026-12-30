@@ -252,6 +252,16 @@ void ChainStrip::addBlock (int block, int section)
     repaint();
 }
 
+void ChainStrip::setModMode (int mode)
+{
+    if (auto* parameter = processor.apvts.getParameter ("mod.mode"))
+    {
+        parameter->beginChangeGesture();
+        parameter->setValueNotifyingHost (parameter->convertTo0to1 ((float) mode));
+        parameter->endChangeGesture();
+    }
+}
+
 void ChainStrip::tidyUp()
 {
     processor.setChainOrder (blocks::tidied (processor.getChainOrder()));
@@ -286,6 +296,15 @@ void ChainStrip::showMenu (juce::Point<int> where, int section, int block)
             menu.addItem (100 + b, blocks::info (b).name);
     }
 
+    if (block == blocks::Mod)
+    {
+        const int current = (int) (processor.apvts.getRawParameterValue ("mod.mode")->load() + 0.5f);
+        menu.addSectionHeader ("Modulation type");
+
+        for (int m = 0; m < 3; ++m)
+            menu.addItem (400 + m, juce::String (m == 0 ? "Chorus" : m == 1 ? "Flanger" : "Phaser"), true, m == current);
+    }
+
     if (block >= 0 && blocks::info (block).movable)
         menu.addItem (200 + block, "Take " + juce::String (blocks::info (block).name) + " off the strip");
 
@@ -301,7 +320,8 @@ void ChainStrip::showMenu (juce::Point<int> where, int section, int block)
                             if (safe == nullptr || result == 0)
                                 return;
 
-                            if (result >= 300)      safe->tidyUp();
+                            if (result >= 400)      safe->setModMode (result - 400);
+                            else if (result >= 300) safe->tidyUp();
                             else if (result >= 200) safe->hideBlock (result - 200);
                             else                    safe->addBlock (result - 100, section);
                         });

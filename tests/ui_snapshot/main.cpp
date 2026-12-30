@@ -334,6 +334,16 @@ int stripTest()
         fresh();
     }
 
+    // The Mod tile's menu picks the modulation type, and the tile is named after it.
+    {
+        strip.setModMode (2);
+        settle();
+        check (processor.apvts.getParameter ("mod.mode")->getCurrentValueAsText() == "Phaser", "the Mod tile's menu switches the type to Phaser");
+        strip.setModMode (0);
+        settle();
+        check (processor.apvts.getParameter ("mod.mode")->getCurrentValueAsText() == "Chorus", "and back to Chorus");
+    }
+
     // Taking blocks off the strip, the "+" slots, adding them back, and Tidy up.
     {
         fresh();
