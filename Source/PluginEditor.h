@@ -12,6 +12,7 @@
 #include "UI/Pages.h"
 #include "UI/RecordWindow.h"
 #include "UI/Stage.h"
+#include "UI/TabStrip.h"
 #include "UI/TopBar.h"
 
 #include <array>
@@ -31,7 +32,10 @@ public:
     // For the screenshot tool and tests: open the large page of a block (-1 closes it), or a tool (0 none, 1 tuner, 2 metronome, 3 MIDI).
     void selectBlock (int block);
     int getSelectedBlock() const { return selected; }
-    ui::PedalBoard& getBoard() { return board; }
+    ui::PedalBoard& getBoard() { return boardPre; }       // Pre-Effects
+    ui::PedalBoard& getPostBoard() { return boardPost; }  // Post-Effects
+    void showTab (int tab);                               // 0 Pre-Effects, 1 Amp, 2 Cab, 3 EQ, 4 Post-Effects
+    int getTab() const { return tabs.getCurrent(); }
     ui::HistoryBar& getHistoryBar() { return historyBar; }
     bool isOverlayOpen() const { return overlay.isVisible(); }
     void closeOverlay();
@@ -79,14 +83,14 @@ private:
     ui::TopBar topBar;
     ui::ToolBar toolBar;
     ui::HistoryBar historyBar;
-    ui::PresetBar rigPresets, blockPresets, overlayPresets;
+    ui::PresetBar rigPresets, overlayPresets;
     ui::AmpPage ampHead;
-    ui::CabPanel cabPanel;
+    ui::TabStrip tabs;
+    ui::AmpBackdrop ampBackdrop;
+    ui::PresetBar tabPresets;   // the presets of the block whose tab is showing (Amp, Cab, EQ)
     ui::ProfilesPanel profilesPanel;
-    ui::EqPanel eqPanel;
-    ui::PedalBoard board;
+    ui::PedalBoard boardPre, boardPost;
     juce::Label statusLine;
-    juce::TextButton libraryButton { "Library" };
     Overlay overlay;
     ui::TunerPanel tunerPanel;
     ui::MetronomePanel metronomePanel;

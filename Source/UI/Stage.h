@@ -20,6 +20,21 @@
 
 namespace ui
 {
+/** The amp itself, drawn behind the amp head's faceplate: black tolex with gold piping, a handle, feet and a grille cloth. The faceplate (AmpPage in
+    head mode) is placed at `facePlate` in this component's coordinates. */
+class AmpBackdrop : public juce::Component
+{
+public:
+    static constexpr int width = 1200, height = 516;
+    static inline const juce::Rectangle<int> facePlate { 24, 242, 1152, 224 };
+
+    void paint (juce::Graphics&) override;
+    void resized() override;
+
+private:
+    juce::Image tolex;
+};
+
 /** The cab: the speakers, which IRs are loaded, how the cab behaves under a NAM profile, the IR blend. "Open" opens the full cab page. */
 class CabPanel : public juce::Component,
                  private juce::Timer
@@ -59,6 +74,9 @@ public:
 
     std::function<void()> onLibrary, onBrowse;
 
+    /** Strip: a slim wide bar under the amp head (the favourites as chips, what is loaded, the buttons) instead of the boxed panel. */
+    void setStrip (bool on) { strip = on; resized(); repaint(); }
+
     void paint (juce::Graphics&) override;
     void resized() override;
     void mouseDown (const juce::MouseEvent&) override;
@@ -78,7 +96,8 @@ private:
     juce::Rectangle<int> listArea;
     int firstRow = 0, rescanTicks = 0;
     juce::String loadedNames[2];
-    bool followChannel = true;
+    bool followChannel = true, strip = false;
+    juce::Rectangle<int> chipRect (int i) const;
 };
 
 /** The ten-band EQ in miniature: a fader a band, the output level, on and reset. "Open" (the heading) opens the full page. */
@@ -111,7 +130,9 @@ class PedalBoard : public juce::Component,
                    private juce::Timer
 {
 public:
-    explicit PedalBoard (AmpProcessor&);
+    /** Both: the old single row, jacks and the amp gap. Pre / Post: one side of the amp only, large, for its own tab. */
+    enum class Mode { Both, Pre, Post };
+    explicit PedalBoard (AmpProcessor&, Mode = Mode::Both);
     ~PedalBoard() override;
 
     std::function<void (int block)> onOpen;                 // a pedal's name was clicked
@@ -150,6 +171,7 @@ private:
     void dropAt (int block, juce::Point<int> where);
 
     AmpProcessor& processor;
+    Mode mode;
     std::array<std::unique_ptr<Card>, blocks::Count> cards;
     std::vector<int> pre, post;                     // the blocks on the board, in order, before the amp and after the cab
     juce::Rectangle<int> plus[2], inJack, outJack, gap;

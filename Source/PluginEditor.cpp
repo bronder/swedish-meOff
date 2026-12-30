@@ -45,14 +45,15 @@ void saveWidth (int width)
     file.replaceWithText (juce::String (width));
 }
 
-const char* const defaultHint = "Double-click a knob to reset it  -  drag up and down to turn it, or use the mouse wheel  -  click a pedal's name to open it large";
+const char* const defaultHint = "Double-click a knob to reset it  -  drag up and down to turn it, or use the mouse wheel  -  click a pedal's name to open all of its controls";
 }
 
 void AmpEditor::Content::paint (juce::Graphics& g)
 {
-    // A dark plate behind the status line, so its words read against the flames.
-    g.setColour (juce::Colours::black.withAlpha (0.78f));
-    g.fillRoundedRectangle (24.0f, 818.0f, 1152.0f, 18.0f, 8.0f);
+    // Two hairlines: under the controls, and above the tools.
+    g.setColour (juce::Colour (0xff2a2a2d));
+    g.fillRect (24.0f, 156.0f, 1152.0f, 1.0f);
+    g.fillRect (24.0f, 814.0f, 1152.0f, 1.0f);
 }
 
 AmpEditor::Overlay::Overlay()
@@ -91,13 +92,12 @@ AmpEditor::AmpEditor (AmpProcessor& p)
       toolBar(),
       historyBar (p),
       rigPresets (p, -1, "Whole rig"),
-      blockPresets (p, blocks::Amp, "Amp presets"),
       overlayPresets (p, blocks::Amp, "Amp"),
       ampHead (p, true),
-      cabPanel (p),
+      tabPresets (p, blocks::Amp, "Amp"),
       profilesPanel (p, [this] (int channel, const juce::File& file) { largeAmp()->loadProfile (channel, file); }),
-      eqPanel (p),
-      board (p),
+      boardPre (p, ui::PedalBoard::Mode::Pre),
+      boardPost (p, ui::PedalBoard::Mode::Post),
       tunerPanel (p),
       metronomePanel (p),
       midiPanel (p)
@@ -110,24 +110,31 @@ AmpEditor::AmpEditor (AmpProcessor& p)
         if (blocks::info (b).ready)
             pages[(size_t) b] = ui::makePage (processor, b);
 
+    content.addAndMakeVisible (tabs);
     content.addAndMakeVisible (topBar);
     content.addAndMakeVisible (historyBar);
     content.addAndMakeVisible (rigPresets);
-    content.addAndMakeVisible (ampHead);
-    content.addAndMakeVisible (cabPanel);
-    content.addAndMakeVisible (profilesPanel);
-    content.addAndMakeVisible (eqPanel);
-    content.addAndMakeVisible (board);
+    content.addChildComponent (ampBackdrop);
+    content.addChildComponent (ampHead);
+    content.addChildComponent (tabPresets);
+    content.addChildComponent (profilesPanel);
+    content.addChildComponent (boardPre);
+    content.addChildComponent (boardPost);
     content.addAndMakeVisible (statusLine);
     content.addAndMakeVisible (toolBar);
-    content.addAndMakeVisible (blockPresets);
-    content.addAndMakeVisible (libraryButton);
     content.addAndMakeVisible (historyBar.copyButton);   // "Copy to B" sits in the bottom bar
-    content.addChildComponent (overlay);
 
-    for (auto& page : pages)
-        if (page != nullptr)
-            overlay.addChildComponent (*page);
+    // The Cab and EQ pages fill their own tab; the pedals' pages (and the big Amp page, for TONE3000) open over the stage.
+    for (int b = 0; b < blocks::Count; ++b)
+        if (pages[(size_t) b] != nullptr)
+        {
+            if (b == blocks::Cab || b == blocks::Eq)
+                content.addChildComponent (*pages[(size_t) b]);
+            else
+                overlay.addChildComponent (*pages[(size_t) b]);
+        }
+
+    content.addChildComponent (overlay);
 
     overlay.addChildComponent (tunerPanel);
     overlay.addChildComponent (metronomePanel);
@@ -154,22 +161,24 @@ AmpEditor::AmpEditor (AmpProcessor& p)
     };
     unclip (content);
 
+    tabs.onChange = [this] (int tab) { showTab (tab); };
     toolBar.recButton.onClick = [this] { toggleRecording(); };
     toolBar.tunerButton.onClick = [this] { showTool (toolBar.tunerButton.getToggleState() ? &tunerPanel : nullptr); };
     toolBar.metroButton.onClick = [this] { showTool (toolBar.metroButton.getToggleState() ? &metronomePanel : nullptr); };
     toolBar.midiButton.onClick = [this] { showTool (toolBar.midiButton.getToggleState() ? &midiPanel : nullptr); };
-    libraryButton.setTooltip ("Every NAM profile you have downloaded or loaded: search, favourites, one click to load");
-    libraryButton.onClick = [this] { largeAmp()->openLibrary(); };
     overlay.onClose = [this] { closeOverlay(); };
 
-    board.onOpen = [this] (int block) { selectBlock (block); };
-    board.onStatus = [this] (const juce::String& text) { setStatus (text); };
-    cabPanel.onOpen = [this] { selectBlock (blocks::Cab); };
-    eqPanel.onOpen = [this] { selectBlock (blocks::Eq); };
+    for (auto* board : { &boardPre, &boardPost })
+    {
+        board->onOpen = [this] (int block) { selectBlock (block); };
+        board->onStatus = [this] (const juce::String& text) { setStatus (text); };
+    }
+
     profilesPanel.onLibrary = [this] { largeAmp()->openLibrary(); };
     profilesPanel.onBrowse = [this] { selectBlock (blocks::Amp); largeAmp()->browseTone3000(); };
 
     // The size can be changed by dragging the corner; the shape stays.
+    showTab (1);
     setResizable (true, true);
     setResizeLimits (minWidth, minWidth * designHeight / designWidth, maxWidth, maxWidth * designHeight / designWidth);
     getConstrainer()->setFixedAspectRatio ((double) designWidth / (double) designHeight);
@@ -197,9 +206,9 @@ void AmpEditor::setStatus (const juce::String& text)
 
 void AmpEditor::showInOverlay (juce::Component* page, const juce::String& title, int block)
 {
-    for (auto& p : pages)
-        if (p != nullptr)
-            p->setVisible (p.get() == page);
+    for (int b = 0; b < blocks::Count; ++b)
+        if (pages[(size_t) b] != nullptr && b != blocks::Cab && b != blocks::Eq)
+            pages[(size_t) b]->setVisible (pages[(size_t) b].get() == page);
 
     tunerPanel.setVisible (page == &tunerPanel);
     metronomePanel.setVisible (page == &metronomePanel);
@@ -221,7 +230,8 @@ void AmpEditor::showInOverlay (juce::Component* page, const juce::String& title,
     overlay.setVisible (true);
     overlay.toFront (false);
     overlay.repaint();
-    board.setSelected (block);
+    boardPre.setSelected (block);
+    boardPost.setSelected (block);
     grabKeyboardFocus();
 }
 
@@ -235,6 +245,14 @@ void AmpEditor::selectBlock (int block)
 
     if (pages[(size_t) block] == nullptr)
         return;
+
+    // The cab and the EQ have a tab each.
+    if (block == blocks::Cab || block == blocks::Eq)
+    {
+        closeOverlay();
+        showTab (block == blocks::Cab ? 2 : 3);
+        return;
+    }
 
     showInOverlay (pages[(size_t) block].get(), blocks::info (block).name, block);
 }
@@ -252,9 +270,9 @@ void AmpEditor::showTool (juce::Component* panel)
 
 void AmpEditor::closeOverlay()
 {
-    for (auto& p : pages)
-        if (p != nullptr)
-            p->setVisible (false);
+    for (int b = 0; b < blocks::Count; ++b)
+        if (pages[(size_t) b] != nullptr && b != blocks::Cab && b != blocks::Eq)
+            pages[(size_t) b]->setVisible (false);
 
     tunerPanel.setVisible (false);
     metronomePanel.setVisible (false);
@@ -265,7 +283,39 @@ void AmpEditor::closeOverlay()
     overlay.setVisible (false);
     shownPage = nullptr;
     selected = -1;
-    board.setSelected (-1);
+    boardPre.setSelected (-1);
+    boardPost.setSelected (-1);
+}
+
+void AmpEditor::showTab (int tab)
+{
+    tab = juce::jlimit (0, ui::TabStrip::count - 1, tab);
+
+    if (overlay.isVisible())
+        closeOverlay();
+
+    tabs.setCurrent (tab);
+    boardPre.setVisible (tab == 0);
+    ampBackdrop.setVisible (tab == 1);
+    ampHead.setVisible (tab == 1);
+    profilesPanel.setVisible (tab == 1);
+    boardPost.setVisible (tab == 4);
+
+    if (pages[(size_t) blocks::Cab] != nullptr)
+        pages[(size_t) blocks::Cab]->setVisible (tab == 2);
+
+    if (pages[(size_t) blocks::Eq] != nullptr)
+        pages[(size_t) blocks::Eq]->setVisible (tab == 3);
+
+    const int block = tab == 1 ? (int) blocks::Amp : tab == 2 ? (int) blocks::Cab : tab == 3 ? (int) blocks::Eq : -1;
+    tabPresets.setVisible (block >= 0);
+    tabPresets.setBounds (tab == 1 ? juce::Rectangle<int> (846, 780, 330, 32) : juce::Rectangle<int> (400, 162, 560, 40));   // on the Amp tab a small menu under the strip
+
+    if (block >= 0)
+        tabPresets.setBlock (block, blocks::info (block).shortName);
+
+    setStatus ({});
+    repaint();
 }
 
 void AmpEditor::toggleRecording()
@@ -342,9 +392,9 @@ bool AmpEditor::keyPressed (const juce::KeyPress& key)
 
 void AmpEditor::paint (juce::Graphics& g)
 {
-    g.fillAll (juce::Colour (0xff060708));
-    g.setImageResamplingQuality (juce::Graphics::highResamplingQuality);
-    ui::fd::drawArt (g, "window_bg", getLocalBounds().toFloat());
+    // Plain and dark: the gear is what stands out.
+    g.setGradientFill (juce::ColourGradient (juce::Colour (0xff161617), 0.0f, 0.0f, juce::Colour (0xff0f0f10), 0.0f, (float) getHeight(), false));
+    g.fillAll();
 }
 
 void AmpEditor::resized()
@@ -355,26 +405,29 @@ void AmpEditor::resized()
     content.setTransform (juce::AffineTransform::scale (s).translated (((float) getWidth() - s * (float) designWidth) * 0.5f,
                                                                         ((float) getHeight() - s * (float) designHeight) * 0.5f));
 
-    topBar.setBounds (0, 0, designWidth, 62);
-    rigPresets.setBounds (186, 10, 340, 42);
-    historyBar.setBounds (534, 0, 232, 62);
-    ampHead.setBounds (24, 62, 1152, 224);
-    cabPanel.setBounds (24, 294, 372, 162);
-    profilesPanel.setBounds (408, 294, 440, 162);
-    eqPanel.setBounds (860, 294, 316, 162);
-    board.setBounds (24, 464, 1152, 352);
-    statusLine.setBounds (30, 818, 1140, 18);
+    tabs.setBounds (0, 0, designWidth, 68);
+    topBar.setBounds (0, 68, designWidth, 84);
+    rigPresets.setBounds (186, 89, 300, 42);
+    historyBar.setBounds (494, 79, 232, 62);
+
+    // The tabs' content fills y 158 to 812.
+    ampBackdrop.setBounds (0, 160, ui::AmpBackdrop::width, ui::AmpBackdrop::height);
+    ampHead.setBounds (ui::AmpBackdrop::facePlate.translated (0, 160));
+    profilesPanel.setBounds (0, 0, 1152, 88);
+    profilesPanel.setStrip (true);
+    profilesPanel.setTransform (juce::AffineTransform::translation (24.0f, 692.0f));
+    boardPre.setBounds (0, 158, designWidth, 654);
+    boardPost.setBounds (0, 158, designWidth, 654);
+    statusLine.setBounds (30, 816, 1140, 18);
     toolBar.setBounds (24, 838, 1152, 36);
     historyBar.copyButton.setBounds (1176 - 6 - 104, 840, 104, 32);
-    libraryButton.setBounds (1176 - 6 - 104 - 6 - 88, 840, 88, 32);
-    blockPresets.setBounds (1176 - 6 - 104 - 6 - 88 - 8 - 480, 837, 480, 38);
 
-    overlay.setBounds (0, 62, designWidth, 774);
+    overlay.setBounds (0, 68, designWidth, 768);
     overlayPresets.setBounds (400, 30, 560, 44);
 
-    for (auto& page : pages)
-        if (page != nullptr)
-            page->setBounds (Overlay::panel);
+    for (int b = 0; b < blocks::Count; ++b)
+        if (pages[(size_t) b] != nullptr)
+            pages[(size_t) b]->setBounds (b == blocks::Cab || b == blocks::Eq ? juce::Rectangle<int> (28, 206, 1144, 588) : Overlay::panel);
 
     tunerPanel.setBounds (Overlay::panel);
     metronomePanel.setBounds (Overlay::panel);

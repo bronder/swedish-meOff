@@ -43,7 +43,7 @@ TopBar::TopBar (AmpProcessor& p)
 {
     for (auto* knob : { &inKnob, &outKnob, &doubleKnob })
     {
-        knob->setShowText (false, false);
+        knob->setShowText (false, true);
         knob->setSkin (fd::Skin::Black);
         addAndMakeVisible (*knob);
     }
@@ -65,33 +65,30 @@ void TopBar::setLevels (float input, float output)
 {
     inLevel = input;
     outLevel = output;
-    repaint (770, 10, 430, 44);
-}
-
-namespace
-{
+    repaint (780, 20, 240, 60);
 }
 
 void TopBar::resized()
 {
-    inKnob.setBox ({ 802.0f, 14.0f, 34.0f, 34.0f });
-    outKnob.setBox ({ 950.0f, 14.0f, 34.0f, 34.0f });
-    doubleButton.setBounds (1074, 14, 68, 34);
-    doubleKnob.setBox ({ 1150.0f, 16.0f, 30.0f, 30.0f });
+    inKnob.setBox ({ 742.0f, 17.0f, 40.0f, 40.0f });
+    outKnob.setBox ({ 886.0f, 17.0f, 40.0f, 40.0f });
+    doubleButton.setBounds (1030, 22, 98, 36);
+    doubleKnob.setBox ({ 1144.0f, 17.0f, 40.0f, 40.0f });
 }
 
 void TopBar::paint (juce::Graphics& g)
 {
     // The wordmark, spelled exactly shred-meOff: gold blackletter, drawn as art.
-    fd::drawArt (g, "wordmark", { 20.0f, 12.0f, 150.0f, 34.7f });
+    fd::drawArt (g, "wordmark", { 20.0f, 25.0f, 150.0f, 34.7f });
 
-    // In and out: name and ladder (the readouts are in the knobs' tooltips and on the status line).
-    g.setFont (fd::font (fd::Face::Bold, 12.0f));
-    g.setColour (fd::cream());
-    g.drawText ("In", juce::Rectangle<float> (782.0f, 20.0f, 20.0f, 22.0f), juce::Justification::centredLeft, false);
-    g.drawText ("Out", juce::Rectangle<float> (922.0f, 20.0f, 30.0f, 22.0f), juce::Justification::centredLeft, false);
-    drawLadder (g, 844.0f, 23.0f, inLevel);
-    drawLadder (g, 992.0f, 23.0f, outLevel);
+    // Names over the knobs, and the level ladders beside them (the readouts sit under the knobs).
+    g.setFont (fd::font (fd::Face::Bold, 11.5f, 0.1f));
+    g.setColour (fd::creamDim());
+    g.drawText ("INPUT", juce::Rectangle<float> (728.0f, 1.0f, 68.0f, 16.0f), juce::Justification::centred, false);
+    g.drawText ("OUTPUT", juce::Rectangle<float> (872.0f, 1.0f, 68.0f, 16.0f), juce::Justification::centred, false);
+    g.drawText ("TIME", juce::Rectangle<float> (1130.0f, 1.0f, 68.0f, 16.0f), juce::Justification::centred, false);
+    drawLadder (g, 792.0f, 28.0f, inLevel);
+    drawLadder (g, 936.0f, 28.0f, outLevel);
 }
 
 ToolBar::ToolBar()
@@ -117,6 +114,7 @@ void ToolBar::resized()
 
 void ToolBar::paint (juce::Graphics& g)
 {
-    fd::drawNineSlice (g, "preset_bar_bg", getLocalBounds().toFloat());
+    g.setColour (juce::Colour (0xff19191b));
+    g.fillRoundedRectangle (getLocalBounds().toFloat(), 10.0f);
 }
 }

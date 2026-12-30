@@ -12,6 +12,15 @@
 
 namespace ui
 {
+// The back plate of a page: plain and dark, no frame, screws or flames.
+static void flatPlate (juce::Graphics& g, juce::Rectangle<float> area)
+{
+    g.setColour (juce::Colour (0xff141415));
+    g.fillRoundedRectangle (area, 16.0f);
+    g.setColour (juce::Colour (0xff2a2a2d));
+    g.drawRoundedRectangle (area.reduced (0.5f), 16.0f, 1.0f);
+}
+
 static float titleHeightFor (int panelHeight) { return juce::jlimit (16.0f, 24.0f, (float) panelHeight * 0.075f); }
 
 //==============================================================================
@@ -651,12 +660,7 @@ void AmpPage::paint (juce::Graphics& g)
         return;
     }
 
-    fd::drawArt (g, "plate_bg", getLocalBounds().toFloat());
-
-    const juce::Point<float> screws[] = { { 14.0f, 14.0f }, { (float) getWidth() - 29.0f, 14.0f }, { 14.0f, (float) getHeight() - 29.0f }, { (float) getWidth() - 29.0f, (float) getHeight() - 29.0f } };
-
-    for (const auto& s : screws)
-        fd::drawArt (g, "screw", juce::Rectangle<float> (s.x, s.y, 15.0f, 15.0f));
+    flatPlate (g, getLocalBounds().toFloat());
 
     // One long gold control plate, like a real head: channel 1, the channel switch, channel 2, and the tone controls.
     fd::drawNineSlice (g, "gold_panel", plate);
@@ -1816,10 +1820,7 @@ void EqPage::timerCallback()
 
 void EqPage::paint (juce::Graphics& g)
 {
-    fd::drawArt (g, "plate_bg", getLocalBounds().toFloat());
-
-    for (const auto& c : { juce::Point<float> (14.0f, 14.0f), { (float) getWidth() - 29.0f, 14.0f }, { 14.0f, (float) getHeight() - 29.0f }, { (float) getWidth() - 29.0f, (float) getHeight() - 29.0f } })
-        fd::drawArt (g, "screw", juce::Rectangle<float> (c.x, c.y, 15.0f, 15.0f));
+    flatPlate (g, getLocalBounds().toFloat());
 
     // The response: the ten bands as bells half an octave wide, added together.
     // Dark glass behind the faders and the level knob, so no text ever sits on the flames.
@@ -3047,7 +3048,7 @@ void paintSpeaker (juce::Graphics& g, juce::Point<float> c, float r, float alpha
 
 void CabPage::paint (juce::Graphics& g)
 {
-    fd::drawArt (g, "plate_bg", getLocalBounds().toFloat());
+    flatPlate (g, getLocalBounds().toFloat());
 
     // The cabinet front, with a speaker for each IR; the one carrying more of the sound glows.
     fd::drawArt (g, "cab_front", front);
@@ -3227,10 +3228,7 @@ namespace
 {
 void paintPlate (juce::Graphics& g, juce::Rectangle<int> bounds)
 {
-    fd::drawArt (g, "plate_bg", bounds.toFloat());
-
-    for (const auto& c : { juce::Point<float> (14.0f, 14.0f), { (float) bounds.getWidth() - 29.0f, 14.0f }, { 14.0f, (float) bounds.getHeight() - 29.0f }, { (float) bounds.getWidth() - 29.0f, (float) bounds.getHeight() - 29.0f } })
-        fd::drawArt (g, "screw", juce::Rectangle<float> (c.x, c.y, 15.0f, 15.0f));
+    flatPlate (g, bounds.toFloat());
 }
 
 // Text with a soft glow round it.

@@ -41,15 +41,26 @@ int main (int argc, char** argv)
             p->setValueNotifyingHost (1.0f);
 
     settle();
-    save (*editor, folder.getChildFile ("main.png"), scale);
 
-    struct Shot { const char* name; int block; };
+    // The five tabs.
+    struct Tab { const char* name; int tab; };
 
-    for (const Shot& s : { Shot { "drive", blocks::Drive }, Shot { "delay", blocks::Delay }, Shot { "amp", blocks::Amp }, Shot { "cab", blocks::Cab }, Shot { "eq", blocks::Eq } })
+    for (const Tab& t : { Tab { "amp", 1 }, Tab { "pre", 0 }, Tab { "cab", 2 }, Tab { "eq", 3 }, Tab { "post", 4 } })
     {
-        amp->selectBlock (s.block);
+        amp->showTab (t.tab);
         settle();
-        save (*editor, folder.getChildFile (juce::String (s.name) + ".png"), scale);
+        save (*editor, folder.getChildFile (juce::String (t.name) + ".png"), scale);
+    }
+
+    // A pedal's own page, and a tool, open over the tab.
+    amp->showTab (0);
+
+    for (int block : { (int) blocks::Drive, (int) blocks::Delay })
+    {
+        amp->selectBlock (block);
+        settle();
+        save (*editor, folder.getChildFile (juce::String (blocks::info (block).shortName).toLowerCase() + "_page.png"), scale);
+        amp->closeOverlay();
     }
 
     amp->openTool (1);
@@ -62,14 +73,17 @@ int main (int argc, char** argv)
     board.takeOff (blocks::Trem);
     settle();
     std::cout << "taken off: " << (! board.isOnBoard (blocks::Trem) ? "ok" : "FAIL") << '\n';
-    save (*editor, folder.getChildFile ("trem_off.png"), scale);
+    save (*editor, folder.getChildFile ("pre_trem_off.png"), scale);
     board.putBack (blocks::Trem, true);
     settle();
     std::cout << "put back before the amp: " << (board.isOnBoard (blocks::Trem) && board.isBeforeAmp (blocks::Trem) ? "ok" : "FAIL") << '\n';
     processor.setChainOrder (blocks::moved (processor.getChainOrder(), blocks::Reverb, blocks::Gate));
     settle();
     std::cout << "reverb moved to the front: " << (board.isBeforeAmp (blocks::Reverb) ? "ok" : "FAIL") << '\n';
-    save (*editor, folder.getChildFile ("moved.png"), scale);
+    save (*editor, folder.getChildFile ("pre_moved.png"), scale);
+    amp->showTab (4);
+    settle();
+    save (*editor, folder.getChildFile ("post_moved.png"), scale);
 
     std::cout << "board: " << (amp->getBoard().isOnBoard (blocks::Drive) ? "drive on board" : "drive missing") << '\n';
     editor.reset();

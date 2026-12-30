@@ -95,6 +95,97 @@ juce::String irName (AmpProcessor& p, const juce::Identifier& property, const ju
 }
 
 //==============================================================================
+// The amp's body
+void AmpBackdrop::resized()
+{
+    // The tolex: a fine leatherette grain, drawn once.
+    tolex = juce::Image (juce::Image::ARGB, juce::jmax (1, getWidth()), juce::jmax (1, getHeight()), true);
+    juce::Graphics g (tolex);
+    juce::Random random (4711);
+
+    for (int i = 0; i < getWidth() * getHeight() / 14; ++i)
+    {
+        const float x = random.nextFloat() * (float) getWidth(), y = random.nextFloat() * (float) getHeight();
+        g.setColour (juce::Colours::white.withAlpha (random.nextFloat() * 0.05f));
+        g.fillRect (x, y, 1.6f, 1.6f);
+        g.setColour (juce::Colours::black.withAlpha (random.nextFloat() * 0.18f));
+        g.fillRect (x + 1.0f, y + 1.0f, 1.4f, 1.4f);
+    }
+}
+
+void AmpBackdrop::paint (juce::Graphics& g)
+{
+    const auto body = juce::Rectangle<float> (4.0f, 28.0f, 1192.0f, 470.0f);
+
+    // Shadow on the floor, the feet, the handle.
+    g.setColour (juce::Colours::black.withAlpha (0.55f));
+    g.fillEllipse (60.0f, 484.0f, 1080.0f, 30.0f);
+
+    for (float x : { 80.0f, 1040.0f })
+    {
+        const auto foot = juce::Rectangle<float> (x, 492.0f, 80.0f, 20.0f);
+        g.setGradientFill (juce::ColourGradient (juce::Colour (0xff2a2a2c), 0.0f, foot.getY(), juce::Colour (0xff070707), 0.0f, foot.getBottom(), false));
+        g.fillRoundedRectangle (foot, 6.0f);
+    }
+
+    const auto handle = juce::Rectangle<float> (430.0f, 2.0f, 340.0f, 34.0f);
+    g.setGradientFill (juce::ColourGradient (juce::Colour (0xff3a3a3d), 0.0f, handle.getY(), juce::Colour (0xff0e0e0f), 0.0f, handle.getBottom(), false));
+    g.fillRoundedRectangle (handle, 15.0f);
+    g.setColour (juce::Colours::white.withAlpha (0.12f));
+    g.drawRoundedRectangle (handle.reduced (1.0f), 14.0f, 1.0f);
+
+    for (float x : { 424.0f, 750.0f })
+    {
+        const auto bracket = juce::Rectangle<float> (x, 22.0f, 26.0f, 20.0f);
+        g.setGradientFill (juce::ColourGradient (fd::goldHi(), 0.0f, bracket.getY(), fd::goldLo(), 0.0f, bracket.getBottom(), false));
+        g.fillRoundedRectangle (bracket, 5.0f);
+    }
+
+    // The cabinet.
+    g.setGradientFill (juce::ColourGradient (juce::Colour (0xff222224), 0.0f, body.getY(), juce::Colour (0xff0c0c0d), 0.0f, body.getBottom(), false));
+    g.fillRoundedRectangle (body, 20.0f);
+    g.drawImageAt (tolex, 0, 0, false);   // grain (over the fill; transparent elsewhere)
+    g.setColour (juce::Colours::black.withAlpha (0.8f));
+    g.drawRoundedRectangle (body, 20.0f, 2.0f);
+    g.setColour (juce::Colours::white.withAlpha (0.1f));
+    g.drawRoundedRectangle (body.reduced (2.0f), 18.0f, 1.0f);
+
+    // Gold piping round the front.
+    g.setColour (fd::goldLo());
+    g.drawRoundedRectangle (body.reduced (9.0f), 14.0f, 2.5f);
+    g.setColour (fd::gold().withAlpha (0.8f));
+    g.drawRoundedRectangle (body.reduced (9.0f), 14.0f, 1.0f);
+
+    // The grille cloth: a dark weave, with the wordmark worked into the bottom.
+    const auto grille = juce::Rectangle<float> (28.0f, 50.0f, 1144.0f, 182.0f);
+    g.setColour (juce::Colour (0xff12100d));
+    g.fillRoundedRectangle (grille, 8.0f);
+    g.saveState();
+    g.reduceClipRegion (grille.toNearestInt());
+
+    for (float x = grille.getX(); x < grille.getRight(); x += 3.0f)
+    {
+        g.setColour (juce::Colour (0xff3a3226).withAlpha (0.55f));
+        g.fillRect (x, grille.getY(), 1.0f, grille.getHeight());
+    }
+
+    for (float y = grille.getY(); y < grille.getBottom(); y += 3.0f)
+    {
+        g.setColour (juce::Colour (0xff231d15).withAlpha (0.6f));
+        g.fillRect (grille.getX(), y, grille.getWidth(), 1.0f);
+    }
+
+    g.setGradientFill (juce::ColourGradient (juce::Colours::black.withAlpha (0.7f), 0.0f, grille.getY(), juce::Colours::transparentBlack, 0.0f, grille.getY() + 40.0f, false));
+    g.fillRect (grille);
+    g.restoreState();
+    fd::drawArt (g, "wordmark", juce::Rectangle<float> (0.0f, 0.0f, 260.0f, 60.0f).withCentre ({ 600.0f, 196.0f }));
+    g.setColour (fd::goldLo());
+    g.drawRoundedRectangle (grille.expanded (2.0f), 9.0f, 2.0f);
+    g.setColour (juce::Colours::black.withAlpha (0.8f));
+    g.drawRoundedRectangle (grille, 8.0f, 2.0f);
+}
+
+//==============================================================================
 // The cab
 CabPanel::CabPanel (AmpProcessor& p)
     : processor (p), mix (p.apvts, "cab.blend", "IR 2 mix", [] (double v) { return juce::String (juce::roundToInt (v * 10.0)) + "%"; })
@@ -276,8 +367,22 @@ void ProfilesPanel::timerCallback()
         repaint (listArea);
 }
 
+juce::Rectangle<int> ProfilesPanel::chipRect (int i) const
+{
+    return { listArea.getX() + i * 168, listArea.getY(), 160, listArea.getHeight() };
+}
+
 int ProfilesPanel::rowAt (juce::Point<int> pos) const
 {
+    if (strip)
+    {
+        for (int i = 0; i < listArea.getWidth() / 168; ++i)
+            if (chipRect (i).contains (pos) && firstRow + i < favourites.size())
+                return firstRow + i;
+
+        return -1;
+    }
+
     if (! listArea.contains (pos))
         return -1;
 
@@ -295,13 +400,24 @@ void ProfilesPanel::mouseDown (const juce::MouseEvent& e)
 
 void ProfilesPanel::mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails& wheel)
 {
-    const int visible = listArea.getHeight() / 24;
+    const int visible = strip ? listArea.getWidth() / 168 : listArea.getHeight() / 24;
     firstRow = juce::jlimit (0, juce::jmax (0, favourites.size() - visible), firstRow + (wheel.deltaY > 0 ? -1 : 1));
     repaint (listArea);
 }
 
 void ProfilesPanel::resized()
 {
+    if (strip)
+    {
+        library.setBounds (16, 50, 140, 30);
+        browse.setBounds (164, 50, 108, 30);
+        listArea = { 292, 44, 520, 36 };
+        ch1.setBounds (936, 10, 58, 28);
+        ch2.setBounds (998, 10, 58, 28);
+        match.setBounds (936, 50, 120, 30);
+        return;
+    }
+
     ch1.setBounds (312, 62, 58, 28);
     ch2.setBounds (374, 62, 58, 28);
     match.setBounds (312, 98, 120, 28);
@@ -312,6 +428,60 @@ void ProfilesPanel::resized()
 
 void ProfilesPanel::paint (juce::Graphics& g)
 {
+    if (strip)
+    {
+        const auto area = getLocalBounds().toFloat();
+        g.setColour (juce::Colour (0xff131314));
+        g.fillRoundedRectangle (area, 14.0f);
+        g.setColour (juce::Colour (0xff2c2c30));
+        g.drawRoundedRectangle (area.reduced (0.5f), 14.0f, 1.0f);
+        fd::drawHeading (g, { 18.0f, 8.0f, 260.0f, 34.0f }, "NAM", "profile loader", false, 21.0f);
+        g.setFont (fd::font (fd::Face::Bold, 11.5f, 0.06f));
+        g.setColour (fd::creamDim());
+        g.drawText ("LOAD INTO", juce::Rectangle<int> (840, 14, 92, 18), juce::Justification::centredLeft, false);
+
+        // What each channel is playing now.
+        g.setFont (fd::font (fd::Face::SemiBold, 13.0f));
+
+        for (int c = 0; c < 2; ++c)
+        {
+            const auto name = loadedNames[c].isEmpty() ? juce::String ("Built-in preamp") : juce::File (loadedNames[c]).getFileNameWithoutExtension();
+            g.setColour (fd::creamDim());
+            g.drawText (juce::String ("Ch ") + juce::String (c + 1), juce::Rectangle<int> (292 + c * 268, 12, 34, 22), juce::Justification::centredLeft, false);
+            g.setColour (loadedNames[c].isEmpty() ? fd::creamDim() : fd::goldHi());
+            g.drawText (name, juce::Rectangle<int> (326 + c * 268, 12, 226, 22), juce::Justification::centredLeft, true);
+        }
+
+        if (favourites.isEmpty())
+        {
+            g.setColour (fd::creamDim());
+            g.setFont (fd::font (fd::Face::Medium, 13.0f));
+            g.drawText ("No favourites yet. Click the star beside a profile in My profiles to keep it here.", listArea, juce::Justification::centredLeft, true);
+        }
+
+        const int channel = targetChannel();
+
+        for (int i = 0; i < listArea.getWidth() / 168; ++i)
+        {
+            const int row = firstRow + i;
+
+            if (row >= favourites.size())
+                break;
+
+            const auto chip = chipRect (i).toFloat();
+            const bool loaded = loadedNames[channel] == favourites[row].file.getFullPathName();
+            g.setColour (loaded ? fd::gold().withAlpha (0.25f) : juce::Colour (0xff1c1c1f));
+            g.fillRoundedRectangle (chip, 8.0f);
+            g.setColour (loaded ? fd::gold() : juce::Colour (0xff3a3a3f));
+            g.drawRoundedRectangle (chip.reduced (0.5f), 8.0f, 1.0f);
+            g.setColour (loaded ? fd::goldHi() : fd::cream());
+            g.setFont (fd::font (loaded ? fd::Face::Bold : fd::Face::SemiBold, 13.0f));
+            g.drawText (favourites[row].model, chip.toNearestInt().reduced (10, 0), juce::Justification::centredLeft, true);
+        }
+
+        return;
+    }
+
     paintBlackPanel (g, getLocalBounds().toFloat());
     fd::drawHeading (g, { 18.0f, 10.0f, 260.0f, 28.0f }, "Profiles", "your favourites", false, 21.0f);
     g.setColour (fd::creamDim());
@@ -509,6 +679,7 @@ public:
         foot->onStateChange = [this] { updateLook(); };
         addAndMakeVisible (*foot);
         addMouseListener (this, true);
+        setPaintingIsUnclipped (true);   // the cast shadow reaches past the card
         updateLook();
     }
 
@@ -536,16 +707,42 @@ public:
     {
         const int w = getWidth();
         const int n = (int) knobs.size();
-        const float y0 = 56.0f + (float) (3 - n) * 27.0f;
 
-        for (int i = 0; i < n; ++i)
-            knobs[(size_t) i]->setBox ({ ((float) w - 38.0f) * 0.5f, y0 + (float) i * 54.0f, 38.0f, 38.0f });
+        if (big() && w >= 160 && n >= 2)
+        {
+            // A layout to suit the pedal: two knobs across the top, the third centred under them.
+            const float k = juce::jlimit (52.0f, 78.0f, (float) w * 0.30f);
+            const float y1 = 112.0f, y2 = y1 + k + 46.0f;
+            const float xl = (float) w * 0.27f - k * 0.5f, xr = (float) w * 0.73f - k * 0.5f, xc = ((float) w - k) * 0.5f;
 
-        foot->setBounds (juce::Rectangle<int> (60, 60).withCentre ({ w / 2, getHeight() - 36 }));
+            if (n == 2)
+            {
+                knobs[0]->setBox ({ xl, y1 + (k + 46.0f) * 0.5f, k, k });
+                knobs[1]->setBox ({ xr, y1 + (k + 46.0f) * 0.5f, k, k });
+            }
+            else
+            {
+                knobs[0]->setBox ({ xl, y1, k, k });
+                knobs[1]->setBox ({ xr, y1, k, k });
+                knobs[2]->setBox ({ xc, y2, k, k });
+            }
+        }
+        else
+        {
+            const float k = big() ? juce::jlimit (44.0f, 72.0f, (float) w * 0.33f) : 38.0f;
+            const float pitch = k + (big() ? 20.0f : 16.0f);
+            const float y0 = (big() ? 96.0f : 56.0f) + (float) (3 - n) * pitch * 0.5f;
+
+            for (int i = 0; i < n; ++i)
+                knobs[(size_t) i]->setBox ({ ((float) w - k) * 0.5f, y0 + (float) i * pitch, k, k });
+        }
+
+        foot->setBounds (juce::Rectangle<int> (big() ? 96 : 60, big() ? 96 : 60).withCentre ({ w / 2, getHeight() - (big() ? 54 : 36) }));
     }
 
     juce::Rectangle<float> body() const { return getLocalBounds().toFloat().reduced (2.0f).withTrimmedBottom (2.0f); }
-    juce::Rectangle<int> titleArea() const { return { 6, 18, getWidth() - 12, 32 }; }
+    bool big() const { return getHeight() > 330; }
+    juce::Rectangle<int> titleArea() const { return big() ? juce::Rectangle<int> (8, 32, getWidth() - 16, 48) : juce::Rectangle<int> (6, 18, getWidth() - 12, 32); }
 
     void paint (juce::Graphics& g) override
     {
@@ -553,6 +750,32 @@ public:
         const auto c = pedalColour (block);
         const auto face = on ? c : c.withMultipliedSaturation (0.3f).withMultipliedBrightness (0.5f);
 
+        if (big())
+        {
+            // A cast shadow, the box with a front lip (a darker band below the face), a bevelled edge and a sheen.
+            for (int i = 6; i >= 1; --i)
+            {
+                g.setColour (juce::Colours::black.withAlpha (0.09f));
+                g.fillRoundedRectangle (r.translated (6.0f, 14.0f).expanded ((float) i * 2.5f), 18.0f + (float) i * 2.5f);
+            }
+
+            const float lip = 22.0f;
+            const auto top = r.withTrimmedBottom (lip);
+            g.setGradientFill (juce::ColourGradient (face.darker (0.35f), r.getX(), r.getBottom() - lip, face.darker (0.8f), r.getX(), r.getBottom(), false));
+            g.fillRoundedRectangle (r, 16.0f);
+            g.setGradientFill (juce::ColourGradient (face.brighter (0.28f), r.getX(), r.getY(), face.darker (0.22f), r.getX(), top.getBottom(), false));
+            g.fillRoundedRectangle (top, 16.0f);
+            g.setGradientFill (juce::ColourGradient (juce::Colours::white.withAlpha (on ? 0.22f : 0.08f), r.getX(), r.getY(), juce::Colours::transparentWhite, r.getCentreX(), r.getY() + 110.0f, false));
+            g.fillRoundedRectangle (top.reduced (3.0f), 14.0f);
+            g.setColour (juce::Colours::white.withAlpha (on ? 0.5f : 0.18f));
+            g.drawRoundedRectangle (top.reduced (1.5f), 15.0f, 1.2f);   // the lit edge
+            g.setColour (juce::Colours::black.withAlpha (0.55f));
+            g.drawRoundedRectangle (r, 16.0f, 1.6f);
+            g.setColour (juce::Colours::black.withAlpha (0.45f));
+            g.drawHorizontalLine ((int) top.getBottom(), r.getX() + 8.0f, r.getRight() - 8.0f);
+        }
+        else
+        {
         g.setColour (juce::Colours::black.withAlpha (0.55f));
         g.fillRoundedRectangle (r.translated (0.0f, 3.0f), 12.0f);
         g.setGradientFill (juce::ColourGradient (face.brighter (0.16f), r.getX(), r.getY(), face.darker (0.4f), r.getX(), r.getBottom(), false));
@@ -561,6 +784,7 @@ public:
         g.drawRoundedRectangle (r, 12.0f, 1.5f);
         g.setColour (juce::Colours::white.withAlpha (on ? 0.25f : 0.08f));
         g.drawRoundedRectangle (r.reduced (2.0f), 10.0f, 1.0f);
+        }
 
         if (board.selected == block)
         {
@@ -593,10 +817,27 @@ public:
         g.setColour (juce::Colours::black.withAlpha (0.5f));
         g.drawEllipse (lamp, 1.0f);
 
+        if (big())
+        {
+            // The lamp beside the footswitch.
+            const auto led = juce::Rectangle<float> (11.0f, 11.0f).withCentre ({ (float) foot->getBounds().getRight() + 10.0f, (float) foot->getBounds().getCentreY() - 22.0f });
+
+            if (on)
+            {
+                g.setColour (fd::pedalLed().withAlpha (0.3f));
+                g.fillEllipse (led.expanded (8.0f));
+            }
+
+            g.setColour (on ? fd::pedalLed() : juce::Colour (0xff1c1c1e));
+            g.fillEllipse (led);
+            g.setColour (juce::Colours::black.withAlpha (0.6f));
+            g.drawEllipse (led, 1.2f);
+        }
+
         // The name (a click on it opens the large page).
         shownName = pedalName (board.processor, block);
         g.setColour (ink.withAlpha (on ? 1.0f : 0.6f));
-        g.setFont (fd::font (fd::Face::Fraktur, 24.0f));
+        g.setFont (fd::font (fd::Face::Fraktur, big() ? 36.0f : 24.0f));
         g.drawFittedText (shownName, titleArea(), juce::Justification::centred, 1, 0.7f);
     }
 
@@ -684,7 +925,7 @@ private:
 
         void paintButton (juce::Graphics& g, bool, bool down) override
         {
-            const auto object = getLocalBounds().toFloat().withSizeKeepingCentre (42.0f, 42.0f).translated (0.0f, down ? 1.5f : 0.0f);
+            const auto object = getLocalBounds().toFloat().withSizeKeepingCentre (card.big() ? 70.0f : 42.0f, card.big() ? 70.0f : 42.0f).translated (0.0f, down ? 1.5f : 0.0f);
             fd::drawArt (g, "footswitch", object);
         }
 
@@ -699,8 +940,8 @@ private:
 };
 
 //==============================================================================
-PedalBoard::PedalBoard (AmpProcessor& p)
-    : processor (p)
+PedalBoard::PedalBoard (AmpProcessor& p, Mode m)
+    : processor (p), mode (m)
 {
     for (int b = 0; b < blocks::Count; ++b)
     {
@@ -769,6 +1010,7 @@ void PedalBoard::timerCallback()
 namespace
 {
 constexpr int cardTop = 44, cardHeight = 280, cardGap = 12, plusWidth = 36, middleGap = 80, sidePad = 16, jackWidth = 26;
+constexpr int bigTop = 36, bigHeight = 480, bigGap = 24, bigPlus = 56;
 }
 
 void PedalBoard::layoutCards()
@@ -792,16 +1034,47 @@ void PedalBoard::layoutCards()
         (i < ampAt ? pre : post).push_back (b);
     }
 
+    for (auto& c : cards)
+        if (c != nullptr)
+            c->setVisible (false);
+
+    plus[0] = plus[1] = {};
+    inJack = outJack = gap = {};
+
+    if (mode != Mode::Both)
+    {
+        // One side of the amp, large: the pedals in a row, centred, with a plus after the last.
+        const auto& list = mode == Mode::Pre ? pre : post;
+        const int n = (int) list.size();
+        const int room = getWidth() - 2 * 40 - bigPlus - bigGap;
+        const int pw = n == 0 ? 220 : juce::jlimit (120, 230, (room - juce::jmax (0, n - 1) * bigGap) / n);
+        const int top = juce::jmax (8, (getHeight() - bigHeight) / 2 - 10);
+        const int total = n * pw + juce::jmax (0, n - 1) * bigGap + bigGap + bigPlus;
+        int x = (getWidth() - total) / 2;
+        int number = mode == Mode::Pre ? 1 : (int) pre.size() + 1;
+
+        for (int b : list)
+        {
+            auto& card = *cards[(size_t) b];
+            card.number = number++;
+            card.setBounds (x, top, pw, bigHeight);
+            card.setVisible (true);
+            card.repaint();
+            x += pw + bigGap;
+        }
+
+        plus[mode == Mode::Pre ? 0 : 1] = juce::Rectangle<int> (bigPlus, 110).withCentre ({ x + bigPlus / 2, top + bigHeight / 2 });
+        gap = { 0, top, 0, bigHeight };
+        repaint();
+        return;
+    }
+
     const int n1 = (int) pre.size(), n2 = (int) post.size();
     const int left = sidePad + jackWidth + 8, right = getWidth() - sidePad - jackWidth - 8;
     const int fixed = middleGap + 2 * (cardGap + plusWidth) + (juce::jmax (0, n1 - 1) + juce::jmax (0, n2 - 1)) * cardGap;
     const int pw = n1 + n2 == 0 ? 100 : juce::jlimit (70, 108, (right - left - fixed) / (n1 + n2));
     int x = left;
     int number = 1;
-
-    for (auto& c : cards)
-        if (c != nullptr)
-            c->setVisible (false);
 
     const auto place = [&] (const std::vector<int>& list)
     {
@@ -880,15 +1153,23 @@ void PedalBoard::showCardMenu (int block)
         menu.addSeparator();
     }
 
+    if (isOnBoard (block))
+        menu.addItem (500, isBeforeAmp (block) ? "Move to Post-Effects (after the cab)" : "Move to Pre-Effects (before the amp)");
+
     menu.addItem (200 + block, "Take " + juce::String (blocks::info (block).name) + " off the board");
     menu.addItem (300, "Tidy up (every pedal to its own side of the amp)");
 
-    menu.showMenuAsync ({}, [safe = juce::Component::SafePointer<PedalBoard> (this)] (int result)
+    menu.showMenuAsync ({}, [safe = juce::Component::SafePointer<PedalBoard> (this), block] (int result)
     {
         if (safe == nullptr || result == 0)
             return;
 
-        if (result >= 400)
+        if (result == 500)
+        {
+            const bool toPre = ! safe->isBeforeAmp (block);
+            safe->processor.setChainOrder (blocks::moved (safe->processor.getChainOrder(), block, toPre ? (int) blocks::Amp : -1));
+        }
+        else if (result >= 400)
         {
             if (auto* parameter = safe->processor.apvts.getParameter ("mod.mode"))
             {
@@ -924,7 +1205,7 @@ void PedalBoard::mouseMove (const juce::MouseEvent& e)
 
 int PedalBoard::dropBefore (juce::Point<int> where, int movedBlock) const
 {
-    const int split = gap.getCentreX();
+    const int split = mode == Mode::Pre ? 1 << 30 : mode == Mode::Post ? -(1 << 30) : gap.getCentreX();
     const auto& list = where.x < split ? pre : post;
 
     for (int b : list)
@@ -951,6 +1232,37 @@ void PedalBoard::dropAt (int block, juce::Point<int> where)
 
 void PedalBoard::paint (juce::Graphics& g)
 {
+    if (mode != Mode::Both)
+    {
+        // Flat: the pedals on the dark stage, a cable behind them, and the plus.
+        if (! plus[mode == Mode::Pre ? 0 : 1].isEmpty() && getWidth() > 0)
+        {
+            const auto list = mode == Mode::Pre ? pre : post;
+            const int cyBig = gap.getY() + gap.getHeight() - 88;
+            juce::ignoreUnused (cyBig);
+            const auto hoverPlus = plus[mode == Mode::Pre ? 0 : 1];
+            const bool hover = hoverPlus.contains (getMouseXYRelative());
+            const auto r = hoverPlus.toFloat();
+            g.setColour (juce::Colour (0xff1a1a1c));
+            g.fillRoundedRectangle (r, 12.0f);
+            g.setColour (hover ? fd::goldHi() : juce::Colour (0xff4a4a4e));
+            g.drawRoundedRectangle (r.reduced (0.75f), 12.0f, 1.5f);
+            g.setColour (hover ? fd::goldHi() : fd::creamDim());
+            g.fillRoundedRectangle (r.getCentreX() - 11.0f, r.getCentreY() - 2.0f, 22.0f, 4.0f, 2.0f);
+            g.fillRoundedRectangle (r.getCentreX() - 2.0f, r.getCentreY() - 11.0f, 4.0f, 22.0f, 2.0f);
+
+            if (list.empty())
+            {
+                g.setColour (fd::creamDim());
+                g.setFont (fd::font (fd::Face::Medium, 16.0f));
+                g.drawText (mode == Mode::Pre ? "No pedals before the amp. Add one with the plus." : "No pedals after the cab. Add one with the plus.",
+                            getLocalBounds().withHeight (60).withY (gap.getY() - 50), juce::Justification::centred, false);
+            }
+        }
+
+        return;
+    }
+
     paintBlackPanel (g, getLocalBounds().toFloat());
     fd::drawHeading (g, { 18.0f, 8.0f, 420.0f, 30.0f }, "Pedalboard", "before the amp, and after the cab", false, 21.0f);
 
@@ -1037,14 +1349,14 @@ void PedalBoard::paintOverChildren (juce::Graphics& g)
     int x;
 
     if (before == blocks::Amp)
-        x = plus[0].getX() - cardGap / 2;
+        x = plus[0].getX() - (mode == Mode::Both ? cardGap : bigGap) / 2;
     else if (before < 0)
-        x = plus[1].getX() - cardGap / 2;
+        x = plus[1].getX() - (mode == Mode::Both ? cardGap : bigGap) / 2;
     else
-        x = cards[(size_t) before]->getX() - cardGap / 2;
+        x = cards[(size_t) before]->getX() - (mode == Mode::Both ? cardGap : bigGap) / 2;
 
     g.setColour (fd::goldHi());
-    g.fillRoundedRectangle ((float) x - 2.0f, (float) cardTop, 4.0f, (float) cardHeight, 2.0f);
+    g.fillRoundedRectangle ((float) x - 2.0f, (float) (mode == Mode::Both ? cardTop : gap.getY()), 4.0f, (float) (mode == Mode::Both ? cardHeight : bigHeight), 2.0f);
 
     const auto ghost = juce::Rectangle<float> (92.0f, 40.0f).withCentre (dragPoint.toFloat());
     g.setColour (juce::Colours::black.withAlpha (0.65f));
