@@ -143,6 +143,81 @@ int main (int argc, char** argv)
         std::cout << "NAM source buttons in the strip: " << nam.size() << (nam.size() == 2 ? " ok" : " FAIL") << " (source before " << src0 << ")\n";
     }
 
+    // The strip's NAM buttons with a real profile in each channel: click Built-in -> NAM -> Built-in and measure what the processor outputs.
+    {
+        const juce::File dir (juce::File::getSpecialLocation (juce::File::userHomeDirectory).getChildFile ("Downloads/NAM"));
+        const auto one = dir.getChildFile ("Marshall JMP Superlead 100W 1959/Marshall JMP Superlead 100W 1959.nam");
+        const auto two = dir.getChildFile ("Marshall YJM100/Marshall YJM100 (Modern Tone).nam");
+        processor.loadNamProfile (0, one);
+        processor.loadNamProfile (1, two);
+
+        for (int i = 0; i < 40 && ! (processor.nam.status (0).loaded && processor.nam.status (1).loaded); ++i)
+            settle (250);
+
+        std::cout << "profiles loaded: " << processor.nam.status (0).loaded << " " << processor.nam.status (1).loaded << '\n';
+        amp->showTab (1);
+        settle();
+
+        std::vector<juce::TextButton*> nam;
+        const auto walk = [&] (auto&& self, juce::Component* c) -> void
+        {
+            if (auto* b = dynamic_cast<juce::TextButton*> (c))
+                { bool shown = true; for (juce::Component* q = b; q != nullptr && q != amp; q = q->getParentComponent()) shown = shown && q->isVisible(); if (b->getButtonText() == "NAM" && b->getWidth() <= 60 && shown) nam.push_back (b); }
+            for (auto* ch : c->getChildren()) self (self, ch);
+        };
+        walk (walk, amp);
+
+        const auto level = [&] (int channel)
+        {
+            if (auto* p = processor.apvts.getParameter ("channel")) p->setValueNotifyingHost (channel == 1 ? 1.0f : 0.0f);
+            double sum = 0.0; double zc = 0.0; int n = 0;
+            juce::Random rnd (7);
+
+            for (int b = 0; b < 400; ++b)
+            {
+                juce::AudioBuffer<float> buf (2, 256);
+                for (int i = 0; i < 256; ++i)
+                {
+                    const float x = 0.2f * std::sin ((float) (b * 256 + i) * 0.0612f) + 0.05f * (rnd.nextFloat() - 0.5f);
+                    buf.setSample (0, i, x); buf.setSample (1, i, x);
+                }
+                juce::MidiBuffer midi;
+                processor.processBlock (buf, midi);
+                if (b >= 200) for (int i = 0; i < 256; ++i) { const float y = buf.getSample (0, i); sum += (double) y * y; ++n; if (i > 0 && (y > 0) != (buf.getSample (0, i - 1) > 0)) zc += 1; }
+            }
+            return std::pair<double, double> { std::sqrt (sum / n), zc / n };
+        };
+
+        for (int ch = 0; ch < 2; ++ch)
+        {
+            const auto param = ch == 0 ? "amp.source1" : "amp.source2";
+            const auto setBtn = [&] (bool wantNam)
+            {
+                if (nam.size() == 2 && (nam[(size_t) ch]->getToggleState() != wantNam))
+                    nam[(size_t) ch]->triggerClick();
+                settle (60);
+            };
+            setBtn (false);
+            const auto a = level (ch);
+            const float srcA = processor.apvts.getRawParameterValue (param)->load();
+            setBtn (true);
+            const auto b = level (ch);
+            const float srcB = processor.apvts.getRawParameterValue (param)->load();
+            setBtn (false);
+            const auto c = level (ch);
+            const float srcC = processor.apvts.getRawParameterValue (param)->load();
+            std::cout << "channel " << ch + 1 << ": source " << srcA << " -> " << srcB << " -> " << srcC
+                      << "   rms " << a.first << " / " << b.first << " / " << c.first
+                      << "   zero-crossing rate " << a.second << " / " << b.second << " / " << c.second
+                      << ((srcA < 0.5f && srcB > 0.5f && srcC < 0.5f && std::abs (a.first - b.first) > 0.002 && std::abs (a.first - c.first) < 0.002 * 3) ? "  ok" : "  CHECK") << '\n';
+        }
+
+        if (auto* p = processor.apvts.getParameter ("channel")) p->setValueNotifyingHost (0.0f);
+        processor.clearNamProfile (0);
+        processor.clearNamProfile (1);
+        settle();
+    }
+
     // Take a pedal off the board, put it back in front of the amp, and move another across: the board follows the chain order.
     auto& board = amp->getBoard();
     board.takeOff (blocks::Trem);
