@@ -1742,6 +1742,9 @@ std::function<juce::String (double)> formatFor (const juce::String& id)
     if (id == "reverb.tone")
         return [spread] (double v) { return juce::String (5.0 * spread (v), 1) + " kHz"; };
 
+    if (id == "reverb.shimmer")
+        return [] (double v) { return v < 0.05 ? juce::String ("off") : juce::String (juce::roundToInt (v * 10.0)) + "%"; };
+
     return {};
 }
 }

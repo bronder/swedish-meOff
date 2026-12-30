@@ -52,6 +52,8 @@ def mat_for(kind, col):
             nt.links.new(mp.outputs['Vector'], n.inputs['Vector']); nt.links.new(n.outputs['Fac'], sock)
         bump_from(m, tex, 0.5, 0.4)
         return m
+    if kind == 'satin':
+        return new_mat('satin', col, rough=0.36, metal=0.55, Anisotropic=0.5, Coat_Weight=0.25, Coat_Roughness=0.3)
     if kind == 'chrome':
         return new_mat('pchrome', col, rough=0.12, metal=1.0)
     return new_mat('plain', col, rough=0.4)
@@ -85,6 +87,8 @@ def build_body(s):
             for sy in (12, h - 12):
                 cylinder('screw', P(sx, sy, -3.4), 4.4, 2.6, 'y', MAT['chrome'], seg=24, bevel=0.5)
                 line(sx - 2.8, sy, sx + 2.8, sy, 1.1, MAT['dark'], depth=-4.8, h=0.3)
+    if s.get('rule'):
+        line(18, 46, w - 18, 46, 1.1, new_mat('rule', (0.9, 0.9, 0.92), rough=0.4), depth=-0.5, h=0.4)
     if s.get('stripes'):
         for yy in (80, 92):
             line(24, yy, w - 24, yy, 1.4, MAT['chrome'], depth=-0.5, h=0.5)
@@ -139,14 +143,14 @@ def knob_sprite(kind):
         bm.faces.new(b1); bm.faces.new(list(reversed(b0))); bm.to_mesh(me); bm.free()
         o = link(bpy.data.objects.new('flute', me), MAT['alu']); o.rotation_euler = (math.radians(90), 0, 0)
         for f in me.polygons: f.use_smooth = True
-        sphere('dome', Vector((0, -11, 0)), 26.5, MAT['alu'], scale=(1, 0.28, 1))
+        sphere('dome', Vector((0, -11, 0)), 26.5, new_mat('satinalu', (0.78, 0.78, 0.8), rough=0.42, metal=1.0), scale=(1, 0.28, 1))
     elif kind == 'ivory':
         iv = new_mat('ivory', (0.82, 0.76, 0.58), rough=0.32, Coat_Weight=0.3)
         cylinder('base', Vector((0, -6, 0)), 29, 12, 'y', iv, seg=96, bevel=3.0)
         sphere('top', Vector((0, -10, 0)), 25.5, iv, scale=(1, 0.22, 1))
     elif kind == 'chrome':
         cylinder('foot', Vector((0, -3, 0)), 29, 6, 'y', MAT['dark'], seg=96, bevel=1.0)
-        sphere('dome', Vector((0, -5, 0)), 29.0, MAT['chrome'], scale=(1, 0.62, 1))
+        sphere('dome', Vector((0, -5, 0)), 29.0, new_mat('satinchrome', (0.8, 0.8, 0.82), rough=0.38, metal=1.0), scale=(1, 0.62, 1))
 
 
 def foot_sprite(kind):

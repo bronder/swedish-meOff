@@ -399,6 +399,168 @@ int main (int argc, char** argv)
         settle();
     }
 
+
+    // The reverb's Shimmer: a long tail with Shimmer at its strongest must die away (no runaway), stay finite, and run in real time at a 64-sample buffer.
+    // With SHRED_DRY_WAV (a dry guitar take) and SHIMMER_CLIPS (a folder) it also writes level-matched listening clips.
+    {
+        const auto setKnob = [&] (const char* id, float value)
+        {
+            if (auto* p = processor.apvts.getParameter (id))
+                p->setValueNotifyingHost (p->convertTo0to1 (value));
+        };
+
+        const auto restart = [&]
+        {
+            processor.releaseResources();
+            processor.setPlayConfigDetails (1, 2, 48000.0, 64);
+            processor.prepareToPlay (48000.0, 64);
+        };
+
+        const auto rig = [&] (float shimmer)
+        {
+            setKnob ("reverb.on", 1.0f);
+            setKnob ("room", 5.0f);
+            setKnob ("reverb.decay", 6.0f);
+            setKnob ("reverb.size", 5.5f);
+            setKnob ("reverb.tone", 5.0f);
+            setKnob ("reverb.shimmer", shimmer);
+            setKnob ("channel", 1.0f);
+        };
+
+        // Run `input` (mono, 48 kHz) through the processor in 64-sample blocks; returns the stereo output and the time it took.
+        const auto run = [&] (const std::vector<float>& input, double& seconds)
+        {
+            juce::AudioBuffer<float> out (2, (int) input.size());
+            juce::AudioBuffer<float> block (2, 64);
+            juce::MidiBuffer midi;
+            const auto t0 = juce::Time::getMillisecondCounterHiRes();
+
+            for (size_t at = 0; at + 64 <= input.size(); at += 64)
+            {
+                block.clear();
+                for (int i = 0; i < 64; ++i)
+                    block.setSample (0, i, input[at + (size_t) i]);
+
+                processor.processBlock (block, midi);
+
+                for (int c = 0; c < 2; ++c)
+                    out.copyFrom (c, (int) at, block, c, 0, 64);
+            }
+
+            seconds = (juce::Time::getMillisecondCounterHiRes() - t0) / 1000.0;
+            return out;
+        };
+
+        const auto rmsOf = [] (const juce::AudioBuffer<float>& b, double from, double to)
+        {
+            double sum = 0.0; int n = 0;
+            for (int i = (int) (from * 48000.0); i < juce::jmin (b.getNumSamples(), (int) (to * 48000.0)); ++i, ++n)
+                sum += (double) b.getSample (0, i) * b.getSample (0, i);
+            return std::sqrt (sum / juce::jmax (1, n));
+        };
+
+        // A burst, then twelve seconds of silence, with the longest, biggest room and Shimmer at 10.
+        std::vector<float> burst (48000 * 14, 0.0f);
+        juce::Random rnd (7);
+        for (int i = 0; i < 6000; ++i)
+            burst[(size_t) i] = 0.3f * std::sin ((float) i * 0.07f) * (rnd.nextFloat() * 0.4f + 0.6f);
+
+        double secs = 0.0, secsOff = 0.0;
+        restart();
+        rig (10.0f);
+        setKnob ("reverb.decay", 10.0f);
+        setKnob ("reverb.size", 10.0f);
+        setKnob ("room", 10.0f);
+        const auto tail = run (burst, secs);
+        double peak = 0.0;
+        for (int i = 0; i < tail.getNumSamples(); ++i) peak = juce::jmax (peak, (double) std::abs (tail.getSample (0, i)));
+        const double early = rmsOf (tail, 3.0, 6.0), late = rmsOf (tail, 10.0, 13.0);
+        std::cout << "shimmer 10, longest tail: peak " << peak << ", rms 3-6 s " << early << ", 10-13 s " << late
+                  << (std::isfinite (peak) && peak < 1.5 && late < early ? "  ok (dies away)" : "  FAIL (does not die away)") << '\n';
+
+        restart();
+        rig (0.0f);
+        run (burst, secsOff);
+        restart();
+        rig (10.0f);
+        run (burst, secs);
+        std::cout << "shimmer cost at a 64-sample buffer: off " << (secsOff / 14.0 * 100.0) << " % of real time, shimmer 10 " << (secs / 14.0 * 100.0) << " %\n";
+
+        const juce::String dryPath = juce::SystemStats::getEnvironmentVariable ("SHRED_DRY_WAV", {});
+        const juce::String clipFolder = juce::SystemStats::getEnvironmentVariable ("SHIMMER_CLIPS", {});
+
+        if (dryPath.isNotEmpty() && clipFolder.isNotEmpty())
+        {
+            juce::AudioFormatManager formats;
+            formats.registerBasicFormats();
+            std::unique_ptr<juce::AudioFormatReader> reader (formats.createReaderFor (juce::File (dryPath)));
+
+            if (reader != nullptr)
+            {
+                const int want = (int) juce::jmin ((juce::int64) (reader->sampleRate * 14.0), reader->lengthInSamples);
+                juce::AudioBuffer<float> raw (juce::jmax (1, (int) reader->numChannels), want);
+                reader->read (&raw, 0, want, 0, true, true);
+                std::vector<float> dry ((size_t) (48000 * 14 + 48000 * 4), 0.0f);
+
+                if (std::abs (reader->sampleRate - 48000.0) < 1.0)
+                    for (int i = 0; i < want && i < 48000 * 14; ++i) dry[(size_t) i] = raw.getSample (0, i);
+                else
+                {
+                    juce::LagrangeInterpolator resampler;
+                    std::vector<float> src ((size_t) want);
+                    for (int i = 0; i < want; ++i) src[(size_t) i] = raw.getSample (0, i);
+                    resampler.process (reader->sampleRate / 48000.0, src.data(), dry.data(), 48000 * 14);
+                }
+
+                juce::File (clipFolder).createDirectory();
+                struct Variant { const char* name; float shimmer; };
+                std::vector<juce::AudioBuffer<float>> clips;
+                const Variant variants[] = { { "1 reverb only", 0.0f }, { "2 light shimmer", 3.0f }, { "3 strong shimmer", 7.0f } };
+
+                for (const auto& v : variants)
+                {
+                    restart();
+                    rig (v.shimmer);
+                    double t = 0.0;
+                    clips.push_back (run (dry, t));
+                }
+
+                // Level-match on the playing (the first 14 s) to the plain reverb, then one shared gain so the loudest peak is -3 dBFS.
+                const double target = rmsOf (clips[0], 0.0, 14.0);
+                double loudest = 0.0;
+
+                for (auto& c : clips)
+                {
+                    c.applyGain ((float) (target / juce::jmax (1.0e-9, rmsOf (c, 0.0, 14.0))));
+                    loudest = juce::jmax (loudest, (double) c.getMagnitude (0, c.getNumSamples()));
+                }
+
+                const float shared = (float) (0.7079 / juce::jmax (1.0e-9, loudest));
+
+                for (size_t k = 0; k < clips.size(); ++k)
+                {
+                    clips[k].applyGain (shared);
+                    const auto file = juce::File (clipFolder).getChildFile (juce::String (variants[k].name) + ".wav");
+                    file.deleteFile();
+                    std::unique_ptr<juce::FileOutputStream> stream (file.createOutputStream());
+                    juce::WavAudioFormat wav;
+                    if (stream != nullptr)
+                        if (std::unique_ptr<juce::AudioFormatWriter> writer { wav.createWriterFor (stream.get(), 48000.0, 2, 24, {}, 0) })
+                        {
+                            stream.release();
+                            writer->writeFromAudioSampleBuffer (clips[k], 0, clips[k].getNumSamples());
+                        }
+
+                    std::cout << "clip " << variants[k].name << ": peak " << clips[k].getMagnitude (0, clips[k].getNumSamples()) << ", rms of the playing " << rmsOf (clips[k], 0.0, 14.0) << '\n';
+                }
+            }
+        }
+
+        processor.releaseResources();
+        processor.setPlayConfigDetails (1, 2, 48000.0, 256);
+        processor.prepareToPlay (48000.0, 256);
+    }
+
     std::cout << "board: " << (amp->getBoard().isOnBoard (blocks::Drive) ? "drive on board" : "drive missing") << '\n';
     editor.reset();
     processor.releaseResources();

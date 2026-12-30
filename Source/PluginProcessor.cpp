@@ -753,6 +753,13 @@ void AmpProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     roomLevel.reset (sampleRate, 0.02);
     roomLevel.setCurrentAndTargetValue (0.0f);
     roomRunning = false;
+    shimmerFb.setSize (2, maxBlock);
+    shimmerFb.clear();
+    shimmerGain.reset (sampleRate, 0.05);
+    shimmerGain.setCurrentAndTargetValue (0.0f);
+    shimmerShift[0].prepare (sampleRate);
+    shimmerShift[1].prepare (sampleRate);
+    shimmerRunning = false;
 
     dryCopy.setSize (2, maxBlock);
     dryCopy.clear();
@@ -1471,9 +1478,44 @@ void AmpProcessor::processReverb (float* const* channels, int numChannels, int n
         for (int channel = 0; channel < numChannels; ++channel)
             roomWet.copyFrom (channel, 0, channels[channel], numSamples);
 
+        // Shimmer: the last block's wet, an octave up, goes back in with the guitar (a block late, so it blooms rather than rings at once).
+        // At 0 none of this runs, and the reverb is exactly what it was.
+        shimmerGain.setTargetValue (blockOn (blocks::Reverb) ? apvts.getRawParameterValue ("reverb.shimmer")->load() * (0.9f / 10.0f) : 0.0f);
+        const bool shimmer = shimmerGain.getTargetValue() > 0.0f || shimmerGain.isSmoothing();
+
+        if (shimmer)
+        {
+            if (! shimmerRunning)
+            {
+                shimmerRunning = true;
+                shimmerFb.clear();
+                shimmerShift[0].reset();
+                shimmerShift[1].reset();
+            }
+
+            for (int n = 0; n < numSamples; ++n)
+            {
+                const float g = shimmerGain.getNextValue();
+
+                for (int channel = 0; channel < numChannels; ++channel)
+                    roomWet.getWritePointer (channel)[n] += shimmerFb.getReadPointer (channel)[n] * g;
+            }
+        }
+        else
+        {
+            shimmerRunning = false;
+        }
+
         juce::dsp::AudioBlock<float> roomBlock (roomWet.getArrayOfWritePointers(), (size_t) numChannels, 0, (size_t) numSamples);
         juce::dsp::ProcessContextReplacing<float> roomContext (roomBlock);
         room.process (roomContext);
+
+        if (shimmer)
+        {
+            for (int channel = 0; channel < numChannels; ++channel)
+                for (int n = 0; n < numSamples; ++n)
+                    shimmerFb.getWritePointer (channel)[n] = shimmerShift[channel].process (roomWet.getReadPointer (channel)[n]);
+        }
 
         for (int n = 0; n < numSamples; ++n)
         {
@@ -1482,10 +1524,21 @@ void AmpProcessor::processReverb (float* const* channels, int numChannels, int n
             for (int channel = 0; channel < numChannels; ++channel)
                 channels[channel][n] += roomWet.getReadPointer (channel)[n] * level;
         }
+
+        // The octave-up itself is heard too (the room's own level is far below it), so Shimmer is a voice of its own: 0 to 20% as the knob goes up.
+        if (shimmer)
+        {
+            const float voice = shimmerGain.getCurrentValue() * (0.2f / 0.9f);
+
+            for (int channel = 0; channel < numChannels; ++channel)
+                for (int n = 0; n < numSamples; ++n)
+                    channels[channel][n] += shimmerFb.getReadPointer (channel)[n] * voice;
+        }
     }
     else
     {
         roomRunning = false;
+        shimmerRunning = false;
     }
 }
 

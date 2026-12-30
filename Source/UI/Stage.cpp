@@ -89,7 +89,7 @@ std::vector<int> shownKnobs (int b)
     {
         case blocks::Comp:   return { 0, 1 };
         case blocks::Boost:  return { 0, 2, 1 };
-        case blocks::Reverb: return { 0, 1, 3 };
+        case blocks::Reverb: return { 0, 1, 3, 4 };
         case blocks::Delay:  return { 0, 1, 2, 3 };
         default:             return { 0, 1, 2 };
     }
@@ -1168,14 +1168,22 @@ public:
         }
 
         const juce::Colour ink (spec->nameInk);
-        g.setColour (ink.withAlpha (0.4f));
 
-        for (int i = 0; i < 6; ++i)   // the grip: drag from here
-            g.fillEllipse (9.0f + (float) (i % 2) * 6.0f, 9.0f + (float) (i / 2) * 5.0f, 3.2f, 3.2f);
+        if (isMouseOver (true) || board.selected == block)
+        {
+            // The grip (drag from anywhere on the pedal) and the place in the chain: a small dark tab, only while the mouse is over the pedal.
+            const auto tab = juce::Rectangle<float> (4.0f, 4.0f, 44.0f, 20.0f);
+            g.setColour (juce::Colours::black.withAlpha (0.72f));
+            g.fillRoundedRectangle (tab, 6.0f);
+            g.setColour (juce::Colours::white.withAlpha (0.55f));
 
-        g.setColour (ink.withAlpha (on ? 0.75f : 0.45f));
-        g.setFont (fd::font (fd::Face::Bold, 11.0f));
-        g.drawText (juce::String (number), juce::Rectangle<float> (21.0f, 7.0f, 22.0f, 15.0f), juce::Justification::centredLeft, false);
+            for (int i = 0; i < 6; ++i)
+                g.fillEllipse (11.0f + (float) (i % 2) * 5.0f, 8.5f + (float) (i / 2) * 4.5f, 2.8f, 2.8f);
+
+            g.setColour (juce::Colours::white.withAlpha (0.9f));
+            g.setFont (fd::font (fd::Face::Bold, 12.0f));
+            g.drawText (juce::String (number), juce::Rectangle<float> (26.0f, 6.0f, 20.0f, 16.0f), juce::Justification::centred, false);
+        }
 
         shownName = pedalName (board.processor, block);
         auto text = shownName;
@@ -1231,7 +1239,7 @@ public:
             g.setColour (lcd.withAlpha (0.8f));
             g.setFont (fd::font (fd::Face::Bold, 11.0f * sc, 0.14f));
             g.drawText (sync ? "TEMPO MODE" : "TIME", box.reduced (10.0f * sc, 6.0f * sc).withHeight (14.0f * sc), juce::Justification::centredLeft, false);
-            g.drawText (sync ? note : "= " + juce::String (bpm) + " BPM", box.reduced (10.0f * sc, 6.0f * sc).withHeight (14.0f * sc), juce::Justification::centredRight, false);
+            g.drawText (sync ? note : juce::String(), box.reduced (10.0f * sc, 6.0f * sc).withHeight (14.0f * sc), juce::Justification::centredRight, false);
             g.setColour (lcd);
             g.setFont (fd::font (fd::Face::Bold, 38.0f * sc, 0.02f));
             const auto reading = sync ? juce::String (bpm) + " BPM" : (ms >= 995.0 ? juce::String ("1.0 s") : juce::String (juce::roundToInt (ms)) + " ms");
@@ -1342,8 +1350,17 @@ public:
         g.drawFittedText (shownName, titleArea(), juce::Justification::centred, 1, 0.7f);
     }
 
+    void mouseExit (const juce::MouseEvent& e) override
+    {
+        if (e.eventComponent == this)
+            repaint();
+    }
+
     void mouseEnter (const juce::MouseEvent& e) override
     {
+        if (e.eventComponent == this)
+            repaint();
+
         if (e.eventComponent == this)
             board.say (blurbFor (block) + juce::String ("  Click the name to open it, drag the grip to move it, right-click for more."));
     }
@@ -1588,7 +1605,7 @@ void PedalBoard::timerCallback()
 namespace
 {
 constexpr int cardTop = 44, cardHeight = 280, cardGap = 12, plusWidth = 36, middleGap = 80, sidePad = 16, jackWidth = 26;
-constexpr int bigTop = 36, bigHeight = 480, bigGap = 24, bigPlus = 56;
+constexpr int bigTop = 36, bigHeight = 480, bigGap = 14, bigPlus = 44;
 }
 
 void PedalBoard::layoutCards()
@@ -1624,7 +1641,7 @@ void PedalBoard::layoutCards()
         // One side of the amp, large: the pedals in a row, centred, with a plus after the last.
         const auto& list = mode == Mode::Pre ? pre : post;
         const int n = (int) list.size();
-        const int room = getWidth() - 2 * 40 - bigPlus - bigGap - juce::jmax (0, n - 1) * bigGap;
+        const int room = getWidth() - 2 * 24 - bigPlus - bigGap - juce::jmax (0, n - 1) * bigGap;
         float sum = 0.0f, tallest = 1.0f;
 
         for (int b : list)
@@ -1651,7 +1668,7 @@ void PedalBoard::layoutCards()
             const int pw = juce::roundToInt (card.specWidth() * scale);
             const int ph = juce::roundToInt (card.specHeight() * (float) pw / card.specWidth());
             card.number = number++;
-            card.setBounds (x, top + bigHeight - ph, pw, ph);   // all stand on the same line
+            card.setBounds (x, top + (bigHeight - ph) / 2, pw, ph);   // centred on the stage
             card.setVisible (true);
             card.repaint();
             x += pw + bigGap;

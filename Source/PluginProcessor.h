@@ -20,6 +20,7 @@
 #include "dsp/fx/Eq10.h"
 #include "dsp/fx/EqMeter.h"
 #include "dsp/fx/Doubler.h"
+#include "dsp/fx/Shimmer.h"
 #include "dsp/fx/Metronome.h"
 #include "dsp/fx/Tuner.h"
 
@@ -360,6 +361,10 @@ private:
     juce::AudioBuffer<float> roomWet;
     juce::SmoothedValue<float> roomLevel;         // wet gain; 0 means the room is bypassed
     bool roomRunning = false;
+    amp::fx::OctaveUp shimmerShift[2];            // the reverb's shimmer: its wet, an octave up, fed back into its input
+    juce::AudioBuffer<float> shimmerFb;
+    juce::SmoothedValue<float> shimmerGain;       // 0 is off, and the reverb is then exactly as it was before Shimmer existed
+    bool shimmerRunning = false;
     juce::SmoothedValue<float> cabinetMix;        // 0 = cabinet off, 1 = on
 
     std::unique_ptr<RigHistory> rigHistory;        // after apvts, so it goes first: it listens to the state
