@@ -225,7 +225,7 @@ AmpPage::AmpPage (AmpProcessor& p)
     {
         knobs.push_back (std::make_unique<fd::Knob> (p.apvts, item.id, item.label));
         knobs.back()->setXL (false);
-        knobs.back()->onValueChange = [this] { repaint (glass.toNearestInt()); };
+        knobs.back()->onValueChange = [this] { repaint(); };
         addAndMakeVisible (*knobs.back());
     }
 
@@ -233,7 +233,10 @@ AmpPage::AmpPage (AmpProcessor& p)
     pad2 = std::make_unique<ChannelPad> (p.apvts, 1, "2", "Gain");
     addAndMakeVisible (*pad1);
     addAndMakeVisible (*pad2);
+    startTimerHz (10);
 }
+
+AmpPage::~AmpPage() { stopTimer(); }
 
 namespace
 {
@@ -244,26 +247,125 @@ double bellShape (double f, double centre, double width)
     return std::exp (-l * l / (2.0 * width * width));
 }
 
+// One valve seen through the mesh: a glass bottle with a rounded top, the plate inside, a bright heater at the bottom and a black base.
+// `glow` (0..1) is how hard it is working; the glass warms from dull amber to orange as it rises.
+void paintTube (juce::Graphics& g, juce::Rectangle<float> r, float glow)
+{
+    const float w = r.getWidth();
+    const auto base = r.removeFromBottom (r.getHeight() * 0.16f);
+    juce::Path bottle;
+    bottle.addRoundedRectangle (r.getX(), r.getY(), w, r.getHeight(), w * 0.5f, w * 0.5f, true, true, false, false);
+
+    g.setColour (juce::Colours::black.withAlpha (0.55f));
+    g.fillPath (bottle);
+    g.setGradientFill (juce::ColourGradient (juce::Colour (0xffff9a3c).withAlpha (0.08f + 0.5f * glow), r.getCentreX(), r.getBottom(),
+                                             juce::Colour (0xffff5a1a).withAlpha (0.02f + 0.18f * glow), r.getCentreX(), r.getY(), false));
+    g.fillPath (bottle);
+
+    // The plate and the supports.
+    const auto plate = juce::Rectangle<float> (w * 0.42f, r.getHeight() * 0.62f).withCentre ({ r.getCentreX(), r.getY() + r.getHeight() * 0.52f });
+    g.setColour (juce::Colour (0xff2a2724));
+    g.fillRoundedRectangle (plate, 2.0f);
+    g.setColour (juce::Colour (0xff52483c).withAlpha (0.8f));
+    g.drawRoundedRectangle (plate, 2.0f, 1.0f);
+
+    // The heater glow.
+    const float hy = r.getBottom() - r.getHeight() * 0.12f;
+    g.setGradientFill (juce::ColourGradient (juce::Colour (0xffffb060).withAlpha (0.25f + 0.65f * glow), r.getCentreX(), hy,
+                                             juce::Colour (0xffff6a2b).withAlpha (0.0f), r.getCentreX(), hy - r.getHeight() * 0.6f, true));
+    g.fillEllipse (r.getCentreX() - w * 0.8f, hy - w * 0.8f, w * 1.6f, w * 1.6f);
+    g.setColour (juce::Colour (0xffffe0b0).withAlpha (0.35f + 0.6f * glow));
+    g.fillRoundedRectangle (r.getCentreX() - 1.5f, plate.getBottom() - 4.0f, 3.0f, r.getBottom() - plate.getBottom() - 2.0f, 1.5f);
+
+    // The glass shine and its rim.
+    g.setColour (juce::Colours::white.withAlpha (0.12f));
+    g.fillRoundedRectangle (r.getX() + w * 0.14f, r.getY() + w * 0.35f, w * 0.1f, r.getHeight() * 0.55f, w * 0.05f);
+    g.setColour (juce::Colour (0xffb8a890).withAlpha (0.45f));
+    g.strokePath (bottle, juce::PathStrokeType (1.2f));
+
+    // The base.
+    g.setGradientFill (juce::ColourGradient (juce::Colour (0xff3a3835), base.getX(), base.getY(), juce::Colour (0xff0c0b0a), base.getX(), base.getBottom(), false));
+    g.fillRoundedRectangle (base.expanded (2.0f, 0.0f), 3.0f);
+}
 }
 
 void AmpPage::paint (juce::Graphics& g)
 {
     fd::drawArt (g, "plate_bg", getLocalBounds().toFloat());
 
+    // The head: black tolex with gold piping round the tube bay.
+    g.setGradientFill (juce::ColourGradient (juce::Colour (0xff1c1b1a), 0.0f, 0.0f, juce::Colour (0xff090909), 0.0f, (float) getHeight(), false));
+    g.fillRoundedRectangle (bay.expanded (16.0f, 14.0f), 12.0f);
+    g.setColour (fd::gold().withAlpha (0.7f));
+    g.drawRoundedRectangle (bay.expanded (16.0f, 14.0f).reduced (0.5f), 12.0f, 1.5f);
+
+    // The tube bay: a dark window with the valves in it, a fine mesh over them, and the names of the sections below the tubes.
+    const float gain = processor.apvts.getRawParameterValue ("channel")->load() > 0.5f ? (float) knobs[2]->getValue() : (float) knobs[0]->getValue();
+    const float drive = juce::jlimit (0.0f, 1.0f, 0.25f + 0.075f * gain);
+
+    g.setColour (juce::Colour (0xff050403));
+    g.fillRoundedRectangle (bay, 7.0f);
+    g.setGradientFill (juce::ColourGradient (juce::Colour (0xffff7a30).withAlpha (0.05f + 0.1f * drive), bay.getCentreX(), bay.getBottom() - 30.0f,
+                                             juce::Colours::transparentBlack, bay.getCentreX(), bay.getY(), false));
+    g.fillRoundedRectangle (bay, 7.0f);
+
+    const float tubesTop = bay.getY() + 14.0f, preH = 86.0f, powH = 104.0f;
+    const float centreX = bay.getCentreX();
+    const float pre[3] = { centreX - 110.0f, centreX, centreX + 110.0f };
+
+    for (int i = 0; i < 3; ++i)
+        paintTube (g, { pre[i] - 21.0f, tubesTop + (powH - preH), 42.0f, preH }, drive * (i == 0 ? 0.7f : 1.0f));
+
+    const float powerX[2] = { centreX - 330.0f, centreX + 330.0f };
+
+    for (float x : powerX)
+        paintTube (g, { x - 30.0f, tubesTop, 60.0f, powH }, juce::jlimit (0.0f, 1.0f, drive * 1.1f));
+
+    {
+        juce::Graphics::ScopedSaveState state (g);
+        juce::Path clip;
+        clip.addRoundedRectangle (bay, 7.0f);
+        g.reduceClipRegion (clip);
+        g.setColour (juce::Colour (0xff8a7a58).withAlpha (0.22f));
+
+        for (float x = bay.getX() + 3.0f; x < bay.getRight(); x += 6.0f)
+            g.drawVerticalLine ((int) x, bay.getY(), bay.getBottom());
+
+        for (float y = bay.getY() + 3.0f; y < bay.getBottom(); y += 6.0f)
+            g.drawHorizontalLine ((int) y, bay.getX(), bay.getRight());
+    }
+
+    g.setColour (fd::gold());
+    g.setFont (fd::font (fd::Face::Bold, 10.5f, 0.12f));
+    const float labelY = bay.getBottom() - 20.0f;
+    g.drawText ("POWER TUBES", juce::Rectangle<float> (powerX[0] - 80.0f, labelY, 160.0f, 14.0f), juce::Justification::centred, false);
+    g.drawText ("POWER TUBES", juce::Rectangle<float> (powerX[1] - 80.0f, labelY, 160.0f, 14.0f), juce::Justification::centred, false);
+    g.drawText ("PREAMP TUBES", juce::Rectangle<float> (centreX - 100.0f, labelY, 200.0f, 14.0f), juce::Justification::centred, false);
+
     const juce::Point<float> screws[] = { { 14.0f, 14.0f }, { (float) getWidth() - 29.0f, 14.0f }, { 14.0f, (float) getHeight() - 29.0f }, { (float) getWidth() - 29.0f, (float) getHeight() - 29.0f } };
 
     for (const auto& s : screws)
         fd::drawArt (g, "screw", juce::Rectangle<float> (s.x, s.y, 15.0f, 15.0f));
 
-    // The three brushed-gold panels the knobs sit on.
-    for (const auto& r : { juce::Rectangle<float> (24.0f, 16.0f, 445.0f, 268.0f), juce::Rectangle<float> (674.0f, 16.0f, 445.0f, 268.0f), juce::Rectangle<float> (532.0f, 335.0f, 587.0f, 228.0f) })
-        fd::drawNineSlice (g, "gold_panel", r);
+    // One long gold control plate, like a real head: channel 1, the channel switch, channel 2, and the tone controls.
+    fd::drawNineSlice (g, "gold_panel", plate);
+    g.setColour (fd::panelInk().withAlpha (0.35f));
 
-    fd::drawHeading (g, { 44.0f, 36.0f, 406.0f, 18.0f }, "Channel 1", "clean", true);
-    fd::drawHeading (g, { 694.0f, 36.0f, 406.0f, 18.0f }, "Channel 2", "gain", true);
-    fd::drawHeading (g, { 552.0f, 354.0f, 548.0f, 18.0f }, "Tone", "shared by both channels", true);
+    for (float x : { dividerA, dividerB, dividerC })
+        g.fillRect (x - 0.5f, plate.getY() + 18.0f, 1.0f, plate.getHeight() - 36.0f);
 
-    // The tone curve window.
+    fd::drawHeading (g, { plate.getX() + 20.0f, plate.getY() + 14.0f, dividerA - plate.getX() - 40.0f, 18.0f }, "Channel 1", "clean", true);
+    fd::drawHeading (g, { dividerB + 20.0f, plate.getY() + 14.0f, dividerC - dividerB - 40.0f, 18.0f }, "Channel 2", "gain", true);
+    fd::drawHeading (g, { dividerC + 20.0f, plate.getY() + 14.0f, plate.getRight() - dividerC - 40.0f, 18.0f }, "Tone", "both channels", true);
+
+    // The tone curve window and the panel to its right.
+    fd::drawNineSlice (g, "gold_panel", infoPanel);
+    fd::drawHeading (g, infoPanel.reduced (20.0f, 14.0f).withHeight (18.0f), "Power amp", "shared", true);
+    g.setColour (fd::panelInk());
+    g.setFont (fd::font (fd::Face::Medium, 12.5f));
+    g.drawFittedText ("Both channels share the tone controls and the power amp. The tubes glow harder as the gain of the channel in use goes up.",
+                      infoPanel.reduced (22.0f, 14.0f).withTrimmedTop (30.0f).toNearestInt(), juce::Justification::topLeft, 4);
+
     const auto v = [this] (int i) { return (double) knobs[(size_t) i]->getValue(); };
     const double bass = v (4), mid = v (5), treble = v (6), pres = v (7);
     fd::drawCurveGlass (g, glass, "Tone response", [&] (double f)
@@ -275,19 +377,36 @@ void AmpPage::paint (juce::Graphics& g)
 
 void AmpPage::resized()
 {
-    // Positions come from design/foundry/layout/amp.json, which is in window coordinates; this page starts at (28, 218).
-    const auto at = [] (float x, float y, float w, float h) { return juce::Rectangle<float> (x - 28.0f, y - 218.0f, w, h); };
-    const float xs[4] = { 93.5f, 296.5f, 743.5f, 946.5f }, tx[4] = { 588.5f, 725.5f, 862.5f, 999.5f };
+    const auto w = (float) getWidth();
+    bay = { 60.0f, 26.0f, w - 120.0f, 146.0f };
+    plate = { 24.0f, 198.0f, w - 48.0f, 226.0f };
+    glass = { 24.0f, 440.0f, 690.0f, 130.0f };
+    infoPanel = { 734.0f, 440.0f, w - 24.0f - 734.0f, 130.0f };
 
-    for (int i = 0; i < 4; ++i)
+    // Across the plate: two knobs for channel 1, the channel pads, two for channel 2, four for the tone; a rule between the groups.
+    const float slot = 106.0f, padW = 130.0f, box = 98.0f, knobTop = plate.getY() + 46.0f;
+    float x = plate.getX() + 18.0f;
+    const auto place = [&] (std::initializer_list<int> list)
     {
-        knobs[(size_t) i]->setBox (at (xs[i], 278.0f, 160.0f, 160.0f));
-        knobs[(size_t) i + 4]->setBox (at (tx[i], 607.0f, 120.0f, 120.0f));
-    }
+        for (int i : list)
+        {
+            knobs[(size_t) i]->setBox ({ x + (slot - box) * 0.5f, knobTop, box, box });
+            x += slot;
+        }
+    };
 
-    pad1->setBounds (at (512.0f, 287.5f, 176.0f, 74.0f).toNearestInt());
-    pad2->setBounds (at (512.0f, 373.5f, 176.0f, 74.0f).toNearestInt());
-    glass = at (72.0f, 552.0f, 470.0f, 220.0f);
+    place ({ 0, 1 });
+    dividerA = x + 12.0f;
+    x = dividerA + 12.0f;
+    pad1->setBounds (juce::Rectangle<float> (x, plate.getY() + 64.0f, padW, 66.0f).toNearestInt());
+    pad2->setBounds (juce::Rectangle<float> (x, plate.getY() + 142.0f, padW, 66.0f).toNearestInt());
+    x += padW + 12.0f;
+    dividerB = x;
+    x += 12.0f;
+    place ({ 2, 3 });
+    dividerC = x + 12.0f;
+    x = dividerC + 12.0f;
+    place ({ 4, 5, 6, 7 });
 }
 
 //==============================================================================
