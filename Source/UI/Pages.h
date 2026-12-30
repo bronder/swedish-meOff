@@ -7,6 +7,7 @@
 #include "Foundry.h"
 #include "Look.h"
 #include "../Tone3000.h"
+#include "../NamLibrary.h"
 
 #include <array>
 #include <functional>
@@ -66,6 +67,24 @@ private:
 void paintPanel (juce::Graphics&, juce::Rectangle<int> area, const juce::String& title, juce::Colour accent, float titleHeight);
 
 /** The page of one block of the chain. */
+/** What the checks can do to the NAM library window (the window itself is private to Pages.cpp). */
+struct NamLibraryProbe
+{
+    virtual ~NamLibraryProbe() = default;
+    virtual int numProfilesShown() const = 0;
+    virtual int numGroupsShown() const = 0;
+    virtual void setSearch (const juce::String&) = 0;
+    virtual void setFavoritesOnly (bool) = 0;
+    virtual void selectProfile (const juce::String& model) = 0;
+    virtual void toggleFavoriteOfSelected() = 0;
+    virtual void loadSelectedInto (int channel) = 0;
+    virtual void trashSelectedProfiles() = 0;
+    virtual void addAll (const juce::Array<juce::File>&) = 0;
+};
+
+/** The NAM library window: loadInto (channel, file) puts a profile on a channel; channelInUse () says which one a double-click should use. */
+std::unique_ptr<juce::DocumentWindow> makeNamLibraryWindow (AmpProcessor&, std::function<void (int, const juce::File&)> loadInto, std::function<int()> channelInUse);
+
 class Page : public juce::Component
 {
 public:
@@ -85,6 +104,8 @@ public:
     static inline bool announceErrors = true;   // a load error opens a message box (switched off by the tests)
     juce::String getProfileText (int channel) const { return rows[(size_t) channel].name.getText(); }
     void chooseProfile (int channel, const juce::File& file) { processor.loadNamProfile (channel, file); setSource (channel, true); }
+    juce::DocumentWindow* showLibrary() { openLibrary(); return libraryWindow.get(); }   // for the checks
+    juce::DocumentWindow* getLibraryWindow() const { return libraryWindow.get(); }
     juce::String getGainLabel (int channel) const { return knobs[(size_t) (channel == 0 ? 0 : 2)]->getTitle(); }
 
     void paint (juce::Graphics&) override;
@@ -115,10 +136,13 @@ private:
     void setSource (int channel, bool profileOn);
     void refreshProfiles();
     void chooseFile (int channel);
+    void openLibrary();
     bool isInterestedInFileDrag (const juce::StringArray&) override;
     void filesDropped (const juce::StringArray&, int, int) override;
     std::array<Row, 2> rows;
     juce::TextButton matchButton { "Match levels" };
+    juce::TextButton libraryButton { "Library..." };
+    std::unique_ptr<juce::DocumentWindow> libraryWindow;
     juce::TextButton browseButton { "Browse TONE3000" };
     juce::HyperlinkButton creditLink { "Powered by TONE3000", juce::URL ("https://www.tone3000.com") };
     std::unique_ptr<tone3000::Session> tone3000Session;

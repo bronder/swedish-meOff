@@ -53,6 +53,7 @@ target_sources (AmpSim PRIVATE
     Source/PluginProcessor.cpp
     Source/NamHost.cpp
     Source/Tone3000.cpp
+    Source/NamLibrary.cpp
     Source/PluginEditor.cpp
     Source/UI/ChainStrip.cpp
     Source/UI/Pages.cpp

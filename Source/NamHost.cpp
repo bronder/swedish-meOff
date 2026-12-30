@@ -1,4 +1,5 @@
 #include "NamHost.h"
+#include "NamLibrary.h"
 
 void NamHost::Stage::process (const float* in, float* out, int n)
 {
@@ -46,8 +47,12 @@ void NamHost::prepare (double sampleRate, int maxBlock)
     notify();
 }
 
-void NamHost::load (int slot, const juce::File& file)
+void NamHost::load (int slot, const juce::File& chosen)
 {
+    // A saved rig may name a profile that has moved: use the library copy of the same name if there is one.
+    const auto found = namlib::resolve (chosen);
+    const auto file = found != juce::File {} ? found : chosen;
+
     {
         const juce::ScopedLock sl (lock);
         wanted[(size_t) slot] = file.getFullPathName();

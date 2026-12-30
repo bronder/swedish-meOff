@@ -1,4 +1,5 @@
 #include "Pages.h"
+#include "../NamLibrary.h"
 
 // What the file manager calls the place deleted files go.
 #if JUCE_MAC
@@ -273,6 +274,9 @@ AmpPage::AmpPage (AmpProcessor& p)
     };
     addAndMakeVisible (matchButton);
     browseButton.setTooltip ("Pick a tone on tone3000.com in your browser; the app downloads the model you choose");
+    libraryButton.onClick = [this] { openLibrary(); };
+    libraryButton.setTooltip ("Every profile you have downloaded or loaded, grouped by amp: search, favourites, one click to load");
+    addAndMakeVisible (libraryButton);
     browseButton.onClick = [this] { browseTone3000(); };
     addAndMakeVisible (browseButton);
     creditLink.setFont (fd::font (fd::Face::SemiBold, 12.0f), false, juce::Justification::centredRight);
@@ -402,6 +406,19 @@ void AmpPage::filesDropped (const juce::StringArray& files, int, int)
             chooseProfile (processor.apvts.getRawParameterValue ("channel")->load() > 0.5f ? 1 : 0, juce::File (f));   // into the channel in use
             return;
         }
+}
+
+void AmpPage::openLibrary()
+{
+    if (libraryWindow == nullptr)
+        libraryWindow = makeNamLibraryWindow (processor,
+                                              [this] (int channel, const juce::File& file) { chooseProfile (channel, file); },
+                                              [this] { return processor.apvts.getRawParameterValue ("channel")->load() > 0.5f ? 1 : 0; });
+    else
+    {
+        libraryWindow->setVisible (true);
+        libraryWindow->toFront (true);
+    }
 }
 
 void AmpPage::chooseFile (int channel)
@@ -600,6 +617,7 @@ void AmpPage::resized()
 
     const float bottom = infoPanel.getBottom();
     matchButton.setBounds (juce::Rectangle<float> (rx, bottom - 24.0f - 34.0f, 116.0f, 34.0f).toNearestInt());
+    libraryButton.setBounds (juce::Rectangle<float> (rx + 124.0f, bottom - 24.0f - 34.0f, 116.0f, 34.0f).toNearestInt());
     browseButton.setBounds (juce::Rectangle<float> (right - 150.0f, bottom - 24.0f - 34.0f, 150.0f, 34.0f).toNearestInt());
     creditLink.setBounds (juce::Rectangle<float> (infoPanel.getRight() - 20.0f - 150.0f, infoPanel.getY() + 14.0f, 150.0f, 20.0f).toNearestInt());
 
@@ -2007,7 +2025,436 @@ public:
 
     void closeButtonPressed() override { setVisible (false); }
 };
+
+// The NAM library window: every profile in the app's NAM folder, grouped by amp, with search, favourites and one click to load into
+// channel 1 or 2. Profiles loaded from anywhere on the PC and everything downloaded through Browse TONE3000 are in it.
+class NamLibraryManager : public juce::Component,
+                          public NamLibraryProbe,
+                          public juce::FileDragAndDropTarget,
+                          private juce::ListBoxModel,
+                          private juce::ChangeListener,
+                          private juce::Timer
+{
+public:
+    NamLibraryManager (AmpProcessor& p, std::function<void (int, const juce::File&)> loadInto, std::function<int()> channelInUse)
+        : processor (p), load (std::move (loadInto)), inUse (std::move (channelInUse))
+    {
+        list.setModel (this);
+        list.setMultipleSelectionEnabled (true);
+        list.setRowHeight (28);
+        list.setColour (juce::ListBox::backgroundColourId, juce::Colour (0xff070605));
+        list.setColour (juce::ListBox::outlineColourId, fd::gold().withAlpha (0.8f));
+        list.setOutlineThickness (2);
+        list.getVerticalScrollBar().setColour (juce::ScrollBar::thumbColourId, fd::gold().withAlpha (0.8f));
+        addAndMakeVisible (list);
+
+        search.setTextToShowWhenEmpty ("Search by amp, name or creator", fd::cream().withAlpha (0.45f));
+        search.setColour (juce::TextEditor::backgroundColourId, juce::Colour (0xff0d0b09));
+        search.setColour (juce::TextEditor::textColourId, fd::cream());
+        search.setColour (juce::TextEditor::outlineColourId, fd::gold().withAlpha (0.7f));
+        search.onTextChange = [this] { rebuild(); };
+        addAndMakeVisible (search);
+
+        favoritesOnly.onClick = [this] { rebuild(); };
+        favoritesOnly.setClickingTogglesState (true);
+        favoritesOnly.setTooltip ("Show only the profiles marked with a star");
+
+        for (auto* b : { &favoritesOnly, &addFiles, &addFolder, &load1, &load2, &trash, &showFolder })
+            addAndMakeVisible (b);
+
+        addFiles.onClick = [this] { chooseFiles(); };
+        addFolder.onClick = [this] { chooseFolder(); };
+        load1.onClick = [this] { loadSelected (0); };
+        load2.onClick = [this] { loadSelected (1); };
+        trash.onClick = [this] { trashSelected(); };
+        showFolder.onClick = [] { namlib::root().createDirectory(); namlib::root().revealToUser(); };
+        addFiles.setTooltip ("Copy .nam files from anywhere into the library (the originals stay where they are)");
+        addFolder.setTooltip ("Copy every .nam file under a folder into the library, grouped by the folder they were in");
+        trash.setTooltip ("Move the selected profiles to the " SHRED_BIN_NAME " (Delete key). Restore them from there if you change your mind.");
+        showFolder.setTooltip ("Open the library folder: " + namlib::root().getFullPathName());
+
+        message.setJustificationType (juce::Justification::centredLeft);
+        message.setMinimumHorizontalScale (1.0f);
+        message.setColour (juce::Label::textColourId, fd::panelInk());
+        addAndMakeVisible (message);
+
+        processor.namLibraryBroadcaster.addChangeListener (this);
+        refresh (true);
+        startTimer (3000);
+        setSize (720, 560);
+    }
+
+    ~NamLibraryManager() override { processor.namLibraryBroadcaster.removeChangeListener (this); }
+
+    void paint (juce::Graphics& g) override
+    {
+        g.fillAll (juce::Colour (0xff050404));
+        g.setImageResamplingQuality (juce::Graphics::highResamplingQuality);
+        g.drawImage (fd::image ("win_bg"), getLocalBounds().toFloat(), juce::RectanglePlacement::stretchToFit);
+        fd::drawNineSlice (g, "gold_panel", getLocalBounds().toFloat().reduced (14.0f));
+        fd::drawHeading (g, { 38.0f, 32.0f, (float) getWidth() - 76.0f, 30.0f }, "NAM library", "Everything you have downloaded or loaded", true);
+    }
+
+    void resized() override
+    {
+        auto r = getLocalBounds().reduced (38, 34);
+        r.removeFromTop (46);
+        auto top = r.removeFromTop (30);
+        addFolder.setBounds (top.removeFromRight (110));
+        top.removeFromRight (6);
+        addFiles.setBounds (top.removeFromRight (110));
+        top.removeFromRight (10);
+        favoritesOnly.setBounds (top.removeFromRight (96));
+        top.removeFromRight (8);
+        search.setBounds (top);
+        r.removeFromTop (8);
+
+        auto bar = r.removeFromBottom (34);
+        r.removeFromBottom (6);
+        message.setBounds (r.removeFromBottom (40));
+        r.removeFromBottom (4);
+        list.setBounds (r);
+        trash.setBounds (bar.removeFromRight (150));
+        bar.removeFromRight (8);
+        showFolder.setBounds (bar.removeFromRight (100));
+        bar.removeFromRight (8);
+        load1.setBounds (bar.removeFromLeft (130));
+        bar.removeFromLeft (6);
+        load2.setBounds (bar.removeFromLeft (130));
+    }
+
+    // Things dropped on the window are added to the library.
+    bool isInterestedInFileDrag (const juce::StringArray& files) override
+    {
+        for (const auto& f : files)
+            if (f.endsWithIgnoreCase (".nam") || juce::File (f).isDirectory())
+                return true;
+
+        return false;
+    }
+
+    void filesDropped (const juce::StringArray& files, int, int) override
+    {
+        juce::Array<juce::File> list_;
+
+        for (const auto& f : files)
+            list_.add (juce::File (f));
+
+        addAll (list_);
+    }
+
+    /** For the checks: the rows as shown, and a way to drive the buttons. */
+    int numProfilesShown() const override { int n = 0; for (const auto& r : rows) n += r.header ? 0 : 1; return n; }
+    int numGroupsShown() const override { int n = 0; for (const auto& r : rows) n += r.header ? 1 : 0; return n; }
+    void setSearch (const juce::String& text) override { search.setText (text, false); rebuild(); }
+    void setFavoritesOnly (bool on) override { favoritesOnly.setToggleState (on, juce::dontSendNotification); rebuild(); }
+    void selectProfile (const juce::String& model) override { for (int i = 0; i < rows.size(); ++i) if (! rows[i].header && rows[i].entry.model == model) list.selectRow (i); }
+    void toggleFavoriteOfSelected() override { for (int i = 0; i < rows.size(); ++i) if (list.isRowSelected (i) && ! rows[i].header) toggleFavorite (i); }
+    void loadSelectedInto (int channel) override { loadSelected (channel); }
+    void trashSelectedProfiles() override { trashSelected(); }
+    void addAll (const juce::Array<juce::File>& files) override
+    {
+        int added = 0, already = 0, failed = 0;
+        juce::String problems;
+
+        for (const auto& f : files)
+        {
+            if (f.isDirectory())
+            {
+                int dup = 0;
+                added += namlib::importFolder (f, dup);
+                already += dup;
+            }
+            else
+            {
+                juce::File out;
+                juce::String problem;
+                const bool existed = juce::File (namlib::root()).getChildFile (tone3000::safeFileName (namlib::ampNameFor (f))).getChildFile (f.getFileName()).existsAsFile();
+
+                if (namlib::importFile (f, out, problem))
+                    (existed ? already : added) += 1;
+                else
+                {
+                    ++failed;
+                    problems << "\n" << problem;
+                }
+            }
+        }
+
+        refresh (true);
+        message.setText ("Added " + juce::String (added) + (added == 1 ? " profile" : " profiles")
+                             + (already > 0 ? " (" + juce::String (already) + " already there)" : juce::String())
+                             + (failed > 0 ? ", " + juce::String (failed) + " skipped" : juce::String()) + "." + problems, juce::dontSendNotification);
+    }
+
+private:
+    struct Row { bool header = false; juce::String title; namlib::Entry entry; };
+
+    void changeListenerCallback (juce::ChangeBroadcaster*) override { refresh (true); }
+    void timerCallback() override { refresh (false); }
+
+    void refresh (bool force)
+    {
+        auto found = namlib::scan();
+
+        if (! force && found.size() == all.size())
+        {
+            bool same = true;
+
+            for (int i = 0; i < found.size() && same; ++i)
+                same = found[i].file == all[i].file && found[i].favorite == all[i].favorite;
+
+            if (same)
+                return;
+        }
+
+        all = found;
+        rebuild();
+    }
+
+    void rebuild()
+    {
+        juce::Array<juce::File> keep;
+
+        for (int i = 0; i < rows.size(); ++i)
+            if (list.isRowSelected (i) && ! rows[i].header)
+                keep.add (rows[i].entry.file);
+
+        rows.clear();
+        const auto words = juce::StringArray::fromTokens (search.getText().trim(), " ", "");
+        juce::String lastAmp;
+
+        for (const auto& e : all)
+        {
+            if (favoritesOnly.getToggleState() && ! e.favorite)
+                continue;
+
+            const auto hay = e.amp + " " + e.model + " " + e.creator + " " + tone3000::licenceText (e.licence);
+            bool ok = true;
+
+            for (const auto& w : words)
+                ok = ok && hay.containsIgnoreCase (w);
+
+            if (! ok)
+                continue;
+
+            if (e.amp != lastAmp)
+            {
+                lastAmp = e.amp;
+                Row h;
+                h.header = true;
+                h.title = e.amp;
+                rows.add (h);
+            }
+
+            Row r;
+            r.entry = e;
+            rows.add (r);
+        }
+
+        list.updateContent();
+        list.deselectAllRows();
+
+        for (int i = 0; i < rows.size(); ++i)
+            if (! rows[i].header && keep.contains (rows[i].entry.file))
+                list.selectRow (i, false, false);
+
+        list.repaint();
+        updateButtons();
+
+        if (auto* w = findParentComponentOfClass<juce::DocumentWindow>())
+            w->setName ("NAM library \xe2\x80\x94 " + juce::String (all.size()) + (all.size() == 1 ? " profile" : " profiles"));
+    }
+
+    int getNumRows() override { return rows.size(); }
+
+    void paintListBoxItem (int row, juce::Graphics& g, int width, int height, bool selected) override
+    {
+        if (! juce::isPositiveAndBelow (row, rows.size()))
+            return;
+
+        const auto& r = rows.getReference (row);
+
+        if (r.header)
+        {
+            g.fillAll (juce::Colour (0xff1c1608));
+            g.setColour (fd::gold());
+            g.setFont (fd::font (fd::Face::Bold, 13.0f, 0.06f));
+            g.drawText (r.title, 10, 0, width - 20, height, juce::Justification::centredLeft, true);
+            return;
+        }
+
+        if (selected)
+            g.fillAll (juce::Colour (0xff4a3a14));
+        else if (row % 2 == 1)
+            g.fillAll (juce::Colours::white.withAlpha (0.03f));
+
+        // the star: gold when it is a favourite
+        const auto star = juce::Rectangle<float> (8.0f, (float) height * 0.5f - 9.0f, 18.0f, 18.0f);
+        juce::Path s;
+        s.addStar (star.getCentre(), 5, 4.0f, 9.0f);
+        g.setColour (r.entry.favorite ? fd::goldHi() : juce::Colours::white.withAlpha (0.22f));
+
+        if (r.entry.favorite)
+            g.fillPath (s);
+        else
+            g.strokePath (s, juce::PathStrokeType (1.2f));
+
+        juce::String tags;
+
+        for (int c = 0; c < 2; ++c)
+            if (processor.nam.status (c).path == r.entry.file.getFullPathName())
+                tags << "CH " << (c + 1) << "  ";
+
+        const auto by = r.entry.creator.isNotEmpty() ? r.entry.creator + "  \xc2\xb7  " + tone3000::licenceText (r.entry.licence) : juce::String();
+
+        g.setColour (fd::cream());
+        g.setFont (fd::font (fd::Face::SemiBold, 14.0f));
+        const int rightW = (tags + by).isEmpty() ? 0 : juce::jmin (260, (int) std::ceil (fd::textWidth (fd::font (fd::Face::Medium, 12.0f), tags + by)) + 14);
+        g.drawText (r.entry.model, 36, 0, width - 36 - rightW - 8, height, juce::Justification::centredLeft, true);
+        g.setColour (fd::goldHi());
+        g.setFont (fd::font (fd::Face::Medium, 12.0f));
+        g.drawText (tags + by, width - rightW - 8, 0, rightW, height, juce::Justification::centredRight, true);
+    }
+
+    void listBoxItemClicked (int row, const juce::MouseEvent& e) override
+    {
+        if (juce::isPositiveAndBelow (row, rows.size()) && ! rows[row].header && e.x < 32)
+            toggleFavorite (row);
+    }
+
+    void toggleFavorite (int row)
+    {
+        auto e = rows[row].entry;
+        namlib::setFavorite (e.file, ! e.favorite);
+        refresh (true);
+    }
+
+    void listBoxItemDoubleClicked (int row, const juce::MouseEvent&) override
+    {
+        if (juce::isPositiveAndBelow (row, rows.size()) && ! rows[row].header)
+        {
+            list.selectRow (row);
+            loadSelected (inUse());
+        }
+    }
+
+    void deleteKeyPressed (int) override { trashSelected(); }
+    void returnKeyPressed (int) override { loadSelected (inUse()); }
+    void selectedRowsChanged (int) override { updateButtons(); }
+
+    juce::Array<namlib::Entry> selectedEntries() const
+    {
+        juce::Array<namlib::Entry> out;
+
+        for (int i = 0; i < rows.size(); ++i)
+            if (list.isRowSelected (i) && ! rows[i].header)
+                out.add (rows[i].entry);
+
+        return out;
+    }
+
+    void updateButtons()
+    {
+        const int n = selectedEntries().size();
+        load1.setEnabled (n == 1);
+        load2.setEnabled (n == 1);
+        trash.setEnabled (n > 0);
+        trash.setButtonText (n > 1 ? SHRED_BIN_VERB " " + juce::String (n) + " profiles" : "Move to " SHRED_BIN_NAME);
+    }
+
+    void loadSelected (int channel)
+    {
+        const auto sel = selectedEntries();
+
+        if (sel.size() != 1)
+            return;
+
+        load (channel, sel[0].file);
+        message.setText ("Channel " + juce::String (channel + 1) + ": " + sel[0].model, juce::dontSendNotification);
+        list.repaint();
+    }
+
+    void trashSelected()
+    {
+        const auto sel = selectedEntries();
+
+        if (sel.isEmpty())
+            return;
+
+        int moved = 0;
+        juce::String problems;
+
+        for (const auto& e : sel)
+        {
+            juce::String problem;
+
+            if (namlib::recycle (e.file, problem))
+                ++moved;
+            else
+                problems << "\n" << problem;
+        }
+
+        refresh (true);
+        message.setText ("Moved " + juce::String (moved) + (moved == 1 ? " profile" : " profiles") + " to the " SHRED_BIN_NAME
+                             + ". A saved rig that used one will say \"Load failed\" until you load a profile again." + problems, juce::dontSendNotification);
+    }
+
+    void chooseFiles()
+    {
+        chooser = std::make_unique<juce::FileChooser> ("Add Neural Amp Modeler profiles to the library", juce::File::getSpecialLocation (juce::File::userHomeDirectory).getChildFile ("Downloads"), "*.nam");
+        chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles | juce::FileBrowserComponent::canSelectMultipleItems,
+                              [this] (const juce::FileChooser& fc) { addAll (fc.getResults()); });
+    }
+
+    void chooseFolder()
+    {
+        chooser = std::make_unique<juce::FileChooser> ("Add every profile in a folder to the library", juce::File::getSpecialLocation (juce::File::userHomeDirectory).getChildFile ("Downloads"));
+        chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectDirectories,
+                              [this] (const juce::FileChooser& fc) { if (fc.getResult() != juce::File {}) addAll ({ fc.getResult() }); });
+    }
+
+    AmpProcessor& processor;
+    std::function<void (int, const juce::File&)> load;
+    std::function<int()> inUse;
+    juce::ListBox list;
+    juce::TextEditor search;
+    juce::Array<namlib::Entry> all;
+    juce::Array<Row> rows;
+    juce::TextButton favoritesOnly { "Favorites" }, addFiles { "Add files..." }, addFolder { "Add folder..." },
+                     load1 { "Load into CH 1" }, load2 { "Load into CH 2" }, trash { "Move to " SHRED_BIN_NAME }, showFolder { "Open folder" };
+    juce::Label message;
+    std::unique_ptr<juce::FileChooser> chooser;
+};
+
+class NamLibraryWindow : public juce::DocumentWindow
+{
+public:
+    NamLibraryWindow (AmpProcessor& p, std::function<void (int, const juce::File&)> loadInto, std::function<int()> channelInUse)
+        : juce::DocumentWindow ("NAM library", juce::Colour (0xff0d0e11), juce::DocumentWindow::closeButton)
+    {
+        setUsingNativeTitleBar (true);
+        content = new NamLibraryManager (p, std::move (loadInto), std::move (channelInUse));
+        setContentOwned (content, true);
+        setResizable (true, false);
+        setResizeLimits (520, 360, 1400, 1200);
+        centreWithSize (getWidth(), getHeight());
+        setVisible (true);
+    }
+
+    void closeButtonPressed() override { setVisible (false); }
+    NamLibraryManager* manager() const { return content; }
+
+private:
+    NamLibraryManager* content = nullptr;
+};
 }
+
+std::unique_ptr<juce::DocumentWindow> makeNamLibraryWindow (AmpProcessor& p, std::function<void (int, const juce::File&)> loadInto, std::function<int()> channelInUse)
+{
+    return std::make_unique<NamLibraryWindow> (p, std::move (loadInto), std::move (channelInUse));
+}
+
 
 namespace
 {

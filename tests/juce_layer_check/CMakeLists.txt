@@ -30,6 +30,7 @@ target_sources (AmpSimJuceCheck PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/../../Source/PluginProcessor.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../../Source/NamHost.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../../Source/Tone3000.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../Source/NamLibrary.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../../Source/PluginEditor.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../../Source/UI/ChainStrip.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../../Source/UI/Pages.cpp

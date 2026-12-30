@@ -6,6 +6,7 @@
 #include <juce_audio_devices/juce_audio_devices.h>
 #include "PluginProcessor.h"
 #include "Tone3000.h"
+#include "NamLibrary.h"
 #include <thread>
 #include "FactoryPresets.h"
 #include "dsp/fx/Doubler.h"
@@ -247,6 +248,17 @@ int main()
 {
     const auto testStarted = juce::Time::getCurrentTime();
     juce::ScopedJuceInitialiser_GUI juceInit;
+
+    // The checks never touch the real NAM library.
+    {
+        const auto lib = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("shred-nam-library-layer-check");
+        lib.deleteRecursively();
+#ifdef _WIN32
+        _putenv_s ("SHRED_NAM_LIBRARY", lib.getFullPathName().toRawUTF8());
+#else
+        setenv ("SHRED_NAM_LIBRARY", lib.getFullPathName().toRawUTF8(), 1);
+#endif
+    }
 
     const auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("AmpSimJuceCheck");
     dir.createDirectory();
@@ -4224,7 +4236,7 @@ int main()
                     prepare (other, hostRate);
                     other.setStateInformation (state.getData(), (int) state.getSize());
                     waitFor (other, 0);
-                    check (other.nam.status (0).loaded && other.nam.status (0).path == model.getFullPathName(), "the profile is part of the saved rig and loads back");
+                    check (other.nam.status (0).loaded && namlib::isInLibrary (juce::File (other.nam.status (0).path)) && juce::File (other.nam.status (0).path).getFileName() == model.getFileName(), "the profile (its copy in the library) is part of the saved rig and loads back");
                     setCabinet (other, false);
                     const Stereo again = run (other, guitar), first = run (q, guitar);
                     std::cout << "   (difference " << maxDiff (again[0], first[0]) << " against a peak of " << peakOf (first[0]) << ")\n";

@@ -5,6 +5,7 @@
 #include <tuple>
 
 #include "UI/Pages.h"
+#include "NamLibrary.h"
 
 #include <cstdlib>
 
@@ -467,6 +468,69 @@ int profileUiTest()
     waitLoaded (0);
     check (amp->getProfileText (0) == "lstm", "a .nam file dropped on the page loads into the channel in use");
 
+    // ---- the NAM library --------------------------------------------------------------------------------------------------------------
+    {
+        check (namlib::isInLibrary (juce::File (processor.nam.status (0).path)), "a profile loaded from elsewhere is copied into the library and the copy is what plays");
+        check (models.getChildFile ("lstm.nam").existsAsFile(), "and the original is still where it was");
+
+        auto* window = amp->showLibrary();
+        check (window != nullptr && window->isVisible(), "the Library button opens the NAM library window");
+        auto* probe = dynamic_cast<ui::NamLibraryProbe*> (window->getContentComponent());
+        check (probe != nullptr, "the window can be driven by the checks");
+        const int before = probe->numProfilesShown();
+        check (before >= 1, "it lists what has been loaded so far (" + juce::String (before) + ")");
+
+        // a folder of captures grouped like the folders they came from
+        const auto src = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("nam-lib-test-src");
+        src.deleteRecursively();
+        src.getChildFile ("Marshall JCM").createDirectory();
+        src.getChildFile ("Fender Twin").createDirectory();
+        for (const char* name : { "Marshall JCM/Crunch.nam", "Marshall JCM/Lead.nam", "Fender Twin/Clean.nam" })
+            models.getChildFile ("wavenet.nam").copyFileTo (src.getChildFile (name));
+        src.getChildFile ("Fender Twin/readme.nam").replaceWithText ("not a profile at all");
+
+        probe->addAll ({ src });
+        check (probe->numProfilesShown() == before + 3, "adding a folder copies its profiles in (the stray text file is not taken)");
+        check (probe->numGroupsShown() >= 3, "grouped by the folder they came from");
+        check (src.getChildFile ("Marshall JCM/Lead.nam").existsAsFile(), "the originals are untouched");
+        const int again = namlib::scan().size();
+        probe->addAll ({ src });
+        check (namlib::scan().size() == again, "adding the same folder again adds nothing");
+
+        probe->setSearch ("crunch");
+        check (probe->numProfilesShown() == 1, "search narrows the list");
+        probe->setSearch ("marshall");
+        check (probe->numProfilesShown() == 2, "search also matches the amp's name");
+        probe->setSearch ({});
+
+        probe->setFavoritesOnly (true);
+        check (probe->numProfilesShown() == 0, "no favourites yet");
+        probe->setFavoritesOnly (false);
+        probe->selectProfile ("Clean");
+        probe->toggleFavoriteOfSelected();
+        probe->setFavoritesOnly (true);
+        check (probe->numProfilesShown() == 1, "a starred profile shows under Favorites");
+        probe->setFavoritesOnly (false);
+
+        probe->selectProfile ("Lead");
+        probe->loadSelectedInto (1);
+        waitLoaded (1);
+        check (amp->getProfileText (1) == "Lead", "Load into CH 2 plays the profile on channel 2");
+        check (namlib::isInLibrary (juce::File (processor.nam.status (1).path)), "from the library copy");
+
+        // a saved rig that points at where a profile used to be finds the library copy of the same name
+        const auto missing = src.getChildFile ("Elsewhere/Lead.nam");
+        check (namlib::resolve (missing).getFileName() == "Lead.nam", "a path that no longer exists resolves to the library copy of that name");
+
+        probe->selectProfile ("Crunch");
+        probe->trashSelectedProfiles();
+        juce::String why;
+        check (! namlib::recycle (models.getChildFile ("wavenet.nam"), why), "nothing outside the library can be removed");
+        check (probe->numProfilesShown() == before + 2, "removing a profile takes it out of the list (it goes to the Recycle Bin or Trash)");
+
+        src.deleteRecursively();
+    }
+
     if (const auto folder = juce::SystemStats::getEnvironmentVariable ("SHRED_NAM_FOLDER", {}); folder.isNotEmpty())   // every .nam under a folder: load it through the page, play a block through the whole processor
     {
         for (const auto& f : juce::File (folder).findChildFiles (juce::File::findFiles, true, "*.nam"))
@@ -491,9 +555,53 @@ int profileUiTest()
     return failed == 0 ? 0 : 1;
 }
 
+// SHRED_NAM_LIBRARY_SHOT=<folder of .nam files> <out.png>: fills a scratch library from the folder, stars two profiles and saves a picture of the window.
+int libraryShot (int argc, char** argv)
+{
+    AmpProcessor processor;
+    processor.setPlayConfigDetails (1, 2, 48000.0, 256);
+    processor.prepareToPlay (48000.0, 256);
+    auto page = ui::makePage (processor, blocks::Amp);
+    page->setSize (1144, 588);
+    auto* amp = dynamic_cast<ui::AmpPage*> (page.get());
+    auto* window = amp->showLibrary();
+    auto* probe = dynamic_cast<ui::NamLibraryProbe*> (window->getContentComponent());
+    probe->addAll ({ juce::File (juce::SystemStats::getEnvironmentVariable ("SHRED_NAM_LIBRARY_SHOT", {})) });
+    probe->selectProfile ("Plex YJM");
+    probe->toggleFavoriteOfSelected();
+    probe->selectProfile ("Marshall YJM100 (Modern Tone)");
+    probe->toggleFavoriteOfSelected();
+    amp->chooseProfile (0, namlib::scan()[0].file);
+    juce::MessageManager::getInstance()->runDispatchLoopUntil (600);
+    probe->selectProfile ("Plex YJM");
+    juce::MessageManager::getInstance()->runDispatchLoopUntil (300);
+    const auto image = window->getContentComponent()->createComponentSnapshot (window->getContentComponent()->getLocalBounds(), true, 1.0f);
+    juce::PNGImageFormat png;
+    const juce::File out (argc > 1 ? juce::String (argv[1]) : juce::String ("library.png"));
+    out.deleteFile();
+    juce::FileOutputStream os (out);
+    png.writeImageToStream (image, os);
+    return 0;
+}
+
 int main (int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI gui;
+
+    // The checks and pictures never touch the real NAM library.
+    if (juce::SystemStats::getEnvironmentVariable ("SHRED_NAM_LIBRARY", {}).isEmpty())
+    {
+        const auto lib = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("shred-nam-library-test");
+        lib.deleteRecursively();
+#ifdef _WIN32
+        _putenv_s ("SHRED_NAM_LIBRARY", lib.getFullPathName().toRawUTF8());
+#else
+        setenv ("SHRED_NAM_LIBRARY", lib.getFullPathName().toRawUTF8(), 1);
+#endif
+    }
+
+    if (juce::SystemStats::getEnvironmentVariable ("SHRED_NAM_LIBRARY_SHOT", {}).isNotEmpty())
+        return libraryShot (argc, argv);
 
     if (juce::SystemStats::getEnvironmentVariable ("SHRED_STRIP_TEST", {}).isNotEmpty())
         return stripTest();

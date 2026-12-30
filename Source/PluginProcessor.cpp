@@ -1,4 +1,5 @@
 #include "PluginProcessor.h"
+#include "NamLibrary.h"
 
 #include <map>
 #include "PluginEditor.h"
@@ -2005,10 +2006,20 @@ bool AmpProcessor::deletePreset (int block, const juce::String& name)
 }
 
 //==============================================================================
-void AmpProcessor::loadNamProfile (int channel, const juce::File& file)
+void AmpProcessor::loadNamProfile (int channel, const juce::File& chosen)
 {
+    // A profile from anywhere else on the PC is copied into the NAM library first (the original is left alone) and the copy is what is loaded,
+    // so it can be found and loaded again from the Library window.
+    auto file = chosen;
+    juce::String problem;
+    juce::File inLibrary;
+
+    if (chosen.existsAsFile() && namlib::importFile (chosen, inLibrary, problem))
+        file = inLibrary;
+
     apvts.state.setProperty (channel == 0 ? namPathProperty1 : namPathProperty2, file.getFullPathName(), nullptr);
     nam.load (channel, file);
+    namLibraryBroadcaster.sendChangeMessage();
 }
 
 void AmpProcessor::clearNamProfile (int channel)

@@ -128,6 +128,7 @@ public:
     /** True while the channel in use plays a profile that includes its own cabinet (or the player chose no cab): the Cab block is then bypassed. */
     bool cabBypassedByProfile() const;
     void loadNamProfile (int channel, const juce::File&);
+    juce::ChangeBroadcaster namLibraryBroadcaster;   // a profile was added to the NAM library (or one was removed)
     void clearNamProfile (int channel);
     static const juce::Identifier namPathProperty1, namPathProperty2;
     static const juce::Identifier rigPresetProperty;   // the whole-rig preset last loaded or saved, so it can be shown as selected after a restart

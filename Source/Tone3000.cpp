@@ -1,4 +1,5 @@
 #include "Tone3000.h"
+#include "NamLibrary.h"
 #include <juce_cryptography/juce_cryptography.h>
 
 namespace tone3000
@@ -180,11 +181,7 @@ void Settings::save() const
     file().replaceWithText (juce::JSON::toString (juce::var (o)));
 }
 
-juce::File modelFolder()
-{
-    const auto over = juce::SystemStats::getEnvironmentVariable ("SHRED_TONE3000_FOLDER", {});
-    return over.isNotEmpty() ? juce::File (over) : dataFolder().getChildFile ("TONE3000");
-}
+juce::File modelFolder() { return namlib::root(); }
 
 juce::File noteFor (const juce::File& model) { return model.withFileExtension ("t3k.json"); }
 
@@ -420,9 +417,9 @@ void Session::run()
     const auto& pick = tone.models[(size_t) index];
     say ("Downloading " + pick.modelName + "...");
 
-    auto folder = modelFolder();
+    auto folder = modelFolder().getChildFile (safeFileName (tone.title));   // the library groups by amp: one folder per tone
     folder.createDirectory();
-    const auto target = folder.getNonexistentChildFile (safeFileName (tone.creator + " - " + tone.title + " - " + pick.modelName), ".nam", false);
+    const auto target = folder.getNonexistentChildFile (safeFileName (tone.creator + " - " + pick.modelName), ".nam", false);
     const auto partial = target.withFileExtension ("part");
 
     {
