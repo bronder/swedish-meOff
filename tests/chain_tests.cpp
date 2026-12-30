@@ -69,6 +69,16 @@ int main()
     check (toEnd[Count - 1] == Comp && isValid (toEnd), "a block can go to the end");
     check (moved (d, Comp, Comp) == d, "dropping a block on itself changes nothing");
 
+    check (tidied (d) == d, "tidying the default order changes nothing");
+    const Order mess = moved (moved (moved (d, Delay, Comp), Drive, -1), Eq, Gate);
+    const Order clean = tidied (mess);
+    check (isValid (clean), "a tidied order is valid");
+    check (indexOf (clean, Drive) < indexOf (clean, Amp) && indexOf (clean, Delay) > indexOf (clean, Cab) && indexOf (clean, Eq) > indexOf (clean, Cab),
+           "tidy up: before-amp kinds go in front of the amp, the rest after the cabinet");
+    check (indexOf (clean, Gate) < indexOf (clean, Comp) && indexOf (clean, Comp) < indexOf (clean, Boost), "tidy up keeps the order within each side");
+    check (tidied (clean) == clean, "tidying twice is the same as once");
+    check (isBeforeKind (Gate) && isBeforeKind (Drive) && ! isBeforeKind (Reverb) && ! isBeforeKind (Eq), "which kinds belong before the amp");
+
     std::printf (failures ? "%d FAILED\n" : "all passed\n", failures);
     return failures ? 1 : 0;
 }

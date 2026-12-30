@@ -334,6 +334,73 @@ int stripTest()
         fresh();
     }
 
+    // Taking blocks off the strip, the "+" slots, adding them back, and Tidy up.
+    {
+        fresh();
+        check (strip.getPlusBounds (S::Before).isEmpty() && strip.getPlusBounds (S::After).isEmpty(), "with nothing hidden there is no \"+\" slot");
+        strip.hideBlock (blocks::Delay);
+        settle();
+        check (strip.getTileBounds (blocks::Delay).isEmpty() && ! strip.getTileBounds (blocks::Reverb).isEmpty(), "a hidden block has no tile and the others stay");
+        check (! strip.getPlusBounds (S::After).isEmpty() && strip.getPlusBounds (S::Before).isEmpty(), "a \"+\" slot appears After the cab only");
+        check (strip.getSectionBounds (S::After).contains (strip.getPlusBounds (S::After)) && strip.getPlusBounds (S::After).getX() > strip.getTileBounds (blocks::Reverb).getRight(),
+               "the \"+\" sits inside its section after the last tile");
+        strip.hideBlock (blocks::Reverb);   // on by default: hiding switches it off
+        settle();
+        check (processor.apvts.getRawParameterValue ("reverb.on")->load() < 0.5f && strip.getTileBounds (blocks::Reverb).isEmpty(), "hiding a block that is on switches it off");
+        strip.hideBlock (blocks::Gate);
+        strip.hideBlock (blocks::Comp);
+        strip.hideBlock (blocks::Boost);
+        strip.hideBlock (blocks::Drive);
+        settle();
+        check (strip.getTileBounds (blocks::Gate).isEmpty() && ! strip.getPlusBounds (S::Before).isEmpty() && strip.getSectionBounds (S::Before).contains (strip.getPlusBounds (S::Before)),
+               "with all four before-the-amp blocks hidden that section holds only its \"+\"");
+        check (blocks::indexOf (order(), blocks::Gate) >= 0 && order() == blocks::defaultOrder(), "hiding never changes the chain order");
+
+        // A hidden block that gets switched on (a preset, MIDI) comes back by itself.
+        processor.apvts.getParameter ("drive.on")->setValueNotifyingHost (1.0f);
+        settle();
+        check (! strip.getTileBounds (blocks::Drive).isEmpty() && strip.getSectionOf (blocks::Drive) == S::Before, "a hidden block that is switched on is drawn anyway");
+
+        strip.addBlock (blocks::Delay, S::After);
+        settle();
+        check (! strip.getTileBounds (blocks::Delay).isEmpty() && processor.apvts.getRawParameterValue ("delay.on")->load() > 0.5f, "adding a block from the \"+\" puts it on the strip, switched on");
+        check (blocks::indexOf (order(), blocks::Delay) == blocks::Count - 1 && ! strip.isCustom (blocks::Delay), "after the cab it goes to the end of the section");
+        strip.addBlock (blocks::Comp, S::Before);
+        settle();
+        check (blocks::indexOf (order(), blocks::Comp) == blocks::indexOf (order(), blocks::Amp) - 1 && ! strip.isCustom (blocks::Comp), "before the amp it goes right in front of the amp");
+
+        juce::MemoryBlock state;
+        processor.getStateInformation (state);
+        AmpProcessor other;
+        other.setStateInformation (state.getData(), (int) state.getSize());
+        check (other.getHiddenMask() == processor.getHiddenMask() && (other.getHiddenMask() & (1 << blocks::Gate)) != 0, "the hidden list is saved with the rig and loads back");
+        check ((processor.getHiddenMask() & (1 << blocks::Amp)) == 0, "the amp and cabinet can never be hidden");
+        processor.setBlockHidden (blocks::Amp, true);
+        check ((processor.getHiddenMask() & (1 << blocks::Amp)) == 0, "asking to hide the amp does nothing");
+
+        for (int b = 0; b < blocks::Count; ++b)
+            processor.setBlockHidden (b, false);
+
+        settle();
+
+        // Tidy up.
+        fresh();
+        drag (centre (blocks::Delay), centre (blocks::Boost) - juce::Point<int> (20, 0));
+        drag (centre (blocks::Comp), centre (blocks::Reverb) + juce::Point<int> (30, 0));
+        settle();
+        check (strip.anyCustom(), "after dragging blocks across the amp the strip has CUSTOM tags");
+        strip.tidyUp();
+        settle();
+        bool none = true;
+
+        for (int b = 0; b < blocks::Count; ++b)
+            none = none && ! strip.isCustom (b);
+
+        check (none && ! strip.anyCustom() && blocks::isValid (order()), "Tidy up removes every CUSTOM tag and the order stays valid");
+        check (strip.getSectionOf (blocks::Delay) == S::After && strip.getSectionOf (blocks::Comp) == S::Before, "and each block is on its own side of the amp");
+        fresh();
+    }
+
     std::cout << (failed == 0 ? "\nAll strip checks passed.\n" : "\n" + juce::String (failed) + " check(s) FAILED.\n");
     processor.releaseResources();
     return failed == 0 ? 0 : 1;

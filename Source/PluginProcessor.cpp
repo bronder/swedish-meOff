@@ -109,6 +109,7 @@ std::unique_ptr<juce::AudioBuffer<float>> readIrFile (const juce::File& file, do
 const juce::Identifier AmpProcessor::cabIrProperty { "cabIrFile" };
 const juce::Identifier AmpProcessor::cabIr2Property { "cabIr2File" };
 const juce::Identifier AmpProcessor::chainOrderProperty { "chainOrder" };
+const juce::Identifier AmpProcessor::hiddenBlocksProperty { "hiddenBlocks" };
 const juce::Identifier AmpProcessor::rigPresetProperty { "rigPreset" };
 
 //==============================================================================
@@ -1947,6 +1948,40 @@ void AmpProcessor::setChainOrder (const blocks::Order& order)
 
     apvts.state.setProperty (chainOrderProperty, juce::String (blocks::toString (order)), nullptr);
     chainPacked.store (blocks::pack (order));
+    chainBroadcaster.sendChangeMessage();
+}
+
+int AmpProcessor::getHiddenMask() const
+{
+    int mask = 0;
+
+    for (const auto& key : juce::StringArray::fromTokens (apvts.state.getProperty (hiddenBlocksProperty).toString(), ",", ""))
+        for (int b = 0; b < blocks::Count; ++b)
+            if (key == blocks::info (b).key && blocks::info (b).movable)
+                mask |= 1 << b;
+
+    return mask;
+}
+
+void AmpProcessor::setBlockHidden (int block, bool hidden)
+{
+    if (! blocks::info (block).movable)
+        return;
+
+    int mask = getHiddenMask();
+    mask = hidden ? (mask | (1 << block)) : (mask & ~(1 << block));
+    juce::StringArray keys;
+
+    for (int b = 0; b < blocks::Count; ++b)
+        if (mask & (1 << b))
+            keys.add (blocks::info (b).key);
+
+    apvts.state.setProperty (hiddenBlocksProperty, keys.joinIntoString (","), nullptr);
+
+    if (hidden)
+        if (auto* parameter = apvts.getParameter (blocks::info (block).onId))
+            parameter->setValueNotifyingHost (0.0f);
+
     chainBroadcaster.sendChangeMessage();
 }
 

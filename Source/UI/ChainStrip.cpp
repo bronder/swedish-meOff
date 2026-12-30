@@ -6,9 +6,10 @@ namespace ui
 namespace
 {
 constexpr float jackSize = 18.0f, jackX = 12.0f, groupTop = 14.0f, groupHeight = 98.0f, tileTop = 26.0f, tileHeight = 80.0f;
+constexpr float plusWidth = 22.0f;
 constexpr float tileMax = 68.0f, tileGap = 6.0f, groupPad = 12.0f, groupGapMin = 8.0f, ampExtra = 12.0f;
 
-bool isBeforeKind (int b) { return b == blocks::Gate || b == blocks::Comp || b == blocks::Boost || b == blocks::Drive; }
+bool isBeforeKind (int b) { return blocks::isBeforeKind (b); }
 bool isAfterKind (int b)  { return b == blocks::Trem || b == blocks::Mod || b == blocks::Delay || b == blocks::Reverb; }
 
 juce::Colour tint (int b)
@@ -55,8 +56,10 @@ void ChainStrip::layoutItems()
     std::vector<int> order;
 
     for (int b : processor.getChainOrder())
-        if (blocks::info (b).ready)
+        if (blocks::info (b).ready && isVisible (b))
             order.push_back (b);
+
+    plusBounds = {};
 
     int ampAt = 0, cabAt = 0;
 
@@ -104,18 +107,22 @@ void ChainStrip::layoutItems()
             ++count[(size_t) item.section];
 
     const bool drawn[numSections] = { true, true, true, eqSection, true };
+    const bool plus[numSections] = { ! hiddenFor (Before).empty(), false, false, false, ! hiddenFor (After).empty() };
     int groupsDrawn = 0, tiles = 0;
+    float gaps = 0.0f;
 
     for (int s = 0; s < numSections; ++s)
         if (drawn[s])
         {
             ++groupsDrawn;
-            tiles += juce::jmax (1, count[(size_t) s]);
+            const int n = (plus[s] && count[(size_t) s] == 0) ? 0 : juce::jmax (1, count[(size_t) s]);
+            tiles += n;
+            gaps += tileGap * (float) juce::jmax (0, n - 1) + (plus[s] ? (n > 0 ? tileGap : 0.0f) + plusWidth : 0.0f);
         }
 
     const float left = jackX + jackSize + 8.0f, right = (float) getWidth() - left;
     const float avail = right - left;
-    const float fixed = groupPad * 2.0f * (float) groupsDrawn + groupGapMin * (float) (groupsDrawn - 1) + tileGap * (float) (tiles - groupsDrawn) + ampExtra;
+    const float fixed = groupPad * 2.0f * (float) groupsDrawn + groupGapMin * (float) (groupsDrawn - 1) + gaps + ampExtra;
     const float tw = juce::jlimit (40.0f, tileMax, (avail - fixed) / (float) juce::jmax (1, tiles));
     const float used = tw * (float) tiles + fixed;
     const float gap = groupGapMin + juce::jmax (0.0f, (avail - used) / (float) juce::jmax (1, groupsDrawn - 1));
@@ -128,9 +135,9 @@ void ChainStrip::layoutItems()
         if (! drawn[s])
             continue;
 
-        const int n = juce::jmax (1, count[(size_t) s]);
-        const float extra = s == Amp ? ampExtra : 0.0f;
-        const float w = groupPad * 2.0f + tw * (float) n + tileGap * (float) (n - 1) + extra;
+        const int n = (plus[s] && count[(size_t) s] == 0) ? 0 : juce::jmax (1, count[(size_t) s]);
+        const float extra = (s == Amp ? ampExtra : 0.0f) + (plus[s] ? (n > 0 ? tileGap : 0.0f) + plusWidth : 0.0f);
+        const float w = groupPad * 2.0f + tw * (float) n + tileGap * (float) juce::jmax (0, n - 1) + extra;
         groups.push_back ({ s, juce::Rectangle<float> (x, groupTop, w, groupHeight).toNearestInt() });
 
         float tx = x + groupPad;
@@ -142,6 +149,9 @@ void ChainStrip::layoutItems()
                 item.bounds = juce::Rectangle<float> (tx, tileTop, width, tileHeight).toNearestInt();
                 tx += width + tileGap;
             }
+
+        if (plus[s])   // tx is one gap past the last tile, or at the group's start when it has none
+            plusBounds[(size_t) s] = juce::Rectangle<float> (tx, tileTop, plusWidth, tileHeight).toNearestInt();
 
         x += w + gap;
     }
@@ -190,6 +200,111 @@ juce::Rectangle<int> ChainStrip::getLampBounds (int block) const
 {
     const auto b = getTileBounds (block);
     return b.isEmpty() ? juce::Rectangle<int>() : juce::Rectangle<int> (b.getRight() - 24, b.getY() + 2, 22, 24);
+}
+
+juce::Rectangle<int> ChainStrip::getPlusBounds (int section) const
+{
+    return section >= 0 && section < numSections ? plusBounds[(size_t) section] : juce::Rectangle<int>();
+}
+
+bool ChainStrip::isVisible (int block) const
+{
+    return (processor.getHiddenMask() & (1 << block)) == 0 || isOn (block);
+}
+
+std::vector<int> ChainStrip::hiddenFor (int section) const
+{
+    std::vector<int> result;
+
+    for (int b = 0; b < blocks::Count; ++b)
+        if (blocks::info (b).ready && blocks::info (b).movable && ! isVisible (b) && (section == Before) == isBeforeKind (b))
+            result.push_back (b);
+
+    return result;
+}
+
+bool ChainStrip::anyCustom() const
+{
+    for (const auto& item : items)
+        if (item.custom)
+            return true;
+
+    return false;
+}
+
+void ChainStrip::hideBlock (int block)
+{
+    processor.setBlockHidden (block, true);
+
+    if (selected == block)
+        selected = blocks::Amp;
+}
+
+void ChainStrip::addBlock (int block, int section)
+{
+    processor.setBlockHidden (block, false);
+
+    if (auto* parameter = processor.apvts.getParameter (blocks::info (block).onId))
+        parameter->setValueNotifyingHost (1.0f);
+
+    processor.setChainOrder (blocks::moved (processor.getChainOrder(), block, section == Before ? (int) blocks::Amp : -1));
+    layoutItems();
+    repaint();
+}
+
+void ChainStrip::tidyUp()
+{
+    processor.setChainOrder (blocks::tidied (processor.getChainOrder()));
+}
+
+void ChainStrip::timerCallback()
+{
+    int signature = processor.getHiddenMask();
+
+    for (int b = 0; b < blocks::Count; ++b)
+        if (blocks::info (b).onId != nullptr && isOn (b))
+            signature |= 1 << (b + 16);
+
+    if (signature != layoutSignature)
+    {
+        layoutSignature = signature;
+        layoutItems();
+    }
+
+    repaint();
+}
+
+void ChainStrip::showMenu (juce::Point<int> where, int section, int block)
+{
+    juce::PopupMenu menu;
+
+    if ((section == Before || section == After) && ! hiddenFor (section).empty())
+    {
+        menu.addSectionHeader ("Add to " + juce::String (sectionTitle (section)));
+
+        for (int b : hiddenFor (section))
+            menu.addItem (100 + b, blocks::info (b).name);
+    }
+
+    if (block >= 0 && blocks::info (block).movable)
+        menu.addItem (200 + block, "Take " + juce::String (blocks::info (block).name) + " off the strip");
+
+    if (anyCustom())
+        menu.addItem (300, "Tidy up (every block to its own side of the amp)");
+
+    if (menu.getNumItems() == 0)
+        return;
+
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetScreenArea (juce::Rectangle<int> (where, where).translated (getScreenX(), getScreenY()).expanded (1)),
+                        [safe = juce::Component::SafePointer<ChainStrip> (this), section] (int result)
+                        {
+                            if (safe == nullptr || result == 0)
+                                return;
+
+                            if (result >= 300)      safe->tidyUp();
+                            else if (result >= 200) safe->hideBlock (result - 200);
+                            else                    safe->addBlock (result - 100, section);
+                        });
 }
 
 bool ChainStrip::isOn (int block) const
@@ -280,7 +395,7 @@ void ChainStrip::paint (juce::Graphics& g)
         for (const auto& item : items)
             inside += item.section == group.section ? 1 : 0;
 
-        if (inside == 0)
+        if (inside == 0 && plusBounds[(size_t) group.section].isEmpty())
         {
             g.setColour (fd::gold().withAlpha (0.45f));
             const float dashes[] = { 4.0f, 4.0f };
@@ -345,6 +460,23 @@ void ChainStrip::paint (juce::Graphics& g)
         g.setFont (fd::font (fd::Face::Bold, 8.0f, 0.08f));
         g.drawText (k == 0 ? "IN" : "OUT", r.expanded (6.0f, 0.0f).withY (r.getBottom() + 3.0f).withHeight (10.0f), juce::Justification::centred, false);
     }
+
+    // The "+" slots: a dashed tile with a plus, one per side while some block of that kind is off the strip.
+    for (int s = 0; s < numSections; ++s)
+        if (! plusBounds[(size_t) s].isEmpty())
+        {
+            const auto r = plusBounds[(size_t) s].toFloat();
+            g.setColour (fd::gold().withAlpha (0.5f));
+            const float dashes[] = { 4.0f, 4.0f };
+            juce::Path outline, dashed;
+            outline.addRoundedRectangle (r.reduced (1.0f), 9.0f);
+            juce::PathStrokeType (1.5f).createDashedStroke (dashed, outline, dashes, 2);
+            g.fillPath (dashed);
+            g.setColour (fd::goldHi());
+            const auto c = r.getCentre();
+            g.fillRect (c.x - 6.0f, c.y - 1.0f, 12.0f, 2.0f);
+            g.fillRect (c.x - 1.0f, c.y - 6.0f, 2.0f, 12.0f);
+        }
 
     int beforeBlock = -1;
     const int slot = dragging ? dropTarget (beforeBlock) : -1;
@@ -506,6 +638,25 @@ void ChainStrip::mouseDown (const juce::MouseEvent& event)
     const int index = itemAt (event.getPosition());
     pressed = -3;
     dragging = false;
+
+    for (int s : { (int) Before, (int) After })
+        if (plusBounds[(size_t) s].contains (event.getPosition()))
+        {
+            showMenu (event.getPosition(), s, -1);
+            return;
+        }
+
+    if (event.mods.isPopupMenu())
+    {
+        int section = index >= 0 ? items[(size_t) index].section : -1;
+
+        for (const auto& group : groups)
+            if (group.bounds.contains (event.getPosition()))
+                section = group.section;
+
+        showMenu (event.getPosition(), section, index >= 0 ? items[(size_t) index].block : -1);
+        return;
+    }
 
     if (index < 0)
         return;

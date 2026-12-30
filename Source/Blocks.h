@@ -236,4 +236,33 @@ inline Order moved (const Order& order, int block, int beforeBlock)
     result[(size_t) at] = block;
     return isValid (result) ? result : order;
 }
+
+/** Is this kind of block usually found before the amp (gate, compressor, boost, drive)? */
+inline bool isBeforeKind (int b) { return b == Gate || b == Comp || b == Boost || b == Drive; }
+
+/** Tidy up: before-the-amp kinds go in front of the amp, everything else goes after the cabinet, each group keeping its own order. */
+inline Order tidied (const Order& order)
+{
+    std::array<int, Count> pre {}, post {};
+    int nPre = 0, nPost = 0;
+
+    for (int b : order)
+    {
+        if (b == Amp || b == Cab)
+            continue;
+
+        if (isBeforeKind (b)) pre[(size_t) nPre++] = b;
+        else                  post[(size_t) nPost++] = b;
+    }
+
+    Order result {};
+    int k = 0;
+
+    for (int i = 0; i < nPre; ++i)  result[(size_t) k++] = pre[(size_t) i];
+    result[(size_t) k++] = Amp;
+    result[(size_t) k++] = Cab;
+    for (int i = 0; i < nPost; ++i) result[(size_t) k++] = post[(size_t) i];
+
+    return isValid (result) ? result : order;
+}
 }

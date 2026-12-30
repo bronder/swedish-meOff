@@ -113,6 +113,12 @@ public:
     void setChainOrder (const blocks::Order&);
     juce::ChangeBroadcaster chainBroadcaster;
     static const juce::Identifier chainOrderProperty;
+
+    // Blocks the user has taken off the strip (a saved list of block keys; none by default). Hiding a block switches it off; a hidden block
+    // that is on (a loaded preset, MIDI) is drawn anyway, so nothing audible is ever out of sight.
+    int getHiddenMask() const;
+    void setBlockHidden (int block, bool hidden);
+    static const juce::Identifier hiddenBlocksProperty;
     static const juce::Identifier rigPresetProperty;   // the whole-rig preset last loaded or saved, so it can be shown as selected after a restart
 
     juce::String currentRigPreset() const { return apvts.state.getProperty (rigPresetProperty).toString(); }

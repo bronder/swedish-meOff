@@ -10,6 +10,7 @@
 #include "../PluginProcessor.h"
 #include "Look.h"
 
+#include <array>
 #include <functional>
 #include <vector>
 
@@ -34,6 +35,14 @@ public:
     bool isCustom (int block) const;
     juce::Rectangle<int> getSectionBounds (int section) const;   // empty if the section is not drawn (no EQ right after the cab)
     juce::Rectangle<int> getLampBounds (int block) const;
+    juce::Rectangle<int> getPlusBounds (int section) const;   // the "+" that adds a hidden block back (empty if nothing is hidden for that section)
+
+    /** What the menus do, public for the checks: hide a block (off, taken off the strip), put a hidden block into Before or After (on, at the end of that
+        section), and tidy up (every block to its own side of the amp). */
+    void hideBlock (int block);
+    void addBlock (int block, int section);
+    void tidyUp();
+    bool anyCustom() const;
 
     void paint (juce::Graphics&) override;
     void resized() override { layoutItems(); }
@@ -65,13 +74,18 @@ private:
     juce::String nameOf (int block) const;
     int dropTarget (int& beforeBlock) const;   // the number of other blocks that would come before the dragged one, and the block it goes in front of (-1 = the end)
     void toggle (int block);
+    bool isVisible (int block) const;
+    std::vector<int> hiddenFor (int section) const;   // hidden, switched-off blocks that belong to Before or After
+    void showMenu (juce::Point<int> where, int section, int block);
     void changeListenerCallback (juce::ChangeBroadcaster*) override { layoutItems(); repaint(); }
-    void timerCallback() override { repaint(); }   // the wires carry a moving pulse
+    void timerCallback() override;   // the wires carry a moving pulse; also notices blocks switching on or off, which can show or hide a tile
 
     AmpProcessor& processor;
     std::vector<Item> items;
     std::vector<Group> groups;
     int selected = blocks::Amp;
+    std::array<juce::Rectangle<int>, numSections> plusBounds {};
+    int layoutSignature = -1;
 
     int pressed = -3;                     // the block the mouse went down on
     bool dragging = false;
