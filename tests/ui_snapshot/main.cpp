@@ -558,6 +558,56 @@ int main (int argc, char** argv)
         set ("metro.subdiv", 0.0f);
     }
 
+    // Undo, redo and A/B in the tools bar: the buttons, the keys, and a picture with B active and undo available.
+    {
+        const auto set = [&] (const char* id, float v) { auto* q = processor.apvts.getParameter (id); q->setValueNotifyingHost (q->convertTo0to1 (v)); };
+        const auto get = [&] (const char* id) { auto* q = processor.apvts.getParameter (id); return q->convertFrom0to1 (q->getValue()); };
+        auto& bar = amp->getHistoryBar();
+        const auto click = [] (juce::Button& button) { button.triggerClick(); juce::MessageManager::getInstance()->runDispatchLoopUntil (60); };   // a click is delivered asynchronously
+        amp->selectBlock (blocks::Amp);
+        processor.resetRigHistory();
+        bar.refresh();
+        check (! bar.undoButton.isEnabled() && ! bar.redoButton.isEnabled() && bar.aButton.getToggleState() && ! bar.bButton.getToggleState(), "history bar: nothing to undo at the start, A is lit");
+
+        const float gain0 = get ("gain2");
+        set ("gain2", 8.0f);
+        processor.flushRigHistory (true);
+        bar.refresh();
+        check (bar.undoButton.isEnabled() && ! bar.redoButton.isEnabled(), "history bar: Undo is enabled after a change");
+        click (bar.undoButton);
+        check (std::abs (get ("gain2") - gain0) < 0.01f && bar.redoButton.isEnabled() && ! bar.undoButton.isEnabled(), "history bar: the Undo button undoes, then Redo is enabled");
+        click (bar.redoButton);
+        check (std::abs (get ("gain2") - 8.0f) < 0.01f, "history bar: the Redo button redoes");
+
+        const auto ctrl = juce::ModifierKeys (juce::ModifierKeys::ctrlModifier);
+        check (amp->keyPressed (juce::KeyPress ('z', ctrl, 0)) && std::abs (get ("gain2") - gain0) < 0.01f, "history bar: Ctrl+Z undoes");
+        check (amp->keyPressed (juce::KeyPress ('y', ctrl, 0)) && std::abs (get ("gain2") - 8.0f) < 0.01f, "history bar: Ctrl+Y redoes");
+        check (amp->keyPressed (juce::KeyPress ('z', ctrl.withFlags (juce::ModifierKeys::shiftModifier), 0)) == true, "history bar: Ctrl+Shift+Z is redo (nothing left to redo, but the key is taken)");
+        check (! amp->keyPressed (juce::KeyPress ('q', ctrl, 0)), "history bar: other keys are left alone");
+
+        click (bar.bButton);
+        check (processor.getRigSlot() == 1 && bar.bButton.getToggleState() && ! bar.aButton.getToggleState() && bar.copyButton.getButtonText() == "Copy to A", "history bar: the B button loads slot B and lights up");
+        set ("gain2", 2.0f);
+        processor.flushRigHistory (true);
+        click (bar.aButton);
+        check (processor.getRigSlot() == 0 && std::abs (get ("gain2") - 8.0f) < 0.01f, "history bar: the A button brings A back");
+        click (bar.bButton);
+        check (std::abs (get ("gain2") - 2.0f) < 0.01f, "history bar: and B again");
+        editor->resized();
+        juce::MessageManager::getInstance()->runDispatchLoopUntil (300);
+
+        const auto image = editor->createComponentSnapshot (editor->getLocalBounds(), true, 1.0f);
+        juce::FileOutputStream out (folder.getChildFile ("history_bar.png"));
+        out.setPosition (0);
+        out.truncate();
+        juce::PNGImageFormat().writeImageToStream (image, out);
+
+        click (bar.aButton);
+        set ("gain2", gain0);
+        processor.resetRigHistory();
+        bar.refresh();
+    }
+
     // The tuner with a note playing: a low A, a little sharp, fed through the processor.
     amp->openTool (1);
     {

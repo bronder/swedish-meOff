@@ -26,6 +26,8 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_dsp/juce_dsp.h>
 
+class RigHistory;
+
 class AmpProcessor : public juce::AudioProcessor
 {
 public:
@@ -129,6 +131,21 @@ public:
     bool deletePreset (int block, const juce::String& name);
     juce::ChangeBroadcaster presetBroadcaster;   // a preset was loaded: pages that hold values outside the parameters may refresh
 
+    // Undo / redo and A/B compare of the whole rig (every knob, switch, the order of the blocks and the chosen IRs; the metronome
+    // and the other tools are left out, so undoing never changes the click). Each of the two slots, A and B, has its own history.
+    // A change is one step once the knobs have been still for a third of a second. Message thread only.
+    bool canUndoRig() const;
+    bool canRedoRig() const;
+    bool undoRig();
+    bool redoRig();
+    int getRigSlot() const;                    // 0 = A, 1 = B
+    void switchRigSlot (int slot);             // keeps the rig as it is in the slot being left, and loads the other one
+    void copyRigToOtherSlot();                 // the other slot becomes a copy of this one (undoable there)
+    bool rigSlotsDiffer() const;               // the two slots would sound different
+    void flushRigHistory (bool force = false); // makes a pending change a step (the editor's timer does this; tests call it directly)
+    void resetRigHistory();                    // forget all steps and slots: the rig as it is now is the start
+    juce::ChangeBroadcaster historyBroadcaster; // steps or the slot changed
+
     // The EQ page's band meters: ten peaks since the last call.
     void takeEqBandPeaks (float (&out)[amp::fx::eqBands]) { eqMeter.take (out); }
 
@@ -184,6 +201,7 @@ public:
     juce::AudioProcessorValueTreeState apvts;
 
 private:
+    friend class RigHistory;
     void applyState (const juce::ValueTree& loaded);
     static juce::StringArray blockParameterIds (int block);
     void useSavedIr (double sampleRate);      // loads the IRs the state names (or the built-in one) into the cabinet
@@ -302,6 +320,8 @@ private:
     juce::SmoothedValue<float> roomLevel;         // wet gain; 0 means the room is bypassed
     bool roomRunning = false;
     juce::SmoothedValue<float> cabinetMix;        // 0 = cabinet off, 1 = on
+
+    std::unique_ptr<RigHistory> rigHistory;        // after apvts, so it goes first: it listens to the state
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (AmpProcessor)
 };

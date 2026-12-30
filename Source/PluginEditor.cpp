@@ -64,6 +64,7 @@ AmpEditor::AmpEditor (AmpProcessor& p)
       processor (p),
       topBar (p),
       toolBar(),
+      historyBar (p),
       strip (p),
       rigPresets (p, -1, "Whole rig"),
       blockPresets (p, blocks::Amp, "Amp"),
@@ -89,6 +90,8 @@ AmpEditor::AmpEditor (AmpProcessor& p)
 
     content.addAndMakeVisible (topBar);
     content.addAndMakeVisible (toolBar);
+    content.addAndMakeVisible (historyBar);
+    setWantsKeyboardFocus (true);
     content.addAndMakeVisible (strip);
     content.addAndMakeVisible (rigPresets);
     content.addAndMakeVisible (blockPresets);
@@ -209,6 +212,26 @@ void AmpEditor::timerCallback()
         recordWindow->setLevel (outputLevel);
 }
 
+bool AmpEditor::keyPressed (const juce::KeyPress& key)
+{
+    // Ctrl+Z undoes, Ctrl+Y or Ctrl+Shift+Z redoes (Cmd on a Mac).
+    const auto mods = key.getModifiers();
+
+    if (mods.isCommandDown() && (key.getKeyCode() == 'Z' || key.getKeyCode() == 'z'))
+    {
+        if (mods.isShiftDown()) processor.redoRig(); else processor.undoRig();
+        return true;
+    }
+
+    if (mods.isCommandDown() && (key.getKeyCode() == 'Y' || key.getKeyCode() == 'y'))
+    {
+        processor.redoRig();
+        return true;
+    }
+
+    return false;
+}
+
 void AmpEditor::paint (juce::Graphics& g)
 {
     g.fillAll (juce::Colour (0xff060708));
@@ -226,6 +249,7 @@ void AmpEditor::resized()
 
     topBar.setBounds (0, 0, designWidth, 84);
     toolBar.setBounds (28, 872 + stripExtra, 1144, 50);
+    historyBar.setBounds (28 + 1144 - 380, 872 + stripExtra, 372, 50);   // over the right end of the tools bar
     strip.setBounds (28, 84, 1144, ui::fd::stripHeight);
 
     // The preset bar's two halves: the block's presets on the left, the whole rig's on the right.

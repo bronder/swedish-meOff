@@ -1,4 +1,6 @@
 #include "PluginProcessor.h"
+
+#include <map>
 #include "PluginEditor.h"
 
 #include <juce_audio_formats/juce_audio_formats.h>
@@ -109,6 +111,280 @@ const juce::Identifier AmpProcessor::chainOrderProperty { "chainOrder" };
 const juce::Identifier AmpProcessor::rigPresetProperty { "rigPreset" };
 
 //==============================================================================
+//==============================================================================
+// Undo / redo and A/B compare of the whole rig.
+class RigHistory : private juce::ValueTree::Listener,
+                   private juce::Timer
+{
+public:
+    explicit RigHistory (AmpProcessor& p) : owner (p)
+    {
+        owner.apvts.state.addListener (this);
+        slots[0].current = snapshot();
+        startTimer (100);
+    }
+
+    ~RigHistory() override { owner.apvts.state.removeListener (this); }
+
+    void reset()
+    {
+        slots[0] = {};
+        slots[1] = {};
+        active = 0;
+        dirty = false;
+        slots[0].current = snapshot();
+        owner.historyBroadcaster.sendChangeMessage();
+    }
+
+    bool canUndo()
+    {
+        if (! slots[active].undo.empty())
+            return true;
+
+        if (! dirty)
+            return false;
+
+        // Something moved since the last step: is it a real change, or only the state tree catching up with a rounding?
+        if (same (snapshot(), slots[active].current))
+        {
+            dirty = false;
+            return false;
+        }
+
+        return true;
+    }
+    bool canRedo() const { return ! slots[active].redo.empty(); }
+    int getSlot() const { return active; }
+
+    bool undo()
+    {
+        commit (true);
+        auto& s = slots[active];
+
+        if (s.undo.empty())
+            return false;
+
+        s.redo.push_back (s.current);
+        s.current = s.undo.back();
+        s.undo.pop_back();
+        apply (s.current);
+        return true;
+    }
+
+    bool redo()
+    {
+        commit (true);
+        auto& s = slots[active];
+
+        if (s.redo.empty())
+            return false;
+
+        s.undo.push_back (s.current);
+        s.current = s.redo.back();
+        s.redo.pop_back();
+        apply (s.current);
+        return true;
+    }
+
+    void switchSlot (int slot)
+    {
+        slot = juce::jlimit (0, 1, slot);
+        commit (true);
+
+        if (slot == active)
+            return;
+
+        if (! slots[slot].current.isValid())
+            slots[slot].current = slots[active].current.createCopy();   // the first time, B starts as a copy of A
+
+        active = slot;
+        apply (slots[active].current);
+    }
+
+    void copyToOther()
+    {
+        commit (true);
+        auto& from = slots[active];
+        auto& to = slots[1 - active];
+
+        if (to.current.isValid() && ! same (to.current, from.current))
+        {
+            to.undo.push_back (to.current);
+            trim (to.undo);
+        }
+
+        to.current = from.current.createCopy();
+        to.redo.clear();
+        owner.historyBroadcaster.sendChangeMessage();
+    }
+
+    bool slotsDiffer()
+    {
+        commit (true);
+        return slots[1 - active].current.isValid() && ! same (slots[0].current, slots[1].current);
+    }
+
+    void commit (bool force)
+    {
+        if (! force && ! dirty)
+            return;
+
+        if (! force && juce::Time::getMillisecondCounter() - lastChange < quietMs)
+            return;
+
+        dirty = false;
+        const auto now = snapshot();
+        auto& s = slots[active];
+
+        if (same (now, s.current))
+            return;
+
+        s.undo.push_back (s.current);
+        trim (s.undo);
+        s.current = now;
+        s.redo.clear();
+        owner.historyBroadcaster.sendChangeMessage();
+    }
+
+private:
+    struct Slot
+    {
+        juce::ValueTree current;
+        std::vector<juce::ValueTree> undo, redo;
+    };
+
+    static constexpr juce::uint32 quietMs = 350;
+    static constexpr size_t maxSteps = 200;
+
+    static void trim (std::vector<juce::ValueTree>& v)
+    {
+        if (v.size() > maxSteps)
+            v.erase (v.begin(), v.begin() + (long) (v.size() - maxSteps));
+    }
+
+    juce::ValueTree snapshot()
+    {
+        ++ignoring;
+        auto copy = owner.apvts.copyState();   // brings the tree up to date with the knobs first
+        --ignoring;
+
+        for (int i = copy.getNumChildren(); --i >= 0;)
+            if (copy.getChild (i).getProperty ("id").toString().startsWith ("metro."))
+                copy.removeChild (i, nullptr);
+
+        return copy;
+    }
+
+    // The same rig, to within what a knob's float rounding does. The name of the loaded preset does not count.
+    static bool same (const juce::ValueTree& a, const juce::ValueTree& b)
+    {
+        if (! a.isValid() || ! b.isValid())
+            return false;
+
+        const auto sameProperties = [] (const juce::ValueTree& x, const juce::ValueTree& y)
+        {
+            for (int i = 0; i < x.getNumProperties(); ++i)
+            {
+                const auto name = x.getPropertyName (i);
+
+                if (name == AmpProcessor::rigPresetProperty)
+                    continue;
+
+                if (x.getProperty (name).toString() != y.getProperty (name).toString())
+                    return false;
+            }
+
+            return true;
+        };
+
+        if (! sameProperties (a, b) || ! sameProperties (b, a))
+            return false;
+
+        std::map<juce::String, double> values;
+
+        for (const auto& child : a)
+            if (child.hasProperty ("id"))
+                values[child.getProperty ("id").toString()] = (double) child.getProperty ("value");
+
+        int matched = 0;
+
+        for (const auto& child : b)
+        {
+            if (! child.hasProperty ("id"))
+                continue;
+
+            const auto it = values.find (child.getProperty ("id").toString());
+
+            if (it == values.end())
+                return false;
+
+            const double v = (double) child.getProperty ("value");
+
+            if (std::abs (v - it->second) > 1.0e-4 + 1.0e-5 * std::abs (v))
+                return false;
+
+            ++matched;
+        }
+
+        return matched == (int) values.size();
+    }
+
+    // Puts a snapshot into the rig. The metronome keeps what it has: it was left out of the snapshot, and it is a tool, not a sound.
+    void apply (const juce::ValueTree& snap)
+    {
+        auto tree = snap.createCopy();
+
+        for (auto* parameter : owner.getParameters())
+            if (auto* withId = dynamic_cast<juce::RangedAudioParameter*> (parameter))
+                if (withId->getParameterID().startsWith ("metro."))
+                {
+                    juce::ValueTree child ("PARAM");
+                    child.setProperty ("id", withId->getParameterID(), nullptr);
+                    child.setProperty ("value", (double) owner.apvts.getRawParameterValue (withId->getParameterID())->load(), nullptr);
+                    tree.appendChild (child, nullptr);
+                }
+
+        ++ignoring;
+        owner.applyState (tree);
+        --ignoring;
+        dirty = false;
+        owner.presetBroadcaster.sendChangeMessage();
+        owner.historyBroadcaster.sendChangeMessage();
+    }
+
+    void note()
+    {
+        if (ignoring == 0)
+        {
+            dirty = true;
+            lastChange = juce::Time::getMillisecondCounter();
+        }
+    }
+
+    void valueTreePropertyChanged (juce::ValueTree&, const juce::Identifier&) override { note(); }
+    void valueTreeChildAdded (juce::ValueTree&, juce::ValueTree&) override { note(); }
+    void valueTreeChildRemoved (juce::ValueTree&, juce::ValueTree&, int) override { note(); }
+    void timerCallback() override { commit (false); }
+
+    AmpProcessor& owner;
+    Slot slots[2];
+    int active = 0, ignoring = 0;
+    bool dirty = false;
+    juce::uint32 lastChange = 0;
+};
+
+bool AmpProcessor::canUndoRig() const { return rigHistory != nullptr && rigHistory->canUndo(); }
+bool AmpProcessor::canRedoRig() const { return rigHistory != nullptr && rigHistory->canRedo(); }
+bool AmpProcessor::undoRig() { return rigHistory != nullptr && rigHistory->undo(); }
+bool AmpProcessor::redoRig() { return rigHistory != nullptr && rigHistory->redo(); }
+int AmpProcessor::getRigSlot() const { return rigHistory != nullptr ? rigHistory->getSlot() : 0; }
+void AmpProcessor::switchRigSlot (int slot) { if (rigHistory != nullptr) rigHistory->switchSlot (slot); }
+void AmpProcessor::copyRigToOtherSlot() { if (rigHistory != nullptr) rigHistory->copyToOther(); }
+bool AmpProcessor::rigSlotsDiffer() const { return rigHistory != nullptr && rigHistory->slotsDiffer(); }
+void AmpProcessor::flushRigHistory (bool force) { if (rigHistory != nullptr) rigHistory->commit (force); }
+void AmpProcessor::resetRigHistory() { if (rigHistory != nullptr) rigHistory->reset(); }
+
+//==============================================================================
 AmpProcessor::AmpProcessor()
     : AudioProcessor (BusesProperties()
                           .withInput ("Input", juce::AudioChannelSet::mono(), true)
@@ -156,10 +432,13 @@ AmpProcessor::AmpProcessor()
 
     roomBuilder = std::make_unique<RoomBuilder> (*this);
     roomBuilder->startThread();
+
+    rigHistory = std::make_unique<RigHistory> (*this);
 }
 
 AmpProcessor::~AmpProcessor()
 {
+    rigHistory.reset();
     stopRecording();
     recordThread.stopThread (2000);
 
@@ -995,7 +1274,10 @@ void AmpProcessor::getStateInformation (juce::MemoryBlock& destData)
 void AmpProcessor::setStateInformation (const void* data, int sizeInBytes)
 {
     if (auto xml = getXmlFromBinary (data, sizeInBytes))
+    {
         applyState (juce::ValueTree::fromXml (*xml));
+        resetRigHistory();   // a session or host state coming in is a start, not a step
+    }
 }
 
 void AmpProcessor::applyState (const juce::ValueTree& loaded)

@@ -20,7 +20,7 @@ Checked against master and the other worktrees on 2026-12-29: none of these exis
 | Factory presets (clean, crunch, lead, rhythm, with the gate set for each) | 4 | 4 | 4 | 12 | Needs Scott's ears; offer them as short clips to choose from |
 | Chorus (then phaser, flanger on the same modulated delay) | 3 | 4 | 4 | 11 | One block with a mode switch is the small version |
 | Wah (pedal position, auto-wah by pick strength) | 4 | 4 | 3 | 11 | Position wants a MIDI or mouse control to be useful |
-| Undo / redo and A/B compare of the whole rig | 4 | 4 | 3 | 11 | Snapshots of the state tree; a button pair in the top bar |
+| Undo / redo and A/B compare of the whole rig | 4 | 4 | 3 | 11 | **Done in round 6** (the slots and history are not saved with a session; saving them is the next slice) |
 | Preset browser with favourites and search (blocks and rigs) | 3 | 4 | 3 | 10 | The lists are plain drop-downs today |
 | IR favourites and search | 3 | 4 | 3 | 10 | The IR library window exists |
 | Play-along track with slow-down and loop | 5 | 3 | 2 | 10 | Needs time-stretch without a new library (or a licence check) |
@@ -212,3 +212,31 @@ click unaffected with sixteenths and silent bars set, toggling both every block 
 **Not verified.** Whether the sub-click level and pitch read well against a real feel, and whether 2 bars on / 1 off is the right default. Nothing was listened to (it changes when clicks come). The Mac build was not compiled.
 
 **Next:** the loop of N bars with count-in; tap tempo from a key or MIDI note.
+
+### Round 6: undo / redo and A/B compare (2026-12-29)
+
+**Shipped.** At the right end of the Tools bar: **Undo**, **Redo**, the **A** and **B** slots and **Copy to B / Copy to A**; Ctrl+Z, Ctrl+Y and Ctrl+Shift+Z in the editor. The history works on the
+whole rig (every parameter, the order of the blocks and the chosen IRs, i.e. the same state a whole-rig preset holds) with the metronome (`metro.*`) left out, so undoing never moves the click or its tempo.
+A change becomes a step once the state has been still for 350 ms (so a knob turned for a while is one step, and a preset load or a drag of a block is one step); Undo and the slot buttons first take any change still pending.
+Each of A and B has its own history (200 steps each); B starts as a copy of A the first time it is used; Copy makes the other slot a copy of this one and is itself an undoable step there. Restoring goes through the same
+`applyState` a preset load uses (missing IR files fall back as before), then tells the pages to refresh. Loading a session or a host's saved state (`setStateInformation`) resets history and slots. Not saved with a session.
+It lives in `PluginProcessor.cpp` (`RigHistory`, a listener on the state tree) and `Source/UI/HistoryBar.h` (header only, so there is no CMake change and the merge with the Chords and Song branch only touches `PluginEditor.cpp`
+at three lines). No DSP changed.
+
+**Tests.** `tests/juce_layer_check` (30 checks): nothing to undo at the start; a change is a step; undo takes back a switch, a knob and a move of a block in one step; back to the start; redo walks forward; undoing is not itself a
+step; a new change drops the redo list; the same value makes no step; the metronome is neither a step nor moved by undo/redo; the 350 ms rule and "undo straight after a change"; a knob turned for a while is one step;
+A/B: B starts as A, A and B come back exactly as left (knobs, switches, order), each has its own history, Copy and its undo, 25 flips leave both slots intact, loading a session resets; the cap is 200;
+slot flips and undo/redo while audio runs stay finite and bounded with no change in latency. `tests/ui_snapshot` (11 checks): the buttons and their enabled/lit states, Ctrl+Z/Y/Shift+Z, other keys left alone; a picture of the bar (looked at).
+DSP, effect, chain and JUCE-layer checks pass; Release standalone and VST3 build.
+
+**Learned.**
+- `AudioProcessorValueTreeState::copyState()` first writes the knobs into the tree, so a snapshot is exact even a moment after a knob moved; the tree itself can lag the knobs by up to half a second.
+- After a restore the tree catches up with float rounding, which sets "dirty" again; steps are compared with a small tolerance and the Undo button checks for a real difference before lighting.
+- `juce::Button::triggerClick()` is delivered asynchronously: tests have to run the message loop before looking at the result.
+- `near` is a macro in the Windows headers; it breaks a lambda of that name.
+- In Git Bash, `MSYS_NO_PATHCONV=1` also stops `/c/...` paths being converted for native programs, so a snapshot tool run with such a path writes under `C:\c\...`. Run it without that variable.
+
+**Not verified.** How it feels in a DAW (the host's own undo and its key handling may take Ctrl+Z before the plugin gets it; the buttons always work). Flipping A/B mid-note is not click-free by design (the rig changes at once, with the same crossfade each knob has);
+a switch between very different amp settings can be audible as a jump. The Mac build was not compiled (Cmd+Z is handled through `isCommandDown`).
+
+**Next:** saving A/B with a session; factory presets; IR and preset favourites.

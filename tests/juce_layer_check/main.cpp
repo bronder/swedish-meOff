@@ -1833,6 +1833,214 @@ int main()
     }
 
     //----------------------------------------------------------------------------------------------------
+    std::cout << "\nUndo / redo and A/B compare of the whole rig\n";
+    {
+        const auto set = [] (AmpProcessor& p, const char* id, float v) { auto* q = p.apvts.getParameter (id); q->setValueNotifyingHost (q->convertTo0to1 (v)); };
+        const auto get = [] (AmpProcessor& p, const char* id) { auto* q = p.apvts.getParameter (id); return q->convertFrom0to1 (q->getValue()); };
+        const auto closeTo = [] (float a, float b) { return std::abs (a - b) < 0.01f; };
+
+        {
+            AmpProcessor p;
+            prepare (p, 48000.0, 64);
+            p.resetRigHistory();
+            check (! p.canUndoRig() && ! p.canRedoRig() && p.getRigSlot() == 0, "a fresh rig has nothing to undo or redo, and A is active");
+
+            const float gain0 = get (p, "gain2");
+            set (p, "gain2", 8.0f);
+            p.flushRigHistory (true);
+            check (p.canUndoRig() && ! p.canRedoRig(), "a change is a step");
+            set (p, "drive.on", 1.0f);
+            set (p, "drive.drive", 7.0f);
+            p.setChainOrder (blocks::moved (p.getChainOrder(), blocks::Gate, blocks::Delay));
+            p.flushRigHistory (true);
+            const auto movedOrder = p.getChainOrder();
+            set (p, "gain2", 2.0f);
+            p.flushRigHistory (true);
+
+            // Three steps back, in order, then forward again.
+            check (p.undoRig() && closeTo (get (p, "gain2"), 8.0f) && p.canRedoRig(), "undo returns the knob to its last value");
+            check (p.undoRig() && get (p, "drive.on") < 0.5f && closeTo (get (p, "drive.drive"), 4.0f) && p.getChainOrder() == blocks::defaultOrder(),
+                   "undo takes back a switch, a knob and a move of a block in one step");
+            check (p.undoRig() && closeTo (get (p, "gain2"), gain0) && ! p.canUndoRig(), "and back to the start, where there is nothing more to undo");
+            check (! p.undoRig(), "undo with nothing to undo does nothing");
+            check (p.redoRig() && closeTo (get (p, "gain2"), 8.0f) && p.redoRig() && get (p, "drive.on") > 0.5f && p.getChainOrder() == movedOrder && p.redoRig() && closeTo (get (p, "gain2"), 2.0f) && ! p.canRedoRig(),
+                   "redo walks forward through the same three steps");
+
+            // Going back does not make steps of its own; a new change after an undo drops the redo list.
+            p.undoRig();
+            p.flushRigHistory (true);
+            check (p.canRedoRig(), "undoing is not itself a step (redo is still there after a flush)");
+            set (p, "gain2", 4.5f);
+            p.flushRigHistory (true);
+            check (! p.canRedoRig() && closeTo (get (p, "gain2"), 4.5f), "a new change after an undo drops the redo list");
+
+            // The same value twice, or no change, is no step.
+            p.undoRig();
+            p.undoRig();
+            p.undoRig();
+            p.flushRigHistory (true);
+            set (p, "gain2", get (p, "gain2"));
+            p.flushRigHistory (true);
+            check (! p.canUndoRig(), "setting a knob to the value it has makes no step");
+        }
+
+        {
+            // The metronome and tools are not part of it: no step from them, and undo never moves them.
+            AmpProcessor p;
+            prepare (p, 48000.0, 64);
+            p.resetRigHistory();
+            set (p, "metro.bpm", 140.0f);
+            set (p, "metro.dropout", 1.0f);
+            p.flushRigHistory (true);
+            check (! p.canUndoRig(), "a change to the metronome is not a step");
+            set (p, "gain2", 8.0f);
+            p.flushRigHistory (true);
+            set (p, "metro.bpm", 77.0f);
+            set (p, "metro.trainer", 1.0f);
+            p.undoRig();
+            check (closeTo (get (p, "metro.bpm"), 77.0f) && get (p, "metro.trainer") > 0.5f && get (p, "metro.dropout") > 0.5f && ! closeTo (get (p, "gain2"), 8.0f), "undo leaves the metronome as it is");
+            p.redoRig();
+            check (closeTo (get (p, "metro.bpm"), 77.0f) && closeTo (get (p, "gain2"), 8.0f), "and so does redo");
+        }
+
+        {
+            // A change becomes a step only after the knobs have been still for a third of a second; undo takes any pending change first.
+            AmpProcessor p;
+            prepare (p, 48000.0, 64);
+            p.resetRigHistory();
+            set (p, "gain2", 9.0f);
+            p.apvts.copyState();                 // brings the state tree up to date, as the editor's timer would
+            p.flushRigHistory (false);
+            const bool earlyStep = [&] { AmpProcessor q; prepare (q, 48000.0, 64); q.resetRigHistory(); set (q, "gain2", 9.0f); q.apvts.copyState(); q.flushRigHistory (false);
+                                          // pending but not yet committed: undo must still work, and find it
+                                          const bool u = q.undoRig(); return u && std::abs (get (q, "gain2") - 9.0f) > 0.5f; }();
+            check (earlyStep, "undo straight after a change undoes that change (the pending change is taken first)");
+            juce::Thread::sleep (450);
+            p.flushRigHistory (false);
+            check (p.canUndoRig(), "after a third of a second of stillness the change is a step");
+
+            // A run of changes while knobs keep moving is one step.
+            AmpProcessor q;
+            prepare (q, 48000.0, 64);
+            q.resetRigHistory();
+            for (int i = 0; i < 30; ++i)
+            {
+                set (q, "gain2", 1.0f + 0.2f * (float) i);
+                q.apvts.copyState();
+                q.flushRigHistory (false);
+            }
+            juce::Thread::sleep (450);
+            q.flushRigHistory (false);
+            q.undoRig();
+            check (closeTo (get (q, "gain2"), AmpProcessor ().apvts.getParameter ("gain2")->convertFrom0to1 (AmpProcessor ().apvts.getParameter ("gain2")->getDefaultValue ())) && ! q.canUndoRig(),
+                   "a knob turned for a while is one step, back to where it began");
+        }
+
+        {
+            // A / B.
+            AmpProcessor p;
+            prepare (p, 48000.0, 64);
+            p.resetRigHistory();
+            set (p, "gain2", 3.0f);
+            set (p, "drive.on", 1.0f);
+            p.flushRigHistory (true);
+            check (! p.rigSlotsDiffer(), "before B is used, the slots are the same");
+            p.switchRigSlot (1);
+            check (p.getRigSlot() == 1 && closeTo (get (p, "gain2"), 3.0f) && get (p, "drive.on") > 0.5f && ! p.canUndoRig(), "B starts as a copy of A, with a history of its own");
+            set (p, "gain2", 8.0f);
+            set (p, "drive.on", 0.0f);
+            p.setChainOrder (blocks::moved (p.getChainOrder(), blocks::Gate, blocks::Delay));
+            p.flushRigHistory (true);
+            check (p.rigSlotsDiffer(), "the slots differ once B is changed");
+            p.switchRigSlot (0);
+            check (p.getRigSlot() == 0 && closeTo (get (p, "gain2"), 3.0f) && get (p, "drive.on") > 0.5f && p.getChainOrder() == blocks::defaultOrder(), "A comes back exactly as it was left (knobs, switches, order of the blocks)");
+            check (p.canUndoRig() && ! p.canRedoRig(), "A has its own history (the steps from before B)");
+            p.switchRigSlot (1);
+            check (closeTo (get (p, "gain2"), 8.0f) && get (p, "drive.on") < 0.5f && p.getChainOrder() != blocks::defaultOrder(), "and B as it was left");
+            p.undoRig();
+            check (closeTo (get (p, "gain2"), 3.0f) && p.getRigSlot() == 1 && ! p.canUndoRig(), "undo in B undoes B's changes only");
+            p.redoRig();
+
+            // Copy: the other slot becomes this one, and that can be undone there.
+            p.switchRigSlot (0);
+            set (p, "gain2", 6.0f);
+            p.flushRigHistory (true);
+            p.copyRigToOtherSlot();
+            check (! p.rigSlotsDiffer(), "Copy to B makes the slots the same");
+            p.switchRigSlot (1);
+            check (closeTo (get (p, "gain2"), 6.0f), "B has A's rig");
+            p.undoRig();
+            check (closeTo (get (p, "gain2"), 8.0f), "and undo in B takes the copy back to what B had");
+
+            // A rig flipped between slots keeps the same values after many flips, and a loaded session starts afresh.
+            for (int i = 0; i < 25; ++i)
+                p.switchRigSlot (i % 2);
+            check (p.getRigSlot() == 0 && closeTo (get (p, "gain2"), 6.0f), "flipping 25 times leaves each slot as it was");
+            juce::MemoryBlock state;
+            p.getStateInformation (state);
+            p.setStateInformation (state.getData(), (int) state.getSize());
+            check (! p.canUndoRig() && ! p.canRedoRig() && p.getRigSlot() == 0 && ! p.rigSlotsDiffer(), "loading a session or host state starts with no history and slot A");
+        }
+
+        {
+            // The number of steps is capped, and every step is kept up to it.
+            AmpProcessor p;
+            prepare (p, 48000.0, 64);
+            p.resetRigHistory();
+            for (int i = 1; i <= 260; ++i)
+            {
+                set (p, "gain2", i % 2 == 0 ? 1.0f : 9.0f);   // every change differs from the one before
+                p.flushRigHistory (true);
+            }
+            int steps = 0;
+            while (p.undoRig() && steps < 1000) ++steps;
+            check (steps == 200, "the history keeps the last 200 steps (" + std::to_string (steps) + ")");
+        }
+
+        {
+            // Flipping slots and undoing while audio runs: finite, bounded, no latency change.
+            AmpProcessor p;
+            prepare (p, 48000.0, 64);
+            setClean (p);
+            const int latency0 = p.getLatencySamples();
+            p.resetRigHistory();
+            set (p, "drive.on", 1.0f);
+            p.flushRigHistory (true);
+            p.switchRigSlot (1);
+            set (p, "gain2", 9.0f);
+            set (p, "reverb.on", 1.0f);
+            p.flushRigHistory (true);
+            juce::MidiBuffer midi;
+            float loudest = 0.0f;
+            bool finite = true;
+            double phase = 0.0;
+
+            for (int b = 0; b < 2000; ++b)
+            {
+                if (b % 7 == 0) p.switchRigSlot ((b / 7) % 2);
+                if (b % 11 == 0) { p.undoRig(); p.redoRig(); }
+                juce::AudioBuffer<float> buffer (2, 64);
+                buffer.clear();
+
+                for (int i = 0; i < 64; ++i, phase += 2.0 * 3.14159265358979 * 220.0 / 48000.0)
+                    buffer.setSample (0, i, 0.3f * (float) std::sin (phase));
+
+                p.processBlock (buffer, midi);
+
+                for (int c = 0; c < 2; ++c)
+                    for (int i = 0; i < 64; ++i)
+                    {
+                        const float v = buffer.getSample (c, i);
+                        finite = finite && std::isfinite (v);
+                        loudest = std::max (loudest, std::abs (v));
+                    }
+            }
+
+            check (finite && loudest < 8.0f && p.getLatencySamples() == latency0, "switching slots and undoing while audio runs: finite, bounded, no change in latency");
+        }
+    }
+
+    //----------------------------------------------------------------------------------------------------
     std::cout << "\nThe doubler: the right side of the output, later by exactly the time\n";
     {
         constexpr double fs = 48000.0;

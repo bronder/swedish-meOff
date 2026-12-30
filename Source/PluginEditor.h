@@ -8,6 +8,7 @@
 #include "PluginProcessor.h"
 #include "UI/ChainStrip.h"
 #include "UI/Foundry.h"
+#include "UI/HistoryBar.h"
 #include "UI/Look.h"
 #include "UI/Pages.h"
 #include "UI/RecordWindow.h"
@@ -25,11 +26,13 @@ public:
 
     void resized() override;
     void paint (juce::Graphics&) override;
+    bool keyPressed (const juce::KeyPress&) override;
 
     // For the screenshot tool and tests: open the page of a block, or a tool (0 none, 1 tuner, 2 metronome).
     void selectBlock (int block);
     int getSelectedBlock() const { return selected; }
     ui::ChainStrip& getStrip() { return strip; }   // for the interface checks
+    ui::HistoryBar& getHistoryBar() { return historyBar; }
     void openTool (int tool) { showTool (tool == 1 ? static_cast<juce::Component*> (&tunerPanel) : tool == 2 ? &metronomePanel : nullptr); }
     ui::RecordWindow& recordingWindow()   // opens it if needed (for the screenshot tool)
     {
@@ -55,6 +58,7 @@ private:
     Content content;
     ui::TopBar topBar;
     ui::ToolBar toolBar;
+    ui::HistoryBar historyBar;
     ui::ChainStrip strip;
     ui::PresetBar rigPresets, blockPresets;
     ui::TunerPanel tunerPanel;

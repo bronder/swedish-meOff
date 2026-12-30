@@ -21,6 +21,12 @@ the size is remembered in `AmpSim/window.txt`; a window saved by an older build 
 bar trim the level going in and out, with a level ladder each.
 
 The bar under the presets has **Record**, **Tuner** (mutes the output while open) and **Metronome**.
+At the right end of the same bar are **Undo** and **Redo** (also Ctrl+Z and Ctrl+Y, or Ctrl+Shift+Z) and the **A** / **B** compare slots. Undo steps back through
+what you changed in the rig: knobs, switches, the order of the blocks, the cabinet files (the last 200 changes; a knob you keep turning is one step, and a preset load is one step).
+It leaves the metronome and the other tools alone. **A** and **B** are two versions of the whole rig: pressing the other letter keeps this one as it is and loads that one, so you can flip
+between two sounds while you play (the first time, B starts as a copy of A). **Copy to B** (or **Copy to A**) makes the other slot a copy of the one you are on, and you can undo that
+in the other slot. Each slot has its own Undo history. The slots and the history are kept while the app or plugin is open, not saved with a session; loading a session or a host's saved
+state starts again at A with no history.
 **Record** opens a recording window with its own Record / Stop button, a level meter, and the time and size of the take.
 It starts straight away, after a 3-second countdown, or after a 4-beat count-in (clicks at the metronome's tempo, which you
 can type, nudge or tap there; the take starts on the beat after the fourth click, to the sample, and the clicks are not
