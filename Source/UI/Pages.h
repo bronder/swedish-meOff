@@ -97,8 +97,16 @@ class AmpPage : public Page,
                 private juce::Timer
 {
 public:
-    explicit AmpPage (AmpProcessor&);
+    /** headOnly: just the control plate (the two channels, the pads, the tone stack, a Built-in | NAM switch and the profile name per channel),
+        for the stage screen; the rest of the page (curve, profile buttons) is then left to the screen around it. */
+    explicit AmpPage (AmpProcessor&, bool headOnly = false);
     ~AmpPage() override;
+
+    void browseTone3000();   // the Browse TONE3000 button's action (its progress shows on the full page)
+    void openLibrary();
+    void toggleMatchLevels();
+    void loadProfile (int channel, const juce::File& file) { chooseProfile (channel, file); }
+    bool isHead() const { return head; }
 
     /** What the profile controls show for a channel (0 or 1), for the checks. */
     static inline bool announceErrors = true;   // a load error opens a message box (switched off by the tests)
@@ -115,6 +123,7 @@ private:
     class ChannelPad;
 
     AmpProcessor& processor;
+    bool head = false;
     std::vector<std::unique_ptr<fd::Knob>> knobs;   // gain1 volume1 | gain2 volume2 | bass mid treble presence
     std::unique_ptr<ChannelPad> pad1, pad2;
     juce::Rectangle<float> glass, plate, infoPanel;
@@ -136,7 +145,6 @@ private:
     void setSource (int channel, bool profileOn);
     void refreshProfiles();
     void chooseFile (int channel);
-    void openLibrary();
     bool isInterestedInFileDrag (const juce::StringArray&) override;
     void filesDropped (const juce::StringArray&, int, int) override;
     std::array<Row, 2> rows;
@@ -148,7 +156,6 @@ private:
     std::unique_ptr<tone3000::Session> tone3000Session;
     juce::String browseStatus;
     int browseStatusAge = 0;
-    void browseTone3000();
     void showTone3000Setup();
     std::unique_ptr<juce::ParameterAttachment> matchAttachment;
     std::unique_ptr<juce::FileChooser> chooser;
@@ -428,6 +435,7 @@ public:
     PresetBar (AmpProcessor&, int block, const juce::String& caption);
 
     void setBlock (int newBlock, const juce::String& caption);
+    void setShowCaption (bool show) { showCaption = show; resized(); repaint(); }
     void resized() override;
     void paint (juce::Graphics&) override;
 
@@ -447,9 +455,13 @@ private:
     juce::ComboBox list;
     juce::TextButton saveButton { "Save" }, deleteButton { "Delete" };
     bool filling = false;
+    bool showCaption = true;
     static constexpr int factoryIdBase = 1000;   // list ids from here are the factory presets (the whole-rig list only)
     juce::Rectangle<int> captionArea;
 };
 
 std::unique_ptr<Page> makePage (AmpProcessor&, int block);
+
+/** How a block's knob reads ("4.0", "-3.0 dB", "250 ms"...), by parameter id; the stage screen's pedals use the same text as their pages. */
+std::function<juce::String (double)> knobFormatFor (const juce::String& parameterId);
 }

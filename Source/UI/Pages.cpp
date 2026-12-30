@@ -215,8 +215,8 @@ private:
     juce::ParameterAttachment attachment;
 };
 
-AmpPage::AmpPage (AmpProcessor& p)
-    : processor (p)
+AmpPage::AmpPage (AmpProcessor& p, bool headOnly)
+    : processor (p), head (headOnly)
 {
     const struct { const char* id; const char* label; bool xl; } list[] = {
         { "gain1", "Gain", true }, { "volume1", "Volume", true }, { "gain2", "Gain", true }, { "volume2", "Volume", true },
@@ -259,31 +259,34 @@ AmpPage::AmpPage (AmpProcessor& p)
         row.sourceAttachment->sendInitialUpdate();
 
         for (juce::Component* c : { (juce::Component*) &row.builtIn, (juce::Component*) &row.profile, (juce::Component*) &row.load, (juce::Component*) &row.clear, (juce::Component*) &row.cabMode, (juce::Component*) &row.name })
-            addAndMakeVisible (*c);
+            if (! head || c == &row.builtIn || c == &row.profile || c == &row.name)
+                addAndMakeVisible (*c);
     }
 
     matchButton.setTooltip ("Brings every profile to the same loudness, so switching between them or to the built-in preamp does not jump");
-    matchButton.onClick = [this]
-    {
-        if (auto* parameter = processor.apvts.getParameter ("amp.match"))
-        {
-            parameter->beginChangeGesture();
-            parameter->setValueNotifyingHost (parameter->getValue() > 0.5f ? 0.0f : 1.0f);
-            parameter->endChangeGesture();
-        }
-    };
-    addAndMakeVisible (matchButton);
+    matchButton.onClick = [this] { toggleMatchLevels(); };
+    if (! head) addAndMakeVisible (matchButton);
     browseButton.setTooltip ("Pick a tone on tone3000.com in your browser; the app downloads the model you choose");
     libraryButton.onClick = [this] { openLibrary(); };
     libraryButton.setTooltip ("Every profile you have downloaded or loaded, grouped by amp: search, favourites, one click to load");
-    addAndMakeVisible (libraryButton);
+    if (! head) addAndMakeVisible (libraryButton);
     browseButton.onClick = [this] { browseTone3000(); };
-    addAndMakeVisible (browseButton);
+    if (! head) addAndMakeVisible (browseButton);
     creditLink.setFont (fd::font (fd::Face::SemiBold, 12.0f), false, juce::Justification::centredRight);
     creditLink.setColour (juce::HyperlinkButton::textColourId, fd::panelInk());
-    addAndMakeVisible (creditLink);
+    if (! head) addAndMakeVisible (creditLink);
     refreshProfiles();
     startTimerHz (10);
+}
+
+void AmpPage::toggleMatchLevels()
+{
+    if (auto* parameter = processor.apvts.getParameter ("amp.match"))
+    {
+        parameter->beginChangeGesture();
+        parameter->setValueNotifyingHost (parameter->getValue() > 0.5f ? 0.0f : 1.0f);
+        parameter->endChangeGesture();
+    }
 }
 
 void AmpPage::showTone3000Setup()
@@ -531,7 +534,7 @@ void AmpPage::refreshProfiles()
 
             const auto key = status.path + "|" + status.error;
 
-            if (announceErrors && shownError[(size_t) i] != key)
+            if (announceErrors && ! head && shownError[(size_t) i] != key)
             {
                 shownError[(size_t) i] = key;
                 juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Could not load the profile",
@@ -621,6 +624,33 @@ double bellShape (double f, double centre, double width)
 
 void AmpPage::paint (juce::Graphics& g)
 {
+    if (head)
+    {
+        g.setColour (juce::Colour (0xff0b0907));   // the gold art is see-through; this keeps the flames from showing through
+        g.fillRoundedRectangle (plate.reduced (4.0f), 14.0f);
+        fd::drawNineSlice (g, "gold_panel", plate);
+        g.setColour (fd::panelInk().withAlpha (0.35f));
+
+        for (float x : { dividerA, dividerB, dividerC })
+            g.fillRect (x - 0.5f, plate.getY() + 16.0f, 1.0f, plate.getHeight() - 32.0f);
+
+        const float hy = plate.getY() + 12.0f;
+        fd::drawHeading (g, { plate.getX() + 24.0f, hy, dividerA - plate.getX() - 48.0f, 24.0f }, "Channel 1", "clean", true, 21.0f);
+        fd::drawHeading (g, { dividerB + 20.0f, hy, dividerC - dividerB - 40.0f, 24.0f }, "Channel 2", "gain", true, 21.0f);
+        fd::drawHeading (g, { dividerC + 20.0f, hy, plate.getRight() - dividerC - 190.0f, 24.0f }, "Tone", "both channels", true, 21.0f);
+
+        // The power lamp, lit: the amp is always on.
+        const auto lamp = juce::Rectangle<float> (16.0f, 16.0f).withCentre ({ plate.getRight() - 62.0f, plate.getCentreY() - 12.0f });
+        g.setColour (fd::lampOn().withAlpha (0.3f));
+        g.fillEllipse (lamp.expanded (9.0f));
+        g.setColour (fd::lampOn());
+        g.fillEllipse (lamp);
+        g.setColour (fd::panelInk());
+        g.setFont (fd::font (fd::Face::Bold, 11.0f, 0.1f));
+        g.drawText ("POWER", juce::Rectangle<float> (plate.getRight() - 102.0f, lamp.getBottom() + 8.0f, 80.0f, 16.0f), juce::Justification::centred, false);
+        return;
+    }
+
     fd::drawArt (g, "plate_bg", getLocalBounds().toFloat());
 
     const juce::Point<float> screws[] = { { 14.0f, 14.0f }, { (float) getWidth() - 29.0f, 14.0f }, { 14.0f, (float) getHeight() - 29.0f }, { (float) getWidth() - 29.0f, (float) getHeight() - 29.0f } };
@@ -662,6 +692,49 @@ void AmpPage::paint (juce::Graphics& g)
 
 void AmpPage::resized()
 {
+    if (head)
+    {
+        // The control plate alone, 1176 x 224: channel 1, the pads, channel 2, the tone, and a power lamp; under each channel's knobs a
+        // Built-in | NAM switch and the profile's name.
+        plate = getLocalBounds().toFloat();
+        const float slot = 108.0f, box = 72.0f, knobTop = plate.getY() + 40.0f;
+        float x = plate.getX() + 22.0f;
+        const auto place = [&] (std::initializer_list<int> list)
+        {
+            for (int i : list)
+            {
+                knobs[(size_t) i]->setBox ({ x + (slot - box) * 0.5f, knobTop, box, box });
+                x += slot;
+            }
+        };
+
+        const float ch1x = x;
+        place ({ 0, 1 });
+        dividerA = x + 12.0f;
+        x = dividerA + 12.0f;
+        pad1->setBounds (juce::Rectangle<float> (x, plate.getY() + 52.0f, 112.0f, 62.0f).toNearestInt());
+        pad2->setBounds (juce::Rectangle<float> (x, plate.getY() + 122.0f, 112.0f, 62.0f).toNearestInt());
+        x += 112.0f + 12.0f;
+        dividerB = x;
+        x += 12.0f;
+        const float ch2x = x;
+        place ({ 2, 3 });
+        dividerC = x + 12.0f;
+        x = dividerC + 12.0f;
+        place ({ 4, 5, 6, 7 });
+
+        for (int i = 0; i < 2; ++i)
+        {
+            auto& row = rows[(size_t) i];
+            const float cx = i == 0 ? ch1x : ch2x, sy = plate.getY() + 158.0f;
+            row.builtIn.setBounds (juce::Rectangle<float> (cx + 8.0f, sy, 84.0f, 28.0f).toNearestInt());
+            row.profile.setBounds (juce::Rectangle<float> (cx + 96.0f, sy, 56.0f, 28.0f).toNearestInt());
+            row.name.setBounds (juce::Rectangle<float> (cx + 8.0f, sy + 30.0f, slot * 2.0f - 16.0f, 22.0f).toNearestInt());
+        }
+
+        return;
+    }
+
     const auto w = (float) getWidth();
     const float h = (float) getHeight();
     plate = { 24.0f, 24.0f, w - 48.0f, 226.0f };                          // the controls sit at the top; everything under them is room for the tone curve and the profiles
@@ -1045,7 +1118,7 @@ void PedalPage::paintSideText (juce::Graphics& g, juce::Rectangle<float> column,
         static const char* blurb[blocks::Count] = {
             "Evens out the level before the amp. Comp is how hard it squeezes; Attack Slow lets the pick through first, Fast clamps down at once.",
             "Adds clean level in front of the amp. Gain sets how much, Bass and Treble shape it, Level sets what comes out.",
-            "Sits before the amp, third in the chain. Drag its tile in the strip to move it.",
+            "Sits before the amp, third in the chain. Drag it on the pedalboard to move it.",
             "", "", "",
             "Echoes after the cabinet. Set the time by hand, by tapping, or by a note length at the tempo. Host follows your DAW.",
             "The small room after the cabinet. At 5 each it is the room the amp was voiced with; Room at 0 takes it out of the signal path.",
@@ -3082,6 +3155,8 @@ void CabPage::resized()
 }
 
 //==============================================================================
+std::function<juce::String (double)> knobFormatFor (const juce::String& parameterId) { return formatFor (parameterId); }
+
 std::unique_ptr<Page> makePage (AmpProcessor& processor, int block)
 {
     switch (block)
@@ -3876,7 +3951,8 @@ void PresetBar::confirmDelete()
 
 void PresetBar::paint (juce::Graphics& g)
 {
-    fd::drawCaptionPill (g, captionArea.toFloat(), captionText);
+    if (showCaption)
+        fd::drawCaptionPill (g, captionArea.toFloat(), captionText);
 }
 
 // Laid out from the right, as in the design: Delete, Save, the 280 px list, then the caption.
@@ -3891,7 +3967,7 @@ void PresetBar::resized()
     area.removeFromRight (10);
     // The caption is a pill at the bar's left; a long name (Reverb, Cabinet) narrows the list rather than sticking out.
     const int pill = (int) std::ceil (fd::textWidth (fd::font (fd::Face::Bold, 12.5f), captionText)) + 22;
-    list.setBounds (centred (area.removeFromRight (juce::jmin (280, area.getWidth() - (16 + pill + 10))), 34));
+    list.setBounds (centred (area.removeFromRight (showCaption ? juce::jmin (280, area.getWidth() - (16 + pill + 10)) : area.getWidth()), 34));
     area.removeFromRight (10);
     captionArea = area;
 }

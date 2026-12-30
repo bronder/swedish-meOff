@@ -463,6 +463,12 @@ void Knob::setBox (juce::Rectangle<float> box)
     boxInside = box.translated (-(float) getX(), -(float) getY());
 }
 
+bool Knob::hitTest (int x, int y)
+{
+    const auto area = boxInside.expanded (6.0f).withBottom (boxInside.getBottom() + (showLabel ? 18.0f : 0.0f) + (showValue ? 26.0f : 0.0f));
+    return area.contains ((float) x, (float) y);
+}
+
 void Knob::paint (juce::Graphics& g)
 {
     const float d = boxInside.getWidth();

@@ -56,6 +56,7 @@ target_sources (AmpSim PRIVATE
     Source/NamLibrary.cpp
     Source/PluginEditor.cpp
     Source/UI/ChainStrip.cpp
+    Source/UI/Stage.cpp
     Source/UI/Pages.cpp
     Source/UI/Foundry.cpp
     Source/UI/TopBar.cpp

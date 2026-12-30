@@ -45,18 +45,43 @@ void saveWidth (int width)
     file.replaceWithText (juce::String (width));
 }
 
-// Everything below the strip sits stripExtra lower than when the strip was one row (118 high).
-constexpr int stripExtra = ui::fd::stripHeight - 118;
-const juce::Rectangle<int> pageArea { 28, 218 + stripExtra, 1144, 588 };
+const char* const defaultHint = "Double-click a knob to reset it  -  drag up and down to turn it, or use the mouse wheel  -  click a pedal's name to open it large";
 }
 
 void AmpEditor::Content::paint (juce::Graphics& g)
 {
-    // The dividers of the preset bar, over the bar the art draws.
-    using namespace ui;
-    fd::drawNineSlice (g, "preset_bar_bg", { 28.0f, (float) (814 + stripExtra), 1144.0f, 50.0f });
-    g.setColour (juce::Colours::white.withAlpha (0.09f));
-    g.fillRect (532.0f, (float) (824 + stripExtra), 1.0f, 30.0f);
+    // A dark plate behind the status line, so its words read against the flames.
+    g.setColour (juce::Colours::black.withAlpha (0.78f));
+    g.fillRoundedRectangle (24.0f, 818.0f, 1152.0f, 18.0f, 8.0f);
+}
+
+AmpEditor::Overlay::Overlay()
+{
+    close.setTooltip ("Back to the stage (Esc)");
+    close.onClick = [this] { if (onClose) onClose(); };
+    addAndMakeVisible (close);
+}
+
+void AmpEditor::Overlay::resized()
+{
+    close.setBounds (getWidth() - 28 - 92, 34, 92, 36);
+}
+
+void AmpEditor::Overlay::paint (juce::Graphics& g)
+{
+    g.fillAll (juce::Colours::black.withAlpha (0.93f));
+
+    if (title.isNotEmpty())
+    {
+        g.setColour (ui::fd::goldHi());
+        ui::fd::drawGrenze (g, title, { 30.0f, 28.0f, 360.0f, 44.0f }, 32.0f);
+    }
+}
+
+void AmpEditor::Overlay::mouseDown (const juce::MouseEvent& e)
+{
+    if (! panel.expanded (8).contains (e.getPosition()) && e.y > 76 && onClose)
+        onClose();
 }
 
 AmpEditor::AmpEditor (AmpProcessor& p)
@@ -65,9 +90,14 @@ AmpEditor::AmpEditor (AmpProcessor& p)
       topBar (p),
       toolBar(),
       historyBar (p),
-      strip (p),
       rigPresets (p, -1, "Whole rig"),
-      blockPresets (p, blocks::Amp, "Amp"),
+      blockPresets (p, blocks::Amp, "Amp presets"),
+      overlayPresets (p, blocks::Amp, "Amp"),
+      ampHead (p, true),
+      cabPanel (p),
+      profilesPanel (p, [this] (int channel, const juce::File& file) { largeAmp()->loadProfile (channel, file); }),
+      eqPanel (p),
+      board (p),
       tunerPanel (p),
       metronomePanel (p),
       midiPanel (p)
@@ -77,26 +107,40 @@ AmpEditor::AmpEditor (AmpProcessor& p)
     content.setLookAndFeel (&foundryLook);
 
     for (int b = 0; b < blocks::Count; ++b)
-    {
-        if (! blocks::info (b).ready)
-            continue;
-
-        pages[(size_t) b] = ui::makePage (processor, b);
-
-        content.addChildComponent (*pages[(size_t) b]);
-    }
-
-    content.addChildComponent (tunerPanel);
-    content.addChildComponent (metronomePanel);
-    content.addChildComponent (midiPanel);
+        if (blocks::info (b).ready)
+            pages[(size_t) b] = ui::makePage (processor, b);
 
     content.addAndMakeVisible (topBar);
-    content.addAndMakeVisible (toolBar);
     content.addAndMakeVisible (historyBar);
-    setWantsKeyboardFocus (true);
-    content.addAndMakeVisible (strip);
     content.addAndMakeVisible (rigPresets);
+    content.addAndMakeVisible (ampHead);
+    content.addAndMakeVisible (cabPanel);
+    content.addAndMakeVisible (profilesPanel);
+    content.addAndMakeVisible (eqPanel);
+    content.addAndMakeVisible (board);
+    content.addAndMakeVisible (statusLine);
+    content.addAndMakeVisible (toolBar);
     content.addAndMakeVisible (blockPresets);
+    content.addAndMakeVisible (libraryButton);
+    content.addAndMakeVisible (historyBar.copyButton);   // "Copy to B" sits in the bottom bar
+    content.addChildComponent (overlay);
+
+    for (auto& page : pages)
+        if (page != nullptr)
+            overlay.addChildComponent (*page);
+
+    overlay.addChildComponent (tunerPanel);
+    overlay.addChildComponent (metronomePanel);
+    overlay.addChildComponent (midiPanel);
+    overlay.addChildComponent (overlayPresets);
+
+    rigPresets.setShowCaption (false);
+    statusLine.setFont (ui::fd::font (ui::fd::Face::Medium, 13.0f));
+    statusLine.setColour (juce::Label::textColourId, ui::fd::cream().withAlpha (0.85f));
+    statusLine.setJustificationType (juce::Justification::centredLeft);
+    statusLine.setInterceptsMouseClicks (false, false);
+    setStatus ({});
+    setWantsKeyboardFocus (true);
 
     // Art with a soft shadow round it (buttons, drop-downs, the bars) must paint past its own bounds, or the shadow is cut off in squares under the rounded corners.
     std::function<void (juce::Component&)> unclip = [&unclip] (juce::Component& c)
@@ -114,7 +158,16 @@ AmpEditor::AmpEditor (AmpProcessor& p)
     toolBar.tunerButton.onClick = [this] { showTool (toolBar.tunerButton.getToggleState() ? &tunerPanel : nullptr); };
     toolBar.metroButton.onClick = [this] { showTool (toolBar.metroButton.getToggleState() ? &metronomePanel : nullptr); };
     toolBar.midiButton.onClick = [this] { showTool (toolBar.midiButton.getToggleState() ? &midiPanel : nullptr); };
-    strip.onSelect = [this] (int block) { selectBlock (block); };
+    libraryButton.setTooltip ("Every NAM profile you have downloaded or loaded: search, favourites, one click to load");
+    libraryButton.onClick = [this] { largeAmp()->openLibrary(); };
+    overlay.onClose = [this] { closeOverlay(); };
+
+    board.onOpen = [this] (int block) { selectBlock (block); };
+    board.onStatus = [this] (const juce::String& text) { setStatus (text); };
+    cabPanel.onOpen = [this] { selectBlock (blocks::Cab); };
+    eqPanel.onOpen = [this] { selectBlock (blocks::Eq); };
+    profilesPanel.onLibrary = [this] { largeAmp()->openLibrary(); };
+    profilesPanel.onBrowse = [this] { selectBlock (blocks::Amp); largeAmp()->browseTone3000(); };
 
     // The size can be changed by dragging the corner; the shape stays.
     setResizable (true, true);
@@ -123,7 +176,6 @@ AmpEditor::AmpEditor (AmpProcessor& p)
     const int startWidth = savedWidth();
     setSize (startWidth, startWidth * designHeight / designWidth);
 
-    selectBlock (blocks::Amp);
     startTimerHz (30);
 }
 
@@ -138,37 +190,82 @@ AmpEditor::~AmpEditor()
     content.setLookAndFeel (nullptr);
 }
 
+void AmpEditor::setStatus (const juce::String& text)
+{
+    statusLine.setText (text.isEmpty() ? juce::String (defaultHint) : text, juce::dontSendNotification);
+}
+
+void AmpEditor::showInOverlay (juce::Component* page, const juce::String& title, int block)
+{
+    for (auto& p : pages)
+        if (p != nullptr)
+            p->setVisible (p.get() == page);
+
+    tunerPanel.setVisible (page == &tunerPanel);
+    metronomePanel.setVisible (page == &metronomePanel);
+    midiPanel.setVisible (page == &midiPanel);
+    toolBar.tunerButton.setToggleState (page == &tunerPanel, juce::dontSendNotification);
+    toolBar.metroButton.setToggleState (page == &metronomePanel, juce::dontSendNotification);
+    toolBar.midiButton.setToggleState (page == &midiPanel, juce::dontSendNotification);
+
+    // A block's presets (a pedal's, the amp's, the cab's, the EQ's) sit at the top of its page; the tools have none.
+    overlayPresets.setVisible (block >= 0);
+
+    if (block >= 0)
+        overlayPresets.setBlock (block, blocks::info (block).shortName);
+
+    shownPage = page;
+    selected = block;
+    overlay.title = block >= 0 ? juce::String() : title;   // a block's page has its own heading
+    page->setBounds (Overlay::panel);
+    overlay.setVisible (true);
+    overlay.toFront (false);
+    overlay.repaint();
+    board.setSelected (block);
+    grabKeyboardFocus();
+}
+
 void AmpEditor::selectBlock (int block)
 {
+    if (block < 0)
+    {
+        closeOverlay();
+        return;
+    }
+
     if (pages[(size_t) block] == nullptr)
         return;
 
-    selected = block;
-    blockPresets.setBlock (block, blocks::info (block).shortName);
-
-    for (int b = 0; b < blocks::Count; ++b)
-        if (pages[(size_t) b] != nullptr)
-            pages[(size_t) b]->setVisible (b == block);
-
-    strip.setSelected (block);
-    showTool (nullptr);
+    showInOverlay (pages[(size_t) block].get(), blocks::info (block).name, block);
 }
 
 void AmpEditor::showTool (juce::Component* panel)
 {
-    tunerPanel.setVisible (panel == &tunerPanel);
-    metronomePanel.setVisible (panel == &metronomePanel);
-    midiPanel.setVisible (panel == &midiPanel);
-    toolBar.tunerButton.setToggleState (panel == &tunerPanel, juce::dontSendNotification);
-    toolBar.metroButton.setToggleState (panel == &metronomePanel, juce::dontSendNotification);
-    toolBar.midiButton.setToggleState (panel == &midiPanel, juce::dontSendNotification);
+    if (panel == nullptr)
+    {
+        closeOverlay();
+        return;
+    }
 
-    // The tuner and the metronome belong to no block, so the block presets step aside while one is open.
-    blockPresets.setEnabled (panel == nullptr);
-    blockPresets.setAlpha (panel == nullptr ? 1.0f : 0.4f);
+    showInOverlay (panel, panel == &tunerPanel ? "Tuner" : panel == &metronomePanel ? "Metronome" : "MIDI", -1);
+}
 
-    if (panel != nullptr)
-        panel->toFront (false);
+void AmpEditor::closeOverlay()
+{
+    for (auto& p : pages)
+        if (p != nullptr)
+            p->setVisible (false);
+
+    tunerPanel.setVisible (false);
+    metronomePanel.setVisible (false);
+    midiPanel.setVisible (false);
+    toolBar.tunerButton.setToggleState (false, juce::dontSendNotification);
+    toolBar.metroButton.setToggleState (false, juce::dontSendNotification);
+    toolBar.midiButton.setToggleState (false, juce::dontSendNotification);
+    overlay.setVisible (false);
+    shownPage = nullptr;
+    selected = -1;
+    board.setSelected (-1);
 }
 
 void AmpEditor::toggleRecording()
@@ -222,6 +319,12 @@ bool AmpEditor::keyPressed (const juce::KeyPress& key)
     // Ctrl+Z undoes, Ctrl+Y or Ctrl+Shift+Z redoes (Cmd on a Mac).
     const auto mods = key.getModifiers();
 
+    if (key == juce::KeyPress::escapeKey && overlay.isVisible())
+    {
+        closeOverlay();
+        return true;
+    }
+
     if (mods.isCommandDown() && (key.getKeyCode() == 'Z' || key.getKeyCode() == 'z'))
     {
         if (mods.isShiftDown()) processor.redoRig(); else processor.undoRig();
@@ -252,20 +355,28 @@ void AmpEditor::resized()
     content.setTransform (juce::AffineTransform::scale (s).translated (((float) getWidth() - s * (float) designWidth) * 0.5f,
                                                                         ((float) getHeight() - s * (float) designHeight) * 0.5f));
 
-    topBar.setBounds (0, 0, designWidth, 84);
-    toolBar.setBounds (28, 872 + stripExtra, 1144, 50);
-    historyBar.setBounds (28 + 1144 - 380, 872 + stripExtra, 372, 50);   // over the right end of the tools bar
-    strip.setBounds (28, 84, 1144, ui::fd::stripHeight);
+    topBar.setBounds (0, 0, designWidth, 62);
+    rigPresets.setBounds (186, 10, 340, 42);
+    historyBar.setBounds (534, 0, 232, 62);
+    ampHead.setBounds (24, 62, 1152, 224);
+    cabPanel.setBounds (24, 294, 372, 162);
+    profilesPanel.setBounds (408, 294, 440, 162);
+    eqPanel.setBounds (860, 294, 316, 162);
+    board.setBounds (24, 464, 1152, 352);
+    statusLine.setBounds (30, 818, 1140, 18);
+    toolBar.setBounds (24, 838, 1152, 36);
+    historyBar.copyButton.setBounds (1176 - 6 - 104, 840, 104, 32);
+    libraryButton.setBounds (1176 - 6 - 104 - 6 - 88, 840, 88, 32);
+    blockPresets.setBounds (1176 - 6 - 104 - 6 - 88 - 8 - 480, 837, 480, 38);
 
-    // The preset bar's two halves: the block's presets on the left, the whole rig's on the right.
-    blockPresets.setBounds (28, 822 + stripExtra, 491, 34);
-    rigPresets.setBounds (620, 822 + stripExtra, 540, 34);
+    overlay.setBounds (0, 62, designWidth, 774);
+    overlayPresets.setBounds (400, 30, 560, 44);
 
     for (auto& page : pages)
         if (page != nullptr)
-            page->setBounds (pageArea);
+            page->setBounds (Overlay::panel);
 
-    tunerPanel.setBounds (pageArea);
-    metronomePanel.setBounds (pageArea);
-    midiPanel.setBounds (pageArea);
+    tunerPanel.setBounds (Overlay::panel);
+    metronomePanel.setBounds (Overlay::panel);
+    midiPanel.setBounds (Overlay::panel);
 }

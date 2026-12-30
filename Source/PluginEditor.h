@@ -1,17 +1,17 @@
 /*
-    PluginEditor.h -- the front panel, in the "Foundry" design: a top bar, the signal chain as a strip of tiles, the page of
-    whichever block is selected, and the preset bar. Everything is laid out on a 1200 x 1006 design grid inside one
-    component (`content`) that is scaled to the window.
+    PluginEditor.h -- the front panel, in the "Foundry" design, laid out as a stage: a top bar (rig, A/B, undo, levels, doubler), the amp head,
+    a row of cab / profiles / EQ, the pedalboard, a status line and the tools. Clicking a pedal, the cab, the EQ or a tool opens it large over the
+    stage. Everything is laid out on a 1200 x 880 design grid inside one component (`content`) that is scaled to the window.
 */
 #pragma once
 
 #include "PluginProcessor.h"
-#include "UI/ChainStrip.h"
 #include "UI/Foundry.h"
 #include "UI/HistoryBar.h"
 #include "UI/Look.h"
 #include "UI/Pages.h"
 #include "UI/RecordWindow.h"
+#include "UI/Stage.h"
 #include "UI/TopBar.h"
 
 #include <array>
@@ -28,11 +28,13 @@ public:
     void paint (juce::Graphics&) override;
     bool keyPressed (const juce::KeyPress&) override;
 
-    // For the screenshot tool and tests: open the page of a block, or a tool (0 none, 1 tuner, 2 metronome).
+    // For the screenshot tool and tests: open the large page of a block (-1 closes it), or a tool (0 none, 1 tuner, 2 metronome, 3 MIDI).
     void selectBlock (int block);
     int getSelectedBlock() const { return selected; }
-    ui::ChainStrip& getStrip() { return strip; }   // for the interface checks
+    ui::PedalBoard& getBoard() { return board; }
     ui::HistoryBar& getHistoryBar() { return historyBar; }
+    bool isOverlayOpen() const { return overlay.isVisible(); }
+    void closeOverlay();
     void openTool (int tool) { showTool (tool == 1 ? static_cast<juce::Component*> (&tunerPanel) : tool == 2 ? static_cast<juce::Component*> (&metronomePanel) : tool == 3 ? static_cast<juce::Component*> (&midiPanel) : nullptr); }
     ui::RecordWindow& recordingWindow()   // opens it if needed (for the screenshot tool)
     {
@@ -49,9 +51,27 @@ private:
         void paint (juce::Graphics&) override;
     };
 
+    /** The dimmed layer over the stage that holds a large page or a tool. */
+    struct Overlay : public juce::Component
+    {
+        Overlay();
+
+        std::function<void()> onClose;
+        juce::TextButton close { "Close" };
+        juce::String title;
+        static inline const juce::Rectangle<int> panel { 28, 84, 1144, 588 };   // in the overlay's own coordinates
+
+        void paint (juce::Graphics&) override;
+        void resized() override;
+        void mouseDown (const juce::MouseEvent&) override;
+    };
+
     void timerCallback() override;
     void showTool (juce::Component* panel);
+    void showInOverlay (juce::Component* page, const juce::String& title, int block);
     void toggleRecording();
+    void setStatus (const juce::String&);
+    ui::AmpPage* largeAmp() { return static_cast<ui::AmpPage*> (pages[(size_t) blocks::Amp].get()); }
 
     AmpProcessor& processor;
     ui::fd::Look foundryLook;
@@ -59,13 +79,21 @@ private:
     ui::TopBar topBar;
     ui::ToolBar toolBar;
     ui::HistoryBar historyBar;
-    ui::ChainStrip strip;
-    ui::PresetBar rigPresets, blockPresets;
+    ui::PresetBar rigPresets, blockPresets, overlayPresets;
+    ui::AmpPage ampHead;
+    ui::CabPanel cabPanel;
+    ui::ProfilesPanel profilesPanel;
+    ui::EqPanel eqPanel;
+    ui::PedalBoard board;
+    juce::Label statusLine;
+    juce::TextButton libraryButton { "Library" };
+    Overlay overlay;
     ui::TunerPanel tunerPanel;
     ui::MetronomePanel metronomePanel;
     ui::MidiPanel midiPanel;
     std::array<std::unique_ptr<ui::Page>, blocks::Count> pages;
-    int selected = blocks::Amp;
+    int selected = -1;
+    juce::Component* shownPage = nullptr;
     std::unique_ptr<ui::RecordWindow> recordWindow;
 
     bool rememberSize = true;

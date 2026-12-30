@@ -66,17 +66,18 @@ public:
 
     void resized() override
     {
-        // Same button height and top as the tools bar's buttons (6 px down, 38 high); the group is right-aligned.
-        auto r = getLocalBounds().withTrimmedTop (6).withHeight (38);
-        copyButton.setBounds (r.removeFromRight (104));
-        r.removeFromRight (8);
-        bButton.setBounds (r.removeFromRight (44));
-        r.removeFromRight (4);
-        aButton.setBounds (r.removeFromRight (44));
-        r.removeFromRight (18);
-        redoButton.setBounds (r.removeFromRight (70));
-        r.removeFromRight (8);
-        undoButton.setBounds (r.removeFromRight (70));
+        // The top bar's version: A and B, then Undo and Redo, left to right, 34 high. "Copy to B" lives in the bottom bar (it is moved there).
+        auto r = getLocalBounds().withSizeKeepingCentre (getWidth(), 34);
+        aButton.setBounds (r.removeFromLeft (38));
+        r.removeFromLeft (4);
+        bButton.setBounds (r.removeFromLeft (38));
+        r.removeFromLeft (16);
+        undoButton.setBounds (r.removeFromLeft (62));
+        r.removeFromLeft (4);
+        redoButton.setBounds (r.removeFromLeft (62));
+
+        if (copyButton.getParentComponent() == this)
+            copyButton.setBounds (r.removeFromLeft (4).withWidth (0));
     }
 
     juce::TextButton undoButton { "Undo" }, redoButton { "Redo" }, aButton { "A" }, bButton { "B" }, copyButton { "Copy to B" };

@@ -14,7 +14,7 @@
 namespace ui::fd
 {
 // The chain strip is one row of five sections, 124 high: the grid is 820 high without it.
-inline constexpr int gridWidth = 1200, stripHeight = 124, gridHeight = 820 + stripHeight;
+inline constexpr int gridWidth = 1200, stripHeight = 124, gridHeight = 880;   // the stage layout: top bar, amp head, cab / profiles / EQ, pedalboard, tools
 
 inline juce::Colour ember()     { return juce::Colour (0xffff6a2b); }
 inline juce::Colour gold()      { return juce::Colour (0xffd6b25e); }
@@ -116,6 +116,7 @@ public:
     void setLabelColour (juce::Colour c) { labelColour = c; hasLabelColour = true; }
 
     void paint (juce::Graphics&) override;
+    bool hitTest (int x, int y) override;   // the knob and its label, not the glow room round them, so knobs close together do not steal each other's clicks
 
 private:
     juce::String labelText;

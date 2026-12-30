@@ -8,14 +8,14 @@ juce::String decibels (double v) { return (v > 0.05 ? "+" : "") + juce::String (
 
 void drawLadder (juce::Graphics& g, float x, float y, float level)
 {
-    const int segments = 14;
+    const int segments = 8;
     const int lit = juce::roundToInt (level * (float) segments);
 
     for (int i = 0; i < segments; ++i)
     {
         const auto r = juce::Rectangle<float> (x + (float) i * 9.0f, y, 7.0f, 16.0f);
         const bool on = i < lit;
-        const bool hot = on && i >= 12;
+        const bool hot = on && i >= segments - 2;
 
         if (on)
         {
@@ -48,12 +48,9 @@ TopBar::TopBar (AmpProcessor& p)
         addAndMakeVisible (*knob);
     }
 
-    inKnob.onValueChange = [this] { repaint (420, 24, 80, 36); };
-    outKnob.onValueChange = [this] { repaint (966, 24, 80, 36); };
     inKnob.setTooltip ("Input level (double-click for 0 dB)");
     outKnob.setTooltip ("Output level (double-click for 0 dB)");
     doubleKnob.setTooltip ("Doubler time: the right side of the output plays this many milliseconds later than the left, 3 to 40 (double-click for 20 ms)");
-    doubleKnob.onValueChange = [this] { repaint (736, 24, 130, 36); };
 
     // The doubler: a second copy of the guitar a few ms late, spread to the right, so one guitar sounds like two.
     doubleButton.setClickingTogglesState (true);
@@ -68,7 +65,7 @@ void TopBar::setLevels (float input, float output)
 {
     inLevel = input;
     outLevel = output;
-    repaint (330, 20, 870, 44);
+    repaint (770, 10, 430, 44);
 }
 
 namespace
@@ -77,29 +74,24 @@ namespace
 
 void TopBar::resized()
 {
-    inKnob.setBox ({ 374.0f, 20.0f, 44.0f, 44.0f });
-    outKnob.setBox ({ 920.0f, 20.0f, 44.0f, 44.0f });
-    doubleButton.setBounds (636, 25, 98, 34);
-    doubleKnob.setBox ({ 742.0f, 20.0f, 44.0f, 44.0f });
+    inKnob.setBox ({ 802.0f, 14.0f, 34.0f, 34.0f });
+    outKnob.setBox ({ 950.0f, 14.0f, 34.0f, 34.0f });
+    doubleButton.setBounds (1074, 14, 68, 34);
+    doubleKnob.setBox ({ 1150.0f, 16.0f, 30.0f, 30.0f });
 }
 
 void TopBar::paint (juce::Graphics& g)
 {
     // The wordmark, spelled exactly shred-meOff: gold blackletter, drawn as art.
-    fd::drawArt (g, "wordmark", { 28.0f, 20.0f, 190.0f, 44.0f });
+    fd::drawArt (g, "wordmark", { 20.0f, 12.0f, 150.0f, 34.7f });
 
-    // In and out: name, readout, ladder.
-    const auto name = fd::font (fd::Face::Bold, 11.5f);
-    g.setFont (name);
+    // In and out: name and ladder (the readouts are in the knobs' tooltips and on the status line).
+    g.setFont (fd::font (fd::Face::Bold, 12.0f));
     g.setColour (fd::cream());
-    g.drawText ("In", juce::Rectangle<float> (344.0f, 30.0f, 24.0f, 24.0f), juce::Justification::centredLeft, false);
-    g.drawText ("Out", juce::Rectangle<float> (886.0f, 30.0f, 28.0f, 24.0f), juce::Justification::centredLeft, false);
-
-    fd::drawReadout (g, { 428.0f, 31.0f, 62.0f, 21.5f }, decibels (inKnob.getValue()), 13.0f, fd::Skin::Black);
-    fd::drawReadout (g, { 974.0f, 31.0f, 62.0f, 21.5f }, decibels (outKnob.getValue()), 13.0f, fd::Skin::Black);
-    fd::drawReadout (g, { 796.0f, 31.0f, 62.0f, 21.5f }, juce::String (doubleKnob.getValue(), 0) + " ms", 13.0f, fd::Skin::Black);
-    drawLadder (g, 502.0f, 34.0f, inLevel);
-    drawLadder (g, 1048.0f, 34.0f, outLevel);
+    g.drawText ("In", juce::Rectangle<float> (782.0f, 20.0f, 20.0f, 22.0f), juce::Justification::centredLeft, false);
+    g.drawText ("Out", juce::Rectangle<float> (922.0f, 20.0f, 30.0f, 22.0f), juce::Justification::centredLeft, false);
+    drawLadder (g, 844.0f, 23.0f, inLevel);
+    drawLadder (g, 992.0f, 23.0f, outLevel);
 }
 
 ToolBar::ToolBar()
@@ -117,16 +109,14 @@ ToolBar::ToolBar()
 
 void ToolBar::resized()
 {
-    // Same button sizes as before, inside a bar 50 px high; the bar starts with a caption like the preset bar's.
-    recButton.setBounds (96, 6, 101, 38);
-    tunerButton.setBounds (96 + 113, 6, 74, 38);
-    metroButton.setBounds (96 + 199, 6, 112, 38);
-    midiButton.setBounds (96 + 323, 6, 74, 38);
+    recButton.setBounds (6, 2, 104, 32);
+    tunerButton.setBounds (6 + 112, 2, 78, 32);
+    metroButton.setBounds (6 + 198, 2, 112, 32);
+    midiButton.setBounds (6 + 318, 2, 72, 32);
 }
 
 void ToolBar::paint (juce::Graphics& g)
 {
     fd::drawNineSlice (g, "preset_bar_bg", getLocalBounds().toFloat());
-    fd::drawCaptionPill (g, { 16.0f, 13.0f, 60.0f, 24.0f }, "Tools", true);
 }
 }
