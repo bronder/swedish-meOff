@@ -228,6 +228,13 @@ void Session::cancel()
 
 void Session::say (const juce::String& text)
 {
+    // A local log of the steps (no keys, no tokens, no codes), so a failed run can be looked at afterwards: <folder of the models>/../tone3000.log
+    {
+        const auto log = modelFolder().getSiblingFile ("tone3000.log");
+        if (log.getSize() > 200 * 1024) log.deleteFile();
+        log.appendText (juce::Time::getCurrentTime().toString (true, true) + "  " + text + "\n");
+    }
+
     if (onStatus && ! stop)
         juce::MessageManager::callAsync ([cb = onStatus, text, alive = alive] { if (*alive) cb (text); });
 }
@@ -340,7 +347,7 @@ void Session::run()
         return;
     }
 
-    say ("Signing in...");
+    say ("TONE3000 sent you back with tone " + answer.toneId + "; signing in...");
     int status = 0;
     const auto tokenJson = juce::JSON::parse (fetch (juce::URL (juce::String (apiBase) + "/oauth/token")
                                                          .withPOSTData ("grant_type=authorization_code&code=" + juce::URL::addEscapeChars (answer.code, true)
@@ -349,6 +356,7 @@ void Session::run()
                                                                         + "&client_id=" + juce::URL::addEscapeChars (settings.clientId, true)),
                                                      {}, true, status));
     const auto token = tokenJson["access_token"].toString();
+    say ("Sign-in answer: " + juce::String (status) + (token.isEmpty() ? ", no access token" : ", access token received"));
 
     if (token.isEmpty())
     {
@@ -375,9 +383,11 @@ void Session::run()
         addModels (juce::JSON::parse (fetch (juce::URL (juce::String (apiBase) + "/models").withParameter ("tone_id", answer.toneId)
                                                  .withParameter ("page_size", "100").withParameter ("architecture", arch), token, false, status)), tone);
 
+    say ("Found " + juce::String ((int) tone.models.size()) + " model(s) in \"" + tone.title + "\".");
+
     if (tone.models.empty())
     {
-        say ("That tone has no models you can download.");
+        say ("That tone has no models you can download (none listed for A2 or A1).");
         return;
     }
 
@@ -403,7 +413,7 @@ void Session::run()
 
     if (stop || index < 0 || index >= (int) tone.models.size())
     {
-        say ("Nothing downloaded.");
+        say (stop ? "Stopped before anything was downloaded." : "Nothing downloaded: the list of models was closed without choosing one.");
         return;
     }
 

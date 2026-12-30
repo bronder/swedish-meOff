@@ -342,19 +342,21 @@ void AmpPage::browseTone3000()
     {
         if (safe == nullptr) { pick (-1); return; }
 
-        juce::PopupMenu menu;
-        menu.addSectionHeader (tone.title + " by " + tone.creator);
-        menu.addItem (1000, tone3000::licenceText (tone.licence), false);
-        menu.addSeparator();
+        // A window, not a pop-up menu: a menu closes by itself when the app was not the front program a moment ago (the browser was), and that counted as "nothing chosen".
+        juce::Process::makeForegroundProcess();
+        auto* window = new juce::AlertWindow (tone.title + " by " + tone.creator, tone3000::licenceText (tone.licence) + "\n\nWhich model do you want?", juce::MessageBoxIconType::NoIcon);
+        juce::StringArray names;
 
-        for (size_t i = 0; i < tone.models.size(); ++i)
-        {
-            const auto& m = tone.models[i];
-            menu.addItem ((int) i + 1, m.modelName + (m.size.isNotEmpty() ? "  (" + m.size + ")" : juce::String()) + "  A" + juce::String (m.architecture));
-        }
+        for (const auto& m : tone.models)
+            names.add (m.modelName + (m.size.isNotEmpty() ? "  (" + m.size + ")" : juce::String()) + "  A" + juce::String (m.architecture));
 
-        menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&safe->browseButton),
-                            [pick] (int result) { pick (result >= 1 && result < 1000 ? result - 1 : -1); });
+        window->addComboBox ("model", names, "Model");
+        window->addButton ("Download", 1, juce::KeyPress (juce::KeyPress::returnKey));
+        window->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+        window->enterModalState (true, juce::ModalCallbackFunction::create ([window, pick] (int result)
+                                 {
+                                     pick (result == 1 ? window->getComboBoxComponent ("model")->getSelectedItemIndex() : -1);
+                                 }), true);
     };
     tone3000Session->onDownloaded = [safe] (const juce::File& file, const tone3000::Tone& tone, const tone3000::Choice& choice)
     {
