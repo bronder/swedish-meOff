@@ -114,6 +114,8 @@ public:
     void setLabelText (const juce::String& t) { labelText = t; setTitle (t); repaint(); }
     void setXL (bool isXL) { xl = isXL; repaint(); }  // bigger value text, as the amp's gain knobs and the pedals' main knob
     void setShowText (bool label, bool value) { showLabel = label; showValue = value; repaint(); }
+    /** Moves the name down, for knobs whose rings reach past their box. */
+    void setLabelDrop (float px) { labelDrop = px; repaint(); }
     void setSkin (Skin s) { skin = s; repaint(); }
     void setLabelColour (juce::Colour c) { labelColour = c; hasLabelColour = true; }
     void setLabelScale (float s) { if (labelScale != s) { labelScale = s; repaint(); } }   // a smaller name when the pedal is drawn small
@@ -131,6 +133,7 @@ public:
 private:
     juce::String labelText;
     bool xl = false, showLabel = true, showValue = true;
+    float labelDrop = 0.0f;
     Skin skin = Skin::Gold;
     juce::String spriteArt;
     float labelScale = 1.0f;

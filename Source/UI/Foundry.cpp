@@ -459,7 +459,7 @@ void Look::drawButtonText (juce::Graphics& g, juce::TextButton& button, bool, bo
 
         if (isSwitch)
         {
-            if (on)
+            if (button.getToggleState())
             {
                 g.setColour (lampOn().withAlpha (0.35f));
                 g.fillEllipse (mark.expanded (3.0f));
@@ -669,7 +669,7 @@ void Knob::paint (juce::Graphics& g)
     const float labelH = xl ? 18.0f : sm ? 15.5f : 17.0f, labelPx = xl ? 14.0f : sm ? 11.5f : 12.5f;
     const float valueDy = xl ? 22.0f : sm ? 19.5f : 21.0f, valueH = xl ? 31.0f : sm ? 20.0f : 22.0f;
     const float valueW = xl ? 84.0f : sm ? 50.0f : 58.0f, valuePx = xl ? 21.0f : sm ? 13.5f : 15.0f;
-    float y = boxInside.getBottom() + 2.0f;
+    float y = boxInside.getBottom() + 2.0f + labelDrop;
 
     if (showLabel)
     {

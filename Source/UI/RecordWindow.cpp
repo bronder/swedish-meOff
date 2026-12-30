@@ -308,7 +308,7 @@ public:
         clickSlider.setBounds (100, 548, leftWidth - 100 - 24 - 74, 30);
         clickArea = { leftWidth - 24 - 62, 552, 62, 22 };
         clickChip.setBounds (24, 600, 280, 30);
-        normalizeChip.setBounds (24, 642, 200, 30);
+        normalizeChip.setBounds (24, 634, 200, 30);
         folderButton.setBounds (24, getHeight() - 54, 128, 32);
         showButton.setBounds (162, getHeight() - 54, 128, 32);
         playButton.setBounds (300, getHeight() - 54, 116, 32);
@@ -360,7 +360,6 @@ public:
     {
         g.fillAll (juce::Colour (0xff050404));
         g.setImageResamplingQuality (juce::Graphics::highResamplingQuality);
-        g.drawImage (fd::image ("win_bg"), getLocalBounds().toFloat(), juce::RectanglePlacement::stretchToFit);
         drawPlate (g, juce::Rectangle<float> (12.0f, 12.0f, (float) leftWidth - 24.0f, (float) getHeight() - 24.0f));
 
         g.setColour (fd::cream());
@@ -439,7 +438,7 @@ public:
         g.setFont (fd::font (fd::Face::Medium, 12.5f));
         g.setColour (errorText ? fd::enamelRed() : fd::creamDim());
         g.drawFittedText (statusText.isEmpty() ? "Recordings are kept in " + AmpProcessor::recordingFolder().getFullPathName() : statusText,
-                          { 24, 684, leftWidth - 48, 46 }, juce::Justification::topLeft, 2);
+                          { 24, getHeight() - 80, leftWidth - 48, 18 }, juce::Justification::centredLeft, 1, 0.8f);
 
         if (videoMode)
             paintCamera (g);

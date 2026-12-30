@@ -883,6 +883,10 @@ PedalPage::PedalPage (AmpProcessor& p, int blockId)
             knobs.back()->setSkin (block == blocks::Drive ? fd::Skin::PedalYellow : fd::Skin::Pedal);
 
         knobs.back()->onValueChange = [this] { repaint(); };
+
+        // On the pedal's face the value shows on hover, as on the board.
+        if (spec != nullptr && std::find (faceKnobs.begin(), faceKnobs.end(), i) != faceKnobs.end())
+            knobs.back()->setShowText (true, false);
         addAndMakeVisible (*knobs.back());
     }
 
@@ -1191,13 +1195,13 @@ void PedalPage::paintSideText (juce::Graphics& g, juce::Rectangle<float> column,
         static const char* blurb[blocks::Count] = {
             "Evens out the level before the amp. Comp is how hard it squeezes; Attack Slow lets the pick through first, Fast clamps down at once.",
             "Adds clean level in front of the amp. Gain sets how much, Bass and Treble shape it, Level sets what comes out.",
-            "Sits before the amp, third in the chain. Drag it on the pedalboard to move it.",
+            "Sits before the amp. Drag it on the pedalboard to move it in the chain.",
             "", "", "",
             "Echoes after the cabinet. Set the time by hand, by tapping, or by a note length at the tempo. Host follows your DAW.",
             "The small room after the cabinet. At 5 each it is the room the amp was voiced with; Room at 0 takes it out of the signal path.",
             "Shuts the sound off between notes, so the hiss and hum in front of a high-gain amp are not turned up. Threshold is how loud a note must be to open it, Release how slowly it fades, Depth how far it closes. It opens fast enough to keep the pick.",
             "The level rising and falling, like the tremolo in an old amp. Rate is how fast, Depth how far the level falls (the top is always full level, so it never gets louder), Shape goes from a smooth sine through a triangle to a soft square chop. Tempo makes one cycle one note.",
-            "Chorus, flanger and phaser, picked with the Mode box. All three sweep a copy of your sound. Rate is how fast, Depth how far it sweeps, Mix how much is added. Chorus thickens the note, Flanger gives a jet-like whoosh, Phaser sweeps two notches through it." };
+            "Chorus, flanger and phaser, picked with the selector on the pedal. All three sweep a copy of your sound. Rate is how fast, Depth how far it sweeps, Mix how much is added. Chorus thickens the note, Flanger gives a jet-like whoosh, Phaser sweeps two notches through it." };
 
         float y = column.getY() + 6.0f;
         g.setColour (juce::Colour (0xfff6dc8d));
@@ -1206,42 +1210,6 @@ void PedalPage::paintSideText (juce::Graphics& g, juce::Rectangle<float> column,
         g.setColour (body);
         y = drawWrapped (g, blurb[block], x, y, maxW, bodyFont, lineH) + 14.0f - 3.0f;
 
-        y += 22.0f - 7.0f;
-        g.setColour (juce::Colour (0xfff6dc8d));
-        fd::drawGrenze (g, "The pedal family", juce::Rectangle<float> (x, y - 4.0f, 260.0f, 26.0f), 23.0f);
-        y += 28.0f + 6.0f;
-
-        // The eight pedals, each in its own colour; this one outlined in gold.
-        const int family[8] = { blocks::Gate, blocks::Comp, blocks::Boost, blocks::Drive, blocks::Trem, blocks::Mod, blocks::Delay, blocks::Reverb };
-
-        for (int i = 0; i < 8; ++i)
-        {
-            const auto r = juce::Rectangle<float> (x + 7.0f + (float) i * 32.0f, y, 26.0f, 60.0f);   // indented so the gold outline of the first one is not cut by the page edge
-            const auto tint = pedalTint[family[i]];
-            g.setColour (juce::Colours::black.withAlpha (0.45f));
-            g.fillRoundedRectangle (r.translated (0.0f, 6.0f).expanded (1.0f, 0.0f), 10.0f);
-            g.setGradientFill (juce::ColourGradient (tint.brighter (0.15f), r.getX(), r.getY(), tint.darker (0.25f), r.getRight(), r.getBottom(), false));
-            g.fillRoundedRectangle (r, 9.0f);
-            g.setColour (juce::Colours::white.withAlpha (0.22f));
-            g.drawHorizontalLine ((int) r.getY() + 1, r.getX() + 8.0f, r.getRight() - 8.0f);
-            g.setColour (juce::Colours::black.withAlpha (0.6f));
-            g.drawRoundedRectangle (r.reduced (0.5f), 9.0f, 1.0f);
-            const auto knob = juce::Rectangle<float> (12.0f, 12.0f).withCentre ({ r.getCentreX(), r.getY() + 16.0f });
-            g.setGradientFill (juce::ColourGradient (juce::Colour (0xfff3f4f6), knob.getX() + 5.0f, knob.getY() + 4.0f, juce::Colour (0xff1a1a1a), knob.getRight(), knob.getBottom(), true));
-            g.fillEllipse (knob);
-
-            if (family[i] == block)
-            {
-                g.setColour (juce::Colour (0xfff6dc8d).withAlpha (0.3f));
-                g.drawRoundedRectangle (r.expanded (5.0f), 12.0f, 4.0f);
-                g.setColour (juce::Colour (0xfff6dc8d));
-                g.drawRoundedRectangle (r.expanded (3.0f), 11.0f, 1.5f);
-            }
-        }
-
-        y += 60.0f + 18.0f;
-        g.setColour (body);
-        drawWrapped (g, "Each pedal has its own enamel colour, so you can tell them apart at a glance.", x, y, maxW, bodyFont, lineH);
     }
     else
     {
@@ -1762,8 +1730,9 @@ void PedalPage::paintDesigned (juce::Graphics& g)
             const juce::Point<float> at (pedal.getX() + spec->selX * sc + (float) (i - 1) * 50.0f * sc, pedal.getY() + spec->selY * sc - 3.0f * sc);
             pedallook::paintLamp (g, at, 5.0f * sc, juce::Colour (spec->led), i == current);
             g.setColour (ink.withAlpha (i == current ? 1.0f : 0.55f));
-            g.setFont (fd::font (fd::Face::Bold, juce::jmax (8.0f, 8.5f * sc), 0.1f));
-            g.drawText (names[i], juce::Rectangle<float> (52.0f * sc, 12.0f * sc).withCentre ({ at.x, at.y + 15.0f * sc }), juce::Justification::centred, false);
+            g.setFont (fd::font (fd::Face::Bold, juce::jmax (6.5f, 6.5f * sc), 0.0f));
+            const float cxLabel = at.x - (float) (i - 1) * 6.0f * sc;   // the outer names lean inward, inside the selector's frame
+            g.drawText (names[i], juce::Rectangle<float> (42.0f * sc, 12.0f * sc).withCentre ({ cxLabel, at.y + 15.0f * sc }), juce::Justification::centred, false);
         }
     }
 
@@ -1774,7 +1743,7 @@ void PedalPage::paintDesigned (juce::Graphics& g)
         g.drawText ("ATTACK", attackLabel, juce::Justification::centred, false);
     }
 
-    if (! extraKnobs.empty() || block == blocks::Mod || block == blocks::Trem || block == blocks::Delay || block == blocks::Comp)
+    if (! extraKnobs.empty() || block == blocks::Trem || block == blocks::Delay || block == blocks::Comp)
     {
         g.setColour (fd::creamDim());
         g.setFont (fd::font (fd::Face::Bold, 11.5f, 0.2f));
@@ -1798,7 +1767,9 @@ void PedalPage::layoutDesigned()
         const float d = spec->kd[i] * sc;
         auto* knob = knobs[(size_t) faceKnobs[i]].get();
         knob->setLabelScale (juce::jlimit (0.8f, 1.15f, sc / 1.1f));
-        knob->setBox ({ pedal.getX() + spec->kx[i] * sc - d * 0.5f, pedal.getY() + spec->ky[i] * sc - d * 0.5f, d, d });
+        knob->setLabelDrop (spec->knobArt >= 4 ? 9.0f * sc : 0.0f);
+        const float shrink = 1.0f;   // the enamel knobs' rings reach past their box, so leave their names room
+        knob->setBox ({ pedal.getX() + spec->kx[i] * sc - d * 0.5f * shrink, pedal.getY() + spec->ky[i] * sc - d * 0.5f * shrink, d * shrink, d * shrink });
 
         if (block == blocks::Delay && i == 0 && tempoKnob != nullptr)
             tempoKnob->setBox ({ pedal.getX() + spec->kx[i] * sc - d * 0.5f, pedal.getY() + spec->ky[i] * sc - d * 0.5f, d, d });
@@ -1812,7 +1783,7 @@ void PedalPage::layoutDesigned()
 
     // Under the picture on the right: whatever the pedal's face has no room for.
     const float x0 = glass.getX(), w = glass.getWidth();
-    extraTop = glass.getBottom() + 96.0f;
+    extraTop = glass.getBottom() + (block == blocks::Mod ? 156.0f : 96.0f);
     float y = extraTop;
 
     if (! extraKnobs.empty())
@@ -1855,7 +1826,7 @@ void PedalPage::layoutDesigned()
             rowOf ({ &divisionBox }, { 170.0f });
             break;
         case blocks::Mod:
-            rowOf ({ &divisionBox }, { 200.0f });
+            divisionBox.setVisible (false);   // the pedal's own selector does this
             break;
         case blocks::Delay:
             rowOf ({ &pingButton, &syncButton, &hostButton, &tapButton }, { 76.0f, 62.0f, 52.0f, 44.0f });
@@ -2281,7 +2252,6 @@ public:
     {
         g.fillAll (juce::Colour (0xff050404));
         g.setImageResamplingQuality (juce::Graphics::highResamplingQuality);
-        g.drawImage (fd::image ("win_bg"), getLocalBounds().toFloat(), juce::RectanglePlacement::stretchToFit);
         fd::drawQuietPanel (g, getLocalBounds().toFloat().reduced (14.0f));
         fd::drawHeading (g, { 38.0f, 32.0f, (float) getWidth() - 76.0f, 30.0f }, "IR library", "Pick several and recycle them", false);
     }
@@ -2543,7 +2513,6 @@ public:
     {
         g.fillAll (juce::Colour (0xff050404));
         g.setImageResamplingQuality (juce::Graphics::highResamplingQuality);
-        g.drawImage (fd::image ("win_bg"), getLocalBounds().toFloat(), juce::RectanglePlacement::stretchToFit);
         fd::drawQuietPanel (g, getLocalBounds().toFloat().reduced (14.0f));
         fd::drawHeading (g, { 38.0f, 32.0f, (float) getWidth() - 76.0f, 30.0f }, "NAM library", "Everything you have downloaded or loaded", false);
     }

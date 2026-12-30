@@ -1,5 +1,7 @@
 // Renders the stage screen: the main screen, then a pedal, the amp, the cab, the EQ and the tuner opened large over it. One PNG each.
 #include "PluginEditor.h"
+#include "UI/RecordWindow.h"
+#include "UI/Pages.h"
 
 #include <iostream>
 
@@ -566,6 +568,28 @@ int main (int argc, char** argv)
         processor.releaseResources();
         processor.setPlayConfigDetails (1, 2, 48000.0, 256);
         processor.prepareToPlay (48000.0, 256);
+    }
+
+    {
+        // The Record window (sound only, then the video options with a test picture) and the NAM library, as pictures.
+        ui::RecordWindow rec (processor);
+        for (int video = 0; video < 2; ++video)
+        {
+            const auto img = rec.snapshot (video != 0);
+            const auto f = folder.getChildFile (video ? "record_video.png" : "record.png");
+            f.deleteFile();
+            std::unique_ptr<juce::FileOutputStream> out (f.createOutputStream());
+            juce::PNGImageFormat().writeImageToStream (img, *out);
+        }
+
+        auto lib = ui::makeNamLibraryWindow (processor, [] (int, const juce::File&) {}, [] { return 0; });
+        if (lib != nullptr && lib->getContentComponent() != nullptr)
+        {
+            auto* c = lib->getContentComponent();
+            c->setBounds (0, 0, c->getWidth() > 0 ? c->getWidth() : 700, c->getHeight() > 0 ? c->getHeight() : 600);
+            settle();
+            save (*c, folder.getChildFile ("nam_library.png"), 1.0f);
+        }
     }
 
     std::cout << "board: " << (amp->getBoard().isOnBoard (blocks::Drive) ? "drive on board" : "drive missing") << '\n';
