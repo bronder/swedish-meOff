@@ -238,6 +238,38 @@ private:
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> onAttachment;
 };
 
+/** A power switch with a lamp: lit red and "ON" when the block is working, dark and "OFF" when it is bypassed. */
+class PowerButton : public juce::TextButton
+{
+public:
+    PowerButton() : juce::TextButton ("On") {}
+
+    void paintButton (juce::Graphics& g, bool over, bool) override
+    {
+        const auto r = getLocalBounds().toFloat();
+        const bool on = getToggleState();
+        g.setColour (juce::Colour (over ? 0xff18181a : 0xff101011));
+        g.fillRoundedRectangle (r, 8.0f);
+        g.setColour (on ? fd::lampOn().withAlpha (0.6f) : juce::Colour (0xff343438));
+        g.drawRoundedRectangle (r.reduced (0.5f), 8.0f, 1.0f);
+        const auto c = juce::Point<float> (r.getX() + 22.0f, r.getCentreY());
+
+        if (on)
+        {
+            g.setGradientFill (juce::ColourGradient (fd::lampOn().withAlpha (0.55f), c.x, c.y, fd::lampOn().withAlpha (0.0f), c.x + 20.0f, c.y, true));
+            g.fillEllipse (c.x - 20.0f, c.y - 20.0f, 40.0f, 40.0f);
+        }
+
+        g.setColour (on ? fd::lampOn() : juce::Colour (0xff3a2a28));
+        g.fillEllipse (c.x - 7.0f, c.y - 7.0f, 14.0f, 14.0f);
+        g.setColour (juce::Colours::white.withAlpha (on ? 0.55f : 0.12f));
+        g.fillEllipse (c.x - 4.0f, c.y - 5.0f, 5.0f, 4.0f);
+        g.setColour (on ? fd::cream() : fd::creamDim().withAlpha (0.7f));
+        g.setFont (fd::font (fd::Face::Bold, 14.0f, 0.1f));
+        g.drawText (on ? "ON" : "OFF", r.withTrimmedLeft (40.0f), juce::Justification::centredLeft, false);
+    }
+};
+
 /** The ten-band equaliser: a fader a band with its level meter, the response curve above them, and an output level knob. */
 class EqPage : public Page,
                private juce::Timer
@@ -258,11 +290,13 @@ private:
 
     void timerCallback() override;
     juce::Rectangle<float> slotBounds (size_t band) const;
+    static constexpr float unitX = 54.0f, unitY = 40.0f;   // where the unit stands on the page
 
     AmpProcessor& processor;
     FaderLook faderLook;
     juce::Rectangle<float> curveGlass;
-    juce::TextButton onButton { "On" }, resetButton { "Reset" };
+    PowerButton onButton;
+    juce::TextButton resetButton { "Reset" };
     std::array<juce::Slider, 10> faders;
     std::array<float, 10> bandLevel {};   // smoothed band peaks, 0..1 on a decibel scale
     std::unique_ptr<fd::Knob> level;
@@ -313,7 +347,7 @@ private:
     void changeListenerCallback (juce::ChangeBroadcaster*) override { scanIrFolder(); repaint (front.toNearestInt()); }
 
     AmpProcessor& processor;
-    juce::TextButton onButton { "On" };
+    PowerButton onButton;
     juce::TextButton useAnyway { "Use the cab anyway" };   // shown while a profile that includes its own cab bypasses this block
     bool shownBypassed = false;
     juce::TextButton removeIr1 { "Remove" }, removeIr2 { "Remove" }, manageIr1 { "Manage..." }, manageIr2 { "Manage..." };
@@ -330,7 +364,10 @@ private:
     juce::Rectangle<int> panelArea;
     juce::Rectangle<float> front;
     std::array<juce::Rectangle<float>, 2> slotPanel;
-    juce::Rectangle<float> hintArea;
+    juce::Rectangle<float> hintArea, statusArea;
+    juce::TextButton prevIr[2], nextIr[2], moreIr[2];
+    void stepIr (int slot, int direction);
+    void showIrMenu (int slot);
 };
 
 /** The tuner: the note being played and how far off it is. Opening it mutes the output; closing it restores it. */

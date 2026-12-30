@@ -1840,7 +1840,7 @@ EqPage::~EqPage()
 // Where band i sits, in this page's coordinates (the layout in design/foundry/layout/eq.json is in window coordinates).
 juce::Rectangle<float> EqPage::slotBounds (size_t band) const
 {
-    return { 77.0f + 80.0f * (float) band - 28.0f, 282.0f, 70.0f, 210.0f };
+    return { unitX + 66.7f + 77.4f * (float) band - 23.0f, unitY + 234.0f, 70.0f, 200.0f };
 }
 
 void EqPage::timerCallback()
@@ -1865,10 +1865,9 @@ void EqPage::timerCallback()
 
 void EqPage::paint (juce::Graphics& g)
 {
-    flatPlate (g, getLocalBounds().toFloat());
-
-    // The equaliser's rack face: ten fader slots and the level bezel, rendered like the amp.
-    fd::drawArt (g, "eq_rack", juce::Rectangle<float> (24.0f, 262.0f, 1096.0f, 318.0f));
+    // One solid unit: the display, ten fader slots and the level bezel, rendered like the amp.
+    g.setOpacity (1.0f);
+    fd::drawArt (g, "eq_rack", juce::Rectangle<float> (unitX, unitY, 1092.0f, 520.0f));
 
     static const double centres[10] = { 31.25, 62.5, 125.0, 250.0, 500.0, 1000.0, 2000.0, 4000.0, 8000.0, 16000.0 };
     double gains[10];
@@ -1923,7 +1922,9 @@ void EqPage::paint (juce::Graphics& g)
         // The thumb.
         const float prop = (float) faders[i].valueToProportionOfLength (faders[i].getValue());
         const float cy = slot.getBottom() - prop * slot.getHeight();
+        g.setOpacity (onButton.getToggleState() ? 1.0f : 0.45f);
         fd::drawArt (g, "fader_thumb", juce::Rectangle<float> (36.0f, 44.0f).withCentre ({ centreX, cy }));
+        g.setOpacity (1.0f);
 
         // Frequency and gain.
         g.setColour (fd::cream());
@@ -1931,20 +1932,19 @@ void EqPage::paint (juce::Graphics& g)
         g.drawText (blocks::info (blocks::Eq).knobs[i].label, juce::Rectangle<float> (slot.getX(), slot.getBottom() + 12.0f, slot.getWidth(), 16.0f), juce::Justification::centred, false);
         fd::drawReadout (g, juce::Rectangle<float> (52.0f, 19.6f).withCentre ({ slot.getCentreX(), slot.getBottom() + 35.6f + 9.8f }), eqDecibels (faders[i].getValue()), 13.0f, fd::Skin::Black);
     }
+
 }
 
 void EqPage::resized()
 {
-    const auto at = [] (float x, float y, float w, float h) { return juce::Rectangle<float> (x - 28.0f, y - 218.0f, w, h); };
-
-    curveGlass = at (72.0f, 246.0f, 1056.0f, 230.0f);
+    curveGlass = { unitX + 44.0f, unitY + 38.0f, 1004.0f, 168.0f };
 
     for (size_t i = 0; i < faders.size(); ++i)
         faders[i].setBounds (slotBounds (i).toNearestInt());
 
-    onButton.setBounds (juce::Rectangle<int> (880, 270, 220, 34));
-    level->setBox (juce::Rectangle<float> (925.0f, 347.0f, 130.0f, 130.0f));
-    resetButton.setBounds (juce::Rectangle<int> (880, 536, 220, 32));
+    onButton.setBounds (juce::Rectangle<float> (unitX + 848.0f, unitY + 236.0f, 200.0f, 34.0f).toNearestInt());
+    level->setBox (juce::Rectangle<float> (unitX + 896.0f, unitY + 276.0f, 104.0f, 104.0f));
+    resetButton.setBounds (juce::Rectangle<float> (unitX + 848.0f, unitY + 452.0f, 200.0f, 30.0f).toNearestInt());
 }
 
 //==============================================================================
@@ -2696,6 +2696,22 @@ CabPage::CabPage (AmpProcessor& p)
     for (auto* button : { &builtinIr, &loadIr1, &loadIr2, &clearIr2, &addIr1, &addIr2, &removeIr1, &removeIr2, &manageIr1, &manageIr2 })
         addAndMakeVisible (button);
 
+    for (int slot = 0; slot < 2; ++slot)
+    {
+        prevIr[slot].setButtonText ("<");
+        nextIr[slot].setButtonText (">");
+        moreIr[slot].setButtonText ("Manage  v");
+        prevIr[slot].setTooltip ("The previous IR in the list");
+        nextIr[slot].setTooltip ("The next IR in the list");
+        moreIr[slot].setTooltip ("Remove, Manage, Add, Load" + juce::String (slot == 0 ? ", Built-in" : ", Clear"));
+        prevIr[slot].onClick = [this, slot] { stepIr (slot, -1); };
+        nextIr[slot].onClick = [this, slot] { stepIr (slot, 1); };
+        moreIr[slot].onClick = [this, slot] { showIrMenu (slot); };
+        addAndMakeVisible (prevIr[slot]);
+        addAndMakeVisible (nextIr[slot]);
+        addAndMakeVisible (moreIr[slot]);
+    }
+
     irList1.setTitle ("Cabinet IR 1");
     irList2.setTitle ("Cabinet IR 2");
 
@@ -2719,6 +2735,7 @@ CabPage::CabPage (AmpProcessor& p)
         if (showMicVoicing || (i != 3 && i != 4))
         {
             knobs.push_back (std::make_unique<fd::Knob> (p.apvts, info.knobs[i].id, info.knobs[i].label, formats[i]));
+            knobs.back()->setSkin (fd::Skin::Black);
             knobs.back()->onValueChange = [this] { repaint (curveGlass.toNearestInt()); };
             addAndMakeVisible (*knobs.back());
         }
@@ -3084,11 +3101,46 @@ void paintSpeaker (juce::Graphics& g, juce::Point<float> c, float r, float alpha
 }
 }
 
+void CabPage::stepIr (int slot, int direction)
+{
+    auto& list = slot == 0 ? irList1 : irList2;
+    int index = list.getSelectedItemIndex();
+
+    for (int tries = 0; tries < list.getNumItems(); ++tries)
+    {
+        index += direction;
+
+        if (index < 0 || index >= list.getNumItems())
+            return;
+
+        if (list.getItemId (index) > 0)
+        {
+            list.setSelectedItemIndex (index, juce::sendNotification);
+            return;
+        }
+    }
+}
+
+// One small menu per slot holds the file actions; the buttons themselves stay as they were, out of sight, so each action is the same code as before.
+void CabPage::showIrMenu (int slot)
+{
+    juce::TextButton* actions[5] = { slot == 0 ? &removeIr1 : &removeIr2, slot == 0 ? &manageIr1 : &manageIr2, slot == 0 ? &addIr1 : &addIr2,
+                                     slot == 0 ? &loadIr1 : &loadIr2, slot == 0 ? &builtinIr : &clearIr2 };
+    juce::PopupMenu menu;
+
+    for (int k = 0; k < 5; ++k)
+        menu.addItem (k + 1, actions[k]->getButtonText(), actions[k]->isEnabled());
+
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&moreIr[slot]), [actions] (int result)
+    {
+        if (result > 0)
+            actions[result - 1]->onClick();
+    });
+}
+
 void CabPage::paint (juce::Graphics& g)
 {
-    flatPlate (g, getLocalBounds().toFloat());
-
-    // The cabinet: a rendered 4x12 like the amp's. The two left speakers play IR 1 and the two right ones IR 2; the pair carrying more of the sound glows.
+    // The cabinet is the hero: a rendered 4x12 in the middle. The two left speakers play IR 1, the two right ones IR 2; the pair carrying more of the sound glows.
     g.setOpacity (1.0f);
     fd::drawArt (g, "cab_4x12", front);
 
@@ -3137,28 +3189,23 @@ void CabPage::paint (juce::Graphics& g)
         g.drawRoundedRectangle (front.reduced (3.0f), 10.0f, 2.5f);
     }
 
-    // One panel for each IR slot.
+    // Quiet dark side panels, one for each slot, next to the speakers it drives.
     for (int slot = 0; slot < 2; ++slot)
     {
-        const auto& list = slot == 0 ? irList1 : irList2;
         const auto area = slotPanel[(size_t) slot];
-        fd::drawNineSlice (g, "cab_panel", area);
-        g.setColour (fd::panelInk());
-        g.setFont (fd::font (fd::Face::Bold, 15.0f, 0.1f));
-        g.drawText (slot == 0 ? "IR 1" : "IR 2", juce::Rectangle<float> (area.getX() + 22.0f, list.getY() + 0.0f, 54.0f, (float) list.getHeight()), juce::Justification::centredLeft);
+        g.setColour (juce::Colour (0xff101011));
+        g.fillRoundedRectangle (area, 10.0f);
+        g.setColour (juce::Colour (0xff2a2a2e));
+        g.drawRoundedRectangle (area.reduced (0.5f), 10.0f, 1.0f);
+        g.setColour (fd::cream());
+        g.setFont (fd::font (fd::Face::Bold, 14.0f, 0.1f));
+        g.drawText (slot == 0 ? "IR 1" : "IR 2", juce::Rectangle<float> (area.getX() + 16.0f, area.getY() + 10.0f, 60.0f, 24.0f), juce::Justification::centredLeft);
+        g.setColour (fd::creamDim());
         g.setFont (fd::font (fd::Face::SemiBold, 12.0f, 0.1f));
-        g.drawText (slot == 0 ? "left two speakers" : "right two speakers", juce::Rectangle<float> (area.getRight() - 190.0f, area.getY() + 66.0f, 170.0f, 32.0f), juce::Justification::centredRight);
+        g.drawText (slot == 0 ? "left two speakers" : "right two speakers", juce::Rectangle<float> (area.getRight() - 196.0f, area.getY() + 10.0f, 180.0f, 24.0f), juce::Justification::centredRight);
     }
 
-    // The drop zone: a hint under the slots, and a gold outline round the cabinet while files are over the page.
-    const juce::String hint = dropping ? "Let go to add these impulse responses" : "Drop impulse response .wav files (or a folder of them) onto the page";
-    fd::drawCaptionPill (g, hintArea, hint, false);
-
-    // Mix and voicing, on its own gold panel.
-    fd::drawNineSlice (g, "gold_panel", juce::Rectangle<float> (24.0f, 390.0f, 1124.0f, 190.0f));
-    fd::drawHeading (g, { 44.0f, 404.0f, 1084.0f, 18.0f }, "Mix and voicing", "Position and Distance shape the tone; they do not move a real mic", true);
-
-    // What the cabinet does to the tone.
+    // The cabinet's response, under the IR 1 panel; the drop hint under the IR 2 panel.
     const auto value = [this] (int i) { return (double) knobs[(size_t) i]->getValue(); };
     const double lcut = value (5), hcut = value (6), position = value (3), distance = value (4);
     fd::drawCurveGlass (g, curveGlass, "Cabinet response", [=] (double f)
@@ -3168,44 +3215,59 @@ void CabPage::paint (juce::Graphics& g)
         const double hp = 1.0 / std::sqrt (1.0 + std::pow (lc * 2.2 / f, 4.0)), lp = 1.0 / std::sqrt (1.0 + std::pow (f / juce::jmin (hc, 7500.0), 4.0));
         return 20.0 * std::log10 (juce::jmax (1.0e-3, hp * lp)) + 3.0 * bell (f, 2500.0, 0.4) + (position - 5.0) * 1.2 * bell (f, 5000.0, 0.6) - (distance - 5.0) * 0.8;
     }, 24.0, 5);
+
+    g.setColour (dropping ? fd::goldHi() : fd::creamDim());
+    g.setFont (fd::font (fd::Face::SemiBold, 12.5f, 0.1f));
+    g.drawFittedText (dropping ? "Let go to add these impulse responses" : "Drop impulse response .wav files, or a folder of them, anywhere on this page.", hintArea.toNearestInt(), juce::Justification::topLeft, 3);
+
+    g.setColour (fd::creamDim());
+    g.setFont (fd::font (fd::Face::Bold, 11.5f, 0.2f));
+    g.drawText ("MIX AND VOICING", juce::Rectangle<float> (0.0f, 444.0f, (float) getWidth(), 16.0f), juce::Justification::centred);
+    g.setColour (juce::Colour (0xff2a2a2e));
+    g.fillRect (juce::Rectangle<float> (60.0f, 452.0f, 480.0f, 1.0f));
+    g.fillRect (juce::Rectangle<float> ((float) getWidth() - 540.0f, 452.0f, 480.0f, 1.0f));
 }
 
 void CabPage::resized()
 {
-    front = juce::Rectangle<float> (28.0f, 12.0f, 323.0f, 353.0f);
+    const float cw = 388.0f, ch = cw * 372.0f / 340.0f;
+    front = juce::Rectangle<float> (cw, ch).withCentre ({ (float) getWidth() * 0.5f, 6.0f + ch * 0.5f });
 
-    // Two slot panels on the right, each with its list and its buttons.
-    const float px = 372.0f, pw = 776.0f, ph = 112.0f;
-    slotPanel[0] = { px, 14.0f, pw, ph };
-    slotPanel[1] = { px, 134.0f, pw, ph };
+    const float pw = 352.0f, ph = 140.0f, sideGap = 22.0f;
+    slotPanel[0] = { front.getX() - sideGap - pw, 14.0f, pw, ph };
+    slotPanel[1] = { front.getRight() + sideGap, 14.0f, pw, ph };
     panelArea = slotPanel[0].getUnion (slotPanel[1]).toNearestInt();
 
     const auto row = [&] (int slot, juce::ComboBox& list, juce::TextButton& a, juce::TextButton& b, juce::TextButton& c, juce::TextButton& d, juce::TextButton& e)
     {
         const auto p = slotPanel[(size_t) slot];
-        list.setBounds (juce::Rectangle<float> (p.getX() + 84.0f, p.getY() + 14.0f, 612.0f, 44.0f).toNearestInt());
-        float x = p.getX() + 84.0f;
+        list.setBounds (juce::Rectangle<float> (p.getX() + 16.0f, p.getY() + 42.0f, pw - 32.0f, 40.0f).toNearestInt());
+        prevIr[slot].setBounds (juce::Rectangle<float> (p.getX() + 16.0f, p.getY() + 94.0f, 52.0f, 34.0f).toNearestInt());
+        nextIr[slot].setBounds (juce::Rectangle<float> (p.getX() + 76.0f, p.getY() + 94.0f, 52.0f, 34.0f).toNearestInt());
+        moreIr[slot].setBounds (juce::Rectangle<float> (p.getX() + 136.0f, p.getY() + 94.0f, pw - 152.0f, 34.0f).toNearestInt());
 
         for (auto* button : { &a, &b, &c, &d, &e })
         {
-            button->setBounds (juce::Rectangle<float> (x, p.getY() + 66.0f, 100.0f, 32.0f).toNearestInt());
-            x += 110.0f;
+            button->setBounds (0, 0, 0, 0);
+            button->setVisible (false);
         }
     };
 
     row (0, irList1, removeIr1, manageIr1, addIr1, loadIr1, builtinIr);
     row (1, irList2, removeIr2, manageIr2, addIr2, loadIr2, clearIr2);
 
-    irStatus.setBounds (juce::Rectangle<float> (px, 254.0f, pw, 22.0f).toNearestInt());
-    hintArea = { px + 150.0f, 282.0f, 504.0f, 26.0f };
-    onButton.setBounds (juce::Rectangle<int> (1072, 280, 76, 34));
+    // Under the IR 1 panel: the response curve. Under the IR 2 panel: the On switch, a status line and the drop hint.
+    curveGlass = { slotPanel[0].getX(), 170.0f, pw, 250.0f };
+    onButton.setBounds (juce::Rectangle<float> (slotPanel[1].getX(), 178.0f, 150.0f, 36.0f).toNearestInt());
+    irStatus.setBounds (juce::Rectangle<float> (slotPanel[1].getX(), 226.0f, pw, 40.0f).toNearestInt());
+    hintArea = { slotPanel[1].getX(), 292.0f, pw, 54.0f };
     useAnyway.setBounds (juce::Rectangle<int> ((int) front.getCentreX() - 90, (int) front.getBottom() - 56, 180, 30));
 
-    curveGlass = { 44.0f, 432.0f, 352.0f, 136.0f };
-    const float xs[7] = { 454.5f, 551.5f, 649.0f, 746.0f, 843.0f, 940.5f, 1037.5f };
+    // The seven knobs in a row under the cabinet.
+    const float step = 140.0f, midX = (float) getWidth() * 0.5f;
 
     for (size_t i = 0; i < knobs.size(); ++i)
-        knobs[i]->setBox (juce::Rectangle<float> (xs[i] + 28.0f, 428.0f, 84.0f, 84.0f));
+        knobs[i]->setBox (juce::Rectangle<float> (84.0f, 84.0f).withCentre ({ midX + ((float) i - 3.0f) * step, 506.0f }));
 }
 
 //==============================================================================

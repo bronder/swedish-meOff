@@ -312,7 +312,7 @@ void AmpEditor::showTab (int tab)
 
     const int block = tab == 1 ? (int) blocks::Amp : tab == 2 ? (int) blocks::Cab : tab == 3 ? (int) blocks::Eq : -1;
     tabPresets.setVisible (block >= 0);
-    tabPresets.setBounds (tab == 1 ? juce::Rectangle<int> (846, 780, 330, 32) : juce::Rectangle<int> (400, 162, 560, 40));   // on the Amp tab a small menu under the strip
+    tabPresets.setBounds (846, 780, 330, 32);   // a small menu at the bottom right of the Amp, Cab and EQ tabs
 
     if (block >= 0)
         tabPresets.setBlock (block, blocks::info (block).shortName);
@@ -449,7 +449,7 @@ void AmpEditor::resized()
 
     for (int b = 0; b < blocks::Count; ++b)
         if (pages[(size_t) b] != nullptr)
-            pages[(size_t) b]->setBounds (b == blocks::Cab || b == blocks::Eq ? juce::Rectangle<int> (28, 206, 1144, 588) : Overlay::panel);
+            pages[(size_t) b]->setBounds (b == blocks::Cab || b == blocks::Eq ? juce::Rectangle<int> (0, 160, 1200, 620) : Overlay::panel);
 
     tunerPanel.setBounds (Overlay::panel);
     metronomePanel.setBounds (Overlay::panel);

@@ -69,7 +69,7 @@ ArtInfo artInfo (const juce::String& name)
         { "preset_bar_bg", { 1144, 50, 30, 22 } }, { "glass", { 160, 120, 20, 26 } },      { "selbox", { 160, 44, 14, 18 } },
         { "button_normal", { 120, 38, 20, 16 } },  { "button_on", { 120, 38, 20, 16 } },   { "button_disabled", { 120, 38, 20, 16 } },
         { "pad_normal", { 176, 74, 28, 30 } },     { "pad_selected", { 176, 74, 40, 30 } }, { "screw", { 15, 15, 8, 0 } },
-        { "brand_orb", { 26, 26, 28, 0 } },        { "fader_thumb", { 36, 44, 26, 0 } },   { "cab_front", { 1144, 156, 0, 0 } }, { "cab_4x12", { 340, 372, 0, 0 } }, { "eq_rack", { 1096, 318, 0, 0 } },
+        { "brand_orb", { 26, 26, 28, 0 } },        { "fader_thumb", { 36, 44, 26, 0 } },   { "cab_front", { 1144, 156, 0, 0 } }, { "cab_4x12", { 340, 372, 0, 0 } }, { "eq_rack", { 1092, 520, 0, 0 } },
         { "cab_panel", { 1144, 150, 20, 24 } },    { "speaker", { 120, 120, 40, 0 } },     { "footswitch", { 98, 98, 40, 0 } },
         { "pedal_gate", { 150, 336, 0, 0 } },      { "pedal_comp", { 172, 300, 0, 0 } },   { "pedal_boost", { 132, 330, 0, 0 } },  { "pedal_drive", { 206, 362, 0, 0 } },
         { "pedal_mod", { 252, 352, 0, 0 } },       { "pedal_trem", { 218, 316, 0, 0 } },   { "pedal_delay", { 320, 400, 0, 0 } },  { "pedal_reverb", { 300, 330, 0, 0 } },
@@ -334,7 +334,14 @@ void drawCurveGlass (juce::Graphics& g, juce::Rectangle<float> area, const juce:
     g.setFont (font (Face::SemiBold, 11.5f));
 
     for (const auto& mark : { std::pair<double, const char*> { 100.0, "100 Hz" }, { 1000.0, "1 kHz" }, { 10000.0, "10 kHz" } })
-        g.drawText (mark.second, juce::Rectangle<float> (xOf (mark.first) + 6.0f, h - 24.0f, 80.0f, 16.0f), juce::Justification::centredLeft, false);
+    {
+        const float lx = xOf (mark.first);
+
+        if (lx + 6.0f + 52.0f > w)   // a label that would run off the glass sits on the other side of its line
+            g.drawText (mark.second, juce::Rectangle<float> (lx - 86.0f, h - 24.0f, 80.0f, 16.0f), juce::Justification::centredRight, false);
+        else
+            g.drawText (mark.second, juce::Rectangle<float> (lx + 6.0f, h - 24.0f, 80.0f, 16.0f), juce::Justification::centredLeft, false);
+    }
 }
 
 //==============================================================================
