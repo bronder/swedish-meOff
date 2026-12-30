@@ -1,0 +1,52 @@
+// Checks for the MIDI map in Source/MidiControl.h. Plain C++17:
+//   g++ -std=c++17 -I Source tests/midi_tests.cpp -o midi_tests && ./midi_tests
+#include "MidiControl.h"
+
+#include <cstdio>
+
+static int failures = 0;
+static void check (bool ok, const char* what) { std::printf ("   %s  %s\n", ok ? "ok  " : "FAIL", what); failures += ! ok; }
+
+int main()
+{
+    using namespace midictl;
+
+    // Control change 20 to 30 on a press switches the block that number minus 20; a release does nothing.
+    for (int cc = 20; cc <= 30; ++cc)
+    {
+        const auto a = parse (0xB0, cc, 127, 0);
+        check (a.kind == Kind::ToggleBlock && a.index == cc - 20, "CC 20..30 at 127 toggles block cc-20");
+        check (parse (0xB0, cc, 0, 0).kind == Kind::None && parse (0xB0, cc, 63, 0).kind == Kind::None, "a value under 64 does nothing");
+        check (parse (0xB0, cc, 64, 0).kind == Kind::ToggleBlock, "64 is a press");
+    }
+
+    check (parse (0xB0, 19, 127, 0).kind == Kind::None && parse (0xB0, 32, 127, 0).kind == Kind::None, "CC 19 and 32 are not controls");
+    check (parse (0xB0, 31, 127, 0).kind == Kind::Tap && parse (0xB0, 31, 0, 0).kind == Kind::None, "CC 31 taps on a press only");
+    check (parse (0xC0, 4, 0, 0).kind == Kind::Preset && parse (0xC0, 4, 0, 0).index == 4, "program change n asks for preset n");
+    check (parse (0x90, 60, 100, 0).kind == Kind::None && parse (0x80, 60, 0, 0).kind == Kind::None && parse (0xE0, 0, 64, 0).kind == Kind::None, "notes and pitch bend do nothing");
+    check (parse (0xF8, 0, 0, 0).kind == Kind::None && parse (0x20, 22, 127, 0).kind == Kind::None, "clock and data bytes do nothing");
+
+    // Channels: 0 hears all; otherwise only that one (the status byte's low nibble is the channel minus one).
+    check (parse (0xB4, 22, 127, 5).kind == Kind::ToggleBlock && parse (0xB4, 22, 127, 4).kind == Kind::None && parse (0xB4, 22, 127, 0).kind == Kind::ToggleBlock, "channel filter");
+    check (parse (0xBF, 22, 127, 16).kind == Kind::ToggleBlock && parse (0xB0, 22, 127, 1).kind == Kind::ToggleBlock, "channels 1 and 16 map to 0xB0 and 0xBF");
+
+    // Tap tempo.
+    {
+        TapTempo t;
+        check (t.tap (10.0) == 0.0, "the first tap gives no tempo");
+        check (std::abs (t.tap (10.5) - 120.0) < 1.0e-9, "two taps half a second apart are 120 BPM");
+        t.tap (11.0); t.tap (11.5); t.tap (12.0);
+        check (std::abs (t.tap (12.5) - 120.0) < 1.0e-9, "five taps: the average of the last five intervals");
+        check (std::abs (t.tap (12.9) - 60.0 / ((12.9 - 11.0) / 4.0)) < 1.0e-9, "a late tap shifts the average of the last five");
+        check (t.tap (20.0) == 0.0, "after two seconds of quiet it starts again");
+        TapTempo fast;
+        fast.tap (0.0);
+        check (fast.tap (0.05) == 240.0, "very fast taps are limited to 240 BPM");
+        TapTempo slow;
+        slow.tap (0.0);
+        check (slow.tap (1.9) == 40.0, "a 1.9 s spacing (31.6 BPM) is limited to 40 BPM");
+    }
+
+    std::printf (failures ? "%d FAILED\n" : "all passed\n", failures);
+    return failures ? 1 : 0;
+}

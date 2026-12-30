@@ -38,7 +38,7 @@ juce_add_plugin (AmpSim
     FORMATS                      Standalone VST3
     VST3_CATEGORIES              "Fx Distortion"
     IS_SYNTH                     FALSE
-    NEEDS_MIDI_INPUT             FALSE
+    NEEDS_MIDI_INPUT             TRUE
     NEEDS_MIDI_OUTPUT            FALSE
     IS_MIDI_EFFECT               FALSE
     EDITOR_WANTS_KEYBOARD_FOCUS  FALSE

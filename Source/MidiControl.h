@@ -1,0 +1,85 @@
+/*
+    MidiControl.h -- what the plugin does with incoming MIDI, in plain C++ (no JUCE) so it can be unit-tested.
+
+    A fixed map, the same in the standalone app and in a DAW, aimed at a footswitch board or a keyboard's knobs and buttons:
+
+      Control change 20 to 30   press (value 64 or more) switches a block on or off, in the order the blocks were added:
+                                20 Comp, 21 Boost, 22 Drive, (23 is the amp, which has no switch), 24 Cabinet, 25 EQ, 26 Delay, 27 Reverb,
+                                28 Gate, 29 Tremolo, 30 Mod. Releasing (a value under 64) does nothing, so a momentary footswitch toggles once.
+      Control change 31         press taps the tempo: the Metronome's tempo and the Delay's tempo follow (the average of the last five taps).
+      Program change 0 to 8     loads the factory preset with that number (in the order they are listed).
+
+    A MIDI channel can be chosen (0 = any, 1 to 16). Everything else is ignored, so notes played into the plugin do nothing.
+*/
+#pragma once
+
+#include <algorithm>
+#include <cmath>
+#include <deque>
+
+namespace midictl
+{
+enum class Kind { None, ToggleBlock, Tap, Preset };
+
+struct Action
+{
+    Kind kind = Kind::None;
+    int index = 0;      // the block, or the program number
+    double time = 0.0;  // seconds on the audio thread's clock (set by the caller; used by Tap)
+};
+
+inline constexpr int firstBlockCc = 20, lastBlockCc = 30, tapCc = 31;
+
+/** Reads one three-byte message. `channel` is 0 for any, else 1 to 16. A two-byte message (program change) has d2 = 0. */
+inline Action parse (int status, int d1, int d2, int channel)
+{
+    Action a;
+
+    if (status < 0x80 || status >= 0xF0)
+        return a;
+
+    if (channel > 0 && (status & 0x0f) + 1 != channel)
+        return a;
+
+    const int type = status & 0xf0;
+
+    if (type == 0xB0 && d2 >= 64)
+    {
+        if (d1 >= firstBlockCc && d1 <= lastBlockCc)
+            return { Kind::ToggleBlock, d1 - firstBlockCc, 0.0 };
+
+        if (d1 == tapCc)
+            return { Kind::Tap, 0, 0.0 };
+    }
+    else if (type == 0xC0)
+        return { Kind::Preset, d1, 0.0 };
+
+    return a;
+}
+
+/** Tap tempo: the average spacing of the last five taps, forgotten after two seconds of quiet. The answer is limited to 40..240 BPM. */
+class TapTempo
+{
+public:
+    /** Returns the tempo after this tap, or 0 while there is only one tap. */
+    double tap (double seconds)
+    {
+        if (! taps.empty() && seconds - taps.back() > 2.0)
+            taps.clear();
+
+        taps.push_back (seconds);
+
+        if (taps.size() > 5)
+            taps.pop_front();
+
+        if (taps.size() < 2)
+            return 0.0;
+
+        const double interval = (taps.back() - taps.front()) / (double) (taps.size() - 1);
+        return std::min (240.0, std::max (40.0, 60.0 / std::max (interval, 1.0e-6)));
+    }
+
+private:
+    std::deque<double> taps;
+};
+}

@@ -3007,4 +3007,130 @@ void PresetBar::resized()
     area.removeFromRight (10);
     captionArea = area;
 }
+
+//==============================================================================
+MidiPanel::MidiPanel (AmpProcessor& p) : processor (p)
+{
+    channelStepper = std::make_unique<Stepper> (p.apvts, "midi.channel", "MIDI channel", [] (int v) { return v == 0 ? juce::String ("Any") : juce::String (v); });
+    channelStepper->setTooltip ("Which MIDI channel the controls listen on. Any hears all sixteen.");
+    addAndMakeVisible (*channelStepper);
+    startTimerHz (10);
+}
+
+MidiPanel::~MidiPanel() { stopTimer(); }
+
+void MidiPanel::timerCallback()
+{
+    const int count = processor.getMidiMessageCount();
+    const auto message = processor.getLastMidiMessage(), result = processor.getLastMidiText();
+
+    if (count != shownCount || message != shownMessage || result != shownResult)
+    {
+        shownCount = count;
+        shownMessage = message;
+        shownResult = result;
+        repaint();
+    }
+}
+
+void MidiPanel::resized()
+{
+    glass = { 44.0f, 28.0f, 1056.0f, 110.0f };
+    mapArea = { 44.0f, 156.0f, 1056.0f, 396.0f };
+    channelStepper->setBounds (juce::Rectangle<float> (886.0f, 50.0f, 190.0f, 66.0f).toNearestInt());
+}
+
+void MidiPanel::paint (juce::Graphics& g)
+{
+    paintPlate (g, getLocalBounds());
+    fd::drawGlass (g, glass);
+
+    g.setColour (fd::creamDim());
+    g.setFont (fd::font (fd::Face::SemiBold, 12.5f));
+    g.drawText ("Last message", juce::Rectangle<float> (glass.getX() + 16.0f, glass.getY() + 10.0f, 300.0f, 20.0f), juce::Justification::centredLeft, false);
+
+    const bool any = shownCount > 0;
+    g.setFont (fd::font (fd::Face::Bold, 30.0f));
+    g.setColour (any ? fd::goldHi() : fd::creamDim());
+    g.drawText (any ? shownMessage : juce::String ("none yet"), juce::Rectangle<float> (glass.getX() + 16.0f, glass.getY() + 34.0f, 500.0f, 38.0f), juce::Justification::centredLeft, false);
+    g.setFont (fd::font (fd::Face::Medium, 15.0f));
+    g.setColour (fd::cream());
+    g.drawText (shownResult, juce::Rectangle<float> (glass.getX() + 16.0f, glass.getY() + 74.0f, 800.0f, 24.0f), juce::Justification::centredLeft, false);
+
+    // The map, on dark glass so no text sits on the flames.
+    g.setGradientFill (juce::ColourGradient (juce::Colour (0xf0050403), 0.0f, mapArea.getY(), juce::Colour (0xf0120d06), 0.0f, mapArea.getBottom(), false));
+    g.fillRoundedRectangle (mapArea, 10.0f);
+    g.setColour (fd::gold().withAlpha (0.55f));
+    g.drawRoundedRectangle (mapArea.reduced (0.5f), 10.0f, 1.0f);
+
+    const auto heading = [&] (const juce::String& text, float y)
+    {
+        g.setColour (fd::goldHi());
+        g.setFont (fd::font (fd::Face::Bold, 15.0f));
+        g.drawText (text, juce::Rectangle<float> (mapArea.getX() + 24.0f, y, 900.0f, 22.0f), juce::Justification::centredLeft, false);
+    };
+    const auto line = [&] (const juce::String& text, float y)
+    {
+        g.setColour (fd::cream());
+        g.setFont (fd::font (fd::Face::Medium, 14.5f));
+        g.drawText (text, juce::Rectangle<float> (mapArea.getX() + 24.0f, y, 1000.0f, 22.0f), juce::Justification::centredLeft, false);
+    };
+
+    float y = mapArea.getY() + 16.0f;
+    heading ("Control change 20 to 30: press to switch a block on or off", y);
+    y += 28.0f;
+    juce::String row;
+
+    for (int cc = midictl::firstBlockCc; cc <= midictl::lastBlockCc; ++cc)
+    {
+        const int block = cc - midictl::firstBlockCc;
+
+        if (blocks::info (block).onId == nullptr)
+            continue;
+
+        row << juce::String (cc) << "  " << blocks::info (block).name << (cc == midictl::lastBlockCc ? "" : "      ");
+
+        if (cc == 25 || cc == 29)
+        {
+            line (row, y);
+            y += 24.0f;
+            row.clear();
+        }
+    }
+
+    if (row.isNotEmpty())
+    {
+        line (row, y);
+        y += 24.0f;
+    }
+
+    line ("A value of 64 or more counts as a press; letting go does nothing, so a footswitch that sends 127 and then 0 switches once.", y);
+    y += 40.0f;
+    heading ("Control change 31: tap the tempo", y);
+    y += 28.0f;
+    line ("Tap a few times. The Metronome's tempo and the Delay's tempo follow the average of the last five taps (40 to 240 BPM).", y);
+    y += 40.0f;
+    heading ("Program change 0 to 8: factory presets", y);
+    y += 28.0f;
+    const auto names = AmpProcessor::factoryPresetNames();
+    juce::String presets;
+
+    for (int i = 0; i < names.size(); ++i)
+    {
+        presets << i << "  " << names[i] << "      ";
+
+        if (i == 4 || i + 1 == names.size())
+        {
+            line (presets, y);
+            y += 24.0f;
+            presets.clear();
+        }
+    }
+
+    y += 16.0f;
+    g.setColour (fd::creamDim());
+    g.setFont (fd::font (fd::Face::Medium, 13.5f));
+    g.drawText ("In the standalone app pick your MIDI input in the app's audio settings; in a DAW send a MIDI track to the plugin. Notes and other messages are ignored.",
+                juce::Rectangle<float> (mapArea.getX() + 24.0f, y, 1010.0f, 40.0f), juce::Justification::topLeft, true);
+}
 }

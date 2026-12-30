@@ -24,14 +24,14 @@ Checked against master and the other worktrees on 2026-12-29: none of these exis
 | Preset browser with favourites and search (blocks and rigs) | 3 | 4 | 3 | 10 | The lists are plain drop-downs today |
 | IR favourites and search | 3 | 4 | 3 | 10 | The IR library window exists |
 | Play-along track with slow-down and loop | 5 | 3 | 2 | 10 | Needs time-stretch without a new library (or a licence check) |
-| MIDI footswitch control (switch blocks, tap tempo, next preset) | 4 | 3 | 3 | 10 | Standalone needs a MIDI input setting; the VST3 gets it from the host |
+| MIDI footswitch control (switch blocks, tap tempo, next preset) | 4 | 3 | 3 | 10 | **Done in round 9** as a fixed map (learn mode, next/previous preset and A/B are left) |
 | Looper | 4 | 3 | 2 | 9 | Record-play-overdub with its own transport |
 | Sustain without more gain (a sustainer: compressor into gentle saturation with a release that blooms) | 5 | 2 | 2 | 9 | The sound goal; needs clips for Scott to choose from, so it is a listening round |
 | More drive types / amp voices | 4 | 2 | 2 | 8 | Each wants A/B listening; best done with Scott choosing |
 | Harmonizer (fixed intervals) | 3 | 2 | 2 | 7 | Pitch shifting that sounds good is a project of its own |
 | Noise gate | 4 | 5 | 5 | 14 | **Done in round 1** |
 | Metronome extras: silent-bar "drop-out" practice, subdivisions (eighths, triplets), a loop of N bars with count-in | 4 | 4 | 4 | 12 | **Silent bars and subdivisions done in round 5**; the loop of N bars with count-in is left |
-| Tap tempo from the keyboard or a MIDI note (works with the trainer, the delay and Record) | 3 | 4 | 4 | 11 | Tap exists on the Metronome page and the Record window; this is only the input |
+| Tap tempo from the keyboard or a MIDI note (works with the trainer, the delay and Record) | 3 | 4 | 4 | 11 | **MIDI tap done in round 9** (CC 31; the keyboard key is left) |
 
 | Tremolo extras: lock to the DAW's bar position, a stereo auto-pan mode, a tap for the rate | 2 | 4 | 4 | 10 | Round 3 left it free-running and centred on purpose; the host's position is already read for tempo |
 
@@ -304,3 +304,26 @@ flanger -2.3, phaser -3.1 (power adds when the copy is unrelated to the note, so
 **Not verified.** How any of it sounds (the clips are for choosing), tempo sync (not built), behaviour in a DAW, and the Mac build.
 
 **Next (see the backlog above):** tempo sync and a stereo-width control for the block, then something that is not an effect (rounds 5 to 7 were the metronome, the history bar and presets).
+
+### Round 9: MIDI control (2026-12-29)
+
+**Why this one.** Scott's redesign thread is changing the chain strip, the amp page and the cab page, so this round stays off them; it adds a Tools-bar page and processor code only. Rounds 5 to 8 were the metronome, the history bar, presets and an effect.
+
+**Shipped.** A fixed MIDI map (`Source/MidiControl.h`, plain C++): **control change 20 to 30** switches a block on or off on a press (a value of 64 or more; the release does nothing, so a momentary footswitch toggles once), **control change 31** taps the tempo
+(the Metronome's and the Delay's tempo follow the average of the last five taps, 40 to 240 BPM, forgotten after two seconds), **program change 0 to 8** loads the factory presets in list order. New parameter `midi.channel` (Any, 1 to 16). Notes and all other messages are ignored.
+The audio thread only reads the messages, stamps the taps with their sample position, and queues them in a lock-free FIFO (128 deep, extras dropped); a 60 Hz timer on the message thread (it runs with the editor closed) switches the parameters (with host change gestures, so a DAW can record
+them), averages the taps and loads the preset. The plugin now declares MIDI input (`NEEDS_MIDI_INPUT TRUE`, `acceptsMidi`). The **MIDI** button in the Tools bar opens a page with the channel, the map and a live "Last message / what it did" line.
+The channel is kept across loading a rig preset, a factory preset and Undo (it belongs to the player's gear, not to a sound), and is saved in the plugin state.
+
+**Tests.** `tests/midi_tests.cpp` (plain g++): every control change 20 to 30 at 127, 64 and below 64, the neighbours 19 and 32, tap on a press only, program change, notes/pitch bend/clock/data bytes ignored, the channel filter (1 and 16 map to 0xB0 and 0xBF), tap tempo averages (120 BPM from half-second taps, a late tap, the restart after two seconds, the 40 and 240 limits).
+`tests/juce_layer_check` (three rates, mono and stereo, 64 samples, through `processBlock` with a real `MidiBuffer`): a press switches the compressor and a second press switches it back with the release between doing nothing; gate and Mod by CC; the amp's CC 23 has nothing to switch; notes, volume and pitch bend change nothing;
+the channel filter; five taps half a second apart (at odd sample positions, over many blocks) give 120 BPM on the Metronome and the Delay; program change 2 loads the third factory preset and 99 changes nothing; the channel survives a factory preset and Undo; a thousand messages in one block do not break it;
+the channel comes back from saved state; notes sent into the plugin leave its audio bit for bit unchanged. `tests/ui_snapshot`: the page renders after a press (picture looked at). All suites pass; Release standalone and VST3 build.
+
+**Learned.**
+- The tap clock has to be the audio thread's own sample count, not the time the message thread gets round to it: with a 60 Hz timer the timer's jitter (up to 16 ms) would make 120 BPM read 117 to 123.
+- MIDI that does nothing must not touch the state, so the page's "last control" text is kept apart from the "last message" counter.
+
+**Not verified.** No real MIDI device or DAW was used: the messages in the tests are made in code, so the standalone app's device selection, the VST3 host's routing, and whether any host reacts badly to a plugin that now declares MIDI input are unchecked. The Mac build was not compiled.
+
+**Next:** a learn mode (press a control, pick what it does), next and previous preset and A/B on a CC, and the keyboard key for tap tempo.

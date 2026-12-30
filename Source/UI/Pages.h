@@ -323,6 +323,28 @@ private:
     juce::Rectangle<float> glass, trainerBand, dropoutBand;
 };
 
+/** MIDI control: which channel to listen on, the fixed map of what each control does (see MidiControl.h), and a live line saying what
+    the last message was and what it did, so a footswitch board can be checked without playing. */
+class MidiPanel : public Page,
+                  private juce::Timer
+{
+public:
+    explicit MidiPanel (AmpProcessor&);
+    ~MidiPanel() override;
+
+    void paint (juce::Graphics&) override;
+    void resized() override;
+
+private:
+    void timerCallback() override;
+
+    AmpProcessor& processor;
+    std::unique_ptr<Stepper> channelStepper;
+    juce::Rectangle<float> glass, mapArea;
+    juce::String shownMessage, shownResult;
+    int shownCount = -1;
+};
+
 /** A preset picker: a list, Save and Delete. For the whole rig (block -1) or one block (setBlock changes which). */
 class PresetBar : public juce::Component,
                   private juce::Timer

@@ -986,6 +986,162 @@ int main()
     }
 
     //----------------------------------------------------------------------------------------------------
+    std::cout << "\nMIDI control\n";
+    {
+        const auto value = [] (AmpProcessor& p, const char* id) { auto* q = p.apvts.getParameter (id); return q->convertFrom0to1 (q->getValue()); };
+        const auto setTo = [] (AmpProcessor& p, const char* id, float v) { auto* q = p.apvts.getParameter (id); q->setValueNotifyingHost (q->convertTo0to1 (v)); };
+
+        for (double sr : { 44100.0, 48000.0, 96000.0 })
+            for (int channels : { 1, 2 })
+            {
+                const std::string where = " (" + std::to_string ((int) sr) + " Hz, " + (channels == 1 ? "mono" : "stereo") + " out, 64 samples)";
+                AmpProcessor p;
+                p.setPlayConfigDetails (1, channels, sr, 64);
+                p.prepareToPlay (sr, 64);
+                juce::AudioBuffer<float> buffer (channels, 64);
+                const auto send = [&] (juce::MidiBuffer midi)
+                {
+                    buffer.clear();
+                    p.processBlock (buffer, midi);
+                    p.applyMidiActions();
+                };
+                const auto cc = [] (int channel, int number, int v, int at = 0) { juce::MidiBuffer m; m.addEvent (juce::MidiMessage::controllerEvent (channel, number, v), at); return m; };
+
+                check (p.getMidiMessageCount() == 0 && p.getLastMidiText().containsIgnoreCase ("nothing"), "nothing has been received at the start" + where);
+
+                // A press switches a block on, the next press off; the release in between does nothing. CC 20 is the compressor, 28 the gate, 30 the Mod block.
+                const bool compStart = value (p, "comp.on") > 0.5f;
+                send (cc (1, 20, 127));
+                check ((value (p, "comp.on") > 0.5f) != compStart, "CC 20 at 127 switches the compressor" + where);
+                send (cc (1, 20, 0));
+                check ((value (p, "comp.on") > 0.5f) != compStart, "and the release does nothing" + where);
+                send (cc (1, 20, 127));
+                check ((value (p, "comp.on") > 0.5f) == compStart, "a second press switches it back" + where);
+                send (cc (1, 28, 100));
+                send (cc (1, 30, 64));
+                check (value (p, "gate.on") > 0.5f && value (p, "mod.on") > 0.5f, "CC 28 and CC 30 switch the gate and the Mod block" + where);
+                check (p.getLastMidiText().contains ("Modulation") && p.getMidiMessageCount() == 5, "the page's text says what the last control did, and every message was counted" + where);
+                const bool cabBefore = value (p, "cab") > 0.5f;
+                send (cc (1, 23, 127));   // the amp: no switch
+                check ((value (p, "cab") > 0.5f) == cabBefore && p.getLastMidiText().contains ("nothing to switch"), "CC 23 (the amp) has nothing to switch" + where);
+
+                // Notes, other controllers and pitch bend change nothing.
+                {
+                    const auto before = p.apvts.copyState();
+                    juce::MidiBuffer m;
+                    m.addEvent (juce::MidiMessage::noteOn (1, 60, (juce::uint8) 100), 0);
+                    m.addEvent (juce::MidiMessage::noteOff (1, 60), 10);
+                    m.addEvent (juce::MidiMessage::controllerEvent (1, 7, 127), 20);
+                    m.addEvent (juce::MidiMessage::pitchWheel (1, 9000), 30);
+                    send (m);
+                    check (p.apvts.copyState().isEquivalentTo (before), "notes, volume and pitch bend change nothing" + where);
+                }
+
+                // The channel filter.
+                setTo (p, "midi.channel", 3.0f);
+                const bool delayStart = value (p, "delay.on") > 0.5f;
+                send (cc (4, 26, 127));
+                check ((value (p, "delay.on") > 0.5f) == delayStart, "with channel 3 chosen, a message on channel 4 is ignored" + where);
+                send (cc (3, 26, 127));
+                check ((value (p, "delay.on") > 0.5f) != delayStart, "and one on channel 3 is heard" + where);
+                setTo (p, "midi.channel", 0.0f);
+
+                // Tap tempo: five CC 31 presses half a second apart, in different blocks and at odd positions, give 120 BPM.
+                {
+                    const int half = (int) (sr * 0.5);
+                    long long sample = 0;
+                    setTo (p, "metro.bpm", 77.0f);
+                    setTo (p, "delay.tempo", 77.0f);
+                    p.applyMidiActions();
+
+                    for (int tap = 0; tap < 5; ++tap)
+                    {
+                        const long long at = (long long) tap * half + 13;   // a sample 13 into the first block, then every half second
+                        while (sample + 64 <= at) { send ({}); sample += 64; }
+
+                        send (cc (1, 31, 127, (int) (at - sample)));
+                        sample += 64;
+                    }
+
+                    check (std::abs (value (p, "metro.bpm") - 120.0f) < 0.2f && std::abs (value (p, "delay.tempo") - 120.0f) < 0.2f, "five taps half a second apart set the Metronome and the Delay to 120 BPM" + where);
+                    check (p.getLastMidiText().contains ("120 BPM"), "and the page says so" + where);
+                }
+
+                // Program change loads a factory preset (and a number with no preset changes nothing).
+                {
+                    const auto names = AmpProcessor::factoryPresetNames();
+                    juce::MidiBuffer m;
+                    m.addEvent (juce::MidiMessage::programChange (1, 2), 0);
+                    send (m);
+                    check (p.apvts.state.getProperty (AmpProcessor::rigPresetProperty).toString() == AmpProcessor::factoryPrefix + names[2], "program change 2 loads the third factory preset" + where);
+                    const auto before = p.apvts.copyState();
+                    juce::MidiBuffer bad;
+                    bad.addEvent (juce::MidiMessage::programChange (1, 99), 0);
+                    send (bad);
+                    check (p.apvts.copyState().isEquivalentTo (before) && p.getLastMidiText().contains ("no such preset"), "program change 99 changes nothing" + where);
+                    check (std::abs (value (p, "midi.channel")) < 0.5f, "loading it left the MIDI channel alone" + where);
+
+                    setTo (p, "midi.channel", 5.0f);
+                    p.loadFactoryPreset (names[0]);
+                    check ((int) value (p, "midi.channel") == 5, "a factory preset keeps the MIDI channel" + where);
+                    p.flushRigHistory (true);
+                    check (p.undoRig() && (int) value (p, "midi.channel") == 5, "and so does Undo (which did undo)" + where);
+                    setTo (p, "midi.channel", 0.0f);
+                }
+
+                // A flood: far more messages than the queue holds in one block. Nothing breaks and the processing carries on.
+                {
+                    juce::MidiBuffer flood;
+
+                    for (int i = 0; i < 1000; ++i)
+                        flood.addEvent (juce::MidiMessage::controllerEvent (1, 20 + (i % 11), 127), i % 64);
+
+                    send (flood);
+                    send (flood);
+                    check (p.getMidiMessageCount() > 2000, "a thousand messages in one block are all read" + where);
+                }
+            }
+
+        // The MIDI channel is saved with the session; the audio is unchanged by MIDI that does nothing.
+        {
+            AmpProcessor src;
+            setTo (src, "midi.channel", 7.0f);
+            juce::MemoryBlock state;
+            src.getStateInformation (state);
+            AmpProcessor dst;
+            dst.setStateInformation (state.getData(), (int) state.getSize());
+            check ((int) value (dst, "midi.channel") == 7, "the MIDI channel comes back from saved state");
+
+            const double sr = 48000.0;
+            AmpProcessor a, b;
+            for (auto* p : { &a, &b }) { p->setPlayConfigDetails (1, 2, sr, 64); p->prepareToPlay (sr, 64); }
+            bool same = true;
+
+            for (int block = 0; block < 200; ++block)
+            {
+                juce::AudioBuffer<float> x (2, 64), y (2, 64);
+
+                for (int i = 0; i < 64; ++i)
+                    x.setSample (0, i, 0.3f * std::sin (0.05f * (float) (block * 64 + i)));
+
+                y.copyFrom (0, 0, x, 0, 0, 64);
+                x.copyFrom (1, 0, x, 0, 0, 64);
+                y.copyFrom (1, 0, x, 0, 0, 64);
+                juce::MidiBuffer none, notes;
+                notes.addEvent (juce::MidiMessage::noteOn (1, 64, (juce::uint8) 90), 5);
+                a.processBlock (x, none);
+                b.processBlock (y, notes);
+
+                for (int c = 0; c < 2; ++c)
+                    for (int i = 0; i < 64; ++i)
+                        same = same && x.getSample (c, i) == y.getSample (c, i);
+            }
+
+            check (same, "notes sent to the plugin do not change its audio at all");
+        }
+    }
+
+    //----------------------------------------------------------------------------------------------------
     std::cout << "\nMono output\n";
 
     AmpProcessor monoOut;

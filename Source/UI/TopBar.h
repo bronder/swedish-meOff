@@ -34,7 +34,7 @@ class ToolBar : public juce::Component
 public:
     ToolBar();
 
-    juce::TextButton recButton { "Record" }, tunerButton { "Tuner" }, metroButton { "Metronome" };
+    juce::TextButton recButton { "Record" }, tunerButton { "Tuner" }, metroButton { "Metronome" }, midiButton { "MIDI" };
 
     void paint (juce::Graphics&) override;
     void resized() override;

@@ -69,7 +69,8 @@ AmpEditor::AmpEditor (AmpProcessor& p)
       rigPresets (p, -1, "Whole rig"),
       blockPresets (p, blocks::Amp, "Amp"),
       tunerPanel (p),
-      metronomePanel (p)
+      metronomePanel (p),
+      midiPanel (p)
 {
     setOpaque (true);
     addAndMakeVisible (content);
@@ -87,6 +88,7 @@ AmpEditor::AmpEditor (AmpProcessor& p)
 
     content.addChildComponent (tunerPanel);
     content.addChildComponent (metronomePanel);
+    content.addChildComponent (midiPanel);
 
     content.addAndMakeVisible (topBar);
     content.addAndMakeVisible (toolBar);
@@ -111,6 +113,7 @@ AmpEditor::AmpEditor (AmpProcessor& p)
     toolBar.recButton.onClick = [this] { toggleRecording(); };
     toolBar.tunerButton.onClick = [this] { showTool (toolBar.tunerButton.getToggleState() ? &tunerPanel : nullptr); };
     toolBar.metroButton.onClick = [this] { showTool (toolBar.metroButton.getToggleState() ? &metronomePanel : nullptr); };
+    toolBar.midiButton.onClick = [this] { showTool (toolBar.midiButton.getToggleState() ? &midiPanel : nullptr); };
     strip.onSelect = [this] (int block) { selectBlock (block); };
 
     // The size can be changed by dragging the corner; the shape stays.
@@ -155,8 +158,10 @@ void AmpEditor::showTool (juce::Component* panel)
 {
     tunerPanel.setVisible (panel == &tunerPanel);
     metronomePanel.setVisible (panel == &metronomePanel);
+    midiPanel.setVisible (panel == &midiPanel);
     toolBar.tunerButton.setToggleState (panel == &tunerPanel, juce::dontSendNotification);
     toolBar.metroButton.setToggleState (panel == &metronomePanel, juce::dontSendNotification);
+    toolBar.midiButton.setToggleState (panel == &midiPanel, juce::dontSendNotification);
 
     // The tuner and the metronome belong to no block, so the block presets step aside while one is open.
     blockPresets.setEnabled (panel == nullptr);
@@ -262,4 +267,5 @@ void AmpEditor::resized()
 
     tunerPanel.setBounds (pageArea);
     metronomePanel.setBounds (pageArea);
+    midiPanel.setBounds (pageArea);
 }
