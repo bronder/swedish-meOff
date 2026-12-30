@@ -45,16 +45,18 @@ void saveWidth (int width)
     file.replaceWithText (juce::String (width));
 }
 
-const juce::Rectangle<int> pageArea { 28, 218, 1144, 588 };
+// Everything below the strip sits stripExtra lower than when the strip was one row (118 high).
+constexpr int stripExtra = ui::fd::stripHeight - 118;
+const juce::Rectangle<int> pageArea { 28, 218 + stripExtra, 1144, 588 };
 }
 
 void AmpEditor::Content::paint (juce::Graphics& g)
 {
     // The dividers of the preset bar, over the bar the art draws.
     using namespace ui;
-    fd::drawNineSlice (g, "preset_bar_bg", { 28.0f, 814.0f, 1144.0f, 50.0f });
+    fd::drawNineSlice (g, "preset_bar_bg", { 28.0f, (float) (814 + stripExtra), 1144.0f, 50.0f });
     g.setColour (juce::Colours::white.withAlpha (0.09f));
-    g.fillRect (532.0f, 824.0f, 1.0f, 30.0f);
+    g.fillRect (532.0f, (float) (824 + stripExtra), 1.0f, 30.0f);
 }
 
 AmpEditor::AmpEditor (AmpProcessor& p)
@@ -223,12 +225,12 @@ void AmpEditor::resized()
                                                                         ((float) getHeight() - s * (float) designHeight) * 0.5f));
 
     topBar.setBounds (0, 0, designWidth, 84);
-    toolBar.setBounds (28, 872, 1144, 50);
-    strip.setBounds (28, 84, 1144, 118);
+    toolBar.setBounds (28, 872 + stripExtra, 1144, 50);
+    strip.setBounds (28, 84, 1144, ui::fd::stripHeight);
 
     // The preset bar's two halves: the block's presets on the left, the whole rig's on the right.
-    blockPresets.setBounds (28, 822, 491, 34);
-    rigPresets.setBounds (620, 822, 540, 34);
+    blockPresets.setBounds (28, 822 + stripExtra, 491, 34);
+    rigPresets.setBounds (620, 822 + stripExtra, 540, 34);
 
     for (auto& page : pages)
         if (page != nullptr)

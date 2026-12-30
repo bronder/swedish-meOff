@@ -1,6 +1,6 @@
 /*
     PluginEditor.h -- the front panel, in the "Foundry" design: a top bar, the signal chain as a strip of tiles, the page of
-    whichever block is selected, and the preset bar. Everything is laid out on a 1200 x 938 design grid inside one
+    whichever block is selected, and the preset bar. Everything is laid out on a 1200 x 1006 design grid inside one
     component (`content`) that is scaled to the window.
 */
 #pragma once
@@ -28,6 +28,8 @@ public:
 
     // For the screenshot tool and tests: open the page of a block, or a tool (0 none, 1 tuner, 2 metronome).
     void selectBlock (int block);
+    int getSelectedBlock() const { return selected; }
+    ui::ChainStrip& getStrip() { return strip; }   // for the interface checks
     void openTool (int tool) { showTool (tool == 1 ? static_cast<juce::Component*> (&tunerPanel) : tool == 2 ? &metronomePanel : nullptr); }
     ui::RecordWindow& recordingWindow()   // opens it if needed (for the screenshot tool)
     {

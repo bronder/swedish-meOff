@@ -11,12 +11,13 @@ The app's own settings (audio device, last-used state) live in
 
 ## Controls
 
-The window shows the signal chain as a strip of blocks across the top, in order:
-input, then **Gate, Comp, Boost, Drive, Amp, Cab, EQ, Trem, Delay, Reverb**, then output. Click a
+The window shows the signal chain as a strip of blocks across the top, in two rows that follow the signal: the top row, **Before the amp**, is the
+input and the blocks up to and including the amp (today **Gate, Comp, Boost, Drive, Amp**), and the bottom row, **After the amp**, the blocks after it
+(**Cab, EQ, Trem, Delay, Reverb**) and the output. The signal runs left to right along the top, wraps round the right-hand end and carries on left to right along the bottom. Click a
 block to open its page. Click the light on a block to switch it on or off. Drag an
-effect to move it anywhere in the chain; the amp and the cabinet stay where they are
-(the cabinet is always after the amp). The window can be resized (the shape stays 1200 x 938;
-the size is remembered in `AmpSim/window.txt`), and the **In** and **Out** knobs in the top
+effect to move it, within a row or across the amp (drop it in the other row and it moves to the other side of the amp); the amp and the cabinet stay where they are
+(the cabinet is always after the amp). The window can be resized (the shape stays 1200 x 1006;
+the size is remembered in `AmpSim/window.txt`; a window saved by an older build keeps its width and is just a little taller), and the **In** and **Out** knobs in the top
 bar trim the level going in and out, with a level ladder each.
 
 The bar under the presets has **Record**, **Tuner** (mutes the output while open) and **Metronome**.

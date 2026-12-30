@@ -158,9 +158,142 @@ int irLibraryTest()
 }
 }
 
+// The two-row chain strip, driven with the mouse: rows, switching a block with its lamp, opening a page, and dragging within a row, across the amp both ways.
+int stripTest()
+{
+    AmpProcessor processor;
+    processor.setPlayConfigDetails (1, 2, 48000.0, 256);
+    processor.prepareToPlay (48000.0, 256);
+    std::unique_ptr<juce::AudioProcessorEditor> editor (processor.createEditor());
+    auto* amp = dynamic_cast<AmpEditor*> (editor.get());
+    amp->setRememberSize (false);
+    editor->setSize (1200, 1200 * ui::fd::gridHeight / ui::fd::gridWidth);
+    editor->resized();
+    juce::MessageManager::getInstance()->runDispatchLoopUntil (50);
+    auto& strip = amp->getStrip();
+    int failed = 0;
+    const auto check = [&] (bool ok, const juce::String& what) { std::cout << (ok ? "   ok    " : "   FAIL  ") << what << '\n'; failed += ok ? 0 : 1; };
+
+    // Every block is on screen, inside the strip, none on top of another.
+    {
+        bool inside = true, apart = true;
+        const auto strip0 = strip.getLocalBounds();
+
+        for (int a = 0; a < blocks::Count; ++a)
+        {
+            inside = inside && strip0.contains (strip.getTileBounds (a));
+
+            for (int b = a + 1; b < blocks::Count; ++b)
+                apart = apart && ! strip.getTileBounds (a).intersects (strip.getTileBounds (b));
+        }
+
+        check (inside && apart, "every block has a tile inside the strip and no two tiles overlap");
+        check (strip.getRowOf (blocks::Amp) == 0 && strip.getRowOf (blocks::Cab) == 1 && strip.getRowOf (blocks::Gate) == 0 && strip.getRowOf (blocks::Delay) == 1
+                   && strip.getRowOf (blocks::Trem) == 1 && strip.getRowOf (blocks::Reverb) == 1,
+               "before the amp is the top row, the cabinet and everything after the amp the bottom row");
+        check (strip.getTileBounds (blocks::Cab).getX() == strip.getTileBounds (-1).getX()
+                   && strip.getTileBounds (blocks::Cab).getY() > strip.getTileBounds (blocks::Amp).getBottom(),
+               "the bottom row starts under the input and is below the top row");
+    }
+
+    const auto source = juce::Desktop::getInstance().getMainMouseSource();
+    juce::Point<int> downAt;
+    const auto event = [&] (juce::Point<int> p, bool dragged) { return juce::MouseEvent (source, p.toFloat(), juce::ModifierKeys(), 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, &strip, &strip,
+                                                                                         juce::Time::getCurrentTime(), downAt.toFloat(), juce::Time::getCurrentTime(), 1, dragged); };
+    const auto drag = [&] (juce::Point<int> from, juce::Point<int> to)
+    {
+        downAt = from;
+        strip.mouseDown (event (from, false));
+        strip.mouseDrag (event ((from + to) / 2, true));
+        strip.mouseDrag (event (to, true));
+        strip.mouseUp (event (to, true));
+    };
+    const auto click = [&] (juce::Point<int> p) { downAt = p; strip.mouseDown (event (p, false)); strip.mouseUp (event (p, false)); };
+    const auto centre = [&] (int block) { return strip.getTileBounds (block).getCentre(); };
+    const auto order = [&] { return processor.getChainOrder(); };
+    const auto fresh = [&] { processor.setChainOrder (blocks::defaultOrder()); juce::MessageManager::getInstance()->runDispatchLoopUntil (20); editor->resized(); };
+
+    // One click on the lamp switches the block; a click elsewhere on the tile opens its page and leaves the switch alone.
+    {
+        const auto lamp = strip.getTileBounds (blocks::Drive).getTopRight() + juce::Point<int> (-12, 12);
+        const auto isOn = [&] { return processor.apvts.getRawParameterValue ("drive.on")->load() > 0.5f; };
+        const bool before = isOn();
+        click (lamp);
+        check (isOn() != before, "a click on a block's lamp switches it");
+        click (lamp);
+        check (isOn() == before, "and a second click switches it back");
+        click (centre (blocks::Delay));
+        check (processor.apvts.getRawParameterValue ("delay.on")->load() < 0.5f, "a click on a tile does not switch the block");
+        click (strip.getTileBounds (blocks::Eq).getTopRight() + juce::Point<int> (-12, 12));
+        click (strip.getTileBounds (blocks::Eq).getTopRight() + juce::Point<int> (-12, 12));
+        click (centre (blocks::Trem));
+        check (amp->getSelectedBlock() == blocks::Trem, "a click on a tile in the bottom row opens its page");
+        click (centre (blocks::Comp));
+        check (amp->getSelectedBlock() == blocks::Comp, "and one in the top row opens its page");
+    }
+
+    // Dragging.
+    {
+        fresh();
+        drag (centre (blocks::Trem), centre (blocks::Eq) - juce::Point<int> (20, 0));   // left half of the EQ, same row
+        check (blocks::indexOf (order(), blocks::Trem) == blocks::indexOf (order(), blocks::Eq) - 1, "dragging within the bottom row: Trem goes in front of the EQ");
+
+        fresh();
+        drag (centre (blocks::Delay), centre (blocks::Boost) - juce::Point<int> (20, 0));   // up into the top row, before the boost
+        auto o = order();
+        check (blocks::indexOf (o, blocks::Delay) == blocks::indexOf (o, blocks::Boost) - 1 && blocks::indexOf (o, blocks::Delay) < blocks::indexOf (o, blocks::Amp) && blocks::isValid (o),
+               "dragging from the bottom row up across the amp: the delay lands before the boost, in front of the amp");
+        juce::MessageManager::getInstance()->runDispatchLoopUntil (50);   // the strip re-lays itself out on the processor's change message
+        check (strip.getRowOf (blocks::Delay) == 0, "and its tile is now in the top row");
+
+        fresh();
+        drag (centre (blocks::Comp), centre (blocks::Reverb) + juce::Point<int> (30, 0));   // down to the end of the bottom row
+        o = order();
+        check (blocks::indexOf (o, blocks::Comp) == blocks::Count - 1 && blocks::isValid (o), "dragging from the top row down across the amp: the compressor goes to the very end");
+        juce::MessageManager::getInstance()->runDispatchLoopUntil (50);
+        check (strip.getRowOf (blocks::Comp) == 1, "and its tile is now in the bottom row");
+
+        fresh();
+        drag (centre (blocks::Gate), centre (blocks::Cab) - juce::Point<int> (25, 0));   // onto the left half of the cabinet: between the amp and the cabinet
+        o = order();
+        check (blocks::indexOf (o, blocks::Gate) == blocks::indexOf (o, blocks::Cab) - 1 && blocks::indexOf (o, blocks::Gate) == blocks::indexOf (o, blocks::Amp) + 1 && blocks::isValid (o),
+               "a block dropped on the left of the cabinet sits between the amp and the cabinet");
+
+        fresh();
+        const auto before = order();
+        drag (centre (blocks::Amp), centre (blocks::Delay));
+        check (order() == before, "the amp cannot be dragged");
+        drag (centre (blocks::Cab), centre (blocks::Gate));
+        check (order() == before, "nor the cabinet");
+
+        fresh();
+        drag (centre (blocks::Boost), centre (blocks::Boost) + juce::Point<int> (3, 2));   // a click that wobbles a few pixels is not a drag
+        check (order() == blocks::defaultOrder(), "a click with a small wobble moves nothing");
+    }
+
+    // The saved order that comes out of a drag loads back the same.
+    {
+        fresh();
+        drag (centre (blocks::Delay), centre (blocks::Boost) - juce::Point<int> (20, 0));
+        juce::MemoryBlock state;
+        processor.getStateInformation (state);
+        AmpProcessor other;
+        other.setStateInformation (state.getData(), (int) state.getSize());
+        check (other.getChainOrder() == order(), "an order made by dragging across the amp is saved and loads back the same");
+        fresh();
+    }
+
+    std::cout << (failed == 0 ? "\nAll strip checks passed.\n" : "\n" + juce::String (failed) + " check(s) FAILED.\n");
+    processor.releaseResources();
+    return failed == 0 ? 0 : 1;
+}
+
 int main (int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI gui;
+
+    if (juce::SystemStats::getEnvironmentVariable ("SHRED_STRIP_TEST", {}).isNotEmpty())
+        return stripTest();
 
     if (juce::SystemStats::getEnvironmentVariable ("SHRED_IR_UI_TEST", {}).isNotEmpty())
         return irLibraryTest();
@@ -188,11 +321,11 @@ int main (int argc, char** argv)
     {
         const struct { const char* what; int block; juce::Rectangle<int> area; } cases[] = {
             { "top bar meters (every frame)",   0, { 560, 20, 640, 44 } },
-            { "chain strip (30 Hz pulse)",      0, { 28, 84, 1144, 118 } },
+            { "chain strip (30 Hz pulse)",      0, { 28, 84, 1144, ui::fd::stripHeight } },
             { "amp: a knob and its readout",    3, { 70, 250, 220, 260 } },
-            { "amp: the whole page",            3, { 28, 218, 1144, 588 } },
+            { "amp: the whole page",            3, { 28, 218 + ui::fd::stripHeight - 118, 1144, 588 } },
             { "drive pedal: waveform window",   2, { 842, 224, 330, 236 } },
-            { "the whole window",               3, { 0, 0, 1200, 938 } } };
+            { "the whole window",               3, { 0, 0, 1200, 1006 } } };
 
         for (const auto& c : cases)
         {

@@ -65,7 +65,7 @@ ArtInfo artInfo (const juce::String& name)
     static const std::map<juce::String, ArtInfo> table =
     {
         { "knob_body", { 256, 256, 40, 0 } },      { "window_bg", { 1200, 880, 0, 0 } },   { "plate_bg", { 1144, 588, 60, 0 } },
-        { "chain_bg", { 1144, 118, 24, 0 } },      { "tile", { 98, 92, 24, 0 } },          { "tile_selected", { 98, 92, 48, 0 } },
+        { "chain_bg", { 1144, 118, 24, 20 } },     { "tile", { 98, 92, 24, 16 } },         { "tile_selected", { 98, 92, 48, 16 } },
         { "preset_bar_bg", { 1144, 50, 30, 22 } }, { "glass", { 160, 120, 20, 26 } },      { "selbox", { 160, 44, 14, 18 } },
         { "button_normal", { 120, 38, 20, 16 } },  { "button_on", { 120, 38, 20, 16 } },   { "button_disabled", { 120, 38, 20, 16 } },
         { "pad_normal", { 176, 74, 28, 30 } },     { "pad_selected", { 176, 74, 40, 30 } }, { "screw", { 15, 15, 8, 0 } },

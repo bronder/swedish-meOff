@@ -35,6 +35,9 @@ Checked against master and the other worktrees on 2026-12-29: none of these exis
 
 | Tremolo extras: lock to the DAW's bar position, a stereo auto-pan mode, a tap for the rate | 2 | 4 | 4 | 10 | Round 3 left it free-running and centred on purpose; the host's position is already read for tempo |
 
+| Chain strip: a block library or "+" menu so unused blocks can be hidden from the strip | 3 | 3 | 3 | 9 | Only worth it once the two-row strip fills up (about 16 blocks) |
+| Chain strip: a short signal-flow readout on hover (what this block does to the sound) | 2 | 4 | 4 | 10 | Tooltips today say only "switch on or off" |
+
 ## Round log
 
 ### Round 1: noise gate (2026-12-29)
@@ -149,3 +152,37 @@ square is the one you want on a given riff, and whether 80% of full depth is a g
 host was run). The tremolo is free-running, so it is not locked to the DAW's bar position: in tempo mode it has the right speed but not necessarily the right phase against the beat. The Mac build was not compiled.
 
 **Next (see the backlog above):** metronome extras (silent-bar drop-out), A/B compare with undo, or factory presets (with clips to choose from). Not another effect: rounds 1 and 3 were effects.
+
+### Round 4: a two-row chain strip (2026-12-29)
+
+**Why.** The pre-amp and post-amp effects were stacking up: one row of 12 tiles, narrower with every new block. Three layouts were drawn over the real page at 12 and 16 blocks
+(today's strip, two rows split at the amp, and a strip where switched-off blocks shrink to icons); Scott picked the two rows.
+
+**Shipped.** The strip is now two rows that follow the signal. The top row, **Before the amp**, is the input and every block up to and including the amp; the bottom row,
+**After the amp**, is every block after it and the output. A wire wraps from the right of the top row, down between the rows and round the left edge into the start of the bottom row,
+with the same gold pulse as the other wires. Tiles are 112 x 62 at most (both rows share one width so the columns line up, and they narrow only when a row has more than 9 tiles: at 16 blocks the longer
+row has 9, so 107 px, against 58 px for the single row). Where a block is in the order decides its row, so dragging a block over the amp moves its tile to the other row, and dragging stays
+as it was (the amp and the cabinet cannot be moved, the cabinet stays after the amp, the drop marker shows the place and the row, the dragged tile follows the pointer both ways).
+One click on the lamp switches a block, a click on the tile opens its page. The strip is 186 high (it was 118), so the design grid is 1200 x 1006 (was 938): the page area, the preset bar and the Tools bar sit 68 px lower and
+nothing on any page moved relative to its page. **The window is about 7% taller at the same width**; a saved width is kept, the aspect is the new one. The nine-slice art for the strip and tiles gained slice
+sizes in `Foundry.cpp` so the rope border and tile corners are not stretched by the new height.
+
+**No change underneath.** The chain order, its saved text, the packed value and every parameter id are as they were: an order or session saved by any earlier build loads into the same
+places, and then draws in two rows. The Chords and Song buttons from the unmerged `chord-song` branch live in the Tools bar (not the strip), so this layout does not need room for them; that branch's
+`PluginEditor.cpp` and `TopBar` edits are the only places a merge can touch (the strip's bounds and the bottom bars' y positions here are now `... + stripExtra`).
+
+**Tests.** `tests/ui_snapshot` now has a strip mode (`SHRED_STRIP_TEST=1`) that drives the real editor's strip with mouse events: every block has a tile inside the strip and no two overlap; the rows are right (Gate and Amp
+on top, Cab, EQ, Trem, Delay, Reverb below); a click on a lamp switches the block and a second one switches it back; a click on a tile switches nothing and opens its page, in either row; dragging within the bottom row, from the bottom row
+up across the amp (it lands in front of the amp and its tile changes row), from the top row down to the very end, onto the left of the cabinet (it sits between the amp and the cabinet); the amp and the cabinet cannot be dragged; a click that wobbles
+a few pixels moves nothing; an order made by dragging saves and loads back the same. 18 checks pass. The chain, effect and DSP suites still pass (no processing changed; the JUCE layer check was not rerun for the same reason). Release standalone and VST3 build.
+`tests/ui_snapshot` pictures of every page were looked at in the taller window.
+
+**Learned.**
+- `ChainStrip` re-lays itself out on the processor's change message, which arrives asynchronously: a test that drags and then asks which row a tile is in has to run the message loop first.
+- The chain background art is a wood texture with visible seams every 300 px; stretched taller it shows them a little. Harmless, but a plain interior drawn in code would hide them.
+- A row is decided by the order alone (everything up to the amp is "before"), so nothing needed saving.
+
+**Not verified.** The 16-block case is arithmetic and the mock-ups, not a render (there are only 12 blocks to draw until the next effects land): it should fit, with 107 px tiles. The strip at a small window size, and the window on a screen under about 1000 px tall (the default width is chosen to fit the screen height, so it should come up
+smaller). The Mac build was not compiled. The merge with the Chords and Song branch was not tried.
+
+**Next (see the backlog above):** metronome extras (silent-bar drop-out), A/B compare with undo, or factory presets. Not another strip round until the new effects fill it.
