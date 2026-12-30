@@ -15,10 +15,7 @@ namespace ui
 // The back plate of a page: plain and dark, no frame, screws or flames.
 static void flatPlate (juce::Graphics& g, juce::Rectangle<float> area)
 {
-    g.setColour (juce::Colour (0xff141415));
-    g.fillRoundedRectangle (area, 16.0f);
-    g.setColour (juce::Colour (0xff2a2a2d));
-    g.drawRoundedRectangle (area.reduced (0.5f), 16.0f, 1.0f);
+    juce::ignoreUnused (g, area);   // the pages stand on the stage without a frame
 }
 
 static float titleHeightFor (int panelHeight) { return juce::jlimit (16.0f, 24.0f, (float) panelHeight * 0.075f); }
@@ -861,10 +858,30 @@ PedalPage::PedalPage (AmpProcessor& p, int blockId)
 {
     const auto& info = blocks::info (block);
 
+    spec = pedallook::specFor (block);
+
+    if (spec != nullptr)
+    {
+        faceKnobs = pedallook::shownKnobs (block);
+
+        for (int i = 0; i < info.numKnobs; ++i)
+            if (std::find (faceKnobs.begin(), faceKnobs.end(), i) == faceKnobs.end() && ! (block == blocks::Comp && i >= 2))
+                extraKnobs.push_back (i);
+    }
+
     for (int i = 0; i < info.numKnobs; ++i)
     {
         knobs.push_back (std::make_unique<fd::Knob> (p.apvts, info.knobs[i].id, info.knobs[i].label, formatFor (info.knobs[i].id)));
-        knobs.back()->setSkin (block == blocks::Drive ? fd::Skin::PedalYellow : fd::Skin::Pedal);
+
+        if (spec != nullptr && spec->knobArt < 4)
+        {
+            knobs.back()->setSprite (pedallook::knobSprite (spec->knobArt), spec->pointer, juce::Colour (spec->pointerInk));
+            const bool onFace = std::find (faceKnobs.begin(), faceKnobs.end(), i) != faceKnobs.end();
+            knobs.back()->setLabelColour (onFace ? juce::Colour (spec->labelInk) : fd::cream());
+        }
+        else
+            knobs.back()->setSkin (block == blocks::Drive ? fd::Skin::PedalYellow : fd::Skin::Pedal);
+
         knobs.back()->onValueChange = [this] { repaint(); };
         addAndMakeVisible (*knobs.back());
     }
@@ -894,6 +911,16 @@ PedalPage::PedalPage (AmpProcessor& p, int blockId)
     onAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (p.apvts, info.onId, *foot);
     foot->onStateChange = [this] { repaint(); };
     addAndMakeVisible (*foot);
+
+    if (spec != nullptr && spec->foot2X >= 0.0f)
+    {
+        // The delay's second switch, on the pedal's face: tempo mode.
+        foot2 = std::make_unique<FootSwitch>();
+        foot2->setTitle ("Delay tempo mode");
+        foot2Attachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (p.apvts, "delay.sync", *foot2);
+        foot2->onStateChange = [this] { repaint(); };
+        addAndMakeVisible (*foot2);
+    }
 }
 
 // The compressor's attack is a two-way switch, slow or fast, kept in the old Attack knob's parameter (0 fast, 10 slow; a saved
@@ -1524,6 +1551,12 @@ void PedalPage::paintPicture (juce::Graphics& g, juce::Rectangle<float> area)
 
 void PedalPage::paint (juce::Graphics& g)
 {
+    if (spec != nullptr)
+    {
+        paintDesigned (g);
+        return;
+    }
+
     const auto& info = blocks::info (block);
 
     // The side columns.
@@ -1610,8 +1643,237 @@ void PedalPage::paint (juce::Graphics& g)
     }
 }
 
+juce::Rectangle<float> PedalPage::modeSelector() const
+{
+    return juce::Rectangle<float> (140.0f, 40.0f).withCentre ({ pedal.getX() + spec->selX * pedalScale, pedal.getY() + (spec->selY + 4.0f) * pedalScale }).withWidth (140.0f * pedalScale).withHeight (46.0f * pedalScale);
+}
+
+void PedalPage::mouseDown (const juce::MouseEvent& e)
+{
+    if (spec != nullptr && block == blocks::Mod && spec->selX >= 0.0f && modeSelector().contains (e.position))
+    {
+        const int which = juce::jlimit (0, 2, (int) std::floor ((e.position.x - (pedal.getX() + spec->selX * pedalScale) + 75.0f * pedalScale) / (50.0f * pedalScale)));
+
+        if (auto* mode = processor.apvts.getParameter ("mod.mode"))
+        {
+            mode->beginChangeGesture();
+            mode->setValueNotifyingHost (mode->convertTo0to1 ((float) which));
+            mode->endChangeGesture();
+        }
+    }
+}
+
+void PedalPage::paintDesigned (juce::Graphics& g)
+{
+    const float sc = pedalScale;
+    const bool on = foot->getToggleState();
+    const auto info = blocks::info (block);
+
+    paintSideText (g, juce::Rectangle<float> (0.0f, 6.0f, wide ? 285.0f : 330.0f, 300.0f), false);
+    paintPicture (g, glass);
+    paintSideText (g, glass.withHeight (0.0f), true);
+
+    // The pedal itself, as it stands on the board, only bigger: its cast shadow, its picture (dimmed when it is off), what is printed and lit on it.
+    for (int i = 6; i >= 1; --i)
+    {
+        g.setColour (juce::Colours::black.withAlpha (0.09f));
+        g.fillRoundedRectangle (pedal.translated (5.0f * sc, 12.0f * sc).expanded ((float) i * 2.2f * sc), (14.0f + (float) i * 2.2f) * sc);
+    }
+
+    g.setOpacity (1.0f);
+    fd::drawArt (g, on ? juce::String (spec->art) : juce::String (spec->art) + "_off", pedal);
+
+    const juce::Colour ink (spec->nameInk);
+    juce::String text (info.shortName);
+
+    if (spec->caps)
+        text = text.toUpperCase();
+
+    const float hgt = juce::jmax (spec->nameSize * 1.5f, 22.0f);
+    const auto nameBox = juce::Rectangle<float> (pedal.getX() + 10.0f * sc, pedal.getY() + (spec->nameY - hgt * 0.5f) * sc, (spec->w - 20.0f) * sc, hgt * sc).toNearestInt();
+    g.setFont (fd::font (pedallook::faceFor (spec->font), spec->nameSize * sc, spec->nameSpacing));
+
+    if (ink.getPerceivedBrightness() > 0.55f)
+    {
+        g.setColour (juce::Colours::black.withAlpha (on ? 0.28f : 0.15f));
+        g.drawFittedText (text, nameBox.translated (0, juce::roundToInt (1.2f * sc)), juce::Justification::centred, 1, 0.7f);
+    }
+
+    g.setColour (ink.withAlpha (on ? 1.0f : 0.55f));
+    g.drawFittedText (text, nameBox, juce::Justification::centred, 1, 0.7f);
+
+    pedallook::paintLamp (g, { pedal.getX() + spec->lampX * sc, pedal.getY() + spec->lampY * sc }, spec->lampR * sc, juce::Colour (spec->led), on);
+
+    const auto footSprite = [&] (const juce::Component& c, float footSize)
+    {
+        const int art = spec->footArt;
+        const float object = (art == 1 ? (footSize + 8.0f) * 80.0f / 72.0f : art == 2 ? (footSize + 10.0f) * 80.0f / 67.0f : footSize * 70.0f / 60.0f) * sc;
+        const bool down = dynamic_cast<const juce::Button&> (c).isDown();
+        fd::drawArt (g, art == 1 ? "foot_hex" : art == 2 ? "foot_black" : "footswitch",
+                     juce::Rectangle<float> (object, object).withCentre (c.getBounds().toFloat().getCentre()).translated (0.0f, down ? 1.5f : 0.0f));
+    };
+
+    footSprite (*foot, spec->footSize);
+
+    if (foot2 != nullptr)
+    {
+        footSprite (*foot2, spec->foot2Size);
+        pedallook::paintLamp (g, { pedal.getX() + spec->foot2X * sc, pedal.getY() + spec->lampY * sc }, spec->lampR * sc, juce::Colour (spec->led2), foot2->getToggleState());
+        g.setColour (ink.withAlpha (0.75f));
+        g.setFont (fd::font (fd::Face::Bold, juce::jmax (8.0f, 9.5f * sc), 0.12f));
+        g.drawText ("EFFECT", juce::Rectangle<float> (pedal.getX() + spec->footX * sc - 40.0f, pedal.getY() + (spec->lampY - 18.0f) * sc, 80.0f, 12.0f * sc), juce::Justification::centred, false);
+        g.drawText ("TEMPO", juce::Rectangle<float> (pedal.getX() + spec->foot2X * sc - 40.0f, pedal.getY() + (spec->lampY - 18.0f) * sc, 80.0f, 12.0f * sc), juce::Justification::centred, false);
+    }
+
+    if (spec->disp[2] > 0.0f)
+    {
+        // The delay's display: the time (or the tempo and note) as the page reads it out.
+        const auto box = (juce::Rectangle<float> (spec->disp[0], spec->disp[1], spec->disp[2] - spec->disp[0], spec->disp[3] - spec->disp[1]) * sc).translated (pedal.getX(), pedal.getY());
+        const juce::Colour lcd = on ? juce::Colour (0xff4ff0ff) : juce::Colour (0xff1b5a63);
+        g.setColour (juce::Colour (0xff03181c));
+        g.fillRoundedRectangle (box, 3.0f * sc);
+        g.setColour (lcd.withAlpha (0.06f));
+
+        for (float y = box.getY() + 2.0f; y < box.getBottom(); y += 3.0f)
+            g.drawHorizontalLine ((int) y, box.getX() + 2.0f, box.getRight() - 2.0f);
+
+        const bool sync = syncButton.getToggleState();
+        const auto parts = juce::StringArray::fromTokens (lastSide, "|", "");
+        g.setColour (lcd.withAlpha (0.8f));
+        g.setFont (fd::font (fd::Face::Bold, 11.0f * sc, 0.14f));
+        g.drawText (sync ? "TEMPO MODE" : "TIME", box.reduced (10.0f * sc, 6.0f * sc).withHeight (14.0f * sc), juce::Justification::centredLeft, false);
+        g.drawText (sync && parts.size() == 2 ? parts[1] : juce::String(), box.reduced (10.0f * sc, 6.0f * sc).withHeight (14.0f * sc), juce::Justification::centredRight, false);
+        g.setColour (lcd);
+        g.setFont (fd::font (fd::Face::Bold, 38.0f * sc, 0.02f));
+        g.drawText (lastReadout, box.withTrimmedTop (18.0f * sc).reduced (10.0f * sc, 0.0f), juce::Justification::centred, false);
+    }
+
+    if (spec->selX >= 0.0f && block == blocks::Mod)
+    {
+        int current = 0;
+
+        if (auto* mode = processor.apvts.getParameter ("mod.mode"))
+            current = juce::jlimit (0, 2, juce::roundToInt (mode->convertFrom0to1 (mode->getValue())));
+
+        static const char* names[] = { "CHORUS", "FLANGER", "PHASER" };
+
+        for (int i = 0; i < 3; ++i)
+        {
+            const juce::Point<float> at (pedal.getX() + spec->selX * sc + (float) (i - 1) * 50.0f * sc, pedal.getY() + spec->selY * sc - 3.0f * sc);
+            pedallook::paintLamp (g, at, 5.0f * sc, juce::Colour (spec->led), i == current);
+            g.setColour (ink.withAlpha (i == current ? 1.0f : 0.55f));
+            g.setFont (fd::font (fd::Face::Bold, juce::jmax (8.0f, 8.5f * sc), 0.1f));
+            g.drawText (names[i], juce::Rectangle<float> (52.0f * sc, 12.0f * sc).withCentre ({ at.x, at.y + 15.0f * sc }), juce::Justification::centred, false);
+        }
+    }
+
+    if (block == blocks::Comp)
+    {
+        g.setColour (fd::cream());
+        g.setFont (fd::font (fd::Face::Bold, 12.5f, 0.1f));
+        g.drawText ("ATTACK", attackLabel, juce::Justification::centred, false);
+    }
+
+    if (! extraKnobs.empty() || block == blocks::Mod || block == blocks::Trem || block == blocks::Delay || block == blocks::Comp)
+    {
+        g.setColour (fd::creamDim());
+        g.setFont (fd::font (fd::Face::Bold, 11.5f, 0.2f));
+        g.drawText ("MORE CONTROLS", juce::Rectangle<float> (glass.getX(), extraTop - 22.0f, glass.getWidth(), 16.0f), juce::Justification::centredLeft);
+    }
+}
+
+void PedalPage::layoutDesigned()
+{
+    const float areaW = 440.0f, areaH = 574.0f;
+    pedalScale = juce::jmin (1.75f, areaW / spec->w, areaH / spec->h);
+    const float cx = wide ? 560.0f : 572.0f;
+    pedal = juce::Rectangle<float> (spec->w * pedalScale, spec->h * pedalScale).withCentre ({ cx, 6.0f + areaH * 0.5f });
+    glass = wide ? juce::Rectangle<float> (859.0f, 6.0f, 285.0f, 200.0f) : juce::Rectangle<float> (814.0f, 6.0f, 330.0f, 236.0f);
+    echoGlass = {};
+
+    const float sc = pedalScale;
+
+    for (size_t i = 0; i < faceKnobs.size() && (int) i < spec->nKnobs; ++i)
+    {
+        const float d = spec->kd[i] * sc;
+        auto* knob = knobs[(size_t) faceKnobs[i]].get();
+        knob->setLabelScale (juce::jlimit (0.8f, 1.15f, sc / 1.1f));
+        knob->setBox ({ pedal.getX() + spec->kx[i] * sc - d * 0.5f, pedal.getY() + spec->ky[i] * sc - d * 0.5f, d, d });
+
+        if (block == blocks::Delay && i == 0 && tempoKnob != nullptr)
+            tempoKnob->setBox ({ pedal.getX() + spec->kx[i] * sc - d * 0.5f, pedal.getY() + spec->ky[i] * sc - d * 0.5f, d, d });
+    }
+
+    const auto place = [&] (juce::Component& c, float x, float y, float size) { c.setBounds (juce::Rectangle<int> (juce::roundToInt (size * 1.3f * sc), juce::roundToInt (size * 1.3f * sc)).withCentre ({ juce::roundToInt (pedal.getX() + x * sc), juce::roundToInt (pedal.getY() + y * sc) })); };
+    place (*foot, spec->footX, spec->footY, spec->footSize);
+
+    if (foot2 != nullptr)
+        place (*foot2, spec->foot2X, spec->foot2Y, spec->foot2Size);
+
+    // Under the picture on the right: whatever the pedal's face has no room for.
+    const float x0 = glass.getX(), w = glass.getWidth();
+    extraTop = glass.getBottom() + 96.0f;
+    float y = extraTop;
+
+    if (! extraKnobs.empty())
+    {
+        float x = x0 + 10.0f;
+
+        for (int index : extraKnobs)
+        {
+            knobs[(size_t) index]->setBox ({ x, y, 76.0f, 76.0f });
+            x += 110.0f;
+        }
+
+        y += 140.0f;
+    }
+
+    const auto rowOf = [&] (std::initializer_list<juce::Component*> list, std::initializer_list<float> widths)
+    {
+        float x = x0;
+        auto it = widths.begin();
+
+        for (auto* c : list)
+        {
+            c->setBounds (juce::Rectangle<float> (x, y, *it, 34.0f).toNearestInt());
+            x += *it + 8.0f;
+            ++it;
+        }
+
+        y += 44.0f;
+    };
+
+    switch (block)
+    {
+        case blocks::Comp:
+            attackLabel = { x0, y, w, 18.0f };
+            y += 24.0f;
+            rowOf ({ &attackSlow, &attackFast }, { 90.0f, 90.0f });
+            break;
+        case blocks::Trem:
+            rowOf ({ &syncButton, &hostButton }, { 90.0f, 70.0f });
+            rowOf ({ &divisionBox }, { 170.0f });
+            break;
+        case blocks::Mod:
+            rowOf ({ &divisionBox }, { 200.0f });
+            break;
+        case blocks::Delay:
+            rowOf ({ &pingButton, &syncButton, &hostButton, &tapButton }, { 76.0f, 62.0f, 52.0f, 44.0f });
+            rowOf ({ &divisionBox }, { 130.0f });
+            break;
+        default:
+            break;
+    }
+}
+
 void PedalPage::resized()
 {
+    if (spec != nullptr)
+    {
+        layoutDesigned();
+        return;
+    }
+
     // Positions come from design/foundry/layout/<page>.json, in window coordinates; this page starts at (28, 218).
     const auto at = [] (float x, float y, float w, float h) { return juce::Rectangle<float> (x - 28.0f, y - 218.0f, w, h); };
 
@@ -1804,6 +2066,7 @@ EqPage::EqPage (AmpProcessor& p)
 
     level = std::make_unique<fd::Knob> (p.apvts, info.knobs[10].id, "Level", eqDecibels);
     level->setSkin (fd::Skin::Black);
+    level->setShowText (false, false);   // the page prints Level and its value under the bezel
     addAndMakeVisible (*level);
 
     onButton.setClickingTogglesState (true);
@@ -1902,12 +2165,12 @@ void EqPage::paint (juce::Graphics& g)
             g.fillRect (trackX - 12.0f, slot.getY() + slot.getHeight() * (float) t / 4.0f, 32.0f, 1.0f);
 
         // The band's level: 28 segments of 6 px with 2 px between, filling from the bottom.
-        const int lit = juce::roundToInt (bandLevel[i] * 28.0f);
+        const int lit = juce::roundToInt (bandLevel[i] * 24.0f);
 
-        for (int n = 0; n < 28; ++n)
+        for (int n = 0; n < 24; ++n)
         {
             const auto seg = juce::Rectangle<float> (slot.getX() + 35.0f, slot.getBottom() - 6.0f - (float) n * 8.0f, 16.0f, 6.0f);
-            const bool on = n < lit, hot = on && n >= 25;
+            const bool on = n < lit, hot = on && n >= 21;
 
             if (on)
             {
@@ -1929,10 +2192,14 @@ void EqPage::paint (juce::Graphics& g)
         // Frequency and gain.
         g.setColour (fd::cream());
         g.setFont (fd::font (fd::Face::SemiBold, 13.0f));
-        g.drawText (blocks::info (blocks::Eq).knobs[i].label, juce::Rectangle<float> (slot.getX(), slot.getBottom() + 12.0f, slot.getWidth(), 16.0f), juce::Justification::centred, false);
-        fd::drawReadout (g, juce::Rectangle<float> (52.0f, 19.6f).withCentre ({ slot.getCentreX(), slot.getBottom() + 35.6f + 9.8f }), eqDecibels (faders[i].getValue()), 13.0f, fd::Skin::Black);
+        g.drawText (blocks::info (blocks::Eq).knobs[i].label, juce::Rectangle<float> (0.0f, slot.getBottom() + 24.0f, 60.0f, 16.0f).withCentre ({ centreX, slot.getBottom() + 32.0f }), juce::Justification::centred, false);
+        fd::drawReadout (g, juce::Rectangle<float> (52.0f, 19.6f).withCentre ({ centreX, slot.getBottom() + 54.0f }), eqDecibels (faders[i].getValue()), 13.0f, fd::Skin::Black);
     }
 
+    g.setColour (fd::cream());
+    g.setFont (fd::font (fd::Face::SemiBold, 13.0f));
+    g.drawText ("Level", juce::Rectangle<float> (unitX + 868.0f, unitY + 424.0f, 70.0f, 20.0f), juce::Justification::centredRight, false);
+    fd::drawReadout (g, juce::Rectangle<float> (64.0f, 21.0f).withPosition (unitX + 946.0f, unitY + 423.0f), eqDecibels (level->getValue()), 13.0f, fd::Skin::Black);
 }
 
 void EqPage::resized()
@@ -1942,9 +2209,9 @@ void EqPage::resized()
     for (size_t i = 0; i < faders.size(); ++i)
         faders[i].setBounds (slotBounds (i).toNearestInt());
 
-    onButton.setBounds (juce::Rectangle<float> (unitX + 848.0f, unitY + 236.0f, 200.0f, 34.0f).toNearestInt());
-    level->setBox (juce::Rectangle<float> (unitX + 896.0f, unitY + 276.0f, 104.0f, 104.0f));
-    resetButton.setBounds (juce::Rectangle<float> (unitX + 848.0f, unitY + 452.0f, 200.0f, 30.0f).toNearestInt());
+    onButton.setBounds (juce::Rectangle<float> (unitX + 848.0f, unitY + 226.0f, 200.0f, 32.0f).toNearestInt());
+    level->setBox (juce::Rectangle<float> (unitX + 904.0f, unitY + 308.0f, 88.0f, 88.0f));
+    resetButton.setBounds (juce::Rectangle<float> (unitX + 848.0f, unitY + 464.0f, 200.0f, 28.0f).toNearestInt());
 }
 
 //==============================================================================
@@ -1999,7 +2266,7 @@ public:
 
         message.setJustificationType (juce::Justification::centredLeft);
         message.setMinimumHorizontalScale (1.0f);
-        message.setColour (juce::Label::textColourId, fd::panelInk());
+        message.setColour (juce::Label::textColourId, fd::cream());
         addAndMakeVisible (message);
 
         processor.irBroadcaster.addChangeListener (this);
@@ -2015,8 +2282,8 @@ public:
         g.fillAll (juce::Colour (0xff050404));
         g.setImageResamplingQuality (juce::Graphics::highResamplingQuality);
         g.drawImage (fd::image ("win_bg"), getLocalBounds().toFloat(), juce::RectanglePlacement::stretchToFit);
-        fd::drawNineSlice (g, "gold_panel", getLocalBounds().toFloat().reduced (14.0f));
-        fd::drawHeading (g, { 38.0f, 32.0f, (float) getWidth() - 76.0f, 30.0f }, "IR library", "Pick several and recycle them", true);
+        fd::drawQuietPanel (g, getLocalBounds().toFloat().reduced (14.0f));
+        fd::drawHeading (g, { 38.0f, 32.0f, (float) getWidth() - 76.0f, 30.0f }, "IR library", "Pick several and recycle them", false);
     }
 
     void resized() override
@@ -2261,7 +2528,7 @@ public:
 
         message.setJustificationType (juce::Justification::centredLeft);
         message.setMinimumHorizontalScale (1.0f);
-        message.setColour (juce::Label::textColourId, fd::panelInk());
+        message.setColour (juce::Label::textColourId, fd::cream());
         addAndMakeVisible (message);
 
         processor.namLibraryBroadcaster.addChangeListener (this);
@@ -2277,8 +2544,8 @@ public:
         g.fillAll (juce::Colour (0xff050404));
         g.setImageResamplingQuality (juce::Graphics::highResamplingQuality);
         g.drawImage (fd::image ("win_bg"), getLocalBounds().toFloat(), juce::RectanglePlacement::stretchToFit);
-        fd::drawNineSlice (g, "gold_panel", getLocalBounds().toFloat().reduced (14.0f));
-        fd::drawHeading (g, { 38.0f, 32.0f, (float) getWidth() - 76.0f, 30.0f }, "NAM library", "Everything you have downloaded or loaded", true);
+        fd::drawQuietPanel (g, getLocalBounds().toFloat().reduced (14.0f));
+        fd::drawHeading (g, { 38.0f, 32.0f, (float) getWidth() - 76.0f, 30.0f }, "NAM library", "Everything you have downloaded or loaded", false);
     }
 
     void resized() override
@@ -2689,7 +2956,7 @@ CabPage::CabPage (AmpProcessor& p)
         button->setTooltip ("Open the IR library: pick several IRs and move them to the " SHRED_BIN_NAME " together.");
 
     irStatus.setJustificationType (juce::Justification::centredLeft);
-    irStatus.setColour (juce::Label::textColourId, fd::panelInk());
+    irStatus.setColour (juce::Label::textColourId, fd::cream());
     irStatus.setMinimumHorizontalScale (1.0f);
     addAndMakeVisible (irStatus);
 
@@ -3224,8 +3491,8 @@ void CabPage::paint (juce::Graphics& g)
     g.setFont (fd::font (fd::Face::Bold, 11.5f, 0.2f));
     g.drawText ("MIX AND VOICING", juce::Rectangle<float> (0.0f, 444.0f, (float) getWidth(), 16.0f), juce::Justification::centred);
     g.setColour (juce::Colour (0xff2a2a2e));
-    g.fillRect (juce::Rectangle<float> (60.0f, 452.0f, 480.0f, 1.0f));
-    g.fillRect (juce::Rectangle<float> ((float) getWidth() - 540.0f, 452.0f, 480.0f, 1.0f));
+    g.fillRect (juce::Rectangle<float> (60.0f, 452.0f, (float) getWidth() * 0.5f - 60.0f - 96.0f, 1.0f));
+    g.fillRect (juce::Rectangle<float> ((float) getWidth() * 0.5f + 96.0f, 452.0f, (float) getWidth() * 0.5f - 60.0f - 96.0f, 1.0f));
 }
 
 void CabPage::resized()
@@ -3379,7 +3646,7 @@ void TunerPanel::paint (juce::Graphics& g)
     {
         const juce::String name (amp::fx::Tuner::noteName (reading.midiNote));
         const juce::String octave (reading.midiNote / 12 - 1);
-        const auto big = fd::font (fd::Face::Fraktur, 190.0f);
+        const auto big = fd::font (fd::Face::Bold, 150.0f);
         const auto small = fd::font (fd::Face::SemiBold, 40.0f);
         const float nameW = fd::textWidth (big, name), octW = fd::textWidth (small, octave), total = nameW + 6.0f + octW;
         const float x0 = gx + (gw - total) * 0.5f, baseline = gy + 191.0f;

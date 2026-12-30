@@ -115,11 +115,11 @@ def build_eq():
         rbox('well', cx - 8.5, 230, cx + 8.5, 448, -4.8, 8, MAT['dark'], bevel=3, seg=3)
     # the divider and the level bezel
     rbox('groove', 822, 232, 826, H - 44, -3.2, 4, MAT['dark'], bevel=1.2, seg=3)
-    ring('lvl_rim', 948, 328, 60, 3.2, MAT['chrome'], -4.0)
-    cylinder('lvl_well', P(948, 328, -2.5), 57.5, 1.6, 'y', MAT['dark'], seg=96)
+    ring('lvl_rim', 948, 352, 60, 3.2, MAT['chrome'], -4.0)
+    cylinder('lvl_well', P(948, 352, -2.5), 57.5, 1.6, 'y', MAT['dark'], seg=96)
     for k in range(11):
         a = -math.radians(135) + math.radians(270) * k / 10
-        px, py = 948 + 74 * math.sin(a), 328 - 74 * math.cos(a)
+        px, py = 948 + 74 * math.sin(a), 352 - 74 * math.cos(a)
         o = rbox('tick', px - 1.1, py - (3.0 if k % 5 else 4.6), px + 1.1, py + (3.0 if k % 5 else 4.6), -3.6, -2.0, MAT['gold'])
         o.rotation_euler = (0, a, 0)
 

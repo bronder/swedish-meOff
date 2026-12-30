@@ -65,7 +65,7 @@ int main (int argc, char** argv)
     // A pedal's own page, and a tool, open over the tab.
     amp->showTab (0);
 
-    for (int block : { (int) blocks::Drive, (int) blocks::Delay })
+    for (int block : { (int) blocks::Gate, (int) blocks::Comp, (int) blocks::Boost, (int) blocks::Drive, (int) blocks::Trem, (int) blocks::Mod, (int) blocks::Delay, (int) blocks::Reverb })
     {
         amp->selectBlock (block);
         settle();
@@ -77,6 +77,13 @@ int main (int argc, char** argv)
     settle();
     save (*editor, folder.getChildFile ("tuner.png"), scale);
     amp->closeOverlay();
+    for (int tool : { 2, 3 })
+    {
+        amp->openTool (tool);
+        settle();
+        save (*editor, folder.getChildFile (juce::String (tool == 2 ? "metronome" : "midi") + ".png"), scale);
+        amp->closeOverlay();
+    }
 
     // The amp tab's live controls: each knob follows its parameter, the lever flips the channel, the NAM buttons flip the source.
     {

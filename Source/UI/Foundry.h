@@ -52,6 +52,8 @@ void drawArt (juce::Graphics&, const juce::String& name, juce::Rectangle<float> 
 
 /** The same for a stretchable piece: the corners keep their size and the edges and middle stretch. */
 void drawNineSlice (juce::Graphics&, const juce::String& name, juce::Rectangle<float> object);
+/** A quiet dark panel with a hairline edge, for the tool windows. */
+void drawQuietPanel (juce::Graphics&, juce::Rectangle<float> area);
 
 /** A recessed glass window (curves, pedal pictures, tuner, metronome): a dark fill under the art so the flames never show through. */
 void drawGlass (juce::Graphics&, juce::Rectangle<float> area);

@@ -70,7 +70,7 @@ void AmpEditor::Overlay::resized()
 
 void AmpEditor::Overlay::paint (juce::Graphics& g)
 {
-    g.fillAll (juce::Colours::black.withAlpha (0.93f));
+    g.fillAll (juce::Colours::black);
 
     if (title.isNotEmpty())
     {

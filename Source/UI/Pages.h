@@ -6,6 +6,7 @@
 #include "../PluginProcessor.h"
 #include "Foundry.h"
 #include "Look.h"
+#include "PedalLook.h"
 #include "../Tone3000.h"
 #include "../NamLibrary.h"
 
@@ -183,9 +184,18 @@ public:
 
     void paint (juce::Graphics&) override;
     void resized() override;
+    void mouseDown (const juce::MouseEvent&) override;
 
 private:
     class FootSwitch;
+    void paintDesigned (juce::Graphics&);
+    void layoutDesigned();
+    juce::Rectangle<float> modeSelector() const;
+    const pedallook::PedalSpec* spec = nullptr;
+    float pedalScale = 1.0f;
+    std::vector<int> faceKnobs, extraKnobs;
+    std::unique_ptr<FootSwitch> foot2;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> foot2Attachment;
 
     void setUpDelayControls();
     void setUpTremoloControls();
@@ -203,6 +213,7 @@ private:
     int block;
     bool wide = false;
     juce::Rectangle<float> pedal, glass, echoGlass;
+    float extraTop = 0.0f;
     std::vector<std::unique_ptr<fd::Knob>> knobs;
     std::unique_ptr<fd::Knob> tempoKnob;
     std::unique_ptr<FootSwitch> foot;

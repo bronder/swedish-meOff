@@ -1,4 +1,5 @@
 #include "Stage.h"
+#include "PedalLook.h"
 
 #include <algorithm>
 
@@ -6,65 +7,7 @@ namespace ui
 {
 namespace
 {
-/** How one pedal looks and is laid out on the board, in its own design pixels (the card is this size times a scale). From tools/pedal_art. */
-struct PedalSpec
-{
-    int block;
-    const char* art;
-    float w, h;
-    int font;
-    float nameSize, nameSpacing;
-    bool caps;
-    float nameX, nameY;
-    juce::uint32 nameInk;
-    int knobArt, pointer;
-    juce::uint32 pointerInk, labelInk;
-    float reserved;
-    int nKnobs;
-    float kx[4], ky[4], kd[4];
-    float footX, footY, footSize;
-    int footArt;
-    float lampX, lampY, lampR;
-    juce::uint32 led;
-    float disp[4];
-    float selX, selY;
-    float foot2X, foot2Y, foot2Size;
-    juce::uint32 led2;
-};
-
-const PedalSpec pedalSpecs[] =
-{
-#include "PedalSpecs.inc"
-};
-
-const PedalSpec* specFor (int block)
-{
-    for (const auto& s : pedalSpecs)
-        if (s.block == block)
-            return &s;
-
-    return nullptr;
-}
-
-fd::Face faceFor (int font)
-{
-    switch (font)
-    {
-        case 0:  return fd::Face::Medium;
-        case 1:  return fd::Face::SemiBold;
-        case 2:  return fd::Face::Bold;
-        case 3:  return fd::Face::Display;
-        case 4:  return fd::Face::Fraktur;
-        case 5:  return fd::Face::Grenze;
-        default: return fd::Face::Script;
-    }
-}
-
-const char* knobSprite (int art)
-{
-    static const char* names[] = { "pk_rubber", "pk_dome", "pk_ivory", "pk_chrome" };
-    return names[juce::jlimit (0, 3, art)];
-}
+using namespace pedallook;
 
 juce::Colour pedalColour (int b)
 {
@@ -79,19 +22,6 @@ juce::Colour pedalColour (int b)
         case blocks::Delay:  return juce::Colour (0xff2f8f60);
         case blocks::Reverb: return juce::Colour (0xff7a58c4);
         default:             return fd::gold();
-    }
-}
-
-// The knobs a pedal shows on the board (indices into its block's knob list); the rest are on its large page.
-std::vector<int> shownKnobs (int b)
-{
-    switch (b)
-    {
-        case blocks::Comp:   return { 0, 1 };
-        case blocks::Boost:  return { 0, 2, 1 };
-        case blocks::Reverb: return { 0, 1, 3, 4 };
-        case blocks::Delay:  return { 0, 1, 2, 3 };
-        default:             return { 0, 1, 2 };
     }
 }
 

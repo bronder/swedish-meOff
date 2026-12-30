@@ -58,7 +58,7 @@ juce::File settingsFile() { return AmpProcessor::recordingFolder().getParentDire
 
 void caption (juce::Graphics& g, const juce::String& text, int x, int y)
 {
-    g.setColour (fd::panelInk().withAlpha (0.8f));
+    g.setColour (fd::creamDim());
     g.setFont (fd::font (fd::Face::Bold, 11.5f, 0.04f));
     g.drawText (text, juce::Rectangle<int> (x, y, 120, 16), juce::Justification::centredLeft, false);
 }
@@ -97,7 +97,7 @@ public:
         clickSlider.setRange (0.0, 10.0, 0.5);
         clickSlider.setDoubleClickReturnValue (true, 7.0);
         clickSlider.setValue (clickVol, juce::dontSendNotification);
-        clickSlider.setColour (juce::Slider::thumbColourId, juce::Colour (0xff17100a));
+        clickSlider.setColour (juce::Slider::thumbColourId, fd::cream());
         clickSlider.setColour (juce::Slider::trackColourId, juce::Colour (0xff050505));
         clickSlider.setColour (juce::Slider::backgroundColourId, juce::Colour (0xff050505));
         clickSlider.onValueChange = [this] { clickVol = clickSlider.getValue(); processor.setClickVolume ((float) clickVol); saveSettings(); repaint (clickArea); };
@@ -176,7 +176,7 @@ public:
         syncSlider.setRange (-200.0, 300.0, 5.0);
         syncSlider.setDoubleClickReturnValue (true, 0.0);
         syncSlider.setValue (syncMs, juce::dontSendNotification);
-        syncSlider.setColour (juce::Slider::thumbColourId, juce::Colour (0xff17100a));
+        syncSlider.setColour (juce::Slider::thumbColourId, fd::cream());
         syncSlider.setColour (juce::Slider::trackColourId, juce::Colour (0xff050505));
         syncSlider.setColour (juce::Slider::backgroundColourId, juce::Colour (0xff050505));
         syncSlider.onValueChange = [this] { syncMs = syncSlider.getValue(); saveSettings(); repaint (syncArea); };
@@ -190,7 +190,7 @@ public:
             auto& sl = moveSlider[a];
             sl.setSliderStyle (juce::Slider::LinearHorizontal);
             sl.setTextBoxStyle (juce::Slider::NoTextBox, true, 0, 0);
-            sl.setColour (juce::Slider::thumbColourId, juce::Colour (0xff17100a));
+            sl.setColour (juce::Slider::thumbColourId, fd::cream());
             sl.setColour (juce::Slider::trackColourId, juce::Colour (0xff050505));
             sl.setColour (juce::Slider::backgroundColourId, juce::Colour (0xff050505));
             sl.setTooltip (juce::String (axisTips[a]) + ". Double-click to put it back in the middle.");
@@ -363,10 +363,10 @@ public:
         g.drawImage (fd::image ("win_bg"), getLocalBounds().toFloat(), juce::RectanglePlacement::stretchToFit);
         drawPlate (g, juce::Rectangle<float> (12.0f, 12.0f, (float) leftWidth - 24.0f, (float) getHeight() - 24.0f));
 
-        g.setColour (fd::panelInk());
+        g.setColour (fd::cream());
         fd::drawGrenze (g, "Record", juce::Rectangle<float> (24.0f, 22.0f, 300.0f, 34.0f), 30.0f);
 
-        g.setColour (fd::panelInk().withAlpha (0.8f));
+        g.setColour (fd::creamDim());
         g.setFont (fd::font (fd::Face::Medium, 12.5f));
         g.drawFittedText ("The mixed sound of the amp, as it leaves the Output level (the metronome click is not recorded).",
                           { 24, 56, leftWidth - 48, 34 }, juce::Justification::topLeft, 2);
@@ -375,13 +375,13 @@ public:
         caption (g, "LEVEL", 24, 166);
         drawLadder (g, { 24.0f, 186.0f, (float) leftWidth - 48.0f, 20.0f });
         caption (g, "COUNT-IN", 24, 466);
-        g.setColour (fd::panelInk());
+        g.setColour (fd::cream());
         g.setFont (fd::font (fd::Face::SemiBold, 13.0f));
         g.drawText ("4 clicks at this tempo, then it records", juce::Rectangle<int> (130, 458, leftWidth - 150, 32), juce::Justification::centredLeft, false);
         caption (g, "TEMPO", 24, 510);
         caption (g, "CLICK", 24, 556);
         fd::drawReadout (g, clickArea.toFloat(), juce::String (clickVol, 1), 14.0f);
-        g.setColour (juce::Colour (0xff3d2e0e));
+        g.setColour (fd::creamDim());
         g.setFont (fd::font (fd::Face::Medium, 11.5f));
         g.drawText ("Volume of the recording click. The Metronome page has its own.", juce::Rectangle<int> (24, 580, leftWidth - 48, 16), juce::Justification::centredLeft, false);
 
@@ -437,7 +437,7 @@ public:
         }
 
         g.setFont (fd::font (fd::Face::Medium, 12.5f));
-        g.setColour (errorText ? fd::enamelRed() : juce::Colour (0xff3d2e0e));
+        g.setColour (errorText ? fd::enamelRed() : fd::creamDim());
         g.drawFittedText (statusText.isEmpty() ? "Recordings are kept in " + AmpProcessor::recordingFolder().getFullPathName() : statusText,
                           { 24, 684, leftWidth - 48, 46 }, juce::Justification::topLeft, 2);
 
@@ -450,7 +450,7 @@ private:
 
     void drawPlate (juce::Graphics& g, juce::Rectangle<float> r)
     {
-        fd::drawNineSlice (g, "gold_panel", r);
+        fd::drawQuietPanel (g, r);
     }
 
     void paintCamera (juce::Graphics& g)
@@ -458,26 +458,26 @@ private:
         drawPlate (g, juce::Rectangle<float> ((float) leftWidth + 0.0f, 12.0f, (float) rw - 12.0f, (float) getHeight() - 24.0f));
         const int rx = leftWidth + 12;
 
-        g.setColour (fd::panelInk());
+        g.setColour (fd::cream());
         fd::drawGrenze (g, "Camera", juce::Rectangle<float> ((float) rx + 12.0f, 18.0f, 200.0f, 34.0f), 30.0f);
 
         paintCanvas (g);
 
         caption (g, "SYNC", rx + 12, 408 + dy);
-        g.setColour (fd::panelInk());
+        g.setColour (fd::cream());
         g.setFont (fd::font (fd::Face::SemiBold, 13.0f));
         g.drawText ((syncMs > 0 ? "+" : "") + juce::String (juce::roundToInt (syncMs)) + " ms",
                     juce::Rectangle<int> (rx + rw - 48 - 62 + 12, 402 + dy, 62, 28), juce::Justification::centredRight, false);
 
-        g.setColour (fd::panelInk().withAlpha (0.8f));
+        g.setColour (fd::creamDim());
         g.setFont (fd::font (fd::Face::Medium, 12.5f));
         const auto note = rateNote();
 
         if (note.isNotEmpty())
         {
-            g.setColour (fd::panelInk());
+            g.setColour (fd::cream());
             g.drawText (note, juce::Rectangle<int> (rx + 12, 440 + dy, rw - 48, 18), juce::Justification::centredLeft, false);
-            g.setColour (fd::panelInk().withAlpha (0.8f));
+            g.setColour (fd::creamDim());
         }
 
         g.drawFittedText ("Drag a picture on the canvas to move it, or a corner to resize it. The picture and the sound share one clock: "
@@ -499,13 +499,13 @@ private:
                 const auto v = juce::roundToInt (moveSlider[a].getValue());
                 const auto text = a == shred::CameraControls::zoom ? (moveSlider[a].getMinimum() == 100.0 ? juce::String (v / 100.0, 1) + "x" : juce::String (v))
                                                                    : juce::String (v) + juce::String::fromUTF8 ("\xc2\xb0");
-                g.setColour (fd::panelInk());
+                g.setColour (fd::cream());
                 g.setFont (fd::font (fd::Face::SemiBold, 13.0f));
                 g.drawText (text, juce::Rectangle<int> (rx + rw - 48 - 62 + 12, y, 62, 28), juce::Justification::centredRight, false);
             }
         }
 
-        g.setColour (juce::Colour (0xff3d2e0e));
+        g.setColour (fd::creamDim());
         g.drawFittedText ("The video is saved as an MP4 (H.264 video, AAC sound) with the amp's sound as the soundtrack, "
                           "and a lossless 24-bit WAV of the same take is kept next to it.",
                           { rx + 12, 522 + dy, rw - 48, 52 }, juce::Justification::topLeft, 3);
@@ -522,7 +522,7 @@ private:
             const auto cell = juce::Rectangle<float> (r.getX() + (float) i * pitch, r.getY(), pitch - 3.0f, r.getHeight());
             const bool on = i < lit;
             const bool hot = i >= segments - 4;
-            g.setColour (on ? (hot ? juce::Colour (0xffe8321c) : juce::Colour (0xfff8ecc0)) : juce::Colour (0xff17100a));
+            g.setColour (on ? (hot ? juce::Colour (0xffe8321c) : juce::Colour (0xfff8ecc0)) : juce::Colour (0xff2e2e32));
             g.fillRoundedRectangle (cell, 2.0f);
         }
     }

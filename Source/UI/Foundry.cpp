@@ -191,7 +191,7 @@ void drawGrenze (juce::Graphics& g, const juce::String& text, juce::Rectangle<fl
 
     if (found == cache.end())
     {
-        const auto f = font (Face::Grenze, px);
+        const auto f = font (Face::Bold, px);
         juce::GlyphArrangement glyphs;
         glyphs.addLineOfText (f, text, 0.0f, 0.0f);
         juce::Path p;
@@ -199,7 +199,7 @@ void drawGrenze (juce::Graphics& g, const juce::String& text, juce::Rectangle<fl
         found = cache.emplace (key, std::make_pair (p, textWidth (f, text))).first;
     }
 
-    const auto f = font (Face::Grenze, px);
+    const auto f = font (Face::Bold, px);
     const float w = found->second.second;
     const float x = j.testFlags (juce::Justification::horizontallyCentred) ? area.getCentreX() - w * 0.5f
                   : j.testFlags (juce::Justification::right) ? area.getRight() - w : area.getX();
@@ -211,12 +211,20 @@ void drawGrenze (juce::Graphics& g, const juce::String& text, juce::Rectangle<fl
     g.fillPath (found->second.first, t.translated (0.0f, bold * 0.6f));
 }
 
+void drawQuietPanel (juce::Graphics& g, juce::Rectangle<float> area)
+{
+    g.setColour (juce::Colour (0xff101011));
+    g.fillRoundedRectangle (area, 10.0f);
+    g.setColour (juce::Colour (0xff2a2a2e));
+    g.drawRoundedRectangle (area.reduced (0.5f), 10.0f, 1.0f);
+}
+
 void drawHeading (juce::Graphics& g, juce::Rectangle<float> area, const juce::String& title, const juce::String& small, bool onGold, float px)
 {
     if (px <= 0.0f)
         px = onGold ? 25.0f : 23.0f;
 
-    const auto big = font (Face::Grenze, px);
+    const auto big = font (Face::Bold, px);
     const float w = textWidth (big, title);
     const auto ink = onGold ? panelInk() : juce::Colour (0xfff6dc8d);
 
