@@ -33,7 +33,7 @@ public:
     int getSelectedBlock() const { return selected; }
     ui::ChainStrip& getStrip() { return strip; }   // for the interface checks
     ui::HistoryBar& getHistoryBar() { return historyBar; }
-    void openTool (int tool) { showTool (tool == 1 ? static_cast<juce::Component*> (&tunerPanel) : tool == 2 ? &metronomePanel : nullptr); }
+    void openTool (int tool) { showTool (tool == 1 ? static_cast<juce::Component*> (&tunerPanel) : tool == 2 ? static_cast<juce::Component*> (&metronomePanel) : tool == 3 ? static_cast<juce::Component*> (&midiPanel) : nullptr); }
     ui::RecordWindow& recordingWindow()   // opens it if needed (for the screenshot tool)
     {
         if (recordWindow == nullptr)
@@ -63,6 +63,7 @@ private:
     ui::PresetBar rigPresets, blockPresets;
     ui::TunerPanel tunerPanel;
     ui::MetronomePanel metronomePanel;
+    ui::MidiPanel midiPanel;
     std::array<std::unique_ptr<ui::Page>, blocks::Count> pages;
     int selected = blocks::Amp;
     std::unique_ptr<ui::RecordWindow> recordWindow;

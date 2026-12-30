@@ -114,6 +114,18 @@ const juce::Identifier AmpProcessor::rigPresetProperty { "rigPreset" };
 //==============================================================================
 //==============================================================================
 // Undo / redo and A/B compare of the whole rig.
+// Applies what the audio thread read from MIDI (see MidiControl.h) a few times a second on the message thread, whether or not the editor is open.
+class MidiPump : private juce::Timer
+{
+public:
+    explicit MidiPump (AmpProcessor& p) : owner (p) { startTimerHz (60); }
+    ~MidiPump() override { stopTimer(); }
+
+private:
+    void timerCallback() override { owner.applyMidiActions(); }
+    AmpProcessor& owner;
+};
+
 class RigHistory : private juce::ValueTree::Listener,
                    private juce::Timer
 {
@@ -270,7 +282,7 @@ private:
         --ignoring;
 
         for (int i = copy.getNumChildren(); --i >= 0;)
-            if (copy.getChild (i).getProperty ("id").toString().startsWith ("metro."))
+            if (copy.getChild (i).getProperty ("id").toString().startsWith ("metro.") || copy.getChild (i).getProperty ("id").toString().startsWith ("midi."))
                 copy.removeChild (i, nullptr);
 
         return copy;
@@ -337,7 +349,7 @@ private:
 
         for (auto* parameter : owner.getParameters())
             if (auto* withId = dynamic_cast<juce::RangedAudioParameter*> (parameter))
-                if (withId->getParameterID().startsWith ("metro."))
+                if (withId->getParameterID().startsWith ("metro.") || withId->getParameterID().startsWith ("midi."))
                 {
                     juce::ValueTree child ("PARAM");
                     child.setProperty ("id", withId->getParameterID(), nullptr);
@@ -374,6 +386,91 @@ private:
     juce::uint32 lastChange = 0;
 };
 
+// Does what the audio thread queued from MIDI: switches blocks, taps the tempo, loads factory presets (message thread only).
+void AmpProcessor::applyMidiActions()
+{
+    while (midiFifo.getNumReady() > 0)
+    {
+        int start1, size1, start2, size2;
+        midiFifo.prepareToRead (1, start1, size1, start2, size2);
+
+        if (size1 <= 0)
+            break;
+
+        const auto item = midiItems[start1];
+        midiFifo.finishedRead (1);
+        const auto& a = item.action;
+        const juce::String what = item.status >= 0xC0 && item.status < 0xD0 ? "Program " + juce::String (item.d1)
+                                                                              : "CC " + juce::String (item.d1) + " = " + juce::String (item.d2);
+
+        if (a.kind == midictl::Kind::ToggleBlock)
+        {
+            const int block = a.index;
+            const char* onId = block >= 0 && block < blocks::Count ? blocks::info (block).onId : nullptr;
+            auto* parameter = onId != nullptr ? apvts.getParameter (onId) : nullptr;
+
+            if (parameter == nullptr)
+            {
+                lastMidiResult = what + ": nothing to switch";
+                continue;
+            }
+
+            const bool on = parameter->getValue() < 0.5f;
+            parameter->beginChangeGesture();
+            parameter->setValueNotifyingHost (on ? 1.0f : 0.0f);
+            parameter->endChangeGesture();
+            lastMidiResult = what + ": " + juce::String (blocks::info (block).name) + (on ? " on" : " off");
+        }
+        else if (a.kind == midictl::Kind::Tap)
+        {
+            const double bpm = midiTap.tap (a.time);
+
+            if (bpm > 0.0)
+            {
+                for (const char* id : { "metro.bpm", "delay.tempo" })
+                    if (auto* parameter = apvts.getParameter (id))
+                        parameter->setValueNotifyingHost (parameter->convertTo0to1 ((float) bpm));
+
+                lastMidiResult = what + ": tempo " + juce::String (juce::roundToInt (bpm)) + " BPM";
+            }
+            else
+                lastMidiResult = what + ": tap again";
+        }
+        else if (a.kind == midictl::Kind::Preset)
+        {
+            const auto names = factoryPresetNames();
+
+            if (a.index >= 0 && a.index < names.size() && loadFactoryPreset (names[a.index]).ok)
+                lastMidiResult = what + ": " + names[a.index];
+            else
+                lastMidiResult = what + ": no such preset";
+        }
+    }
+}
+
+juce::String AmpProcessor::getLastMidiText() const
+{
+    if (midiCount.load() == 0)
+        return "Nothing received yet";
+
+    if (lastMidiResult.isNotEmpty())
+        return lastMidiResult;
+
+    return "Messages are arriving, none is a control yet";
+}
+
+juce::String AmpProcessor::getLastMidiMessage() const
+{
+    if (midiCount.load() == 0)
+        return {};
+
+    const int status = midiLastStatus.load();
+    const int type = status & 0xf0;
+    return (type == 0xB0 ? "CC " + juce::String (midiLastD1.load()) + " = " + juce::String (midiLastD2.load())
+                         : type == 0xC0 ? "Program " + juce::String (midiLastD1.load())
+                                        : "Message 0x" + juce::String::toHexString (status));
+}
+
 bool AmpProcessor::canUndoRig() const { return rigHistory != nullptr && rigHistory->canUndo(); }
 bool AmpProcessor::canRedoRig() const { return rigHistory != nullptr && rigHistory->canRedo(); }
 bool AmpProcessor::undoRig() { return rigHistory != nullptr && rigHistory->undo(); }
@@ -407,6 +504,7 @@ AmpProcessor::AmpProcessor()
     }
 
     modMode = apvts.getRawParameterValue ("mod.mode");
+    midiChannel = apvts.getRawParameterValue ("midi.channel");
     tremSync = apvts.getRawParameterValue ("trem.sync");
     tremHost = apvts.getRawParameterValue ("trem.host");
     tremDivision = apvts.getRawParameterValue ("trem.division");
@@ -436,10 +534,12 @@ AmpProcessor::AmpProcessor()
     roomBuilder->startThread();
 
     rigHistory = std::make_unique<RigHistory> (*this);
+    midiPump = std::make_unique<MidiPump> (*this);
 }
 
 AmpProcessor::~AmpProcessor()
 {
+    midiPump.reset();
     rigHistory.reset();
     stopRecording();
     recordThread.stopThread (2000);
@@ -504,6 +604,16 @@ juce::AudioProcessorValueTreeState::ParameterLayout AmpProcessor::createParamete
         divisions.add (name);
 
     layout.add (std::make_unique<juce::AudioParameterChoice> (withVersionHint ("delay.division", 2), "Delay Note", divisions, 1));
+
+    // The MIDI channel the controls listen on (Any, or 1 to 16).
+    {
+        juce::StringArray channels { "Any" };
+
+        for (int c = 1; c <= 16; ++c)
+            channels.add (juce::String (c));
+
+        layout.add (std::make_unique<juce::AudioParameterChoice> (withVersionHint ("midi.channel", 2), "MIDI Channel", channels, 0));
+    }
 
     // The modulation block's mode: chorus, flanger or phaser.
     {
@@ -777,9 +887,49 @@ bool AmpProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
 }
 
 //==============================================================================
-void AmpProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
+void AmpProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
 {
     juce::ScopedNoDenormals noDenormals;
+
+    // MIDI: read the messages that are controls, stamp them with where they fall, and queue them for the message thread.
+    if (! midi.isEmpty())
+    {
+        const int channel = juce::roundToInt (midiChannel->load());
+        const double rate = std::max (1.0, getSampleRate());
+
+        for (const auto metadata : midi)
+        {
+            const auto message = metadata.getMessage();
+            const auto* data = metadata.data;
+            const int length = metadata.numBytes;
+
+            if (length < 2)
+                continue;
+
+            auto action = midictl::parse (data[0], data[1], length > 2 ? data[2] : 0, channel);
+            midiCount.fetch_add (1);
+            midiLastStatus.store (data[0]);
+            midiLastD1.store (data[1]);
+            midiLastD2.store (length > 2 ? data[2] : 0);
+
+            if (action.kind == midictl::Kind::None)
+                continue;
+
+            action.time = (midiClock + (double) metadata.samplePosition) / rate;
+            int start1, size1, start2, size2;
+            midiFifo.prepareToWrite (1, start1, size1, start2, size2);
+
+            if (size1 > 0)
+            {
+                midiItems[start1] = { action, data[0], data[1], length > 2 ? data[2] : 0 };
+                midiFifo.finishedWrite (1);
+            }
+
+            juce::ignoreUnused (message);
+        }
+    }
+
+    midiClock += (double) buffer.getNumSamples();
     applyPendingRoom (getSampleRate());
 
     {
@@ -1586,7 +1736,7 @@ juce::ValueTree AmpProcessor::factoryTree (const juce::String& name) const
         if (auto* withId = dynamic_cast<juce::RangedAudioParameter*> (parameter))
         {
             const auto id = withId->getParameterID();
-            const bool keep = id.startsWith ("metro.") || id == "input.level" || id == "output.level";
+            const bool keep = id.startsWith ("metro.") || id.startsWith ("midi.") || id == "input.level" || id == "output.level";
             float value = keep ? apvts.getRawParameterValue (id)->load()
                                : withId->convertFrom0to1 (withId->getDefaultValue());
 
@@ -1709,7 +1859,11 @@ AmpProcessor::PresetResult AmpProcessor::loadPreset (int block, const juce::Stri
                 missing.add (juce::File (path).getFileName());
         }
 
+        const float channelKept = midiChannel->load();
         applyState (tree);   // a missing IR file falls back to the built-in cabinet, or an empty second slot
+
+        if (auto* channel = apvts.getParameter ("midi.channel"))   // the MIDI channel belongs to the player's gear, not to a sound
+            channel->setValueNotifyingHost (channel->convertTo0to1 (channelKept));
         apvts.state.setProperty (rigPresetProperty, juce::File::createLegalFileName (name), nullptr);
     }
     else

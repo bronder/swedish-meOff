@@ -479,6 +479,25 @@ int main (int argc, char** argv)
         juce::PNGImageFormat().writeImageToStream (image, out);
     }
 
+    // The MIDI page, after a footswitch press and a tap, so the live lines have something to say.
+    {
+        juce::AudioBuffer<float> buffer (2, 64);
+        juce::MidiBuffer midi;
+        midi.addEvent (juce::MidiMessage::controllerEvent (1, 25, 127), 0);
+        buffer.clear();
+        processor.processBlock (buffer, midi);
+        processor.applyMidiActions();
+        amp->openTool (3);
+        juce::MessageManager::getInstance()->runDispatchLoopUntil (300);
+        editor->resized();
+        check (processor.getLastMidiText().contains ("EQ"), "the processor says the last control switched the EQ");
+        const auto image = editor->createComponentSnapshot (editor->getLocalBounds(), true, 1.0f);
+        juce::FileOutputStream out (folder.getChildFile ("midi.png"));
+        out.setPosition (0);
+        out.truncate();
+        juce::PNGImageFormat().writeImageToStream (image, out);
+    }
+
     amp->selectBlock (blocks::Amp);
 
     for (int tool = 1; tool <= 2; ++tool)

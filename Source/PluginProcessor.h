@@ -12,6 +12,7 @@
 #include "dsp/fx/Compressor.h"
 #include "dsp/fx/Gate.h"
 #include "dsp/fx/Tremolo.h"
+#include "MidiControl.h"
 #include "dsp/fx/Modulation.h"
 #include "dsp/fx/Delay.h"
 #include "dsp/fx/Drive.h"
@@ -28,6 +29,7 @@
 #include <juce_dsp/juce_dsp.h>
 
 class RigHistory;
+class MidiPump;
 
 class AmpProcessor : public juce::AudioProcessor
 {
@@ -46,7 +48,7 @@ public:
 
     // Keep in step with PRODUCT_NAME in CMakeLists.txt.
     const juce::String getName() const override { return "shred-meOff"; }
-    bool acceptsMidi() const override { return false; }
+    bool acceptsMidi() const override { return true; }
     bool producesMidi() const override { return false; }
     double getTailLengthSeconds() const override { return 0.0; }
 
@@ -154,6 +156,11 @@ public:
     void switchRigSlot (int slot);             // keeps the rig as it is in the slot being left, and loads the other one
     void copyRigToOtherSlot();                 // the other slot becomes a copy of this one (undoable there)
     bool rigSlotsDiffer() const;               // the two slots would sound different
+    // MIDI control (see MidiControl.h): the audio thread queues what it reads, the message thread applies it (the editor does not need to be open).
+    void applyMidiActions();                    // the plugin's own timer calls this; tests call it directly
+    int getMidiMessageCount() const { return midiCount.load(); }
+    juce::String getLastMidiText() const;       // what the last control did: "CC 20 = 127: Compressor on", for the MIDI page
+    juce::String getLastMidiMessage() const;    // the last message of any kind: "CC 20 = 127"
     void flushRigHistory (bool force = false); // makes a pending change a step (the editor's timer does this; tests call it directly)
     void resetRigHistory();                    // forget all steps and slots: the rig as it is now is the start
     juce::ChangeBroadcaster historyBroadcaster; // steps or the slot changed
@@ -214,6 +221,7 @@ public:
 
 private:
     friend class RigHistory;
+    friend class MidiPump;
     void applyState (const juce::ValueTree& loaded);
     juce::ValueTree factoryTree (const juce::String& name) const;   // the state a factory preset stands for (invalid if there is none)
     static juce::StringArray blockParameterIds (int block);
@@ -337,6 +345,18 @@ private:
     juce::SmoothedValue<float> cabinetMix;        // 0 = cabinet off, 1 = on
 
     std::unique_ptr<RigHistory> rigHistory;        // after apvts, so it goes first: it listens to the state
+
+    // MIDI: a queue from the audio thread to the message thread, and what the last message was.
+    struct MidiItem { midictl::Action action; int status = 0, d1 = 0, d2 = 0; };
+    static constexpr int midiFifoSize = 128;
+    juce::AbstractFifo midiFifo { midiFifoSize };
+    MidiItem midiItems[midiFifoSize];
+    double midiClock = 0.0;                        // samples seen by processBlock, the clock the taps are stamped with
+    std::atomic<int> midiCount { 0 }, midiLastStatus { 0 }, midiLastD1 { 0 }, midiLastD2 { 0 };
+    std::atomic<float>* midiChannel = nullptr;
+    midictl::TapTempo midiTap;
+    juce::String lastMidiResult;                   // message thread only (readable from the editor's thread too: it is the same one)
+    std::unique_ptr<MidiPump> midiPump;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (AmpProcessor)
 };

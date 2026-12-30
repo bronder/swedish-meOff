@@ -70,6 +70,11 @@ rig, as files in `AmpSim/Presets`.
   sweeps (0 holds it still), **Mix** is how much is added (at 10 it is half dry, half effect, so low notes stay at the same level and the comb or notches do the work; on broadband sound the level falls about
   2 to 3 dB). Mix 0 passes the sound bit for bit; changing the Mode fades from the old effect to the new over 30 ms. No latency, saved with the rig, as a page preset and in the plugin state, starts off and in Chorus.
   The page draws the gain by pitch with the sweep where it is now. It is not locked to a tempo (a free-running sweep).
+- **MIDI** (the **MIDI** button in the tools bar) is a fixed map for a footswitch board or a keyboard's buttons, the same in the standalone app (pick the MIDI input in its audio settings) and in a DAW (send a MIDI track to the plugin):
+  **control change 20 to 30** switches a block on or off on a press (value 64 or more; letting go does nothing): 20 Comp, 21 Boost, 22 Drive, 24 Cabinet, 25 EQ, 26 Delay, 27 Reverb, 28 Gate, 29 Tremolo, 30 Mod
+  (23 is the amp, which has no switch); **control change 31** taps the tempo (the Metronome's and the Delay's tempo follow the average of the last five taps, 40 to 240 BPM); **program change 0 to 8** loads the factory presets in the order of the list.
+  The **MIDI channel** (Any, or 1 to 16) is chosen on the page and saved with the session but never with a rig, a factory preset or an Undo step. Notes and everything else are ignored and the audio is untouched. The page shows the last message and what it did.
+  It works with the editor closed. The plugin now declares MIDI input, so a host may show a MIDI input for it.
 - **Metronome** (the **Metronome** button in the tools bar) has **Tempo**, **Beats in a bar**, **Click level**, **Tap** and an accent on beat 1.
   Its **Speed trainer** starts at the Tempo and makes the click faster by **Faster by** BPM (1 to 20) every **Every** bars (1 to 32), up to **Up to**
   (30 to 300 BPM), and then stays there. The tempo changes only on the first beat of a bar, to the sample, so the click never drifts. The strip beside the
@@ -116,7 +121,7 @@ chain, so moving a block never changes what an automation lane controls.
 | `Source/dsp/fx/*` | The effects and the cabinet simulator, plain C++ (see `docs/effects.md`) |
 | `tests/dsp_tests.cpp` | Checks for the model. Builds with any C++17 compiler |
 | `tests/juce_layer_check/` | Checks for the JUCE layer. Needs the app's compiler and CMake |
-| `tests/chain_tests.cpp`, `tests/fx_tests.cpp` | Checks for the chain order rules and the effects |
+| `tests/chain_tests.cpp`, `tests/fx_tests.cpp`, `tests/midi_tests.cpp` | Checks for the chain order rules, the effects and the MIDI map |
 | `tools/trainer/` | Times the metronome's click, plain and with the speed trainer (`bench.cpp`) |
 | `tools/modulation/` | Renders a dry guitar recording in stereo with the modulation block off and in four settings (two choruses, a flanger, a phaser) on one shared gain, for listening (`modulation_clips.cpp`, `make_clips.py`) |
 | `tools/tremolo/` | Times the tremolo (`bench.cpp`) and renders a dry guitar recording with it off and on in three shapes, on one shared gain, for listening (`tremolo_clips.cpp`, `make_clips.py`) |
