@@ -6,6 +6,7 @@
 #include "../PluginProcessor.h"
 #include "Foundry.h"
 #include "Look.h"
+#include "../Tone3000.h"
 
 #include <array>
 #include <functional>
@@ -117,6 +118,13 @@ private:
     void filesDropped (const juce::StringArray&, int, int) override;
     std::array<Row, 2> rows;
     juce::TextButton matchButton { "Match levels" };
+    juce::TextButton browseButton { "Browse TONE3000" };
+    juce::HyperlinkButton creditLink { "Powered by TONE3000", juce::URL ("https://www.tone3000.com") };
+    std::unique_ptr<tone3000::Session> tone3000Session;
+    juce::String browseStatus;
+    int browseStatusAge = 0;
+    void browseTone3000();
+    void showTone3000Setup();
     std::unique_ptr<juce::ParameterAttachment> matchAttachment;
     std::unique_ptr<juce::FileChooser> chooser;
     juce::String captionText;

@@ -5,6 +5,8 @@
 // written to a folder named AmpSimJuceCheck in the temporary directory.
 #include <juce_audio_devices/juce_audio_devices.h>
 #include "PluginProcessor.h"
+#include "Tone3000.h"
+#include <thread>
 #include "FactoryPresets.h"
 #include "dsp/fx/Doubler.h"
 #include "Normalize.h"
@@ -4274,6 +4276,66 @@ int main()
                 }
             }
         }
+    }
+
+    // ---- Browse TONE3000: the parts that can be checked without an account ----
+    {
+        std::cout << "\nTONE3000 (pure parts and the loopback listener)\n";
+        const juce::String verifier = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";   // the example in RFC 7636 appendix B
+        check (tone3000::challengeFor (verifier) == "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM", "the PKCE challenge matches the RFC 7636 example");
+        const auto v = tone3000::makeVerifier();
+        check (v.length() == 64 && v.containsOnly ("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~") && v != tone3000::makeVerifier(), "verifiers are 64 URL-safe characters and differ each time");
+
+        const auto url = tone3000::authorizeUrl ("pk_test", "http://127.0.0.1:53682/callback", "CHAL", "STATE").toString (true);
+        check (url.startsWith ("https://www.tone3000.com/api/v1/oauth/authorize?") && url.contains ("client_id=pk_test") && url.contains ("response_type=code")
+                   && url.contains ("code_challenge=CHAL") && url.contains ("code_challenge_method=S256") && url.contains ("state=STATE") && url.contains ("prompt=select_tone")
+                   && url.contains ("redirect_uri=http%3A%2F%2F127.0.0.1%3A53682%2Fcallback"), "the sign-in address carries what the docs ask for, with the redirect address escaped");
+        check (! url.contains ("secret"), "and no secret");
+
+        check (tone3000::parseCallback ("/callback?code=abc&state=S&tone_id=123", "S").ok, "a good answer is accepted");
+        check (tone3000::parseCallback ("/callback?code=abc&state=S&tone_id=123", "S").toneId == "123", "and gives the tone id");
+        check (! tone3000::parseCallback ("/callback?code=abc&state=OTHER&tone_id=123", "S").ok, "an answer with the wrong state is refused");
+        check (! tone3000::parseCallback ("/callback?code=abc&tone_id=123", "S").ok, "so is one with no state");
+        check (tone3000::parseCallback ("/callback?state=S&canceled=true", "S").canceled, "closing the browser counts as nothing picked");
+        check (! tone3000::parseCallback ("/callback?state=S&error=access_denied", "S").ok, "an error answer is not accepted");
+
+        // The listener, with a made-up browser calling it.
+        {
+            std::atomic<bool> noStop { false };
+            tone3000::Callback got;
+            bool listened = false;
+            std::thread listener ([&] { listened = tone3000::Session::waitForCallback (53999, "GOOD", got, 8000, noStop); });
+            juce::Thread::sleep (400);
+            juce::URL ("http://127.0.0.1:53999/favicon.ico").readEntireTextStream();
+            juce::URL ("http://127.0.0.1:53999/callback?code=x&state=WRONG&tone_id=9").readEntireTextStream();
+            const auto page = juce::URL ("http://127.0.0.1:53999/callback?code=abc&state=GOOD&tone_id=77").readEntireTextStream();
+            listener.join();
+            check (listened && got.ok && got.toneId == "77" && got.code == "abc", "the loopback listener ignores stray and wrong-state requests and takes the real answer");
+            check (page.contains ("go back to the app"), "and tells the player to return to the app");
+        }
+        {
+            std::atomic<bool> stopNow { true };
+            tone3000::Callback got;
+            check (! tone3000::Session::waitForCallback (53998, "S", got, 5000, stopNow), "cancelling ends the wait at once");
+        }
+
+        // What TONE3000 sends back, read the way the docs spell it.
+        tone3000::Tone tone;
+        const auto toneJson = juce::JSON::parse (R"({"id":42,"title":"Plexi Crunch","license":"cc-by","gear":"amp","format":"nam","user":{"username":"riffmaker","display_name":null}})");
+        check (tone3000::readTone (toneJson, tone) && tone.title == "Plexi Crunch" && tone.creator == "riffmaker" && tone.licence == "cc-by" && tone.format == "nam", "a tone is read: title, creator (username when there is no display name), licence");
+        tone3000::addModels (juce::JSON::parse (R"({"data":[{"id":1,"name":"Crunch std","size":"standard","architecture_version":"2","model_url":"https://example.test/a.nam"},{"id":2,"name":"No url","size":"lite"}],"page":1})"), tone);
+        tone3000::addModels (juce::JSON::parse (R"({"data":[{"id":3,"name":"Crunch old","size":"standard","architecture_version":"1","model_url":"https://example.test/b.nam"}]})"), tone);
+        check (tone.models.size() == 2 && tone.models[0].architecture == 2 && tone.models[1].architecture == 1 && tone.models[0].url.endsWith ("a.nam"), "models are listed with their generation; ones with no download address are left out");
+        check (tone3000::licenceText ("cc-by").contains ("credit") && tone3000::licenceText ("t3k").contains ("do not pass it on"), "licences read as plain sentences");
+        check (tone3000::safeFileName ("a/b:c*d?") .containsOnly ("abcd-") || ! tone3000::safeFileName ("a/b:c*d?").containsAnyOf ("/:*?"), "file names made from creator and title are safe");
+
+        const auto folder = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("t3k-note-test");
+        folder.createDirectory();
+        const auto model = folder.getChildFile ("x.nam");
+        tone3000::noteFor (model).replaceWithText (R"({"creator":"riffmaker","license":"cc-by"})");
+        check (tone3000::attributionFor (model).contains ("riffmaker") && tone3000::attributionFor (model).contains ("CC BY"), "the note beside a downloaded model gives the creator and the licence back");
+        check (tone3000::attributionFor (folder.getChildFile ("none.nam")).isEmpty(), "and a model with no note gives nothing");
+        folder.deleteRecursively();
     }
 
     // The checks remove the takes they make; sweep up the raw-guitar files they leave when a take's WAV was deleted (only files made during this run).

@@ -29,6 +29,7 @@ target_sources (AmpSimJuceCheck PRIVATE
     main.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../../Source/PluginProcessor.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../../Source/NamHost.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../Source/Tone3000.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../../Source/PluginEditor.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../../Source/UI/ChainStrip.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../../Source/UI/Pages.cpp
@@ -53,6 +54,7 @@ target_compile_definitions (AmpSimJuceCheck PUBLIC
 target_compile_definitions (AmpSimJuceCheck PRIVATE NAM_EXAMPLES="${SHRED_NAM_CORE_DIR}/example_models")
 target_link_libraries (AmpSimJuceCheck PRIVATE
     juce::juce_audio_utils
+    juce::juce_cryptography
     juce::juce_audio_formats
     juce::juce_video
     juce::juce_dsp

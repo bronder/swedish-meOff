@@ -23,11 +23,11 @@ juce_add_console_app (AmpSimShots)
 set (SRC ${CMAKE_CURRENT_SOURCE_DIR}/../../Source)
 target_sources (AmpSimShots PRIVATE
     main.cpp
-    ${SRC}/PluginProcessor.cpp ${SRC}/NamHost.cpp ${SRC}/PluginEditor.cpp ${SRC}/UI/ChainStrip.cpp ${SRC}/UI/Pages.cpp ${SRC}/UI/Foundry.cpp ${SRC}/UI/TopBar.cpp ${SRC}/UI/RecordWindow.cpp ${SRC}/Normalize.cpp ${SRC}/Video/Mp4Writer.cpp ${SRC}/Video/VideoRecorder.cpp ${SRC}/dsp/AmpDSP.cpp)
+    ${SRC}/PluginProcessor.cpp ${SRC}/NamHost.cpp ${SRC}/Tone3000.cpp ${SRC}/PluginEditor.cpp ${SRC}/UI/ChainStrip.cpp ${SRC}/UI/Pages.cpp ${SRC}/UI/Foundry.cpp ${SRC}/UI/TopBar.cpp ${SRC}/UI/RecordWindow.cpp ${SRC}/Normalize.cpp ${SRC}/Video/Mp4Writer.cpp ${SRC}/Video/VideoRecorder.cpp ${SRC}/dsp/AmpDSP.cpp)
 include (${CMAKE_CURRENT_SOURCE_DIR}/../../cmake/FoundryArt.cmake)
 amp_use_foundry_art (AmpSimShots)
 target_include_directories (AmpSimShots PRIVATE ${SRC})
 target_compile_definitions (AmpSimShots PUBLIC JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_USE_CAMERA=1 JUCE_MODAL_LOOPS_PERMITTED=1)
 target_compile_definitions (AmpSimShots PRIVATE NAM_EXAMPLES="${SHRED_NAM_CORE_DIR}/example_models")
 target_link_libraries (AmpSimShots PRIVATE
-    juce::juce_audio_utils juce::juce_audio_formats juce::juce_video juce::juce_dsp ShredNam juce::juce_recommended_config_flags)
+    juce::juce_audio_utils juce::juce_cryptography juce::juce_audio_formats juce::juce_video juce::juce_dsp ShredNam juce::juce_recommended_config_flags)

@@ -1,0 +1,474 @@
+#include "Tone3000.h"
+#include <juce_cryptography/juce_cryptography.h>
+
+namespace tone3000
+{
+static const char* const apiBase = "https://www.tone3000.com/api/v1";
+
+juce::String base64Url (const void* data, size_t size)
+{
+    const juce::String standard = juce::Base64::toBase64 (data, size);
+    return standard.replaceCharacter ('+', '-').replaceCharacter ('/', '_').trimCharactersAtEnd ("=");
+}
+
+static juce::String randomText (int length)
+{
+    static const char* const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~";   // RFC 7636 unreserved characters
+    juce::String s;
+    auto& r = juce::Random::getSystemRandom();
+
+    for (int i = 0; i < length; ++i)
+        s << juce::String::charToString ((juce::juce_wchar) alphabet[(size_t) r.nextInt (66)]);
+
+    return s;
+}
+
+juce::String makeVerifier() { return randomText (64); }
+juce::String makeState()    { return randomText (32); }
+
+juce::String challengeFor (const juce::String& verifier)
+{
+    const auto bytes = verifier.toRawUTF8();
+    const juce::SHA256 hash (bytes, std::strlen (bytes));
+    const auto raw = hash.getRawData();
+    return base64Url (raw.getData(), raw.getSize());
+}
+
+juce::URL authorizeUrl (const juce::String& clientId, const juce::String& redirectUri, const juce::String& challenge, const juce::String& state)
+{
+    return juce::URL (juce::String (apiBase) + "/oauth/authorize")
+        .withParameter ("client_id", clientId)
+        .withParameter ("redirect_uri", redirectUri)
+        .withParameter ("response_type", "code")
+        .withParameter ("code_challenge", challenge)
+        .withParameter ("code_challenge_method", "S256")
+        .withParameter ("state", state)
+        .withParameter ("prompt", "select_tone")
+        .withParameter ("format", "nam")
+        .withParameter ("gears", "amp_amp-cab_pedal");
+}
+
+Callback parseCallback (const juce::String& text, const juce::String& expectedState)
+{
+    Callback c;
+    auto query = text.fromFirstOccurrenceOf ("?", false, false).upToFirstOccurrenceOf (" ", false, false);
+    juce::StringPairArray values;
+
+    for (const auto& part : juce::StringArray::fromTokens (query, "&", ""))
+    {
+        const auto key = juce::URL::removeEscapeChars (part.upToFirstOccurrenceOf ("=", false, false));
+        values.set (key, juce::URL::removeEscapeChars (part.fromFirstOccurrenceOf ("=", false, false)));
+    }
+
+    if (expectedState.isEmpty() || values["state"] != expectedState)
+    {
+        c.error = "The answer from TONE3000 did not carry the expected state, so it was ignored.";
+        return c;
+    }
+
+    if (values["error"].isNotEmpty())
+    {
+        c.error = "TONE3000 said: " + values["error"];
+        return c;
+    }
+
+    if (values["canceled"] == "true" || values["tone_id"].isEmpty())
+    {
+        c.canceled = true;
+        c.error = "Nothing was picked.";
+        return c;
+    }
+
+    c.toneId = values["tone_id"];
+    c.code = values["code"];
+    c.ok = c.code.isNotEmpty();
+
+    if (! c.ok)
+        c.error = "TONE3000 did not sign you in (no code came back).";
+
+    return c;
+}
+
+juce::String licenceText (const juce::String& code)
+{
+    if (code == "t3k")       return "TONE3000 licence: use it in software, do not pass it on";
+    if (code == "cc-by")     return "CC BY: credit the creator";
+    if (code == "cc-by-sa")  return "CC BY-SA: credit the creator, share alike";
+    if (code == "cc-by-nc")  return "CC BY-NC: credit the creator, no commercial use";
+    if (code == "cc-by-nc-sa") return "CC BY-NC-SA: credit the creator, no commercial use, share alike";
+    if (code == "cc-by-nd")  return "CC BY-ND: credit the creator, no changes";
+    if (code == "cc-by-nc-nd") return "CC BY-NC-ND: credit the creator, no commercial use, no changes";
+    if (code == "cco")       return "CC0: no rights reserved";
+    return code.isEmpty() ? "licence not stated" : code;
+}
+
+juce::String safeFileName (const juce::String& text)
+{
+    auto s = juce::File::createLegalFileName (text.trim()).replaceCharacters ("<>:\"/\\|?*", "---------").trim();
+    s = s.substring (0, 80).trimCharactersAtEnd (". ");
+    return s.isEmpty() ? juce::String ("tone") : s;
+}
+
+bool readTone (const juce::var& json, Tone& tone)
+{
+    const auto root = json.hasProperty ("data") && json["data"].isObject() ? json["data"] : json;
+
+    if (! root.isObject() || root["id"].isVoid())
+        return false;
+
+    tone.id = root["id"].toString();
+    tone.title = root["title"].toString();
+    const auto user = root["user"];
+    tone.creator = user["display_name"].toString().isNotEmpty() ? user["display_name"].toString() : user["username"].toString();
+    tone.licence = root["license"].toString();
+    tone.gear = root["gear"].toString();
+    tone.format = root["format"].toString();
+    return true;
+}
+
+void addModels (const juce::var& json, Tone& tone)
+{
+    const auto* list = json["data"].getArray();
+
+    if (list == nullptr)
+        return;
+
+    for (const auto& m : *list)
+    {
+        if (m["model_url"].toString().isEmpty())
+            continue;
+
+        Choice c;
+        c.modelName = m["name"].toString();
+        c.size = m["size"].toString();
+        c.url = m["model_url"].toString();
+        c.architecture = m["architecture_version"].toString() == "1" ? 1 : 2;
+        tone.models.push_back (std::move (c));
+    }
+}
+
+// ---- Settings and the folder -------------------------------------------------------------------------------------
+static juce::File dataFolder() { return juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory).getChildFile ("shred-meOff"); }
+
+juce::File Settings::file() { return dataFolder().getChildFile ("tone3000.json"); }
+
+Settings Settings::load()
+{
+    Settings s;
+    const auto json = juce::JSON::parse (file());
+
+    if (json.isObject())
+    {
+        s.clientId = json["clientId"].toString().trim();
+
+        if ((int) json["port"] > 1023)
+            s.port = (int) json["port"];
+    }
+
+    if (const auto env = juce::SystemStats::getEnvironmentVariable ("SHRED_TONE3000_CLIENT_ID", {}).trim(); env.isNotEmpty())
+        s.clientId = env;
+
+    return s;
+}
+
+void Settings::save() const
+{
+    auto* o = new juce::DynamicObject();
+    o->setProperty ("clientId", clientId);
+    o->setProperty ("port", port);
+    file().getParentDirectory().createDirectory();
+    file().replaceWithText (juce::JSON::toString (juce::var (o)));
+}
+
+juce::File modelFolder()
+{
+    const auto over = juce::SystemStats::getEnvironmentVariable ("SHRED_TONE3000_FOLDER", {});
+    return over.isNotEmpty() ? juce::File (over) : dataFolder().getChildFile ("TONE3000");
+}
+
+juce::File noteFor (const juce::File& model) { return model.withFileExtension ("t3k.json"); }
+
+juce::String attributionFor (const juce::File& model)
+{
+    const auto note = juce::JSON::parse (noteFor (model));
+
+    if (! note.isObject())
+        return {};
+
+    return "tone by " + note["creator"].toString() + " (" + licenceText (note["license"].toString()) + ")";
+}
+
+// ---- The flow ----------------------------------------------------------------------------------------------------
+Session::Session() : juce::Thread ("TONE3000") {}
+
+Session::~Session()
+{
+    *alive = false;
+    cancel();
+    stopThread (4000);
+}
+
+bool Session::start (const Settings& s)
+{
+    if (isThreadRunning())
+        return false;
+
+    settings = s;
+    stop = false;
+    startThread();
+    return true;
+}
+
+void Session::cancel()
+{
+    stop = true;
+    choiceIndex = -1;
+    choiceMade.signal();
+}
+
+void Session::say (const juce::String& text)
+{
+    if (onStatus && ! stop)
+        juce::MessageManager::callAsync ([cb = onStatus, text, alive = alive] { if (*alive) cb (text); });
+}
+
+bool Session::waitForCallback (int port, const juce::String& expectedState, Callback& result, int timeoutMs, const std::atomic<bool>& stopFlag)
+{
+    juce::StreamingSocket listener;
+
+    if (! listener.createListener (port, "127.0.0.1"))
+    {
+        result.error = "Could not listen on 127.0.0.1:" + juce::String (port) + " (is another program using that port?)";
+        return false;
+    }
+
+    const auto end = juce::Time::getMillisecondCounter() + (juce::uint32) timeoutMs;
+
+    while (! stopFlag && juce::Time::getMillisecondCounter() < end)
+    {
+        if (listener.waitUntilReady (true, 250) <= 0)
+            continue;
+
+        std::unique_ptr<juce::StreamingSocket> client (listener.waitForNextConnection());
+
+        if (client == nullptr)
+            continue;
+
+        char buffer[4096] = {};
+        int got = 0;
+
+        while (got < (int) sizeof (buffer) - 1 && client->waitUntilReady (true, 1500) > 0)
+        {
+            const int n = client->read (buffer + got, (int) sizeof (buffer) - 1 - got, false);
+
+            if (n <= 0)
+                break;
+
+            got += n;
+
+            if (std::strstr (buffer, "\r\n") != nullptr)
+                break;
+        }
+
+        const auto line = juce::String::fromUTF8 (buffer).upToFirstOccurrenceOf ("\r", false, false);   // "GET /callback?code=... HTTP/1.1"
+        const auto target = line.fromFirstOccurrenceOf (" ", false, false);
+        const bool isCallback = line.startsWith ("GET ") && target.startsWith ("/callback");
+        const juce::String page = isCallback ? "<html><body style=\"font-family:sans-serif;background:#111;color:#eee;text-align:center;padding-top:15vh\"><h2>shred-meOff</h2><p>Got it. You can close this tab and go back to the app.</p></body></html>"
+                                             : "not found";
+        const juce::String reply = juce::String (isCallback ? "HTTP/1.1 200 OK" : "HTTP/1.1 404 Not Found")
+                                 + "\r\nContent-Type: text/html; charset=utf-8\r\nConnection: close\r\nContent-Length: " + juce::String ((int) page.getNumBytesAsUTF8())
+                                 + "\r\n\r\n" + page;
+        client->write (reply.toRawUTF8(), (int) reply.getNumBytesAsUTF8());
+        client->close();
+
+        if (isCallback)
+        {
+            result = parseCallback (target, expectedState);
+
+            if (result.ok || result.canceled)
+                return true;
+
+            if (result.error.isNotEmpty() && ! result.error.contains ("expected state"))
+                return false;   // a real answer that says no; a stray request with the wrong state is ignored
+        }
+    }
+
+    result.error = stopFlag ? "Stopped." : "Timed out waiting for TONE3000.";
+    return false;
+}
+
+juce::String Session::fetch (const juce::URL& url, const juce::String& bearer, bool post, int& status)
+{
+    status = 0;
+    auto options = juce::URL::InputStreamOptions (post ? juce::URL::ParameterHandling::inPostData : juce::URL::ParameterHandling::inAddress)
+                       .withConnectionTimeoutMs (20000)
+                       .withStatusCode (&status)
+                       .withHttpRequestCmd (post ? "POST" : "GET")
+                       .withExtraHeaders (post ? "Content-Type: application/x-www-form-urlencoded\r\n"
+                                               : "Accept: application/json\r\n" + (bearer.isNotEmpty() ? "Authorization: Bearer " + bearer + "\r\n" : juce::String()));
+
+    if (auto in = url.createInputStream (options))
+        return in->readEntireStreamAsString();
+
+    return {};
+}
+
+void Session::run()
+{
+    const auto verifier = makeVerifier(), state = makeState();
+    const auto redirect = settings.redirectUri();
+
+    say ("Opening TONE3000 in your browser: sign in and pick a tone...");
+
+    if (! authorizeUrl (settings.clientId, redirect, challengeFor (verifier), state).launchInDefaultBrowser())
+    {
+        say ("Could not open your browser.");
+        return;
+    }
+
+    Callback answer;
+
+    if (! waitForCallback (settings.port, state, answer, 5 * 60 * 1000, stop))
+    {
+        say (answer.error);
+        return;
+    }
+
+    if (answer.canceled)
+    {
+        say ("Nothing was picked.");
+        return;
+    }
+
+    say ("Signing in...");
+    int status = 0;
+    const auto tokenJson = juce::JSON::parse (fetch (juce::URL (juce::String (apiBase) + "/oauth/token")
+                                                         .withPOSTData ("grant_type=authorization_code&code=" + juce::URL::addEscapeChars (answer.code, true)
+                                                                        + "&code_verifier=" + juce::URL::addEscapeChars (verifier, true)
+                                                                        + "&redirect_uri=" + juce::URL::addEscapeChars (redirect, true)
+                                                                        + "&client_id=" + juce::URL::addEscapeChars (settings.clientId, true)),
+                                                     {}, true, status));
+    const auto token = tokenJson["access_token"].toString();
+
+    if (token.isEmpty())
+    {
+        say ("TONE3000 did not accept the sign-in (answer " + juce::String (status) + "). Check the key in Browse TONE3000's setup.");
+        return;
+    }
+
+    say ("Reading the tone...");
+    Tone tone;
+
+    if (! readTone (juce::JSON::parse (fetch (juce::URL (juce::String (apiBase) + "/tones/" + answer.toneId), token, false, status)), tone))
+    {
+        say ("Could not read that tone (answer " + juce::String (status) + ").");
+        return;
+    }
+
+    if (tone.format.isNotEmpty() && tone.format != "nam")
+    {
+        say ("That tone is not a Neural Amp Modeler profile (" + tone.format + ").");
+        return;
+    }
+
+    for (const char* arch : { "2", "1" })   // the A2 models and the A1 models are listed separately
+        addModels (juce::JSON::parse (fetch (juce::URL (juce::String (apiBase) + "/models").withParameter ("tone_id", answer.toneId)
+                                                 .withParameter ("page_size", "100").withParameter ("architecture", arch), token, false, status)), tone);
+
+    if (tone.models.empty())
+    {
+        say ("That tone has no models you can download.");
+        return;
+    }
+
+    if (stop)
+        return;
+
+    choiceIndex = -1;
+    choiceMade.reset();
+    juce::MessageManager::callAsync ([this, tone, alive = alive]
+    {
+        if (! *alive || ! onChoose)
+            return;
+
+        onChoose (tone, [this, alive] (int index)
+        {
+            if (*alive) { choiceIndex = index; choiceMade.signal(); }
+        });
+    });
+
+    while (! stop && ! choiceMade.wait (200)) {}
+
+    const int index = choiceIndex;
+
+    if (stop || index < 0 || index >= (int) tone.models.size())
+    {
+        say ("Nothing downloaded.");
+        return;
+    }
+
+    const auto& pick = tone.models[(size_t) index];
+    say ("Downloading " + pick.modelName + "...");
+
+    auto folder = modelFolder();
+    folder.createDirectory();
+    const auto target = folder.getNonexistentChildFile (safeFileName (tone.creator + " - " + tone.title + " - " + pick.modelName), ".nam", false);
+    const auto partial = target.withFileExtension ("part");
+
+    {
+        auto options = juce::URL::InputStreamOptions (juce::URL::ParameterHandling::inAddress).withConnectionTimeoutMs (30000)
+                           .withStatusCode (&status).withExtraHeaders ("Authorization: Bearer " + token + "\r\n");
+        auto in = juce::URL (pick.url).createInputStream (options);
+        juce::FileOutputStream out (partial);
+
+        if (in == nullptr || status >= 400 || ! out.openedOk())
+        {
+            partial.deleteFile();
+            say ("The download failed (answer " + juce::String (status) + ").");
+            return;
+        }
+
+        out.setPosition (0);
+        out.truncate();
+        char buffer[65536];
+        juce::int64 total = 0;
+
+        while (! stop)
+        {
+            const int n = in->read (buffer, sizeof (buffer));
+
+            if (n <= 0)
+                break;
+
+            out.write (buffer, (size_t) n);
+            total += n;
+
+            if (total > 200LL * 1024 * 1024)
+            {
+                out.flush();
+                partial.deleteFile();
+                say ("That file is far bigger than a NAM model; stopped.");
+                return;
+            }
+        }
+    }
+
+    if (stop || partial.getSize() == 0 || ! partial.moveFileTo (target))
+    {
+        partial.deleteFile();
+        say ("The download did not finish.");
+        return;
+    }
+
+    auto* note = new juce::DynamicObject();
+    note->setProperty ("creator", tone.creator);
+    note->setProperty ("title", tone.title);
+    note->setProperty ("model", pick.modelName);
+    note->setProperty ("license", tone.licence);
+    note->setProperty ("tone_id", tone.id);
+    note->setProperty ("source", "https://www.tone3000.com");
+    noteFor (target).replaceWithText (juce::JSON::toString (juce::var (note)));
+
+    juce::MessageManager::callAsync ([cb = onDownloaded, target, tone, pick, alive = alive] { if (*alive && cb) cb (target, tone, pick); });
+}
+}

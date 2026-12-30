@@ -272,8 +272,105 @@ AmpPage::AmpPage (AmpProcessor& p)
         }
     };
     addAndMakeVisible (matchButton);
+    browseButton.setTooltip ("Pick a tone on tone3000.com in your browser; the app downloads the model you choose");
+    browseButton.onClick = [this] { browseTone3000(); };
+    addAndMakeVisible (browseButton);
+    creditLink.setFont (fd::font (fd::Face::SemiBold, 12.0f), false, juce::Justification::centredRight);
+    creditLink.setColour (juce::HyperlinkButton::textColourId, fd::panelInk());
+    addAndMakeVisible (creditLink);
     refreshProfiles();
     startTimerHz (10);
+}
+
+void AmpPage::showTone3000Setup()
+{
+    auto settings = tone3000::Settings::load();
+    auto* box = new juce::AlertWindow ("Browse TONE3000: one-time setup",
+                                       "TONE3000 asks every app to use its own free key.\n\n"
+                                       "1. Sign in at tone3000.com and open Settings, then the API section.\n"
+                                       "2. Create a Publishable key (the public one; never paste a Secret key here).\n"
+                                       "3. Add this redirect address to the key if the page asks for one:\n    " + settings.redirectUri() + "\n"
+                                       "4. Paste the Publishable key below.\n\n"
+                                       "It is kept on this computer only, never in a preset or a saved rig.",
+                                       juce::MessageBoxIconType::QuestionIcon, this);
+    box->addTextEditor ("key", settings.clientId, "Publishable key");
+    box->addButton ("Save", 1, juce::KeyPress (juce::KeyPress::returnKey));
+    box->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+    box->enterModalState (true, juce::ModalCallbackFunction::create ([box, safe = juce::Component::SafePointer<AmpPage> (this)] (int result)
+    {
+        if (result == 1)
+        {
+            auto s = tone3000::Settings::load();
+            s.clientId = box->getTextEditorContents ("key").trim();
+            s.save();
+
+            if (safe != nullptr && s.clientId.isNotEmpty())
+                safe->browseTone3000();
+        }
+    }), true);
+}
+
+void AmpPage::browseTone3000()
+{
+    if (tone3000Session != nullptr && tone3000Session->running())
+    {
+        tone3000Session->cancel();
+        browseStatus = "Cancelled.";
+        browseStatusAge = 0;
+        browseButton.setButtonText ("Browse TONE3000");
+        return;
+    }
+
+    const auto settings = tone3000::Settings::load();
+
+    if (settings.clientId.isEmpty())
+    {
+        showTone3000Setup();
+        return;
+    }
+
+    tone3000Session = std::make_unique<tone3000::Session>();
+    juce::Component::SafePointer<AmpPage> safe (this);
+    tone3000Session->onStatus = [safe] (const juce::String& text)
+    {
+        if (safe == nullptr) return;
+        safe->browseStatus = text;
+        safe->browseStatusAge = 0;
+        safe->browseButton.setButtonText ("Browse TONE3000");
+    };
+    tone3000Session->onChoose = [safe] (const tone3000::Tone& tone, std::function<void (int)> pick)
+    {
+        if (safe == nullptr) { pick (-1); return; }
+
+        juce::PopupMenu menu;
+        menu.addSectionHeader (tone.title + " by " + tone.creator);
+        menu.addItem (1000, tone3000::licenceText (tone.licence), false);
+        menu.addSeparator();
+
+        for (size_t i = 0; i < tone.models.size(); ++i)
+        {
+            const auto& m = tone.models[i];
+            menu.addItem ((int) i + 1, m.modelName + (m.size.isNotEmpty() ? "  (" + m.size + ")" : juce::String()) + "  A" + juce::String (m.architecture));
+        }
+
+        menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&safe->browseButton),
+                            [pick] (int result) { pick (result >= 1 && result < 1000 ? result - 1 : -1); });
+    };
+    tone3000Session->onDownloaded = [safe] (const juce::File& file, const tone3000::Tone& tone, const tone3000::Choice& choice)
+    {
+        if (safe == nullptr) return;
+        safe->chooseProfile (safe->processor.apvts.getRawParameterValue ("channel")->load() > 0.5f ? 1 : 0, file);
+        safe->browseStatus = "Downloaded " + choice.modelName + " by " + tone.creator + " (" + tone3000::licenceText (tone.licence) + ")";
+        safe->browseStatusAge = 0;
+        safe->browseButton.setButtonText ("Browse TONE3000");
+    };
+
+    if (tone3000Session->start (settings))
+    {
+        browseButton.setButtonText ("Cancel");
+        browseStatus = "Opening TONE3000 in your browser...";
+        browseStatusAge = 0;
+    }
 }
 
 void AmpPage::setSource (int channel, bool profileOn)
@@ -377,6 +474,23 @@ void AmpPage::refreshProfiles()
     }
     else
         caption = "Pick NAM and load a .nam profile, or drop one on this page.";
+
+    if (browseStatus.isNotEmpty())
+    {
+        const bool busy = tone3000Session != nullptr && tone3000Session->running();
+
+        if (! busy && ++browseStatusAge > 200)
+            browseStatus.clear();
+        else
+            caption = browseStatus;
+    }
+    else if (on && status.loaded)
+    {
+        const auto by = tone3000::attributionFor (juce::File (status.path));
+
+        if (by.isNotEmpty())
+            caption << "  -  " << by;
+    }
 
     if (caption != captionText)
     {
@@ -519,7 +633,7 @@ void AmpPage::paint (juce::Graphics& g)
     g.drawText ("CH 1", juce::Rectangle<float> (infoPanel.getX() + 20.0f, rows[0].builtIn.getY(), 34.0f, 26.0f), juce::Justification::centredLeft, false);
     g.drawText ("CH 2", juce::Rectangle<float> (infoPanel.getX() + 20.0f, rows[1].builtIn.getY(), 34.0f, 26.0f), juce::Justification::centredLeft, false);
     g.setFont (fd::font (fd::Face::Medium, 11.5f));
-    g.drawFittedText (captionText, juce::Rectangle<float> (infoPanel.getX() + 130.0f, infoPanel.getY() + 94.0f, infoPanel.getWidth() - 150.0f, 32.0f).toNearestInt(), juce::Justification::centredLeft, 2);
+    g.drawFittedText (captionText, juce::Rectangle<float> (infoPanel.getX() + 130.0f, infoPanel.getY() + 94.0f, infoPanel.getWidth() - 296.0f, 32.0f).toNearestInt(), juce::Justification::centredLeft, 2);
 
     const auto v = [this] (int i) { return (double) knobs[(size_t) i]->getValue(); };
     const double bass = v (4), mid = v (5), treble = v (6), pres = v (7);
@@ -558,6 +672,8 @@ void AmpPage::resized()
     }
 
     matchButton.setBounds (juce::Rectangle<float> (rx, infoPanel.getY() + 100.0f, 104.0f, 24.0f).toNearestInt());
+    browseButton.setBounds (juce::Rectangle<float> (rx + rw - 136.0f, infoPanel.getY() + 98.0f, 136.0f, 28.0f).toNearestInt());
+    creditLink.setBounds (juce::Rectangle<float> (infoPanel.getRight() - 20.0f - 150.0f, infoPanel.getY() + 12.0f, 150.0f, 20.0f).toNearestInt());
 
     // Across the plate: two knobs for channel 1, the channel pads, two for channel 2, four for the tone; a rule between the groups.
     const float slot = 106.0f, padW = 130.0f, box = 98.0f, knobTop = plate.getY() + 46.0f;
