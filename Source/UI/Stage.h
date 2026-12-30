@@ -26,7 +26,7 @@ class AmpBackdrop : public juce::Component
 {
 public:
     static constexpr int width = 1200, height = 516;
-    static inline const juce::Rectangle<int> facePlate { 24, 242, 1152, 224 };
+    static inline const juce::Rectangle<int> facePlate { 0, 236, 1200, 140 };
 
     void paint (juce::Graphics&) override;
     void resized() override;
@@ -91,6 +91,8 @@ private:
     AmpProcessor& processor;
     std::function<void (int, const juce::File&)> loadInto;
     juce::TextButton library { "My profiles..." }, browse { "TONE3000" }, match { "Match levels" }, ch1 { "Ch 1" }, ch2 { "Ch 2" };
+    juce::TextButton source[2] { juce::TextButton ("NAM"), juce::TextButton ("NAM") };   // strip: per channel, the built-in preamp (off) or the loaded profile (on)
+    std::unique_ptr<juce::ParameterAttachment> sourceAttachment[2];
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> matchAttachment;
     juce::Array<namlib::Entry> favourites;
     juce::Rectangle<int> listArea;

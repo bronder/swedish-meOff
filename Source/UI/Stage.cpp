@@ -96,93 +96,19 @@ juce::String irName (AmpProcessor& p, const juce::Identifier& property, const ju
 
 //==============================================================================
 // The amp's body
-void AmpBackdrop::resized()
-{
-    // The tolex: a fine leatherette grain, drawn once.
-    tolex = juce::Image (juce::Image::ARGB, juce::jmax (1, getWidth()), juce::jmax (1, getHeight()), true);
-    juce::Graphics g (tolex);
-    juce::Random random (4711);
-
-    for (int i = 0; i < getWidth() * getHeight() / 14; ++i)
-    {
-        const float x = random.nextFloat() * (float) getWidth(), y = random.nextFloat() * (float) getHeight();
-        g.setColour (juce::Colours::white.withAlpha (random.nextFloat() * 0.05f));
-        g.fillRect (x, y, 1.6f, 1.6f);
-        g.setColour (juce::Colours::black.withAlpha (random.nextFloat() * 0.18f));
-        g.fillRect (x + 1.0f, y + 1.0f, 1.4f, 1.4f);
-    }
-}
+void AmpBackdrop::resized() {}
 
 void AmpBackdrop::paint (juce::Graphics& g)
 {
-    const auto body = juce::Rectangle<float> (4.0f, 28.0f, 1192.0f, 470.0f);
+    // The head and the cab it stands on: a rendered picture (tools/amp_art/render_amp.py), lit from the top left.
+    fd::drawArt (g, "amp_head", getLocalBounds().toFloat());
 
-    // Shadow on the floor, the feet, the handle.
-    g.setColour (juce::Colours::black.withAlpha (0.55f));
-    g.fillEllipse (60.0f, 484.0f, 1080.0f, 30.0f);
+    // The maker's badge on the grille cloth.
+    fd::drawArt (g, "wordmark", juce::Rectangle<float> (0.0f, 0.0f, 210.0f, 48.0f).withCentre ({ 600.0f, 196.0f }));
 
-    for (float x : { 80.0f, 1040.0f })
-    {
-        const auto foot = juce::Rectangle<float> (x, 492.0f, 80.0f, 20.0f);
-        g.setGradientFill (juce::ColourGradient (juce::Colour (0xff2a2a2c), 0.0f, foot.getY(), juce::Colour (0xff070707), 0.0f, foot.getBottom(), false));
-        g.fillRoundedRectangle (foot, 6.0f);
-    }
-
-    const auto handle = juce::Rectangle<float> (430.0f, 2.0f, 340.0f, 34.0f);
-    g.setGradientFill (juce::ColourGradient (juce::Colour (0xff3a3a3d), 0.0f, handle.getY(), juce::Colour (0xff0e0e0f), 0.0f, handle.getBottom(), false));
-    g.fillRoundedRectangle (handle, 15.0f);
-    g.setColour (juce::Colours::white.withAlpha (0.12f));
-    g.drawRoundedRectangle (handle.reduced (1.0f), 14.0f, 1.0f);
-
-    for (float x : { 424.0f, 750.0f })
-    {
-        const auto bracket = juce::Rectangle<float> (x, 22.0f, 26.0f, 20.0f);
-        g.setGradientFill (juce::ColourGradient (fd::goldHi(), 0.0f, bracket.getY(), fd::goldLo(), 0.0f, bracket.getBottom(), false));
-        g.fillRoundedRectangle (bracket, 5.0f);
-    }
-
-    // The cabinet.
-    g.setGradientFill (juce::ColourGradient (juce::Colour (0xff222224), 0.0f, body.getY(), juce::Colour (0xff0c0c0d), 0.0f, body.getBottom(), false));
-    g.fillRoundedRectangle (body, 20.0f);
-    g.drawImageAt (tolex, 0, 0, false);   // grain (over the fill; transparent elsewhere)
-    g.setColour (juce::Colours::black.withAlpha (0.8f));
-    g.drawRoundedRectangle (body, 20.0f, 2.0f);
-    g.setColour (juce::Colours::white.withAlpha (0.1f));
-    g.drawRoundedRectangle (body.reduced (2.0f), 18.0f, 1.0f);
-
-    // Gold piping round the front.
-    g.setColour (fd::goldLo());
-    g.drawRoundedRectangle (body.reduced (9.0f), 14.0f, 2.5f);
-    g.setColour (fd::gold().withAlpha (0.8f));
-    g.drawRoundedRectangle (body.reduced (9.0f), 14.0f, 1.0f);
-
-    // The grille cloth: a dark weave, with the wordmark worked into the bottom.
-    const auto grille = juce::Rectangle<float> (28.0f, 50.0f, 1144.0f, 182.0f);
-    g.setColour (juce::Colour (0xff12100d));
-    g.fillRoundedRectangle (grille, 8.0f);
-    g.saveState();
-    g.reduceClipRegion (grille.toNearestInt());
-
-    for (float x = grille.getX(); x < grille.getRight(); x += 3.0f)
-    {
-        g.setColour (juce::Colour (0xff3a3226).withAlpha (0.55f));
-        g.fillRect (x, grille.getY(), 1.0f, grille.getHeight());
-    }
-
-    for (float y = grille.getY(); y < grille.getBottom(); y += 3.0f)
-    {
-        g.setColour (juce::Colour (0xff231d15).withAlpha (0.6f));
-        g.fillRect (grille.getX(), y, grille.getWidth(), 1.0f);
-    }
-
-    g.setGradientFill (juce::ColourGradient (juce::Colours::black.withAlpha (0.7f), 0.0f, grille.getY(), juce::Colours::transparentBlack, 0.0f, grille.getY() + 40.0f, false));
-    g.fillRect (grille);
-    g.restoreState();
-    fd::drawArt (g, "wordmark", juce::Rectangle<float> (0.0f, 0.0f, 260.0f, 60.0f).withCentre ({ 600.0f, 196.0f }));
-    g.setColour (fd::goldLo());
-    g.drawRoundedRectangle (grille.expanded (2.0f), 9.0f, 2.0f);
-    g.setColour (juce::Colours::black.withAlpha (0.8f));
-    g.drawRoundedRectangle (grille, 8.0f, 2.0f);
+    // The cab runs off the bottom: let it sink into the window.
+    g.setGradientFill (juce::ColourGradient (juce::Colours::transparentBlack, 0.0f, (float) getHeight() - 90.0f, juce::Colour (0xff0e0e10), 0.0f, (float) getHeight() - 6.0f, false));
+    g.fillRect (0, getHeight() - 90, getWidth(), 90);
 }
 
 //==============================================================================
@@ -311,7 +237,25 @@ ProfilesPanel::ProfilesPanel (AmpProcessor& p, std::function<void (int, const ju
         b->onClick = [this] { followChannel = false; };
     }
 
-    for (auto* c : { (juce::Component*) &library, (juce::Component*) &browse, (juce::Component*) &match, (juce::Component*) &ch1, (juce::Component*) &ch2 })
+    for (int i = 0; i < 2; ++i)
+    {
+        auto& b = source[i];
+        b.setClickingTogglesState (false);
+        b.setTooltip ("Channel " + juce::String (i + 1) + ": lit plays the loaded NAM profile, dark plays the built-in preamp");
+        auto* parameter = p.apvts.getParameter (i == 0 ? "amp.source1" : "amp.source2");
+        sourceAttachment[i] = std::make_unique<juce::ParameterAttachment> (*parameter, [this, i] (float v) { source[i].setToggleState (v > 0.5f, juce::dontSendNotification); repaint(); });
+        sourceAttachment[i]->sendInitialUpdate();
+        b.onClick = [this, i]
+        {
+            const bool on = ! source[i].getToggleState();
+            sourceAttachment[i]->setValueAsCompleteGesture (on ? 1.0f : 0.0f);
+
+            if (on && ! processor.nam.status (i).loaded && onLibrary)
+                onLibrary();   // nothing loaded yet: pick one
+        };
+    }
+
+    for (auto* c : { (juce::Component*) &library, (juce::Component*) &browse, (juce::Component*) &match, (juce::Component*) &ch1, (juce::Component*) &ch2, (juce::Component*) &source[0], (juce::Component*) &source[1] })
         addAndMakeVisible (*c);
 
     rescan();
@@ -415,9 +359,15 @@ void ProfilesPanel::resized()
         ch1.setBounds (936, 10, 58, 28);
         ch2.setBounds (998, 10, 58, 28);
         match.setBounds (936, 50, 120, 30);
+        source[0].setBounds (292 + 38, 10, 52, 26);
+        source[1].setBounds (292 + 268 + 38, 10, 52, 26);
+        source[0].setVisible (true);
+        source[1].setVisible (true);
         return;
     }
 
+    source[0].setVisible (false);
+    source[1].setVisible (false);
     ch1.setBounds (312, 62, 58, 28);
     ch2.setBounds (374, 62, 58, 28);
     match.setBounds (312, 98, 120, 28);
@@ -445,11 +395,12 @@ void ProfilesPanel::paint (juce::Graphics& g)
 
         for (int c = 0; c < 2; ++c)
         {
-            const auto name = loadedNames[c].isEmpty() ? juce::String ("Built-in preamp") : juce::File (loadedNames[c]).getFileNameWithoutExtension();
+            const bool usingNam = source[c].getToggleState() && loadedNames[c].isNotEmpty();
+            const auto name = usingNam ? juce::File (loadedNames[c]).getFileNameWithoutExtension() : source[c].getToggleState() ? juce::String ("no profile loaded") : juce::String ("Built-in preamp");
             g.setColour (fd::creamDim());
             g.drawText (juce::String ("Ch ") + juce::String (c + 1), juce::Rectangle<int> (292 + c * 268, 12, 34, 22), juce::Justification::centredLeft, false);
-            g.setColour (loadedNames[c].isEmpty() ? fd::creamDim() : fd::goldHi());
-            g.drawText (name, juce::Rectangle<int> (326 + c * 268, 12, 226, 22), juce::Justification::centredLeft, true);
+            g.setColour (usingNam ? fd::goldHi() : fd::creamDim());
+            g.drawText (name, juce::Rectangle<int> (292 + 96 + c * 268, 12, 168, 22), juce::Justification::centredLeft, true);
         }
 
         if (favourites.isEmpty())

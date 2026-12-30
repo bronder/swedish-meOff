@@ -224,6 +224,31 @@ private:
     juce::ParameterAttachment attachment;
 };
 
+// The channel switch on the amp head: a toggle lever, up for channel 1 and down for channel 2.
+class AmpPage::ChannelSwitch : public juce::Component, public juce::SettableTooltipClient
+{
+public:
+    explicit ChannelSwitch (juce::AudioProcessorValueTreeState& apvts)
+        : attachment (*apvts.getParameter ("channel"), [this] (float v) { second = v > 0.5f; repaint(); })
+    {
+        setTitle ("Channel switch");
+        setTooltip ("Channel: up is channel 1 (clean), down is channel 2 (gain)");
+        setMouseCursor (juce::MouseCursor::PointingHandCursor);
+        attachment.sendInitialUpdate();
+    }
+
+    void mouseDown (const juce::MouseEvent&) override { attachment.setValueAsCompleteGesture (second ? 0.0f : 1.0f); }
+    void paint (juce::Graphics& g) override
+    {
+        const auto c = getLocalBounds().toFloat().getCentre();
+        fd::drawArt (g, second ? "amp_toggle_down" : "amp_toggle_up", juce::Rectangle<float> (110.0f, 110.0f).withCentre (c));
+    }
+
+private:
+    bool second = false;
+    juce::ParameterAttachment attachment;
+};
+
 AmpPage::AmpPage (AmpProcessor& p, bool headOnly)
     : processor (p), head (headOnly)
 {
@@ -235,14 +260,30 @@ AmpPage::AmpPage (AmpProcessor& p, bool headOnly)
     {
         knobs.push_back (std::make_unique<fd::Knob> (p.apvts, item.id, item.label));
         knobs.back()->setXL (false);
+
+        if (head)
+        {
+            knobs.back()->setSkin (fd::Skin::Amp);
+            knobs.back()->setShowText (false, false);
+        }
+
         knobs.back()->onValueChange = [this] { repaint(); };
         addAndMakeVisible (*knobs.back());
     }
 
     pad1 = std::make_unique<ChannelPad> (p.apvts, 0, "1", "Clean");
     pad2 = std::make_unique<ChannelPad> (p.apvts, 1, "2", "Gain");
-    addAndMakeVisible (*pad1);
-    addAndMakeVisible (*pad2);
+
+    if (head)
+    {
+        channelSwitch = std::make_unique<ChannelSwitch> (p.apvts);
+        addAndMakeVisible (*channelSwitch);
+    }
+    else
+    {
+        addAndMakeVisible (*pad1);
+        addAndMakeVisible (*pad2);
+    }
 
     // Profiles.
     for (int i = 0; i < 2; ++i)
@@ -268,8 +309,8 @@ AmpPage::AmpPage (AmpProcessor& p, bool headOnly)
         row.sourceAttachment->sendInitialUpdate();
 
         for (juce::Component* c : { (juce::Component*) &row.builtIn, (juce::Component*) &row.profile, (juce::Component*) &row.load, (juce::Component*) &row.clear, (juce::Component*) &row.cabMode, (juce::Component*) &row.name })
-            if (! head || c == &row.builtIn || c == &row.profile || c == &row.name)
-                addAndMakeVisible (*c);
+            if (! head)
+                addAndMakeVisible (*c);   // on the head the source switch and the profile name live in the NAM strip under it
     }
 
     matchButton.setTooltip ("Brings every profile to the same loudness, so switching between them or to the built-in preamp does not jump");
@@ -634,31 +675,7 @@ double bellShape (double f, double centre, double width)
 void AmpPage::paint (juce::Graphics& g)
 {
     if (head)
-    {
-        g.setColour (juce::Colour (0xff0b0907));   // the gold art is see-through; this keeps the flames from showing through
-        g.fillRoundedRectangle (plate.reduced (4.0f), 14.0f);
-        fd::drawNineSlice (g, "gold_panel", plate);
-        g.setColour (fd::panelInk().withAlpha (0.35f));
-
-        for (float x : { dividerA, dividerB, dividerC })
-            g.fillRect (x - 0.5f, plate.getY() + 16.0f, 1.0f, plate.getHeight() - 32.0f);
-
-        const float hy = plate.getY() + 12.0f;
-        fd::drawHeading (g, { plate.getX() + 24.0f, hy, dividerA - plate.getX() - 48.0f, 24.0f }, "Channel 1", "clean", true, 21.0f);
-        fd::drawHeading (g, { dividerB + 20.0f, hy, dividerC - dividerB - 40.0f, 24.0f }, "Channel 2", "gain", true, 21.0f);
-        fd::drawHeading (g, { dividerC + 20.0f, hy, plate.getRight() - dividerC - 190.0f, 24.0f }, "Tone", "both channels", true, 21.0f);
-
-        // The power lamp, lit: the amp is always on.
-        const auto lamp = juce::Rectangle<float> (16.0f, 16.0f).withCentre ({ plate.getRight() - 62.0f, plate.getCentreY() - 12.0f });
-        g.setColour (fd::lampOn().withAlpha (0.3f));
-        g.fillEllipse (lamp.expanded (9.0f));
-        g.setColour (fd::lampOn());
-        g.fillEllipse (lamp);
-        g.setColour (fd::panelInk());
-        g.setFont (fd::font (fd::Face::Bold, 11.0f, 0.1f));
-        g.drawText ("POWER", juce::Rectangle<float> (plate.getRight() - 102.0f, lamp.getBottom() + 8.0f, 80.0f, 16.0f), juce::Justification::centred, false);
-        return;
-    }
+        return;   // the head is a rendered picture (AmpBackdrop); only the knobs and the switch are live
 
     flatPlate (g, getLocalBounds().toFloat());
 
@@ -698,44 +715,13 @@ void AmpPage::resized()
 {
     if (head)
     {
-        // The control plate alone, 1176 x 224: channel 1, the pads, channel 2, the tone, and a power lamp; under each channel's knobs a
-        // Built-in | NAM switch and the profile's name.
-        plate = getLocalBounds().toFloat();
-        const float slot = 108.0f, box = 72.0f, knobTop = plate.getY() + 40.0f;
-        float x = plate.getX() + 22.0f;
-        const auto place = [&] (std::initializer_list<int> list)
-        {
-            for (int i : list)
-            {
-                knobs[(size_t) i]->setBox ({ x + (slot - box) * 0.5f, knobTop, box, box });
-                x += slot;
-            }
-        };
+        // The knobs sit on the rendered plate (tools/amp_art/render_amp.py, KNOBS and TOGGLE): this component starts 236 px down the picture.
+        const float xs[8] = { 300.0f, 392.0f, 484.0f, 576.0f, 706.0f, 800.0f, 894.0f, 988.0f };
 
-        const float ch1x = x;
-        place ({ 0, 1 });
-        dividerA = x + 12.0f;
-        x = dividerA + 12.0f;
-        pad1->setBounds (juce::Rectangle<float> (x, plate.getY() + 52.0f, 112.0f, 62.0f).toNearestInt());
-        pad2->setBounds (juce::Rectangle<float> (x, plate.getY() + 122.0f, 112.0f, 62.0f).toNearestInt());
-        x += 112.0f + 12.0f;
-        dividerB = x;
-        x += 12.0f;
-        const float ch2x = x;
-        place ({ 2, 3 });
-        dividerC = x + 12.0f;
-        x = dividerC + 12.0f;
-        place ({ 4, 5, 6, 7 });
+        for (int i = 0; i < 8; ++i)
+            knobs[(size_t) i]->setBox (juce::Rectangle<float> (58.0f, 58.0f).withCentre ({ xs[i], 80.0f }));
 
-        for (int i = 0; i < 2; ++i)
-        {
-            auto& row = rows[(size_t) i];
-            const float cx = i == 0 ? ch1x : ch2x, sy = plate.getY() + 158.0f;
-            row.builtIn.setBounds (juce::Rectangle<float> (cx + 8.0f, sy, 84.0f, 28.0f).toNearestInt());
-            row.profile.setBounds (juce::Rectangle<float> (cx + 96.0f, sy, 56.0f, 28.0f).toNearestInt());
-            row.name.setBounds (juce::Rectangle<float> (cx + 8.0f, sy + 30.0f, slot * 2.0f - 16.0f, 22.0f).toNearestInt());
-        }
-
+        channelSwitch->setBounds (juce::Rectangle<int> (60, 96).withCentre ({ 198, 76 }));
         return;
     }
 

@@ -121,11 +121,13 @@ public:
 
 private:
     class ChannelPad;
+    class ChannelSwitch;
 
     AmpProcessor& processor;
     bool head = false;
     std::vector<std::unique_ptr<fd::Knob>> knobs;   // gain1 volume1 | gain2 volume2 | bass mid treble presence
     std::unique_ptr<ChannelPad> pad1, pad2;
+    std::unique_ptr<ChannelSwitch> channelSwitch;
     juce::Rectangle<float> glass, plate, infoPanel;
     float dividerA = 0.0f, dividerB = 0.0f, dividerC = 0.0f;
 
