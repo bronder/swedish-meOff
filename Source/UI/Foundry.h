@@ -109,6 +109,7 @@ public:
           std::function<juce::String (double)> format = {});
 
     void setBox (juce::Rectangle<float> box);         // in the parent's coordinates
+    void setLabelText (const juce::String& t) { labelText = t; setTitle (t); repaint(); }
     void setXL (bool isXL) { xl = isXL; repaint(); }  // bigger value text, as the amp's gain knobs and the pedals' main knob
     void setShowText (bool label, bool value) { showLabel = label; showValue = value; repaint(); }
     void setSkin (Skin s) { skin = s; repaint(); }

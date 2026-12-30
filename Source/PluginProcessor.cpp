@@ -562,6 +562,10 @@ juce::AudioProcessorValueTreeState::ParameterLayout AmpProcessor::createParamete
     layout.add (std::make_unique<juce::AudioParameterChoice> (withVersionHint ("amp.source1", 2), "Channel 1 Source", juce::StringArray { "Built-in", "NAM" }, 0));
     layout.add (std::make_unique<juce::AudioParameterChoice> (withVersionHint ("amp.source2", 2), "Channel 2 Source", juce::StringArray { "Built-in", "NAM" }, 0));
     layout.add (std::make_unique<juce::AudioParameterBool> (withVersionHint ("amp.match", 2), "Match Profile Levels", true));
+    // What the cabinet block does while a profile plays: Auto bypasses it when the profile says it already includes a cabinet.
+    const juce::StringArray cabModes { "Automatic", "Use the cab", "No cab" };
+    layout.add (std::make_unique<juce::AudioParameterChoice> (withVersionHint ("amp.cabmode1", 2), "Channel 1 Profile Cab", cabModes, 0));
+    layout.add (std::make_unique<juce::AudioParameterChoice> (withVersionHint ("amp.cabmode2", 2), "Channel 2 Profile Cab", cabModes, 0));
 
     layout.add (std::make_unique<juce::AudioParameterBool> (withVersionHint ("channel"), "Channel", false,
                                                             juce::AudioParameterBoolAttributes()
@@ -1382,13 +1386,24 @@ void AmpProcessor::runEffect (FxSlot& slot, Effect& effect, bool on, float* cons
     }
 }
 
+bool AmpProcessor::cabBypassedByProfile() const
+{
+    const int slot = apvts.getRawParameterValue ("channel")->load() > 0.5f ? 1 : 0;
+
+    if (apvts.getRawParameterValue (slot == 0 ? "amp.source1" : "amp.source2")->load() < 0.5f || ! nam.hasModel (slot))
+        return false;
+
+    const int mode = (int) (apvts.getRawParameterValue (slot == 0 ? "amp.cabmode1" : "amp.cabmode2")->load() + 0.5f);
+    return mode == 2 || (mode == 0 && nam.includesCab (slot));
+}
+
 // The cabinet, faded in and out so switching it doesn't click.
 void AmpProcessor::processCabinet (float* const* channels, int numChannels, int numSamples)
 {
     for (int channel = 0; channel < numChannels; ++channel)
         dryCopy.copyFrom (channel, 0, channels[channel], numSamples);
 
-    cabinetMix.setTargetValue (apvts.getRawParameterValue ("cab")->load() > 0.5f ? 1.0f : 0.0f);
+    cabinetMix.setTargetValue (apvts.getRawParameterValue ("cab")->load() > 0.5f && ! cabBypassedByProfile() ? 1.0f : 0.0f);
 
     amp::fx::CabSimParams cabParams;
     cabParams.blend    = knobValue (blocks::Cab, 0);

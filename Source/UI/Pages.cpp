@@ -233,7 +233,158 @@ AmpPage::AmpPage (AmpProcessor& p)
     pad2 = std::make_unique<ChannelPad> (p.apvts, 1, "2", "Gain");
     addAndMakeVisible (*pad1);
     addAndMakeVisible (*pad2);
+
+    // Profiles.
+    for (int i = 0; i < 2; ++i)
+    {
+        gainText[(size_t) i] = knobs[(size_t) (i == 0 ? 0 : 2)]->textFromValueFunction;
+        auto& row = rows[(size_t) i];
+        row.builtIn.setClickingTogglesState (false);
+        row.profile.setClickingTogglesState (false);
+        row.builtIn.onClick = [this, i] { setSource (i, false); };
+        row.profile.onClick = [this, i] { setSource (i, true); if (! processor.nam.status (i).loaded) chooseFile (i); };
+        row.load.onClick = [this, i] { chooseFile (i); };
+        row.clear.setTooltip ("Forget this profile");
+        row.clear.onClick = [this, i] { processor.clearNamProfile (i); };
+        row.cabMode.addItemList (juce::StringArray { "Cab: automatic", "Cab: use it", "Cab: bypass" }, 1);
+        row.cabMode.setTooltip ("What the Cab block does while this channel plays a profile. Automatic: bypassed when the profile says it includes a cabinet.");
+        row.cabAttachment = std::make_unique<juce::ComboBoxParameterAttachment> (*p.apvts.getParameter (i == 0 ? "amp.cabmode1" : "amp.cabmode2"), row.cabMode);
+        row.name.setFont (fd::font (fd::Face::SemiBold, 12.5f));
+        row.name.setJustificationType (juce::Justification::centredLeft);
+        row.name.setMinimumHorizontalScale (0.8f);
+        row.name.setInterceptsMouseClicks (false, false);
+        row.sourceAttachment = std::make_unique<juce::ParameterAttachment> (*p.apvts.getParameter (i == 0 ? "amp.source1" : "amp.source2"),
+                                                                             [this, i] (float v) { rows[(size_t) i].profile.setToggleState (v > 0.5f, juce::dontSendNotification); rows[(size_t) i].builtIn.setToggleState (v < 0.5f, juce::dontSendNotification); refreshProfiles(); });
+        row.sourceAttachment->sendInitialUpdate();
+
+        for (juce::Component* c : { (juce::Component*) &row.builtIn, (juce::Component*) &row.profile, (juce::Component*) &row.load, (juce::Component*) &row.clear, (juce::Component*) &row.cabMode, (juce::Component*) &row.name })
+            addAndMakeVisible (*c);
+    }
+
+    matchButton.setTooltip ("Brings every profile to the same loudness, so switching between them or to the built-in preamp does not jump");
+    matchButton.onClick = [this]
+    {
+        if (auto* parameter = processor.apvts.getParameter ("amp.match"))
+        {
+            parameter->beginChangeGesture();
+            parameter->setValueNotifyingHost (parameter->getValue() > 0.5f ? 0.0f : 1.0f);
+            parameter->endChangeGesture();
+        }
+    };
+    addAndMakeVisible (matchButton);
+    refreshProfiles();
     startTimerHz (10);
+}
+
+void AmpPage::setSource (int channel, bool profileOn)
+{
+    if (auto* parameter = processor.apvts.getParameter (channel == 0 ? "amp.source1" : "amp.source2"))
+    {
+        parameter->beginChangeGesture();
+        parameter->setValueNotifyingHost (profileOn ? 1.0f : 0.0f);
+        parameter->endChangeGesture();
+    }
+}
+
+bool AmpPage::isInterestedInFileDrag (const juce::StringArray& files)
+{
+    for (const auto& f : files)
+        if (f.endsWithIgnoreCase (".nam"))
+            return true;
+
+    return false;
+}
+
+void AmpPage::filesDropped (const juce::StringArray& files, int, int)
+{
+    for (const auto& f : files)
+        if (f.endsWithIgnoreCase (".nam"))
+        {
+            chooseProfile (processor.apvts.getRawParameterValue ("channel")->load() > 0.5f ? 1 : 0, juce::File (f));   // into the channel in use
+            return;
+        }
+}
+
+void AmpPage::chooseFile (int channel)
+{
+    static juce::File lastFolder = juce::File::getSpecialLocation (juce::File::userDocumentsDirectory);
+    chooser = std::make_unique<juce::FileChooser> ("Choose a Neural Amp Modeler profile for channel " + juce::String (channel + 1), lastFolder, "*.nam");
+    chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+                          [this, channel] (const juce::FileChooser& fc)
+                          {
+                              const auto file = fc.getResult();
+
+                              if (file.existsAsFile())
+                              {
+                                  lastFolder = file.getParentDirectory();
+                                  chooseProfile (channel, file);
+                              }
+                          });
+}
+
+// What the profile controls say: the file in each channel's row, the Gain knobs turning into Input trims, and a line about the channel in use.
+void AmpPage::refreshProfiles()
+{
+    for (int i = 0; i < 2; ++i)
+    {
+        const auto status = processor.nam.status (i);
+        const bool on = processor.apvts.getRawParameterValue (i == 0 ? "amp.source1" : "amp.source2")->load() > 0.5f;
+        auto& row = rows[(size_t) i];
+        juce::String text;
+        bool bad = false;
+
+        if (status.loading)                text = "Loading...";
+        else if (status.error.isNotEmpty()) { text = status.error; bad = true; }
+        else if (status.loaded)            text = status.name;
+        else                               text = "no profile";
+
+        if (text != row.lastText || (row.name.findColour (juce::Label::textColourId) == fd::lampOn()) != bad)
+        {
+            row.lastText = text;
+            row.name.setText (text, juce::dontSendNotification);
+            row.name.setColour (juce::Label::textColourId, bad ? fd::lampOn() : (status.loaded ? fd::panelInk() : fd::panelInk().withAlpha (0.55f)));
+            row.name.setTooltip (text);
+        }
+
+        row.clear.setEnabled (status.loaded || status.error.isNotEmpty() || processor.apvts.state.getProperty (i == 0 ? AmpProcessor::namPathProperty1 : AmpProcessor::namPathProperty2).toString().isNotEmpty());
+
+        auto& gain = *knobs[(size_t) (i == 0 ? 0 : 2)];
+        const bool active = on && status.loaded;
+        const juce::String wanted = active ? "Input" : "Gain";
+
+        if (gain.getTitle() != wanted)
+        {
+            gain.setLabelText (wanted);
+            gain.textFromValueFunction = active ? std::function<juce::String (double)> ([] (double v) { const double db = (v - 5.0) * 2.4; return juce::String (db, 1) + " dB"; })
+                                                : gainText[(size_t) i];
+            gain.updateText();
+        }
+    }
+
+    const int channel = processor.apvts.getRawParameterValue ("channel")->load() > 0.5f ? 1 : 0;
+    const auto status = processor.nam.status (channel);
+    const bool on = processor.apvts.getRawParameterValue (channel == 0 ? "amp.source1" : "amp.source2")->load() > 0.5f;
+    juce::String caption;
+
+    if (on && ! status.loaded)           caption = "Channel " + juce::String (channel + 1) + " is set to NAM but has no profile: it plays the built-in preamp.";
+    else if (on)
+    {
+        caption = "Channel " + juce::String (channel + 1) + " plays " + status.name;
+
+        if (status.resampled)            caption << ", converted from " << juce::String (status.modelRate / 1000.0, 1) << " kHz";
+        if (processor.cabBypassedByProfile()) caption << ". The Cab block is bypassed.";
+        else if (status.includesCab)     caption << ". It includes a cab, but the Cab block is on.";
+    }
+    else
+        caption = "Pick NAM and load a .nam profile, or drop one on this page.";
+
+    if (caption != captionText)
+    {
+        captionText = caption;
+        repaint (rowArea.toNearestInt());
+    }
+
+    matchButton.setToggleState (processor.apvts.getRawParameterValue ("amp.match")->load() > 0.5f, juce::dontSendNotification);
 }
 
 AmpPage::~AmpPage() { stopTimer(); }
@@ -301,7 +452,9 @@ void AmpPage::paint (juce::Graphics& g)
 
     // The tube bay: a dark window with the valves in it, a fine mesh over them, and the names of the sections below the tubes.
     const float gain = processor.apvts.getRawParameterValue ("channel")->load() > 0.5f ? (float) knobs[2]->getValue() : (float) knobs[0]->getValue();
-    const float drive = juce::jlimit (0.0f, 1.0f, 0.25f + 0.075f * gain);
+    const int inUse = processor.apvts.getRawParameterValue ("channel")->load() > 0.5f ? 1 : 0;
+    const bool profilePlaying = processor.apvts.getRawParameterValue (inUse == 0 ? "amp.source1" : "amp.source2")->load() > 0.5f && processor.nam.hasModel (inUse);
+    const float drive = profilePlaying ? 0.12f : juce::jlimit (0.0f, 1.0f, 0.25f + 0.075f * gain);   // the valves idle while a profile does the work
 
     g.setColour (juce::Colour (0xff050403));
     g.fillRoundedRectangle (bay, 7.0f);
@@ -360,11 +513,13 @@ void AmpPage::paint (juce::Graphics& g)
 
     // The tone curve window and the panel to its right.
     fd::drawNineSlice (g, "gold_panel", infoPanel);
-    fd::drawHeading (g, infoPanel.reduced (20.0f, 14.0f).withHeight (18.0f), "Power amp", "shared", true);
+    fd::drawHeading (g, infoPanel.reduced (20.0f, 14.0f).withHeight (18.0f), "Profiles", "Neural Amp Modeler (.nam)", true);
     g.setColour (fd::panelInk());
-    g.setFont (fd::font (fd::Face::Medium, 12.5f));
-    g.drawFittedText ("Both channels share the tone controls and the power amp. The tubes glow harder as the gain of the channel in use goes up.",
-                      infoPanel.reduced (22.0f, 14.0f).withTrimmedTop (30.0f).toNearestInt(), juce::Justification::topLeft, 4);
+    g.setFont (fd::font (fd::Face::Bold, 12.0f, 0.08f));
+    g.drawText ("CH 1", juce::Rectangle<float> (infoPanel.getX() + 20.0f, rows[0].builtIn.getY(), 34.0f, 26.0f), juce::Justification::centredLeft, false);
+    g.drawText ("CH 2", juce::Rectangle<float> (infoPanel.getX() + 20.0f, rows[1].builtIn.getY(), 34.0f, 26.0f), juce::Justification::centredLeft, false);
+    g.setFont (fd::font (fd::Face::Medium, 11.5f));
+    g.drawFittedText (captionText, juce::Rectangle<float> (infoPanel.getX() + 130.0f, infoPanel.getY() + 94.0f, infoPanel.getWidth() - 150.0f, 32.0f).toNearestInt(), juce::Justification::centredLeft, 2);
 
     const auto v = [this] (int i) { return (double) knobs[(size_t) i]->getValue(); };
     const double bass = v (4), mid = v (5), treble = v (6), pres = v (7);
@@ -380,8 +535,29 @@ void AmpPage::resized()
     const auto w = (float) getWidth();
     bay = { 60.0f, 26.0f, w - 120.0f, 146.0f };
     plate = { 24.0f, 198.0f, w - 48.0f, 226.0f };
-    glass = { 24.0f, 440.0f, 690.0f, 130.0f };
-    infoPanel = { 734.0f, 440.0f, w - 24.0f - 734.0f, 130.0f };
+    glass = { 24.0f, 440.0f, 560.0f, 130.0f };
+    infoPanel = { 604.0f, 440.0f, w - 24.0f - 604.0f, 130.0f };
+
+    // The profile rows inside the Voicing panel.
+    rowArea = infoPanel;
+    const float rx = infoPanel.getX() + 20.0f, rw = infoPanel.getWidth() - 40.0f;
+
+    for (int i = 0; i < 2; ++i)
+    {
+        auto& row = rows[(size_t) i];
+        const float y = infoPanel.getY() + 40.0f + (float) i * 30.0f, h = 26.0f;
+        float x = rx + 34.0f;
+        row.builtIn.setBounds (juce::Rectangle<float> (x, y, 64.0f, h).toNearestInt());
+        row.profile.setBounds (juce::Rectangle<float> (x + 66.0f, y, 46.0f, h).toNearestInt());
+        x += 120.0f;
+        const float right = rx + rw;
+        row.clear.setBounds (juce::Rectangle<float> (right - 26.0f, y, 26.0f, h).toNearestInt());
+        row.load.setBounds (juce::Rectangle<float> (right - 26.0f - 68.0f, y, 64.0f, h).toNearestInt());
+        row.cabMode.setBounds (juce::Rectangle<float> (right - 26.0f - 68.0f - 130.0f, y, 126.0f, h).toNearestInt());
+        row.name.setBounds (juce::Rectangle<float> (x, y, right - 26.0f - 68.0f - 130.0f - x - 4.0f, h).toNearestInt());
+    }
+
+    matchButton.setBounds (juce::Rectangle<float> (rx, infoPanel.getY() + 100.0f, 104.0f, 24.0f).toNearestInt());
 
     // Across the plate: two knobs for channel 1, the channel pads, two for channel 2, four for the tone; a rule between the groups.
     const float slot = 106.0f, padW = 130.0f, box = 98.0f, knobTop = plate.getY() + 46.0f;
@@ -1805,6 +1981,14 @@ CabPage::CabPage (AmpProcessor& p)
     onAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (p.apvts, "cab", onButton);
     onButton.onStateChange = [this] { repaint (front.toNearestInt()); };
     addAndMakeVisible (onButton);
+    addChildComponent (useAnyway);
+    useAnyway.onClick = [this]
+    {
+        const int slot = processor.apvts.getRawParameterValue ("channel")->load() > 0.5f ? 1 : 0;
+
+        if (auto* mode = processor.apvts.getParameter (slot == 0 ? "amp.cabmode1" : "amp.cabmode2"))
+            mode->setValueNotifyingHost (mode->convertTo0to1 (1.0f));
+    };
 
     builtinIr.onClick = [this] { processor.requestBuiltinCab(); };
     loadIr1.onClick = [this] { chooseIrFile (0); };
@@ -2262,6 +2446,13 @@ void CabPage::paint (juce::Graphics& g)
         fd::drawCaptionPill (g, juce::Rectangle<float> (spk.getRight() - 6.0f, spk.getCentreY() - 12.0f, 120.0f, 24.0f), label, true);
     }
 
+    if (shownBypassed)
+    {
+        g.setColour (juce::Colours::black.withAlpha (0.55f));
+        g.fillRoundedRectangle (front.reduced (3.0f), 10.0f);
+        fd::drawCaptionPill (g, juce::Rectangle<float> (front.getCentreX() - 250.0f, front.getY() + 20.0f, 500.0f, 28.0f), "Bypassed: the profile on this channel includes its own cabinet", false);
+    }
+
     // The drop zone: a hint along the bottom of the front, and a gold outline while files are over the page.
     const juce::String hint = dropping ? "Let go to add these impulse responses" : "Drop impulse response .wav files (or a folder of them) here";
     fd::drawCaptionPill (g, juce::Rectangle<float> (front.getCentreX() - 200.0f, front.getBottom() - 34.0f, 400.0f, 24.0f), hint, false);
@@ -2303,6 +2494,7 @@ void CabPage::resized()
     panelArea = at (56.0f, 416.0f, 1088.0f, 150.0f).toNearestInt();
     curveGlass = at (72.0f, 632.0f, 352.0f, 154.0f);
     onButton.setBounds (at (1070.5f, 260.0f, 55.5f, 38.0f).toNearestInt());
+    useAnyway.setBounds (juce::Rectangle<int> (front.getCentreX() - 90.0f, front.getBottom() - 70.0f, 180.0f, 30.0f).toNearestInt());
 
     addIr1.setBounds (at (802.0f, 442.0f, 100.0f, 32.0f).toNearestInt());
     addIr2.setBounds (at (802.0f, 498.0f, 100.0f, 32.0f).toNearestInt());

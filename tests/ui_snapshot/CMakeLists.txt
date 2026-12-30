@@ -28,5 +28,6 @@ include (${CMAKE_CURRENT_SOURCE_DIR}/../../cmake/FoundryArt.cmake)
 amp_use_foundry_art (AmpSimShots)
 target_include_directories (AmpSimShots PRIVATE ${SRC})
 target_compile_definitions (AmpSimShots PUBLIC JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_USE_CAMERA=1 JUCE_MODAL_LOOPS_PERMITTED=1)
+target_compile_definitions (AmpSimShots PRIVATE NAM_EXAMPLES="${SHRED_NAM_CORE_DIR}/example_models")
 target_link_libraries (AmpSimShots PRIVATE
     juce::juce_audio_utils juce::juce_audio_formats juce::juce_video juce::juce_dsp ShredNam juce::juce_recommended_config_flags)

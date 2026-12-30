@@ -40,6 +40,7 @@ public:
     // Audio thread.
     amp::ExternalStage* stage (int slot) { return &stages[(size_t) slot]; }
     bool hasModel (int slot) const { return stages[(size_t) slot].model.load (std::memory_order_acquire) != nullptr; }
+    bool includesCab (int slot) const { return cabFlag[(size_t) slot].load (std::memory_order_acquire); }   // the profile in this slot says it already includes a speaker cabinet
     float levelMatchGain (int slot) const;
     void blockBegin() { busy.store (true, std::memory_order_release); }
     void blockEnd()   { busy.store (false, std::memory_order_release); counter.fetch_add (1); }
@@ -62,6 +63,7 @@ private:
 
     std::array<Stage, 2> stages;
     std::atomic<bool> busy { false };
+    std::array<std::atomic<bool>, 2> cabFlag { { false, false } };
     std::atomic<std::uint64_t> counter { 0 };
 
     mutable juce::CriticalSection lock;

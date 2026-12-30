@@ -73,11 +73,17 @@ public:
 
 /** The amp page: two channels, the tone stack and a live tone curve, on the faceplate. Laid out on the design grid (see Foundry.h). */
 class AmpPage : public Page,
+                public juce::FileDragAndDropTarget,
                 private juce::Timer
 {
 public:
     explicit AmpPage (AmpProcessor&);
     ~AmpPage() override;
+
+    /** What the profile controls show for a channel (0 or 1), for the checks. */
+    juce::String getProfileText (int channel) const { return rows[(size_t) channel].name.getText(); }
+    void chooseProfile (int channel, const juce::File& file) { processor.loadNamProfile (channel, file); setSource (channel, true); }
+    juce::String getGainLabel (int channel) const { return knobs[(size_t) (channel == 0 ? 0 : 2)]->getTitle(); }
 
     void paint (juce::Graphics&) override;
     void resized() override;
@@ -91,7 +97,31 @@ private:
     juce::Rectangle<float> glass, bay, plate, infoPanel;
     float dividerA = 0.0f, dividerB = 0.0f, dividerC = 0.0f;
 
-    void timerCallback() override { repaint (bay.toNearestInt()); }   // the tubes follow the gain of the channel in use
+    void timerCallback() override { refreshProfiles(); repaint (bay.toNearestInt()); }   // the tubes follow the gain of the channel in use
+
+    // Profiles (Neural Amp Modeler): per channel a Built-in | NAM switch, the file, how the cab behaves; one switch for level matching.
+    struct Row
+    {
+        juce::TextButton builtIn { "Built-in" }, profile { "NAM" }, load { "Load..." }, clear { "x" };
+        juce::ComboBox cabMode;
+        juce::Label name;
+        std::unique_ptr<juce::ParameterAttachment> sourceAttachment;
+        std::unique_ptr<juce::ComboBoxParameterAttachment> cabAttachment;
+        juce::String lastText;
+    };
+
+    void setSource (int channel, bool profileOn);
+    void refreshProfiles();
+    void chooseFile (int channel);
+    bool isInterestedInFileDrag (const juce::StringArray&) override;
+    void filesDropped (const juce::StringArray&, int, int) override;
+    std::array<Row, 2> rows;
+    juce::TextButton matchButton { "Match levels" };
+    std::unique_ptr<juce::ParameterAttachment> matchAttachment;
+    std::unique_ptr<juce::FileChooser> chooser;
+    juce::String captionText;
+    juce::Rectangle<float> rowArea;
+    std::array<std::function<juce::String (double)>, 2> gainText;   // the Gain knobs' own readouts, put back when a channel goes back to built-in
 };
 
 /** A stomp box (comp, boost, drive, delay, reverb) in the Foundry design: the enclosure, its knobs, a lamp and a footswitch that
@@ -226,6 +256,7 @@ private:
         const float blend = processor.apvts.getRawParameterValue ("cab.blend")->load();
 
         if (blend != shownBlend) { shownBlend = blend; repaint (front.toNearestInt()); }
+        if (processor.cabBypassedByProfile() != shownBypassed) { shownBypassed = ! shownBypassed; useAnyway.setVisible (shownBypassed); repaint (front.toNearestInt()); }
         if (++ticks >= 20)       { ticks = 0; scanIrFolder(); }
         if (sayTicks > 0 && --sayTicks == 0) irStatus.setText ({}, juce::dontSendNotification);
     }
@@ -235,6 +266,8 @@ private:
 
     AmpProcessor& processor;
     juce::TextButton onButton { "On" };
+    juce::TextButton useAnyway { "Use the cab anyway" };   // shown while a profile that includes its own cab bypasses this block
+    bool shownBypassed = false;
     juce::TextButton removeIr1 { "Remove" }, removeIr2 { "Remove" }, manageIr1 { "Manage..." }, manageIr2 { "Manage..." };
     juce::Label irStatus;
     std::unique_ptr<juce::DocumentWindow> manager;

@@ -327,6 +327,9 @@ juce::String ChainStrip::subLabel (int block) const
     if (block == blocks::Amp)
         return processor.apvts.getRawParameterValue ("channel")->load() > 0.5f ? "ch 2" : "ch 1";
 
+    if (block == blocks::Cab && isOn (block) && processor.cabBypassedByProfile())
+        return "NAM";   // the profile plays with its own cabinet, so this block is bypassed
+
     return isOn (block) ? "on" : "off";
 }
 

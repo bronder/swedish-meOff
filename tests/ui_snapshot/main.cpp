@@ -406,6 +406,61 @@ int stripTest()
     return failed == 0 ? 0 : 1;
 }
 
+int profileUiTest()
+{
+    AmpProcessor processor;
+    processor.setPlayConfigDetails (1, 2, 48000.0, 256);
+    processor.prepareToPlay (48000.0, 256);
+    int failed = 0;
+    const auto check = [&] (bool ok, const juce::String& what) { std::cout << (ok ? "   ok    " : "   FAIL  ") << what << '\n'; failed += ok ? 0 : 1; };
+    const auto settle = [&] (int ms) { juce::MessageManager::getInstance()->runDispatchLoopUntil (ms); };
+    const auto waitLoaded = [&] (int slot) { for (int i = 0; i < 300 && processor.nam.status (slot).loading; ++i) settle (50); settle (200); };
+
+    auto page = ui::makePage (processor, blocks::Amp);
+    page->setSize (1144, 588);
+    auto* amp = dynamic_cast<ui::AmpPage*> (page.get());
+    check (amp != nullptr, "the amp page exists");
+    check (amp->getProfileText (0) == "no profile" && amp->getGainLabel (0) == "Gain", "to start with: no profile, the knob says Gain");
+
+    const juce::File models (NAM_EXAMPLES);
+    amp->chooseProfile (0, models.getChildFile ("wavenet.nam"));
+    waitLoaded (0);
+    check (amp->getProfileText (0) == "wavenet", "after choosing a file the row shows its name");
+    check (processor.apvts.getRawParameterValue ("amp.source1")->load() > 0.5f, "and channel 1 is switched to NAM");
+    check (amp->getGainLabel (0) == "Input" && amp->getGainLabel (1) == "Gain", "the Gain knob of that channel is now the Input trim, the other channel's is untouched");
+    check (! processor.cabBypassedByProfile(), "a profile that does not say it includes a cab leaves the Cab block on");
+
+    processor.apvts.getParameter ("amp.cabmode1")->setValueNotifyingHost (1.0f);   // "No cab"
+    check (processor.cabBypassedByProfile(), "'bypass' in the row's cab menu bypasses the Cab block for the channel in use");
+    processor.apvts.getParameter ("channel")->setValueNotifyingHost (1.0f);
+    check (! processor.cabBypassedByProfile(), "and not while the other channel, which has no profile, is in use");
+    processor.apvts.getParameter ("channel")->setValueNotifyingHost (0.0f);
+    processor.apvts.getParameter ("amp.cabmode1")->setValueNotifyingHost (0.0f);
+
+    const auto bad = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("not-a-profile-ui.nam");
+    bad.replaceWithText ("nonsense");
+    amp->chooseProfile (0, bad);
+    waitLoaded (0);
+    check (amp->getProfileText (0).isNotEmpty() && amp->getProfileText (0) != "wavenet" && amp->getProfileText (0) != "Loading...", "a bad file shows a message in the row");
+    check (processor.nam.hasModel (0), "and the profile that was loaded stays in use");
+
+    amp->chooseProfile (1, models.getChildFile ("A2.nam"));
+    waitLoaded (1);
+    check (amp->getProfileText (1) == "A2" && amp->getGainLabel (1) == "Input", "channel 2 takes an A2 profile independently");
+
+    processor.clearNamProfile (0);
+    settle (300);
+    check (amp->getProfileText (0) == "no profile" && amp->getGainLabel (0) == "Gain", "clearing a channel puts the row and the knob back");
+
+    dynamic_cast<juce::FileDragAndDropTarget*> (page.get())->filesDropped ({ models.getChildFile ("lstm.nam").getFullPathName() }, 0, 0);   // channel 1 is the one in use
+    waitLoaded (0);
+    check (amp->getProfileText (0) == "lstm", "a .nam file dropped on the page loads into the channel in use");
+
+    std::cout << (failed == 0 ? "\nAll profile page checks passed.\n" : "\n" + juce::String (failed) + " check(s) FAILED.\n");
+    processor.releaseResources();
+    return failed == 0 ? 0 : 1;
+}
+
 int main (int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI gui;
@@ -416,12 +471,26 @@ int main (int argc, char** argv)
     if (juce::SystemStats::getEnvironmentVariable ("SHRED_IR_UI_TEST", {}).isNotEmpty())
         return irLibraryTest();
 
+    if (juce::SystemStats::getEnvironmentVariable ("SHRED_NAM_UI_TEST", {}).isNotEmpty())
+        return profileUiTest();
+
     const juce::File folder (argc > 1 ? juce::String (argv[1]) : juce::String ("."));
     folder.createDirectory();
 
     AmpProcessor processor;
     processor.setPlayConfigDetails (1, 2, 48000.0, 256);
     processor.prepareToPlay (48000.0, 256);
+
+    // SHRED_NAM_MODEL: a profile to load into channel 1 before the pictures are taken.
+    if (const auto model = juce::SystemStats::getEnvironmentVariable ("SHRED_NAM_MODEL", {}); model.isNotEmpty())
+    {
+        processor.loadNamProfile (0, juce::File (model));
+
+        for (int i = 0; i < 300 && processor.nam.status (0).loading; ++i)
+            juce::Thread::sleep (50);
+
+        processor.apvts.getParameter ("amp.source1")->setValueNotifyingHost (1.0f);
+    }
 
     // Optional second argument: a chain order to show, as saved text (for example "amp,cab,drive,comp,reverb").
     if (argc > 2)
