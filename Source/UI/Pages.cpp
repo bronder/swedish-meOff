@@ -328,6 +328,9 @@ PedalPage::PedalPage (AmpProcessor& p, int blockId)
     if (block == blocks::Trem)
         setUpTremoloControls();
 
+    if (block == blocks::Mod)
+        setUpModulationControls();
+
     if (block == blocks::Gate)
     {
         gateIn.fill (-120.0f);
@@ -454,6 +457,19 @@ void PedalPage::setUpTremoloControls()
     startTimerHz (30);
 }
 
+// The modulation block's mode: chorus, flanger or phaser. The page redraws the response while it sweeps.
+void PedalPage::setUpModulationControls()
+{
+    for (int i = 0; i < amp::fx::modModeCount; ++i)
+        divisionBox.addItem (amp::fx::modModeNames[i], i + 1);
+
+    divisionAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (processor.apvts, "mod.mode", divisionBox);
+    divisionBox.setTitle ("Modulation mode");
+    divisionBox.setTooltip ("Chorus thickens, Flanger sweeps a jet-like comb, Phaser sweeps two notches. Changing it fades from the old to the new.");
+    addAndMakeVisible (divisionBox);
+    startTimerHz (30);
+}
+
 void PedalPage::updateTremoloControls()
 {
     const bool sync = syncButton.getToggleState();
@@ -508,6 +524,12 @@ void PedalPage::timerCallback()
         return;
     }
 
+    if (block == blocks::Mod)
+    {
+        repaint (glass.toNearestInt());
+        return;
+    }
+
     if (block == blocks::Gate)
     {
         const bool on = foot->getToggleState();
@@ -546,7 +568,7 @@ double PedalPage::knobValue (int index) const
 namespace
 {
 const juce::Colour pedalTint[] = { juce::Colour (0xff2d7aa6), juce::Colour (0xffc2402a), juce::Colour (0xffffdf00), juce::Colour (0xff000000),
-                                   juce::Colour (0xff000000), juce::Colour (0xff000000), juce::Colour (0xff2f8f60), juce::Colour (0xff7a58c4), juce::Colour (0xff4b6a73), juce::Colour (0xffa84a6a) };
+                                   juce::Colour (0xff000000), juce::Colour (0xff000000), juce::Colour (0xff2f8f60), juce::Colour (0xff7a58c4), juce::Colour (0xff4b6a73), juce::Colour (0xffa84a6a), juce::Colour (0xff33a7a0) };
 
 // Wraps text to a width and draws it; returns the y after the last line.
 float drawWrapped (juce::Graphics& g, const juce::String& text, float x, float y, float maxW, const juce::Font& font, float lineH)
@@ -597,7 +619,8 @@ void PedalPage::paintSideText (juce::Graphics& g, juce::Rectangle<float> column,
             "Echoes after the cabinet. Set the time by hand, by tapping, or by a note length at the tempo. Host follows your DAW.",
             "The small room after the cabinet. At 5 each it is the room the amp was voiced with; Room at 0 takes it out of the signal path.",
             "Shuts the sound off between notes, so the hiss and hum in front of a high-gain amp are not turned up. Threshold is how loud a note must be to open it, Release how slowly it fades, Depth how far it closes. It opens fast enough to keep the pick.",
-            "The level rising and falling, like the tremolo in an old amp. Rate is how fast, Depth how far the level falls (the top is always full level, so it never gets louder), Shape goes from a smooth sine through a triangle to a soft square chop. Tempo makes one cycle one note." };
+            "The level rising and falling, like the tremolo in an old amp. Rate is how fast, Depth how far the level falls (the top is always full level, so it never gets louder), Shape goes from a smooth sine through a triangle to a soft square chop. Tempo makes one cycle one note.",
+            "Chorus, flanger and phaser, picked with the Mode box. All three sweep a copy of your sound. Rate is how fast, Depth how far it sweeps, Mix how much is added. Chorus thickens the note, Flanger gives a jet-like whoosh, Phaser sweeps two notches through it." };
 
         float y = column.getY() + 6.0f;
         g.setColour (juce::Colour (0xfff6dc8d));
@@ -611,12 +634,12 @@ void PedalPage::paintSideText (juce::Graphics& g, juce::Rectangle<float> column,
         fd::drawGrenze (g, "The pedal family", juce::Rectangle<float> (x, y - 4.0f, 260.0f, 26.0f), 23.0f);
         y += 28.0f + 6.0f;
 
-        // The seven pedals, each in its own colour; this one outlined in gold.
-        const int family[7] = { blocks::Gate, blocks::Comp, blocks::Boost, blocks::Drive, blocks::Trem, blocks::Delay, blocks::Reverb };
+        // The eight pedals, each in its own colour; this one outlined in gold.
+        const int family[8] = { blocks::Gate, blocks::Comp, blocks::Boost, blocks::Drive, blocks::Trem, blocks::Mod, blocks::Delay, blocks::Reverb };
 
-        for (int i = 0; i < 7; ++i)
+        for (int i = 0; i < 8; ++i)
         {
-            const auto r = juce::Rectangle<float> (x + 8.0f + (float) i * 37.0f, y, 30.0f, 60.0f);   // indented so the gold outline of the first one is not cut by the page edge
+            const auto r = juce::Rectangle<float> (x + 7.0f + (float) i * 32.0f, y, 26.0f, 60.0f);   // indented so the gold outline of the first one is not cut by the page edge
             const auto tint = pedalTint[family[i]];
             g.setColour (juce::Colours::black.withAlpha (0.45f));
             g.fillRoundedRectangle (r.translated (0.0f, 6.0f).expanded (1.0f, 0.0f), 10.0f);
@@ -653,7 +676,8 @@ void PedalPage::paintSideText (juce::Graphics& g, juce::Rectangle<float> column,
             "Each echo is quieter than the last. Repeats sets how fast they die away.",
             "How the room fades after a note. A longer Decay stretches the tail.",
             "White is what you play, in the last few seconds. Orange is what comes out. The gold line is where the gate opens.",
-            "The level over two cycles, from full at the top down to where Depth takes it. The gold dots show where it is now." };
+            "The level over two cycles, from full at the top down to where Depth takes it. The gold dots show where it is now.",
+            "How the sound is changed across the pitches, low on the left to high on the right, with the sweep where it is now. The dips are the notches the effect sweeps." };
 
         g.setColour (body);
         drawWrapped (g, note[block], x, glass.getBottom() + 14.0f - 3.0f, maxW, bodyFont, lineH);
@@ -667,7 +691,7 @@ void PedalPage::paintPicture (juce::Graphics& g, juce::Rectangle<float> area)
     g.reduceClipRegion (area.reduced (3.0f).toNearestInt());
     g.setOrigin (area.getPosition().toInt());
 
-    static const char* caption[blocks::Count] = { "Input and output", "Input and output", "Input and output", "", "", "", "Repeats", "Decay", "Level, last 5 seconds", "Level over two cycles" };
+    static const char* caption[blocks::Count] = { "Input and output", "Input and output", "Input and output", "", "", "", "Repeats", "Decay", "Level, last 5 seconds", "Level over two cycles", "Gain by pitch, now" };
     g.setColour (fd::creamDim());
     g.setFont (fd::font (fd::Face::SemiBold, 12.5f));
     g.drawText (caption[block], juce::Rectangle<float> (16.0f, 8.0f, 200.0f, 20.0f), juce::Justification::centredLeft, false);
@@ -838,6 +862,77 @@ void PedalPage::paintPicture (juce::Graphics& g, juce::Rectangle<float> area)
         return;
     }
 
+    if (block == blocks::Mod)
+    {
+        // The block's gain by pitch (100 Hz to 10 kHz, log), with the sweep where it is now: the dips are what the effect sweeps.
+        const float top = py + 14.0f, bottom = py + ph - 8.0f, left = px, width = pw;
+        const bool on = foot->getToggleState();
+        const int mode = (int) processor.apvts.getRawParameterValue ("mod.mode")->load();
+        const float depth = (float) knobValue (1) / 10.0f, mix = (float) knobValue (2) / 10.0f;
+        const float lfo = on ? std::sin (6.2831853f * processor.getModulationPhase()) : 0.0f;
+        const double fs = 48000.0;
+        const auto yOf = [=] (double db) { return top + (float) (juce::jlimit (0.0, 1.0, (6.0 - db) / 36.0)) * (bottom - top); };   // +6 dB at the top, -30 dB at the bottom
+
+        g.setColour (juce::Colours::white.withAlpha (0.07f));
+        for (double db : { 0.0, -12.0, -24.0 })
+            g.drawHorizontalLine ((int) yOf (db), left, left + width);
+
+        const auto curveFor = [&] (float sweep)
+        {
+            juce::Path p;
+            const int steps = 200;
+
+            for (int i = 0; i <= steps; ++i)
+            {
+                const double t = (double) i / (double) steps, hz = 100.0 * std::pow (100.0, t);
+                const double db = 20.0 * std::log10 (std::max (1.0e-4, amp::fx::modulationResponse (mode, mix, depth, sweep, hz, fs)));
+                const float x = left + width * (float) t, y = yOf (db);
+                if (i == 0) p.startNewSubPath (x, y); else p.lineTo (x, y);
+            }
+
+            return p;
+        };
+
+        if (on)
+        {
+            // The range the sweep covers, faintly, then the curve now.
+            g.setColour (fd::ember().withAlpha (0.18f));
+
+            if (mode != 0)   // the chorus's comb is too fine to show the range as well
+                for (float s : { -1.0f, -0.5f, 0.5f, 1.0f })
+                    g.strokePath (curveFor (s), juce::PathStrokeType (1.0f));
+
+            fd::strokeGlow (g, curveFor (lfo), fd::ember(), 2.5f, 6.0f);
+        }
+        else
+        {
+            g.setColour (juce::Colours::white.withAlpha (0.4f));
+            g.strokePath (curveFor (0.0f), juce::PathStrokeType (1.5f, juce::PathStrokeType::curved));
+        }
+
+        g.setFont (fd::font (fd::Face::SemiBold, 11.5f));
+        g.setColour (fd::creamDim());
+        g.drawText ("0 dB", juce::Rectangle<float> (left + 4.0f, yOf (0.0) - 16.0f, 60.0f, 15.0f), juce::Justification::centredLeft, false);
+        g.drawText ("100 Hz", juce::Rectangle<float> (left + 4.0f, bottom - 15.0f, 60.0f, 15.0f), juce::Justification::centredLeft, false);
+        g.drawText ("10 kHz", juce::Rectangle<float> (left + width - 64.0f, bottom - 15.0f, 60.0f, 15.0f), juce::Justification::centredRight, false);
+
+        if (on)
+        {
+            g.setFont (fd::font (fd::Face::SemiBold, 12.5f));
+            g.setColour (fd::goldHi());
+            const float hz = amp::fx::modulationRateHz ((float) knobValue (0) / 10.0f);
+            g.drawText (juce::String (hz, hz < 10.0f ? 2 : 1) + " Hz", juce::Rectangle<float> (left + width - 90.0f, py - 38.0f, 86.0f, 18.0f), juce::Justification::centredRight, false);
+        }
+        else
+        {
+            g.setColour (fd::creamDim());
+            g.setFont (fd::font (fd::Face::SemiBold, 13.0f));
+            g.drawText ("Modulation is off", juce::Rectangle<float> (left, top + ph * 0.5f - 10.0f, width, 20.0f), juce::Justification::centred, false);
+        }
+
+        return;
+    }
+
     // Comp, boost and drive: the same sine in and what comes out of the pedal.
     g.setColour (juce::Colours::white.withAlpha (0.07f));
     g.drawHorizontalLine ((int) (py + ph * 0.5f), px, px + pw);
@@ -887,7 +982,7 @@ void PedalPage::paint (juce::Graphics& g)
     paintSideText (g, glass.withHeight (0.0f), true);
 
     // The enclosure, its jacks and its etched title.
-    static const char* art[blocks::Count] = { "pedal_comp", "pedal_boost", "pedal_drive", "", "", "", "pedal_delay", "pedal_reverb", "pedal_gate", "pedal_trem" };
+    static const char* art[blocks::Count] = { "pedal_comp", "pedal_boost", "pedal_drive", "", "", "", "pedal_delay", "pedal_reverb", "pedal_gate", "pedal_trem", "pedal_mod" };
     fd::drawArt (g, art[block], pedal);
 
     {
@@ -1011,6 +1106,13 @@ void PedalPage::resized()
             divisionBox.setBounds (at (604.0f, 610.0f, 158.0f, 34.0f).toNearestInt());
             break;
 
+        case blocks::Mod:   // Rate and Depth on top, Mix beneath, the mode under that
+            knobs[0]->setBox (at (446.0f, 276.0f, 132.0f, 132.0f));
+            knobs[1]->setBox (at (622.0f, 276.0f, 132.0f, 132.0f));
+            knobs[2]->setBox (at (548.0f, 452.0f, 104.0f, 104.0f));
+            divisionBox.setBounds (at (500.0f, 610.0f, 200.0f, 34.0f).toNearestInt());
+            break;
+
         case blocks::Reverb:
             knobs[0]->setXL (true);
             knobs[0]->setBox (at (536.0f, 298.0f, 128.0f, 128.0f));
@@ -1073,6 +1175,13 @@ std::function<juce::String (double)> formatFor (const juce::String& id)
     if (id == "trem.shape")
         return [] (double v) { return v < 0.5 ? juce::String ("Sine") : v < 4.5 ? juce::String ("Sine-tri") : v < 5.5 ? juce::String ("Triangle")
                                     : v < 9.5 ? juce::String ("Tri-square") : juce::String ("Square"); };
+
+    if (id == "mod.rate")
+        return [] (double v) { const double hz = 0.1 * std::pow (80.0, v / 10.0);
+                               return juce::String (hz, hz < 10.0 ? (hz < 1.0 ? 2 : 1) : 0) + " Hz"; };
+
+    if (id == "mod.depth" || id == "mod.mix")
+        return [] (double v) { return juce::String (juce::roundToInt (v * 10.0)) + "%"; };
 
     if (id == "reverb.decay")
         return [spread] (double v) { return juce::String (0.9 * spread (v), 2) + " s"; };

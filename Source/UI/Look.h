@@ -40,6 +40,7 @@ inline juce::Colour pedalBody (int block)
         case blocks::Delay:  return juce::Colour (0xff2f7a56);   // bottle green
         case blocks::Reverb: return juce::Colour (0xff6a4aa0);   // violet
         case blocks::Trem:   return juce::Colour (0xffa84a6a);   // rose
+        case blocks::Mod:    return juce::Colour (0xff33a7a0);   // teal
         default:             return juce::Colour (0xff3a3f47);
     }
 }

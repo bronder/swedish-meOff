@@ -64,6 +64,12 @@ rig, as files in `AmpSim/Presets`.
   DAW's tempo with **Host** (plugin only; with no host tempo it uses the Metronome's); the Rate knob steps aside while Tempo is on. It starts at the top of
   the wave when you switch it on, runs free (it does not lock to the DAW's bar position), adds no latency and starts off. The page draws two cycles of the wave
   as you have set it, with a dot where it is now.
+- **Mod** (chorus, flanger, phaser: one block, picked with the **Mode** box) sits after the tremolo and before the delay (drag it anywhere). One slow sine sweep moves a copy of the sound
+  (the right channel's sweep runs a quarter of a cycle behind the left's, so a stereo signal gets width). **Chorus** is the copy delayed 8 to 20 ms, which thickens the note; **Flanger** delays it 0.5 to 5 ms and feeds it back on
+  itself (a fixed 50 percent), the jet-like comb; **Phaser** is four all-pass stages sweeping up from 300 Hz (up to 4.5 octaves) with a fixed 40 percent fed back, two moving notches. **Rate** runs 0.1 to 8 Hz, **Depth** is how far it
+  sweeps (0 holds it still), **Mix** is how much is added (at 10 it is half dry, half effect, so low notes stay at the same level and the comb or notches do the work; on broadband sound the level falls about
+  2 to 3 dB). Mix 0 passes the sound bit for bit; changing the Mode fades from the old effect to the new over 30 ms. No latency, saved with the rig, as a page preset and in the plugin state, starts off and in Chorus.
+  The page draws the gain by pitch with the sweep where it is now. It is not locked to a tempo (a free-running sweep).
 - **Metronome** (the **Metronome** button in the tools bar) has **Tempo**, **Beats in a bar**, **Click level**, **Tap** and an accent on beat 1.
   Its **Speed trainer** starts at the Tempo and makes the click faster by **Faster by** BPM (1 to 20) every **Every** bars (1 to 32), up to **Up to**
   (30 to 300 BPM), and then stays there. The tempo changes only on the first beat of a bar, to the sample, so the click never drifts. The strip beside the
@@ -112,6 +118,7 @@ chain, so moving a block never changes what an automation lane controls.
 | `tests/juce_layer_check/` | Checks for the JUCE layer. Needs the app's compiler and CMake |
 | `tests/chain_tests.cpp`, `tests/fx_tests.cpp` | Checks for the chain order rules and the effects |
 | `tools/trainer/` | Times the metronome's click, plain and with the speed trainer (`bench.cpp`) |
+| `tools/modulation/` | Renders a dry guitar recording in stereo with the modulation block off and in four settings (two choruses, a flanger, a phaser) on one shared gain, for listening (`modulation_clips.cpp`, `make_clips.py`) |
 | `tools/tremolo/` | Times the tremolo (`bench.cpp`) and renders a dry guitar recording with it off and on in three shapes, on one shared gain, for listening (`tremolo_clips.cpp`, `make_clips.py`) |
 | `tools/gate/` | Renders a dry guitar recording with the gate off and on, level-matched, for listening (`gate_clips.cpp`, `make_clips.py`) |
 | `tests/ui_snapshot/` | Draws every page to PNG with no window, to look at the interface |

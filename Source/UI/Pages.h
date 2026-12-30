@@ -106,6 +106,7 @@ private:
 
     void setUpDelayControls();
     void setUpTremoloControls();
+    void setUpModulationControls();
     void updateTremoloControls();
     void setUpAttackSwitch();
     void updateDelayControls();

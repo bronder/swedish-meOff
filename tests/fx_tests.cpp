@@ -5,6 +5,7 @@
 */
 #include "dsp/fx/Gate.h"
 #include "dsp/fx/Tremolo.h"
+#include "dsp/fx/Modulation.h"
 #include "dsp/fx/Compressor.h"
 #include "dsp/fx/Boost.h"
 #include "dsp/fx/Drive.h"
@@ -15,6 +16,7 @@
 #include "dsp/fx/Tuner.h"
 #include "dsp/fx/Metronome.h"
 
+#include <chrono>
 #include <cstdio>
 #include <random>
 #include <string>
@@ -1821,9 +1823,189 @@ void testTremolo()
     }
 }
 
+//==============================================================================
+// Modulation (chorus, flanger, phaser)
+void testModulation()
+{
+    std::printf ("\nModulation (chorus, flanger, phaser)\n");
+    using amp::fx::Modulation;
+    using amp::fx::ModulationParams;
+    const char* names[3] = { "chorus", "flanger", "phaser" };
+
+    check (std::abs (amp::fx::modulationRateHz (0.0f) - 0.1f) < 1.0e-6f && std::abs (amp::fx::modulationRateHz (1.0f) - 8.0f) < 1.0e-3f, "the Rate knob runs 0.1 Hz to 8 Hz");
+    check (amp::fx::modulationResponse (0, 0.0f, 1.0f, 0.3f, 1000.0, 48000.0) == 1.0 && amp::fx::modulationResponse (2, 0.0f, 1.0f, 0.3f, 1000.0, 48000.0) == 1.0, "the response with Mix 0 is exactly 1");
+
+    std::mt19937 rng (7);
+    std::normal_distribution<float> gauss (0.0f, 0.15f);
+
+    for (double rate : { 44100.0, 48000.0, 96000.0 })
+    {
+        std::printf ("  at %.0f Hz\n", rate);
+        const int sec = (int) rate;
+        std::vector<float> noise ((size_t) (3 * sec));
+        for (auto& s : noise) s = gauss (rng);
+
+        for (int mode = 0; mode < 3; ++mode)
+        {
+            // Mix 0 passes the signal bit for bit, with the sweep going.
+            {
+                Modulation m;
+                m.prepare (rate, 512, 1);
+                m.setParams ({ 0.8f, 1.0f, 0.0f, mode });
+                m.reset();
+                check (runInBlocks (m, noise, 64) == noise, "mix 0 passes the signal bit for bit");
+            }
+
+            // With the sweep held still (depth 0) the gain at each pitch is the one the formula gives (the page draws the same formula).
+            {
+                double worst = 0.0;
+
+                for (double hz : { 180.0, 530.0, 1250.0, 2300.0, 4100.0 })
+                {
+                    Modulation m;
+                    m.prepare (rate, 512, 1);
+                    m.setParams ({ 0.5f, 0.0f, 1.0f, mode });
+                    m.reset();
+                    const auto out = runInBlocks (m, sine (hz, 0.5f, sec, rate), 64);
+                    double e = 0.0;
+                    for (int i = sec / 2; i < sec; ++i) e += (double) out[(size_t) i] * out[(size_t) i];
+                    const double measured = std::sqrt (e / (sec / 2)) / (0.5 / std::sqrt (2.0));
+                    const double predicted = amp::fx::modulationResponse (mode, 1.0f, 0.0f, 0.0f, hz, rate);
+                    worst = std::max (worst, std::abs (measured - predicted));
+                }
+
+                std::printf ("      %s: held still, worst gap between the measured and the formula's gain %.4f\n", names[mode], worst);
+                check (worst < 0.05, "the gain at five pitches matches the formula (within 0.05)");
+            }
+
+            // Fully swept, fully mixed: on noise (the worst case: the copy is not related to the sound, so the two halves add as power and the level falls 3 dB) the level stays within 4 dB and the peaks do not run away.
+            {
+                Modulation m;
+                m.prepare (rate, 512, 1);
+                m.setParams ({ 1.0f, 1.0f, 1.0f, mode });
+                m.reset();
+                const auto out = runInBlocks (m, noise, 64);
+                const double dRms = rmsDb (out, (size_t) sec, noise.size()) - rmsDb (noise, (size_t) sec, noise.size());
+                const float peakIn = *std::max_element (noise.begin(), noise.end()), peakOut = *std::max_element (out.begin(), out.end());
+                std::printf ("      %s: level change %.2f dB, peak %.2f x the input's\n", names[mode], dRms, peakOut / peakIn);
+                check (finite (out) && std::abs (dRms) < 4.0, "level within 4 dB of the dry on noise at full depth, rate and mix");
+                check (peakOut < 2.0f * peakIn, "the peaks stay below twice the input's");
+            }
+
+            // Block size does not matter: one sample at a time gives the same samples as 64 or 512.
+            {
+                Modulation a, b;
+                a.prepare (rate, 512, 1); b.prepare (rate, 512, 1);
+                a.setParams ({ 0.7f, 0.8f, 0.7f, mode }); b.setParams ({ 0.7f, 0.8f, 0.7f, mode });
+                a.reset(); b.reset();
+                const std::vector<float> in (noise.begin(), noise.begin() + 6000);
+                check (runInBlocks (a, in, 1) == runInBlocks (b, in, 512), "one sample at a time gives the same samples as blocks of 512");
+            }
+
+            // Silence in gives silence out, loud in stays finite and scales (it is linear), and a very loud burst cannot hang it.
+            {
+                Modulation m;
+                m.prepare (rate, 512, 1);
+                m.setParams ({ 1.0f, 1.0f, 1.0f, mode });
+                m.reset();
+                const auto quiet = runInBlocks (m, std::vector<float> ((size_t) sec, 0.0f), 64);
+                check (std::all_of (quiet.begin(), quiet.end(), [] (float s) { return s == 0.0f; }), "silence in gives exact silence out");
+
+                Modulation a, b;
+                a.prepare (rate, 512, 1); b.prepare (rate, 512, 1);
+                a.setParams ({ 0.6f, 0.9f, 0.9f, mode }); b.setParams ({ 0.6f, 0.9f, 0.9f, mode });
+                a.reset(); b.reset();
+                auto loud = noise; for (auto& s : loud) s *= 40.0f;   // +32 dB
+                const auto small = runInBlocks (a, noise, 64), big = runInBlocks (b, loud, 64);
+                double worst = 0.0;
+                for (size_t i = 0; i < small.size(); ++i) worst = std::max (worst, (double) std::abs (big[i] - 40.0f * small[i]));
+                check (finite (big) && worst < 0.01, "a +32 dB input gives the same result 40 times larger and stays finite");
+            }
+
+            // A tail dies away: a burst, then silence, ends at exactly nothing (no stuck feedback).
+            {
+                Modulation m;
+                m.prepare (rate, 512, 1);
+                m.setParams ({ 0.5f, 0.5f, 1.0f, mode });
+                m.reset();
+                std::vector<float> burst ((size_t) (4 * sec), 0.0f);
+                for (int i = 0; i < 2000; ++i) burst[(size_t) i] = gauss (rng) * 4.0f;
+                const auto out = runInBlocks (m, burst, 64);
+                double tail = 0.0;
+                for (size_t i = (size_t) (3 * sec); i < out.size(); ++i) tail = std::max (tail, (double) std::abs (out[i]));
+                check (tail < 1.0e-6, "after a burst the tail has died away to nothing within 3 seconds");
+            }
+        }
+
+        // Changing the mode while playing does not click.
+        {
+            Modulation m;
+            m.prepare (rate, 512, 1);
+            m.setParams ({ 0.5f, 0.6f, 1.0f, 0 });
+            m.reset();
+            std::vector<float> out;
+            const auto in = sine (440.0, 0.5f, sec / 5, rate);
+
+            for (int round = 0; round < 12; ++round)
+            {
+                m.setParams ({ 0.5f, 0.6f, 1.0f, round % 3 });
+                const auto part = runInBlocks (m, in, 64);
+                out.insert (out.end(), part.begin(), part.end());
+            }
+
+            float step = 0.0f;
+            for (size_t i = 1; i < out.size(); ++i) step = std::max (step, std::abs (out[i] - out[i - 1]));
+            std::printf ("      mode changes every 0.2 s: largest step %.3f (the 440 Hz note's own is %.3f)\n", step, 0.5 * amp::twoPi * 440.0 / rate);
+            check (finite (out) && step < 0.12f, "changing the mode never makes a step bigger than 0.12");
+        }
+    }
+
+    // Stereo: the two sweeps run a quarter-cycle apart, so identical input gives different left and right, with about the same level.
+    {
+        Modulation m;
+        m.prepare (sr, 512, 2);
+        m.setParams ({ 0.7f, 1.0f, 1.0f, 0 });
+        m.reset();
+        std::vector<float> l = sine (330.0, 0.4f, (int) sr * 2), r = l;
+        for (size_t i = 0; i < l.size(); i += 64)
+        {
+            float* ch[2] = { l.data() + i, r.data() + i };
+            m.process (ch, 2, (int) std::min<size_t> (64, l.size() - i));
+        }
+        double diff = 0.0;
+        for (size_t i = (size_t) sr; i < l.size(); ++i) diff += std::abs (l[i] - r[i]);
+        const double dLr = rmsDb (l, (size_t) sr, l.size()) - rmsDb (r, (size_t) sr, r.size());
+        std::printf ("      stereo chorus: mean left-right gap %.4f, level gap %.2f dB\n", diff / (double) sr, dLr);
+        check (diff / (double) sr > 0.005 && std::abs (dLr) < 1.5, "stereo: left and right differ (width) and have the same level");
+        check (finite (l) && finite (r), "stereo output is finite");
+    }
+
+    // CPU: ten seconds of stereo at 48 kHz, 64-sample blocks, everything swept.
+    for (int mode = 0; mode < 3; ++mode)
+    {
+        Modulation m;
+        m.prepare (sr, 64, 2);
+        m.setParams ({ 0.9f, 1.0f, 1.0f, mode });
+        m.reset();
+        std::vector<float> l ((size_t) (10 * sr)), r;
+        for (auto& s : l) s = gauss (rng);
+        r = l;
+        const auto t0 = std::chrono::steady_clock::now();
+        for (size_t i = 0; i < l.size(); i += 64)
+        {
+            float* ch[2] = { l.data() + i, r.data() + i };
+            m.process (ch, 2, 64);
+        }
+        const double secs = std::chrono::duration<double> (std::chrono::steady_clock::now() - t0).count();
+        std::printf ("      %s: 10 s of stereo took %.1f ms (%.2f%% of one core)\n", names[mode], secs * 1000.0, secs * 10.0);
+        check (secs < 0.5, "ten seconds of stereo takes under 5% of a core");
+    }
+}
+
 int main()
 {
     testTremolo();
+    testModulation();
     testGate();
     testCompressor();
     testBoost();

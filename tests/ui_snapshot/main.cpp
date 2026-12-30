@@ -189,7 +189,7 @@ int stripTest()
 
         check (inside && apart, "every block has a tile inside the strip and no two tiles overlap");
         check (strip.getRowOf (blocks::Amp) == 0 && strip.getRowOf (blocks::Cab) == 1 && strip.getRowOf (blocks::Gate) == 0 && strip.getRowOf (blocks::Delay) == 1
-                   && strip.getRowOf (blocks::Trem) == 1 && strip.getRowOf (blocks::Reverb) == 1,
+                   && strip.getRowOf (blocks::Trem) == 1 && strip.getRowOf (blocks::Mod) == 1 && strip.getRowOf (blocks::Reverb) == 1,
                "before the amp is the top row, the cabinet and everything after the amp the bottom row");
         check (strip.getTileBounds (blocks::Cab).getX() == strip.getTileBounds (-1).getX()
                    && strip.getTileBounds (blocks::Cab).getY() > strip.getTileBounds (blocks::Amp).getBottom(),
@@ -410,6 +410,32 @@ int main (int argc, char** argv)
             }
         }
 
+        if (block == blocks::Mod)
+        {
+            // The modulation block on in Chorus, with a steady tone through it a little while, so the sweep is somewhere in its cycle.
+            processor.apvts.getParameter ("mod.on")->setValueNotifyingHost (1.0f);
+            juce::AudioBuffer<float> buffer (2, 256);
+            juce::MidiBuffer midi;
+            double phase = 0.0;
+
+            for (int tick = 0; tick < 40; ++tick)
+            {
+                for (int part = 0; part < 6; ++part)
+                {
+                    for (int i = 0; i < 256; ++i)
+                    {
+                        buffer.setSample (0, i, (float) (0.2 * std::sin (phase)));
+                        buffer.setSample (1, i, 0.0f);
+                        phase += juce::MathConstants<double>::twoPi * 220.0 / 48000.0;
+                    }
+
+                    processor.processBlock (buffer, midi);
+                }
+
+                juce::MessageManager::getInstance()->runDispatchLoopUntil (33);
+            }
+        }
+
         editor->resized();
         const auto image = editor->createComponentSnapshot (editor->getLocalBounds(), true, 1.0f);
         const auto file = folder.getChildFile (juce::String (blocks::info (block).key) + ".png");
@@ -432,6 +458,22 @@ int main (int argc, char** argv)
         editor->resized();
         const auto image = editor->createComponentSnapshot (editor->getLocalBounds(), true, 1.0f);
         juce::FileOutputStream out (folder.getChildFile ("trem_tempo.png"));
+        out.setPosition (0);
+        out.truncate();
+        juce::PNGImageFormat().writeImageToStream (image, out);
+    }
+
+    // The modulation page in Flanger and in Phaser.
+    for (int mode = 1; mode <= 2; ++mode)
+    {
+        auto* q = processor.apvts.getParameter ("mod.mode");
+        q->setValueNotifyingHost (q->convertTo0to1 ((float) mode));
+        amp->selectBlock (blocks::Mod);
+        juce::MessageManager::getInstance()->runDispatchLoopUntil (300);
+        editor->resized();
+        check ((int) processor.apvts.getRawParameterValue ("mod.mode")->load() == mode, "the page's Mode box follows the mode");
+        const auto image = editor->createComponentSnapshot (editor->getLocalBounds(), true, 1.0f);
+        juce::FileOutputStream out (folder.getChildFile (mode == 1 ? "mod_flanger.png" : "mod_phaser.png"));
         out.setPosition (0);
         out.truncate();
         juce::PNGImageFormat().writeImageToStream (image, out);

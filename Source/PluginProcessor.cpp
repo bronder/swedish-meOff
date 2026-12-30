@@ -406,6 +406,7 @@ AmpProcessor::AmpProcessor()
             fxPtrs[b].knob[k] = apvts.getRawParameterValue (info.knobs[k].id);
     }
 
+    modMode = apvts.getRawParameterValue ("mod.mode");
     tremSync = apvts.getRawParameterValue ("trem.sync");
     tremHost = apvts.getRawParameterValue ("trem.host");
     tremDivision = apvts.getRawParameterValue ("trem.division");
@@ -503,6 +504,16 @@ juce::AudioProcessorValueTreeState::ParameterLayout AmpProcessor::createParamete
         divisions.add (name);
 
     layout.add (std::make_unique<juce::AudioParameterChoice> (withVersionHint ("delay.division", 2), "Delay Note", divisions, 1));
+
+    // The modulation block's mode: chorus, flanger or phaser.
+    {
+        juce::StringArray modes;
+
+        for (const char* name : amp::fx::modModeNames)
+            modes.add (name);
+
+        layout.add (std::make_unique<juce::AudioParameterChoice> (withVersionHint ("mod.mode", 2), "Modulation Mode", modes, 0));
+    }
 
     // The tremolo's extras: a tempo mode (one cycle is one note at the host's tempo or the Metronome page's tempo).
     layout.add (std::make_unique<juce::AudioParameterBool> (withVersionHint ("trem.sync", 2), "Tremolo Tempo Mode", false));
@@ -617,6 +628,7 @@ void AmpProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     // The effect blocks.
     gate.prepare (sampleRate, maxBlock, 2);
     tremolo.prepare (sampleRate, maxBlock, 2);
+    modulation.prepare (sampleRate, maxBlock, 2);
     compressor.prepare (sampleRate, maxBlock, 2);
     boost.prepare (sampleRate, maxBlock, 2);
     drive.prepare (sampleRate, maxBlock, 2);
@@ -637,6 +649,7 @@ void AmpProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 
     slots[blocks::Gate].latency  = gate.getLatencySamples();
     slots[blocks::Trem].latency  = tremolo.getLatencySamples();
+    slots[blocks::Mod].latency   = modulation.getLatencySamples();
     slots[blocks::Comp].latency  = compressor.getLatencySamples();
     slots[blocks::Boost].latency = boost.getLatencySamples();
     slots[blocks::Drive].latency = drive.getLatencySamples();
@@ -650,7 +663,7 @@ void AmpProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     activePacked = chainPacked.load();
 
     // The oversampling filters delay the audio; tell the host so it can line it back up. The room adds none.
-    setLatencySamples (engine.getLatencySamples() + cabSim.getLatencySamples() + gate.getLatencySamples() + tremolo.getLatencySamples() + compressor.getLatencySamples()
+    setLatencySamples (engine.getLatencySamples() + cabSim.getLatencySamples() + gate.getLatencySamples() + tremolo.getLatencySamples() + modulation.getLatencySamples() + compressor.getLatencySamples()
                        + boost.getLatencySamples() + drive.getLatencySamples() + eq.getLatencySamples() + delay.getLatencySamples());
 }
 
@@ -739,6 +752,7 @@ void AmpProcessor::resetEffects()
 {
     gate.reset();
     tremolo.reset();
+    modulation.reset();
     compressor.reset();
     boost.reset();
     drive.reset();
@@ -875,6 +889,11 @@ void AmpProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuf
                 runEffect (slots[b], tremolo, blockOn (blocks::Trem), channels, active, numSamples);
                 break;
             }
+
+            case blocks::Mod:
+                modulation.setParams ({ knobValue (blocks::Mod, 0), knobValue (blocks::Mod, 1), knobValue (blocks::Mod, 2), (int) modMode->load() });
+                runEffect (slots[b], modulation, blockOn (blocks::Mod), channels, active, numSamples);
+                break;
 
             case blocks::Comp:
                 compressor.setParams ({ knobValue (blocks::Comp, 0), knobValue (blocks::Comp, 1), knobValue (blocks::Comp, 2), 1.0f });   // blend: no longer a control, fully compressed
@@ -1494,6 +1513,9 @@ juce::StringArray AmpProcessor::blockParameterIds (int block)
 
     if (block == blocks::Delay)
         ids.addArray ({ "delay.pingpong", "delay.sync", "delay.host", "delay.tempo", "delay.division" });
+
+    if (block == blocks::Mod)
+        ids.add ("mod.mode");
 
     if (block == blocks::Trem)
         ids.addArray ({ "trem.sync", "trem.host", "trem.division" });

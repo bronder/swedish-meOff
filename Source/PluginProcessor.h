@@ -12,6 +12,7 @@
 #include "dsp/fx/Compressor.h"
 #include "dsp/fx/Gate.h"
 #include "dsp/fx/Tremolo.h"
+#include "dsp/fx/Modulation.h"
 #include "dsp/fx/Delay.h"
 #include "dsp/fx/Drive.h"
 #include "dsp/fx/Eq10.h"
@@ -102,6 +103,9 @@ public:
     float getTremoloPhase() const { return tremolo.getPhase(); }
     float getTremoloGain() const  { return tremolo.getGain(); }
     float getTremoloHz() const    { return tremoloHz.load(); }
+
+    // The modulation block's sweep position (0..1), for its page.
+    float getModulationPhase() const { return modulation.getPhase(); }
 
     blocks::Order getChainOrder() const;
     void setChainOrder (const blocks::Order&);
@@ -299,6 +303,8 @@ private:
     amp::Amp engine;
     amp::fx::Gate gate;
     amp::fx::Tremolo tremolo;
+    amp::fx::Modulation modulation;
+    std::atomic<float>* modMode = nullptr;
     std::atomic<float> tremoloHz { 0.0f };
     std::atomic<float>* tremSync = nullptr, * tremHost = nullptr, * tremDivision = nullptr;
     amp::fx::Compressor compressor;

@@ -18,7 +18,7 @@ Checked against master and the other worktrees on 2026-12-29: none of these exis
 | Speed trainer (the metronome steps its tempo up every N bars) | 4 | 5 | 5 | 14 | **Done in round 2** (the loop-of-bars part is the next idea below) |
 | Tremolo (depth, rate, wave shape, tempo sync) | 3 | 5 | 5 | 13 | **Done in round 3** (the extras are the next idea below) |
 | Factory presets (clean, crunch, lead, rhythm, with the gate set for each) | 4 | 4 | 4 | 12 | **Done in round 7** (nine; Scott's ears decide which to keep and how to voice them) |
-| Chorus (then phaser, flanger on the same modulated delay) | 3 | 4 | 4 | 11 | One block with a mode switch is the small version |
+| Chorus (then phaser, flanger on the same modulated delay) | 3 | 4 | 4 | 11 | **Done in round 8** (one block with a Mode box; tempo sync and a stereo-width control are the extras) |
 | Wah (pedal position, auto-wah by pick strength) | 4 | 4 | 3 | 11 | Position wants a MIDI or mouse control to be useful |
 | Undo / redo and A/B compare of the whole rig | 4 | 4 | 3 | 11 | **Done in round 6** (the slots and history are not saved with a session; saving them is the next slice) |
 | Preset browser with favourites and search (blocks and rigs) | 3 | 4 | 3 | 10 | The lists are plain drop-downs today |
@@ -274,3 +274,33 @@ DSP, effect, chain and JUCE-layer checks pass; Release standalone and VST3 build
 **Not verified.** Whether the presets sound good, are voiced the way Scott likes, or are even the right nine. Only level, clipping, hiss and the top band were measured. The Mac build was not compiled.
 
 **Next:** pick the keepers by ear and revoice them; a favourites list for presets and IRs; the sustainer.
+
+### Round 8: chorus, flanger and phaser in one block (2026-12-29)
+
+**Shipped.** A new **Mod** block (`Source/dsp/fx/Modulation.h`, block id 10, after the tremolo and before the delay by default, off by default) with a **Mode** box (Chorus, Flanger, Phaser) and three knobs, **Rate** (0.1 to 8 Hz),
+**Depth** and **Mix**. One sine sweeps a copy of the sound; the right channel's sweep runs a quarter of a cycle behind the left's, so a stereo signal gets width (a mono one uses the left sweep).
+Chorus delays the copy 8 to 20 ms (Hermite interpolation, no feedback); the flanger 0.5 to 5 ms with 50 percent feedback; the phaser is four first-order all-passes sweeping from 300 Hz (up to 4.5 octaves) with 40 percent feedback.
+Mix puts the effect at up to half the output (0 is bit-exact dry). Changing the Mode runs the old and new effect together for 30 ms and fades between them, the new one starting from silence. New ids `mod.on`, `mod.rate`, `mod.depth`, `mod.mix`, `mod.mode`;
+the block saves with the rig, as a page preset (`mod.mode` is part of it) and in the plugin state; a session from before it loads with it off, in Chorus, between the tremolo and the delay. The page has a teal pedal (the comp pedal's art with the hue turned,
+`pedal_mod.png`), a chain icon, the Mode box under the knobs and a picture of the gain by pitch (100 Hz to 10 kHz) with the sweep where it is now, drawn from the same formula the tests check the effect against.
+No added latency. The strip now holds 11 blocks in two rows; nothing else moved.
+
+**Tests.** `tests/fx_tests.cpp` (all three sample rates): Mix 0 bit-exact; with the sweep held still the measured gain at five pitches is within 0.05 of the formula (worst gap 0.0008) for all three modes; fully swept on noise the level
+is within 4 dB of dry and the peaks under twice the input's; one sample at a time equals blocks of 512; silence in is exact silence out, +32 dB in is exactly 40 times the +0 dB result and finite, a burst's tail dies to nothing; mode changes every 0.2 s make
+no step bigger than 0.12 (the note's own is 0.03); stereo left and right differ and have the same level (within 0.3 dB). `tests/chain_tests.cpp`: the order rules (default place, an older saved order gains it in place, packs, drags, ids). `tests/juce_layer_check`
+(three rates, mono and stereo, 64 samples): Mix 0 bit for bit through the chain, each mode changes the sound and stays within 6 dB of the dry, on/off every 3 blocks with a mode change every 7 stays finite and bounded, silence in is silence out,
++18 dBFS in stays finite, save and reload (knobs, mode, place), an old session, the page preset. `tests/ui_snapshot`: the tile is in the bottom row and the page for each mode renders (pictures looked at). All suites pass; Release standalone and VST3 build.
+
+**CPU** (10 s of stereo at 48 kHz in 64-sample blocks, everything swept, one core): chorus 0.21 percent, flanger 0.28, phaser 0.32.
+
+**Listening clips** (the same dry take as the factory clips through the drive channel and the built-in cabinet, one shared gain; not in the repository): `C:\Users\scott\AmpSim\ModulationClips\` `1 off.wav` to `5 phaser.wav`. Level against off, on the real take: chorus -2.4 and -1.6 dB,
+flanger -2.3, phaser -3.1 (power adds when the copy is unrelated to the note, so the block lowers the level a little at high Mix; there is no make-up gain on purpose, so Mix 0 and the low pitches stay exact).
+
+**Learned.**
+- A 50/50 mix of a sound and a delayed copy keeps low notes at unity but loses about 3 dB on broadband sound, so a level test on noise has to allow for it; the choice is between unity on notes and equal level on noise, and unity won.
+- The chorus's comb is too fine (14 ms is a 70 Hz spacing) for the picture to show the sweep's range as well as the curve, so the faint range curves are drawn for flanger and phaser only.
+- The effect and the page share `modulationResponse`, so a test that compares the real processing with the formula also checks the picture.
+
+**Not verified.** How any of it sounds (the clips are for choosing), tempo sync (not built), behaviour in a DAW, and the Mac build.
+
+**Next (see the backlog above):** tempo sync and a stereo-width control for the block, then something that is not an effect (rounds 5 to 7 were the metronome, the history bar and presets).

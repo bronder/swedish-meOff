@@ -802,6 +802,190 @@ int main()
     }
 
     //----------------------------------------------------------------------------------------------------
+    std::cout << "\nModulation (chorus, flanger, phaser)\n";
+    {
+        const auto setKnob = [] (AmpProcessor& p, const char* id, float knob) { auto* q = p.apvts.getParameter (id); q->setValueNotifyingHost (q->convertTo0to1 (knob)); };
+        const auto modOn = [] (AmpProcessor& p, bool on) { p.apvts.getParameter ("mod.on")->setValueNotifyingHost (on ? 1.0f : 0.0f); };
+        const auto value = [] (AmpProcessor& p, const char* id) { auto* q = p.apvts.getParameter (id); return q->convertFrom0to1 (q->getValue()); };
+        const auto rmsDb = [] (const std::vector<float>& v, size_t from, size_t to)
+        {
+            double e = 0.0;
+            for (size_t i = from; i < to; ++i) e += (double) v[i] * v[i];
+            return 10.0 * std::log10 (std::max (e / (double) (to - from), 1.0e-20));
+        };
+        const auto setMode = [] (AmpProcessor& p, int mode) { auto* q = p.apvts.getParameter ("mod.mode"); q->setValueNotifyingHost (q->convertTo0to1 ((float) mode)); };
+
+        for (double sr : { 44100.0, 48000.0, 96000.0 })
+            for (int channels : { 1, 2 })
+            {
+                const std::string where = " (" + std::to_string ((int) sr) + " Hz, " + (channels == 1 ? "mono" : "stereo") + " out, 64 samples)";
+                const int n = (int) (3.0 * sr);
+                std::vector<float> tone ((size_t) n);
+
+                for (int i = 0; i < n; ++i)
+                    tone[(size_t) i] = 0.3f * (float) std::sin (2.0 * 3.14159265358979 * 220.0 * i / sr) + 0.1f * (float) std::sin (2.0 * 3.14159265358979 * 1370.0 * i / sr);
+
+                const auto fresh = [&] (bool on)
+                {
+                    auto p = std::make_unique<AmpProcessor>();
+                    p->setPlayConfigDetails (1, channels, sr, 64);
+                    p->prepareToPlay (sr, 64);
+                    setClean (*p);
+                    setCabinet (*p, false);
+                    modOn (*p, on);
+                    return p;
+                };
+
+                const auto off = run (*fresh (false), tone, 64, channels);
+
+                // Switched on with Mix 0 it changes nothing (after the half second the switch takes to settle); at full mix, in each mode, it does.
+                {
+                    auto p = fresh (true);
+                    setKnob (*p, "mod.mix", 0.0f);
+                    const auto zero = run (*p, tone, 64, channels);
+                    bool same = true;
+
+                    for (int c = 0; c < channels; ++c)
+                        for (size_t i = (size_t) (0.5 * sr); i < zero[(size_t) c].size(); ++i)
+                            same = same && zero[(size_t) c][i] == off[(size_t) c][i];
+
+                    check (same, "switched on with Mix 0 it passes the sound bit for bit" + where);
+                }
+
+                for (int mode = 0; mode < 3; ++mode)
+                {
+                    auto p = fresh (true);
+                    setMode (*p, mode);
+                    setKnob (*p, "mod.rate", 8.0f);
+                    setKnob (*p, "mod.depth", 10.0f);
+                    setKnob (*p, "mod.mix", 10.0f);
+                    const auto on = run (*p, tone, 64, channels);
+                    const size_t from = (size_t) (0.5 * sr);
+                    const double dLevel = rmsDb (on[0], from, on[0].size()) - rmsDb (off[0], from, off[0].size());
+                    double gap = 0.0;
+                    bool fin = true;
+
+                    for (size_t i = from; i < on[0].size(); ++i)
+                    {
+                        gap = std::max (gap, (double) std::abs (on[0][i] - off[0][i]));
+                        fin = fin && std::isfinite (on[0][i]);
+                    }
+
+                    check (fin && gap > 0.01, std::string (mode == 0 ? "chorus" : mode == 1 ? "flanger" : "phaser") + " at full settings changes the sound" + where);
+                    check (std::abs (dLevel) < 6.0, std::string (mode == 0 ? "chorus" : mode == 1 ? "flanger" : "phaser") + " keeps the level within 6 dB of the dry" + where);
+                }
+
+                // Fast on/off switching and mode changes: always finite, never louder than the dry by much.
+                {
+                    auto p = fresh (true);
+                    setKnob (*p, "mod.mix", 10.0f);
+                    setKnob (*p, "mod.depth", 10.0f);
+                    std::vector<float> out ((size_t) n);
+                    bool fin = true;
+                    float peakOff = 0.0f, peakOut = 0.0f;
+
+                    for (float v : off[0]) peakOff = std::max (peakOff, std::abs (v));
+
+                    for (int block = 0, pos = 0; pos + 64 <= n; ++block, pos += 64)
+                    {
+                        modOn (*p, (block / 3) % 2 == 0);
+                        setMode (*p, (block / 7) % 3);
+                        juce::AudioBuffer<float> buffer (channels, 64);
+                        juce::MidiBuffer midi;
+
+                        for (int c = 0; c < channels; ++c)
+                            for (int i = 0; i < 64; ++i)
+                                buffer.setSample (c, i, tone[(size_t) (pos + i)]);
+
+                        p->processBlock (buffer, midi);
+
+                        for (int i = 0; i < 64; ++i)
+                        {
+                            const float v = buffer.getSample (0, i);
+                            fin = fin && std::isfinite (v);
+                            peakOut = std::max (peakOut, std::abs (v));
+                        }
+                    }
+
+                    check (fin && peakOut < 2.0f * peakOff, "switching it on and off every 3 blocks and changing the mode every 7 stays finite and bounded" + where);
+                }
+
+                // Silence in, silence out; a +18 dBFS square-ish input stays finite in every mode.
+                for (int mode = 0; mode < 3; ++mode)
+                {
+                    auto p = fresh (true);
+                    setMode (*p, mode);
+                    setKnob (*p, "mod.mix", 10.0f);
+                    const auto quiet = run (*p, std::vector<float> ((size_t) n, 0.0f), 64, channels)[0];
+                    check (std::all_of (quiet.begin(), quiet.end(), [] (float v) { return std::abs (v) < 1.0e-6f; }), "silence in gives silence out in every mode" + where);
+
+                    auto loud = fresh (true);
+                    setMode (*loud, mode);
+                    setKnob (*loud, "mod.mix", 10.0f);
+                    setKnob (*loud, "mod.depth", 10.0f);
+                    std::vector<float> shout ((size_t) n);
+
+                    for (size_t i = 0; i < shout.size(); ++i)
+                        shout[i] = 8.0f * (float) std::sin (2.0 * 3.14159265358979 * 110.0 * (double) i / sr);
+
+                    bool fin = true;
+
+                    for (float v : run (*loud, shout, 64, channels)[0])
+                        fin = fin && std::isfinite (v);
+
+                    check (fin, "a +18 dBFS input stays finite in every mode" + where);
+                }
+            }
+
+        // Settings and place in the chain survive a save and a reload; a session from before the block loads with it off and in place.
+        {
+            AmpProcessor src;
+            modOn (src, true);
+            setKnob (src, "mod.rate", 2.5f);
+            setKnob (src, "mod.depth", 8.0f);
+            setKnob (src, "mod.mix", 3.0f);
+            setMode (src, 2);
+            src.setChainOrder (blocks::moved (src.getChainOrder(), blocks::Mod, blocks::Comp));
+            juce::MemoryBlock state;
+            src.getStateInformation (state);
+
+            AmpProcessor dst;
+            dst.setStateInformation (state.getData(), (int) state.getSize());
+            check (value (dst, "mod.on") > 0.5f && std::abs (value (dst, "mod.rate") - 2.5f) < 0.05f && std::abs (value (dst, "mod.depth") - 8.0f) < 0.05f
+                       && std::abs (value (dst, "mod.mix") - 3.0f) < 0.05f && (int) value (dst, "mod.mode") == 2,
+                   "the modulation block's switch, knobs and mode come back from saved state");
+            check (dst.getChainOrder() == src.getChainOrder() && blocks::indexOf (dst.getChainOrder(), blocks::Mod) == blocks::indexOf (dst.getChainOrder(), blocks::Comp) - 1,
+                   "its place in the chain comes back");
+
+            auto xml = AmpProcessor::getXmlFromBinary (state.getData(), (int) state.getSize());
+            auto tree = juce::ValueTree::fromXml (*xml);
+
+            for (int i = tree.getNumChildren() - 1; i >= 0; --i)
+                if (tree.getChild (i).getProperty ("id").toString().startsWith ("mod."))
+                    tree.removeChild (i, nullptr);
+
+            tree.setProperty (AmpProcessor::chainOrderProperty, "gate,comp,boost,drive,amp,cab,eq,trem,delay,reverb", nullptr);
+            auto oldXml = tree.createXml();
+            juce::MemoryBlock oldState;
+            AmpProcessor::copyXmlToBinary (*oldXml, oldState);
+            dst.setStateInformation (oldState.getData(), (int) oldState.getSize());
+            check (value (dst, "mod.on") < 0.5f && std::abs (value (dst, "mod.rate") - 4.0f) < 0.05f && std::abs (value (dst, "mod.depth") - 5.0f) < 0.05f
+                       && std::abs (value (dst, "mod.mix") - 6.0f) < 0.05f && (int) value (dst, "mod.mode") == 0,
+                   "a session from before the block loads with it off, on its defaults, in Chorus");
+            check (dst.getChainOrder() == blocks::defaultOrder(), "and the block goes between the tremolo and the delay");
+
+            // A block preset: knobs and mode, not the switch.
+            const juce::String name = "layer check modulation";
+            setKnob (src, "mod.depth", 3.0f);
+            check (src.savePreset (blocks::Mod, name).ok, "the modulation block's page preset saves");
+            setKnob (src, "mod.depth", 9.0f);
+            setMode (src, 0);
+            check (src.loadPreset (blocks::Mod, name).ok && std::abs (value (src, "mod.depth") - 3.0f) < 0.05f && (int) value (src, "mod.mode") == 2, "and loads back, with its mode");
+            check (src.deletePreset (blocks::Mod, name), "and is removed again");
+        }
+    }
+
+    //----------------------------------------------------------------------------------------------------
     std::cout << "\nMono output\n";
 
     AmpProcessor monoOut;
@@ -1053,7 +1237,7 @@ int main()
         setTo (p, "drive.drive", 7.0f);
         setTo (p, "drive.on", 1.0f);
         setTo (p, "output.level", -3.0f);
-        p.setChainOrder ({ blocks::Boost, blocks::Gate, blocks::Comp, blocks::Drive, blocks::Amp, blocks::Cab, blocks::Eq, blocks::Trem, blocks::Delay, blocks::Reverb });
+        p.setChainOrder ({ blocks::Boost, blocks::Gate, blocks::Comp, blocks::Drive, blocks::Amp, blocks::Cab, blocks::Eq, blocks::Trem, blocks::Mod, blocks::Delay, blocks::Reverb });
 
         check (p.savePreset (-1, rigName).ok, "a rig preset saves");
         check (p.listPresets (-1).contains (rigName), "and shows in the list");

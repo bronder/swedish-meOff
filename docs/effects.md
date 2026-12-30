@@ -1,6 +1,6 @@
 # Effect blocks: who owns what
 
-- `Source/dsp/fx/Fx.h` is the contract (read its comment). `Gate.h`, `Tremolo.h`, `Compressor.h`, `Boost.h`, `Drive.h`, `Delay.h`
+- `Source/dsp/fx/Fx.h` is the contract (read its comment). `Gate.h`, `Tremolo.h`, `Modulation.h`, `Compressor.h`, `Boost.h`, `Drive.h`, `Delay.h`
   and `Eq10.h` hold each effect's parameter struct and class. They are stubs that pass audio through.
 - The DSP thread replaces the **bodies** (add a `.cpp` next to the header if wanted, and tell the UI thread so the
   CMake source list gets it). Please keep parameter names, ranges and the class interface as written; if a range
