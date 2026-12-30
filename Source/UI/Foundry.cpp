@@ -343,15 +343,38 @@ Look::Look()
     setColour (juce::ComboBox::textColourId, cream());
 }
 
+// A switch (clicks toggle it) or a choice (radio group) shows an indicator before its text: a lamp for a switch,
+// a ring with a dot for a choice. Lit and gold means on; dark with a hollow indicator means off.
+static bool buttonIsSwitch (juce::Button& b) { return b.getClickingTogglesState() && b.getRadioGroupId() == 0 && ! b.getProperties().contains ("dot") && ! b.getProperties().contains ("chip"); }
+static bool buttonIsChoice (juce::Button& b) { return b.getRadioGroupId() != 0 && ! b.getProperties().contains ("dot") && ! b.getProperties().contains ("chip"); }
+
 void Look::drawButtonBackground (juce::Graphics& g, juce::Button& button, const juce::Colour&, bool highlighted, bool down)
 {
     const auto area = button.getLocalBounds().toFloat();
     const bool on = button.getToggleState() || button.getProperties().contains ("accent");
-    const juce::String art = ! button.isEnabled() ? "button_disabled" : on ? "button_on" : "button_normal";
 
-    drawNineSlice (g, art, area);
+    if (on && button.isEnabled())
+    {
+        // Drawn, not taken from the picture, so a stretched button never shows seams.
+        const auto plate = area.reduced (1.0f);
+        g.setGradientFill (juce::ColourGradient (goldHi(), 0.0f, plate.getY(), gold().darker (0.25f), 0.0f, plate.getBottom(), false));
+        g.fillRoundedRectangle (plate, 9.0f);
+        g.setColour (juce::Colour (0xff2a1c06).withAlpha (0.55f));
+        g.drawRoundedRectangle (plate.reduced (0.5f), 9.0f, 1.2f);
+        g.setColour (juce::Colours::white.withAlpha (0.35f));
+        g.drawHorizontalLine ((int) plate.getY() + 2, plate.getX() + 8.0f, plate.getRight() - 8.0f);
 
-    if (button.isEnabled() && ! on && (highlighted || down))
+        if (down)
+        {
+            g.setColour (juce::Colours::black.withAlpha (0.12f));
+            g.fillRoundedRectangle (plate, 9.0f);
+        }
+        return;
+    }
+
+    drawNineSlice (g, ! button.isEnabled() ? "button_disabled" : "button_normal", area);
+
+    if (button.isEnabled() && (highlighted || down))
     {
         g.setColour (juce::Colours::white.withAlpha (down ? 0.07f : 0.04f));
         g.fillRoundedRectangle (area.reduced (1.0f), 9.0f);
@@ -403,8 +426,53 @@ void Look::drawButtonText (juce::Graphics& g, juce::TextButton& button, bool, bo
         return;
     }
 
-    g.setFont (getTextButtonFont (button, button.getHeight()));
-    g.setColour (! button.isEnabled() ? juce::Colour (0xff6a6350) : on ? panelInk() : cream());
+    const auto textFont = getTextButtonFont (button, button.getHeight());
+    const bool isSwitch = buttonIsSwitch (button), isChoice = buttonIsChoice (button);
+    const auto ink = ! button.isEnabled() ? juce::Colour (0xff6a6350) : on ? panelInk() : (isSwitch || isChoice) ? creamDim() : cream();
+    g.setFont (textFont);
+    g.setColour (ink);
+
+    if ((isSwitch || isChoice) && (float) area.getWidth() >= textWidth (textFont, button.getButtonText()) + 28.0f)
+    {
+        const float textW = textWidth (textFont, button.getButtonText()), total = 11.0f + 7.0f + textW;
+        const float x0 = (float) area.getCentreX() - total * 0.5f;
+        const auto mark = juce::Rectangle<float> (11.0f, 11.0f).withCentre ({ x0 + 5.5f, (float) area.getCentreY() });
+
+        if (isSwitch)
+        {
+            if (on)
+            {
+                g.setColour (lampOn().withAlpha (0.35f));
+                g.fillEllipse (mark.expanded (3.0f));
+                g.setColour (lampOn());
+                g.fillEllipse (mark);
+                g.setColour (juce::Colours::white.withAlpha (0.55f));
+                g.fillEllipse (mark.reduced (3.0f).translated (-1.0f, -1.0f));
+                g.setColour (panelInk().withAlpha (0.8f));
+                g.drawEllipse (mark, 1.2f);
+            }
+            else
+            {
+                g.setColour (juce::Colour (0xff0b0907));
+                g.fillEllipse (mark);
+                g.setColour (creamDim().withAlpha (0.8f));
+                g.drawEllipse (mark.reduced (0.5f), 1.3f);
+            }
+        }
+        else
+        {
+            g.setColour (on ? panelInk() : creamDim().withAlpha (0.85f));
+            g.drawEllipse (mark.reduced (0.5f), 1.5f);
+
+            if (on)
+                g.fillEllipse (mark.reduced (3.0f));
+        }
+
+        g.setColour (ink);
+        g.drawText (button.getButtonText(), juce::Rectangle<float> (x0 + 18.0f, (float) area.getY(), textW + 4.0f, (float) area.getHeight()), juce::Justification::centredLeft, false);
+        return;
+    }
+
     g.drawText (button.getButtonText(), area, juce::Justification::centred, false);
 }
 

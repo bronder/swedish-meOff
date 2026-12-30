@@ -151,7 +151,7 @@ void CabPanel::timerCallback()
 
 void CabPanel::resized()
 {
-    onButton.setBounds (getWidth() - 14 - 52, 8, 52, 28);
+    onButton.setBounds (getWidth() - 14 - 62, 8, 62, 28);
     speakers = { 16, 44, 100, 100 };
     chip1 = { 128, 46, 156, 28 };
     chip2 = { 128, 78, 156, 28 };
@@ -302,9 +302,9 @@ void ProfilesPanel::mouseWheelMove (const juce::MouseEvent&, const juce::MouseWh
 
 void ProfilesPanel::resized()
 {
-    ch1.setBounds (322, 62, 50, 28);
-    ch2.setBounds (376, 62, 50, 28);
-    match.setBounds (322, 98, 104, 28);
+    ch1.setBounds (312, 62, 58, 28);
+    ch2.setBounds (374, 62, 58, 28);
+    match.setBounds (312, 98, 120, 28);
     library.setBounds (16, getHeight() - 36, 140, 28);
     browse.setBounds (164, getHeight() - 36, 108, 28);
     listArea = { 16, 40, 292, ((getHeight() - 40 - 44) / 24) * 24 };
@@ -459,7 +459,7 @@ void EqPanel::mouseDown (const juce::MouseEvent& e)
 void EqPanel::resized()
 {
     headingArea = { 14, 6, 150, 34 };
-    onButton.setBounds (getWidth() - 14 - 46, 8, 46, 28);
+    onButton.setBounds (getWidth() - 14 - 58, 8, 58, 28);
     resetButton.setBounds (getWidth() - 14 - 46 - 6 - 56, 8, 56, 28);
     const int top = 42, h = getHeight() - top - 28;
 
