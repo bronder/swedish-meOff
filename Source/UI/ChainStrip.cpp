@@ -3,6 +3,37 @@
 
 namespace ui
 {
+namespace
+{
+constexpr float jackSize = 18.0f, jackX = 12.0f, groupTop = 14.0f, groupHeight = 98.0f, tileTop = 26.0f, tileHeight = 80.0f;
+constexpr float tileMax = 68.0f, tileGap = 6.0f, groupPad = 12.0f, groupGapMin = 8.0f, ampExtra = 12.0f;
+
+bool isBeforeKind (int b) { return b == blocks::Gate || b == blocks::Comp || b == blocks::Boost || b == blocks::Drive; }
+bool isAfterKind (int b)  { return b == blocks::Trem || b == blocks::Mod || b == blocks::Delay || b == blocks::Reverb; }
+
+juce::Colour tint (int b)
+{
+    switch (b)
+    {
+        case blocks::Gate:   return juce::Colour (0xff5b797d);
+        case blocks::Comp:   return juce::Colour (0xff2a739d);
+        case blocks::Boost:  return juce::Colour (0xffb73c27);
+        case blocks::Drive:  return juce::Colour (0xfff1d300);
+        case blocks::Trem:   return juce::Colour (0xff9d2a50);
+        case blocks::Mod:    return juce::Colour (0xff2a9d99);
+        case blocks::Delay:  return juce::Colour (0xff2c875b);
+        case blocks::Reverb: return juce::Colour (0xff7353b9);
+        default:             return fd::gold();
+    }
+}
+
+const char* sectionTitle (int s)
+{
+    static const char* names[] = { "Before the amp", "Amp", "Cab", "EQ", "After the cab" };
+    return names[s];
+}
+}
+
 ChainStrip::ChainStrip (AmpProcessor& p)
     : processor (p)
 {
@@ -19,63 +50,104 @@ ChainStrip::~ChainStrip()
 void ChainStrip::layoutItems()
 {
     items.clear();
-    items.push_back ({ inputItem, {} });
+    groups.clear();
+
+    std::vector<int> order;
 
     for (int b : processor.getChainOrder())
         if (blocks::info (b).ready)
-            items.push_back ({ b, {} });
+            order.push_back (b);
+
+    int ampAt = 0, cabAt = 0;
+
+    for (int i = 0; i < (int) order.size(); ++i)
+    {
+        if (order[(size_t) i] == blocks::Amp) ampAt = i;
+        if (order[(size_t) i] == blocks::Cab) cabAt = i;
+    }
+
+    // Which section each block is drawn in. Anything between the amp and the cabinet is drawn with the amp; the EQ gets a section of its own only
+    // when it comes straight after the cabinet (where it normally is), otherwise it is drawn among the blocks it sits with.
+    const bool eqSection = cabAt + 1 < (int) order.size() && order[(size_t) cabAt + 1] == blocks::Eq;
+    std::vector<int> sectionOf (order.size());
+
+    for (int i = 0; i < (int) order.size(); ++i)
+    {
+        const int b = order[(size_t) i];
+        int s = Before;
+
+        if (i == ampAt || (i > ampAt && i < cabAt)) s = Amp;
+        else if (i == cabAt)                         s = Cab;
+        else if (i > cabAt)                          s = (eqSection && b == blocks::Eq) ? Eq : After;
+
+        sectionOf[(size_t) i] = s;
+    }
+
+    // Each tile as a section member; the jacks are items too, so the wire has ends.
+    items.push_back ({ inputItem, {} });
+
+    for (int i = 0; i < (int) order.size(); ++i)
+    {
+        const int b = order[(size_t) i];
+        Item item { b, {} };
+        item.section = sectionOf[(size_t) i];
+        item.custom = (i < ampAt && ! isBeforeKind (b)) || (i > cabAt && isBeforeKind (b)) || (i > ampAt && i < cabAt);
+        items.push_back (item);
+    }
 
     items.push_back ({ outputItem, {} });
 
-    // Two rows: the input and everything up to the amp on top, everything after it and the output beneath. One tile width for both rows
-    // (so the columns line up), as wide as fits the longer row, 112 at most; the rows start at the same left edge.
-    int ampIndex = 0;
-
-    for (size_t i = 0; i < items.size(); ++i)
-        if (items[i].block == blocks::Amp)
-            ampIndex = (int) i;
-
-    const int count = (int) items.size(), topCount = ampIndex + 1, bottomCount = count - topCount;
-    const int longest = juce::jmax (1, juce::jmax (topCount, bottomCount));
-    const float tileW = juce::jmin (tileMax, (((float) getWidth() - 2.0f * margin) - gapMin * (float) (longest - 1)) / (float) longest);
-    const float gap = longest > 1 ? juce::jmin (36.0f, (((float) getWidth() - 2.0f * margin) - tileW * (float) longest) / (float) (longest - 1)) : 0.0f;
-
-    for (int i = 0; i < count; ++i)
-    {
-        auto& item = items[(size_t) i];
-        item.row = i < topCount ? 0 : 1;
-        const int column = item.row == 0 ? i : i - topCount;
-        item.bounds = juce::Rectangle<float> (margin + (tileW + gap) * (float) column, rowTop[item.row], tileW, rowHeight).toNearestInt();
-    }
-}
-
-// From the right edge of the amp, out a little, down between the rows, back to the left edge, down and into the first block of the bottom row.
-juce::Array<juce::Point<float>> ChainStrip::wrapWire() const
-{
-    juce::Array<juce::Point<float>> points;
-    const Item* first = nullptr;
-    const Item* last = nullptr;
-
+    // Widths. The sections that are drawn, each with its tiles; an empty Before or After section still gets one tile's width, so a block can be dropped into it.
+    std::array<int, numSections> count {};
     for (const auto& item : items)
+        if (item.section >= 0)
+            ++count[(size_t) item.section];
+
+    const bool drawn[numSections] = { true, true, true, eqSection, true };
+    int groupsDrawn = 0, tiles = 0;
+
+    for (int s = 0; s < numSections; ++s)
+        if (drawn[s])
+        {
+            ++groupsDrawn;
+            tiles += juce::jmax (1, count[(size_t) s]);
+        }
+
+    const float left = jackX + jackSize + 8.0f, right = (float) getWidth() - left;
+    const float avail = right - left;
+    const float fixed = groupPad * 2.0f * (float) groupsDrawn + groupGapMin * (float) (groupsDrawn - 1) + tileGap * (float) (tiles - groupsDrawn) + ampExtra;
+    const float tw = juce::jlimit (40.0f, tileMax, (avail - fixed) / (float) juce::jmax (1, tiles));
+    const float used = tw * (float) tiles + fixed;
+    const float gap = groupGapMin + juce::jmax (0.0f, (avail - used) / (float) juce::jmax (1, groupsDrawn - 1));
+
+    float x = left;
+    const float mid = groupTop + groupHeight * 0.5f;
+
+    for (int s = 0; s < numSections; ++s)
     {
-        if (item.row == 0)
-            last = &item;
-        else if (first == nullptr)
-            first = &item;
+        if (! drawn[s])
+            continue;
+
+        const int n = juce::jmax (1, count[(size_t) s]);
+        const float extra = s == Amp ? ampExtra : 0.0f;
+        const float w = groupPad * 2.0f + tw * (float) n + tileGap * (float) (n - 1) + extra;
+        groups.push_back ({ s, juce::Rectangle<float> (x, groupTop, w, groupHeight).toNearestInt() });
+
+        float tx = x + groupPad;
+
+        for (auto& item : items)
+            if (item.section == s)
+            {
+                const float width = item.block == blocks::Amp ? tw + ampExtra : tw;
+                item.bounds = juce::Rectangle<float> (tx, tileTop, width, tileHeight).toNearestInt();
+                tx += width + tileGap;
+            }
+
+        x += w + gap;
     }
 
-    if (first == nullptr || last == nullptr)
-        return points;
-
-    const float y0 = (float) last->bounds.getCentreY(), y1 = (float) first->bounds.getCentreY();
-    const float mid = (float) last->bounds.getBottom() + 7.0f;
-    points.add ({ (float) last->bounds.getRight(), y0 });
-    points.add ({ (float) last->bounds.getRight() + 12.0f, y0 });
-    points.add ({ (float) last->bounds.getRight() + 12.0f, mid });
-    points.add ({ margin - 12.0f, mid });
-    points.add ({ margin - 12.0f, y1 });
-    points.add ({ (float) first->bounds.getX(), y1 });
-    return points;
+    items.front().bounds = juce::Rectangle<float> (jackX, mid - jackSize * 0.5f, jackSize, jackSize).toNearestInt();
+    items.back().bounds = juce::Rectangle<float> ((float) getWidth() - jackX - jackSize, mid - jackSize * 0.5f, jackSize, jackSize).toNearestInt();
 }
 
 juce::Rectangle<int> ChainStrip::getTileBounds (int block) const
@@ -87,13 +159,37 @@ juce::Rectangle<int> ChainStrip::getTileBounds (int block) const
     return {};
 }
 
-int ChainStrip::getRowOf (int block) const
+int ChainStrip::getSectionOf (int block) const
 {
     for (const auto& item : items)
         if (item.block == block)
-            return item.row;
+            return item.section;
 
     return -1;
+}
+
+bool ChainStrip::isCustom (int block) const
+{
+    for (const auto& item : items)
+        if (item.block == block)
+            return item.custom;
+
+    return false;
+}
+
+juce::Rectangle<int> ChainStrip::getSectionBounds (int section) const
+{
+    for (const auto& g : groups)
+        if (g.section == section)
+            return g.bounds;
+
+    return {};
+}
+
+juce::Rectangle<int> ChainStrip::getLampBounds (int block) const
+{
+    const auto b = getTileBounds (block);
+    return b.isEmpty() ? juce::Rectangle<int>() : juce::Rectangle<int> (b.getRight() - 24, b.getY() + 2, 22, 24);
 }
 
 bool ChainStrip::isOn (int block) const
@@ -102,47 +198,35 @@ bool ChainStrip::isOn (int block) const
     return id == nullptr || processor.apvts.getRawParameterValue (id)->load() > 0.5f;
 }
 
+juce::String ChainStrip::nameOf (int block) const
+{
+    if (block == blocks::Mod)
+        if (auto* mode = processor.apvts.getParameter ("mod.mode"))
+            return mode->getCurrentValueAsText();
+
+    return blocks::info (block).shortName;
+}
+
 juce::String ChainStrip::subLabel (int block) const
 {
-    if (block == inputItem)  return "mono";
-    if (block == outputItem) return "stereo";
     if (block == blocks::Amp)
         return processor.apvts.getRawParameterValue ("channel")->load() > 0.5f ? "ch 2" : "ch 1";
 
     return isOn (block) ? "on" : "off";
 }
 
-juce::Rectangle<int> ChainStrip::lightOf (const Item& item) const
-{
-    return juce::Rectangle<int> (item.bounds.getRight() - 24, item.bounds.getY() + 2, 22, 22);
-}
-
 int ChainStrip::itemAt (juce::Point<int> point) const
 {
     for (size_t i = 0; i < items.size(); ++i)
-        if (items[i].bounds.contains (point))
+        if (items[i].block >= 0 && items[i].bounds.contains (point))
             return (int) i;
 
     return -1;
 }
 
-void ChainStrip::timerCallback()
-{
-    // Repaint when something the strip shows has changed (a switch, the channel, the order).
-    juce::String signature;
-
-    for (const auto& item : items)
-        signature << item.block << (item.block >= 0 ? subLabel (item.block) : juce::String());
-
-    lastSignature = signature;
-    repaint();   // the wires carry a moving pulse
-}
-
 int ChainStrip::dropTarget (int& beforeBlock) const
 {
-    // The row the pointer is in, then among the blocks other than the dragged one, count how many come before it:
-    // every block of an earlier row, and in its own row those left of the pointer.
-    const int dragRow = dragPoint.y < getHeight() / 2 ? 0 : 1;
+    // Among the blocks other than the dragged one, count how many are left of the pointer (by tile centre).
     std::vector<const Item*> others;
 
     for (const auto& item : items)
@@ -151,11 +235,18 @@ int ChainStrip::dropTarget (int& beforeBlock) const
 
     int slot = 0;
 
-    while (slot < (int) others.size()
-           && (others[(size_t) slot]->row < dragRow || (others[(size_t) slot]->row == dragRow && others[(size_t) slot]->bounds.getCentreX() < dragPoint.x)))
+    while (slot < (int) others.size() && others[(size_t) slot]->bounds.getCentreX() < dragPoint.x)
         ++slot;
 
     beforeBlock = slot < (int) others.size() ? others[(size_t) slot]->block : -1;
+
+    // A drop in front of the cabinet, outside the amp's own section, means "right after the cabinet" (a block sits between the two only when dropped inside the amp section).
+    if (beforeBlock == blocks::Cab && ! getSectionBounds (Amp).contains (dragPoint))
+    {
+        ++slot;
+        beforeBlock = slot < (int) others.size() ? others[(size_t) slot]->block : -1;
+    }
+
     return slot;
 }
 
@@ -166,28 +257,50 @@ void ChainStrip::paint (juce::Graphics& g)
     const double now = juce::Time::getMillisecondCounterHiRes() * 0.001;
     const auto active = [this] (const Item& item) { return item.block < 0 || isOn (item.block); };
 
-    // The row labels.
-    g.setColour (fd::gold().withAlpha (0.75f));
-    g.setFont (fd::font (fd::Face::Bold, 10.5f, 0.12f));
-    g.drawText ("BEFORE THE AMP", juce::Rectangle<float> (margin, rowTop[0] - 15.0f, 200.0f, 13.0f), juce::Justification::centredLeft, false);
-    g.drawText ("AFTER THE AMP", juce::Rectangle<float> (margin, rowTop[1] - 15.0f, 200.0f, 13.0f), juce::Justification::centredLeft, false);
-
-    // Wires, with a pulse of ember running along each; every wire starts a little after the one before.
-    const auto pulseAlong = [&] (const juce::Array<juce::Point<float>>& line, size_t index, bool on)
+    // The sections: a dark frame with a thin gold edge and its name on a plate over the top edge.
+    for (const auto& group : groups)
     {
-        float total = 0.0f;
+        const auto r = group.bounds.toFloat();
+        g.setColour (juce::Colours::black.withAlpha (0.38f));
+        g.fillRoundedRectangle (r, 11.0f);
+        g.setColour (fd::gold().withAlpha (0.38f));
+        g.drawRoundedRectangle (r.reduced (0.5f), 11.0f, 1.0f);
 
-        for (int k = 0; k + 1 < line.size(); ++k)
-            total += line[k].getDistanceFrom (line[k + 1]);
+        const juce::String title (sectionTitle (group.section));
+        const auto font = fd::font (fd::Face::Grenze, 15.0f, 0.06f);
+        const float w = fd::textWidth (font, title) + 14.0f;
+        const auto plate = juce::Rectangle<float> (r.getX() + 12.0f, r.getY() - 10.0f, w, 19.0f);
+        g.setColour (juce::Colour (0xff1a130c));
+        g.fillRoundedRectangle (plate, 4.0f);
+        g.setColour (fd::goldHi());
+        fd::drawGrenze (g, title, plate, 15.0f, juce::Justification::centred);
 
-        juce::Path wire;
-        wire.startNewSubPath (line[0]);
+        // An empty Before or After section shows where a dragged block would go.
+        int inside = 0;
+        for (const auto& item : items)
+            inside += item.section == group.section ? 1 : 0;
 
-        for (int k = 1; k < line.size(); ++k)
-            wire.lineTo (line[k]);
+        if (inside == 0)
+        {
+            g.setColour (fd::gold().withAlpha (0.45f));
+            const float dashes[] = { 4.0f, 4.0f };
+            juce::Path outline;
+            outline.addRoundedRectangle (r.reduced (10.0f, 14.0f), 8.0f);
+            juce::Path dashed;
+            juce::PathStrokeType (1.5f).createDashedStroke (dashed, outline, dashes, 2);
+            g.fillPath (dashed);
+        }
+    }
 
-        g.setColour (juce::Colour (0xff0c0905));
-        g.strokePath (wire, juce::PathStrokeType (2.0f));
+    // One wire from the In jack to the Out jack, with a pulse running along each stretch; every stretch starts a little after the one before.
+    const auto pulseAlong = [&] (juce::Point<float> a, juce::Point<float> b, size_t index, bool on)
+    {
+        g.setColour (juce::Colour (0xff8a6a2a).withAlpha (0.9f));
+        g.drawLine (a.x, a.y, b.x, b.y, 3.0f);
+        g.setColour (fd::gold().withAlpha (0.55f));
+        g.drawLine (a.x, a.y - 0.5f, b.x, b.y - 0.5f, 1.2f);
+
+        const float total = a.getDistanceFrom (b);
 
         if (! on || total < 1.0f)
             return;
@@ -198,42 +311,39 @@ void ChainStrip::paint (juce::Graphics& g)
             return;
 
         const float w = juce::jmin (total * 0.4f, 40.0f);
-        const float head = (float) phase * (total + w);   // distance along the wire of the pulse's leading end
-        float walked = 0.0f;
+        const float head = (float) phase * (total + w);
+        const float from = juce::jmax (head - w, 0.0f), to = juce::jmin (head, total);
 
-        for (int k = 0; k + 1 < line.size(); ++k)
+        if (to > from)
         {
-            const float length = line[k].getDistanceFrom (line[k + 1]);
-            const float from = juce::jmax (head - w, walked), to = juce::jmin (head, walked + length);
-
-            if (to > from)
-            {
-                const auto direction = (line[k + 1] - line[k]) / length;
-                const auto a = line[k] + direction * (from - walked), b = line[k] + direction * (to - walked);
-                const float mid = 0.5f * ((from + to) - 2.0f * (head - w)) / w;   // 0 at the tail of the pulse, 1 at the head
-                g.setColour (fd::goldHi().withAlpha (juce::jlimit (0.0f, 1.0f, 1.0f - std::abs (2.0f * mid - 1.0f))));
-                g.drawLine (a.x, a.y, b.x, b.y, 2.0f);
-            }
-
-            walked += length;
+            const auto direction = (b - a) / total;
+            const float mid = 0.5f * ((from + to) - 2.0f * (head - w)) / w;
+            g.setColour (fd::goldHi().withAlpha (juce::jlimit (0.0f, 1.0f, 1.0f - std::abs (2.0f * mid - 1.0f))));
+            const auto p = a + direction * from, q = a + direction * to;
+            g.drawLine (p.x, p.y, q.x, q.y, 3.0f);
         }
     };
 
     for (size_t i = 0; i + 1 < items.size(); ++i)
     {
-        juce::Array<juce::Point<float>> line;
+        const float y = (float) items[i].bounds.getCentreY();
+        pulseAlong ({ (float) items[i].bounds.getRight(), y }, { (float) items[i + 1].bounds.getX(), y }, i, active (items[i]) && active (items[i + 1]));
+    }
 
-        if (items[i].row == items[i + 1].row)
-        {
-            const float y = (float) items[i].bounds.getCentreY();
-            line.add ({ (float) items[i].bounds.getRight(), y });
-            line.add ({ (float) items[i + 1].bounds.getX(), y });
-        }
-        else
-            line = wrapWire();
-
-        if (! line.isEmpty())
-            pulseAlong (line, i, active (items[i]) && active (items[i + 1]));
+    // The jacks.
+    for (int k = 0; k < 2; ++k)
+    {
+        const auto& item = k == 0 ? items.front() : items.back();
+        const auto r = item.bounds.toFloat();
+        g.setColour (juce::Colour (0xff6a6d72));
+        g.fillEllipse (r);
+        g.setColour (juce::Colour (0xffc8cacd));
+        g.fillEllipse (r.reduced (2.0f));
+        g.setColour (juce::Colour (0xff050505));
+        g.fillEllipse (r.reduced (6.0f));
+        g.setColour (fd::gold());
+        g.setFont (fd::font (fd::Face::Bold, 8.0f, 0.08f));
+        g.drawText (k == 0 ? "IN" : "OUT", r.expanded (6.0f, 0.0f).withY (r.getBottom() + 3.0f).withHeight (10.0f), juce::Justification::centred, false);
     }
 
     int beforeBlock = -1;
@@ -241,57 +351,105 @@ void ChainStrip::paint (juce::Graphics& g)
 
     for (const auto& item : items)
     {
-        const bool isBlock = item.block >= 0;
-        const bool on = ! isBlock || isOn (item.block);
-        const bool sel = isBlock && item.block == selected;
+        if (item.block < 0)
+            continue;
+
+        const bool on = isOn (item.block);
+        const bool sel = item.block == selected;
         const bool beingDragged = dragging && item.block == pressed;
         auto r = item.bounds.toFloat();
 
-        g.setOpacity (1.0f);
+        juce::Graphics::ScopedSaveState state (g);
+        g.beginTransparencyLayer (beingDragged ? 0.35f : 1.0f);
+
+        if (sel)
+            r = r.translated (0.0f, -3.0f);
+
+        // The body: a dark gradient, a thin edge (gold and glowing when selected), a coloured band along the top.
+        const auto body = juce::ColourGradient (on ? juce::Colour (0xff2e2a25) : juce::Colour (0xff171512), r.getX(), r.getY(),
+                                                on ? juce::Colour (0xff14110e) : juce::Colour (0xff0c0b09), r.getX(), r.getBottom(), false);
+
+        if (sel)
         {
-            juce::Graphics::ScopedSaveState state (g);
-            g.beginTransparencyLayer (beingDragged ? 0.35f : (on ? 1.0f : 0.55f));
-
-            if (sel)
-                r = r.translated (0.0f, -2.0f);
-
-            fd::drawNineSlice (g, sel ? "tile_selected" : "tile", r);
-
-            const juce::String iconName = ! isBlock ? (item.block == inputItem ? "in" : "out") : juce::String (blocks::info (item.block).key);
-            const auto iconColour = sel ? fd::goldHi() : (on ? fd::gold() : juce::Colour (0xff6d6350));
-            fd::drawIcon (g, iconName, { r.getCentreX(), r.getY() + 16.0f }, 18.0f, iconColour);
-
-            const juce::String name = isBlock ? juce::String (blocks::info (item.block).shortName) : (item.block == inputItem ? "Input" : "Output");
-            g.setColour (sel ? juce::Colour (0xfffff0c8) : fd::cream());
-            fd::drawGrenze (g, name, juce::Rectangle<float> (r.getX() + 2.0f, r.getY() + 27.0f, r.getWidth() - 4.0f, 18.0f), 16.0f, juce::Justification::centred);
-            g.setColour (fd::creamDim());
-            g.setFont (fd::font (fd::Face::Medium, 11.0f));
-            g.drawText (subLabel (item.block), juce::Rectangle<float> (r.getX() + 2.0f, r.getY() + 45.0f, r.getWidth() - 4.0f, 13.0f), juce::Justification::centred, false);
-
-            // The lamp: click to switch the block on or off. The amp and the ends have none to click; theirs just shows.
-            const auto lamp = juce::Rectangle<float> (7.0f, 7.0f).withCentre ({ r.getRight() - 12.5f, r.getY() + 12.5f });
-
-            if (on)
-            {
-                g.setColour (fd::lampOn().withAlpha (0.3f));
-                g.fillEllipse (lamp.expanded (4.0f));
-            }
-
-            g.setColour (on ? fd::lampOn() : juce::Colour (0xff2a2d33));
-            g.fillEllipse (lamp);
-
-            // A grip on blocks that can be moved.
-            if (isBlock && blocks::info (item.block).movable)
-            {
-                g.setColour (juce::Colour (0xff555961));
-
-                for (int row = 0; row < 3; ++row)
-                    for (int col = 0; col < 2; ++col)
-                        g.fillEllipse (r.getX() + 9.0f + (float) col * 4.0f, r.getY() + 9.0f + (float) row * 4.0f, 2.0f, 2.0f);
-            }
-
-            g.endTransparencyLayer();
+            g.setColour (fd::goldHi().withAlpha (0.25f));
+            g.fillRoundedRectangle (r.expanded (4.0f), 12.0f);
         }
+
+        g.setGradientFill (body);
+        g.fillRoundedRectangle (r, 9.0f);
+        g.setColour (sel ? fd::goldHi() : (on ? juce::Colour (0xff5a4c34) : juce::Colour (0xff2c261c)));
+        g.drawRoundedRectangle (r.reduced (sel ? 1.0f : 0.5f), 9.0f, sel ? 2.0f : 1.0f);
+
+        {
+            juce::Graphics::ScopedSaveState clip (g);
+            juce::Path shape;
+            shape.addRoundedRectangle (r.reduced (1.0f), 8.0f);
+            g.reduceClipRegion (shape);
+            g.setColour (tint (item.block).withAlpha (on ? 1.0f : 0.28f));
+            g.fillRect (r.withHeight (5.0f));
+        }
+
+        const auto ink = on ? fd::cream() : juce::Colour (0xff5e5748);
+        fd::drawIcon (g, juce::String (blocks::info (item.block).key), { r.getCentreX(), r.getY() + 26.0f }, item.block == blocks::Amp ? 28.0f : 25.0f,
+                      on ? (sel ? fd::goldHi() : fd::gold()) : juce::Colour (0xff5e5748));
+
+        const auto name = nameOf (item.block);
+        const auto nameArea = juce::Rectangle<float> (r.getX() + 2.0f, r.getY() + 38.0f, r.getWidth() - 4.0f, 18.0f);
+        g.setColour (ink);
+        fd::drawGrenze (g, name, nameArea, 16.0f, juce::Justification::centred);
+
+        if (! on)
+        {
+            const float tw = juce::jmin (nameArea.getWidth(), fd::textWidth (fd::font (fd::Face::Grenze, 16.0f), name));
+            g.setColour (juce::Colour (0xff5e5748));
+            g.drawLine (nameArea.getCentreX() - tw * 0.5f, nameArea.getCentreY() + 1.0f, nameArea.getCentreX() + tw * 0.5f, nameArea.getCentreY() + 1.0f, 1.2f);
+        }
+
+        g.setColour (on ? fd::creamDim() : juce::Colour (0xff6c6454));
+        g.setFont (fd::font (fd::Face::Medium, 10.5f));
+        g.drawText (subLabel (item.block), juce::Rectangle<float> (r.getX() + 2.0f, r.getY() + 55.0f, r.getWidth() - 4.0f, 12.0f), juce::Justification::centred, false);
+
+        if (item.custom)
+        {
+            const auto tag = juce::Rectangle<float> (r.getX() + 1.0f, r.getBottom() - 14.0f, r.getWidth() - 2.0f, 13.0f);
+            juce::Graphics::ScopedSaveState clip (g);
+            juce::Path shape;
+            shape.addRoundedRectangle (r.reduced (1.0f), 8.0f);
+            g.reduceClipRegion (shape);
+            g.setColour (fd::emberText());
+            g.fillRect (tag.withBottom (r.getBottom()));
+            g.setColour (fd::panelInk());
+            g.setFont (fd::font (fd::Face::Bold, 8.5f, 0.1f));
+            g.drawText ("CUSTOM", tag, juce::Justification::centred, false);
+        }
+
+        // The lamp: click to switch the block on or off (the amp's just shows).
+        const auto lamp = juce::Rectangle<float> (12.0f, 12.0f).withCentre ({ r.getRight() - 12.0f, r.getY() + 16.0f });
+
+        if (on)
+        {
+            g.setColour (fd::lampOn().withAlpha (0.3f));
+            g.fillEllipse (lamp.expanded (4.0f));
+            g.setGradientFill (juce::ColourGradient (juce::Colour (0xffffd0c0), lamp.getX() + 4.0f, lamp.getY() + 3.0f, juce::Colour (0xff8a1a08), lamp.getRight(), lamp.getBottom(), true));
+        }
+        else
+            g.setColour (juce::Colour (0xff14100c));
+
+        g.fillEllipse (lamp);
+        g.setColour (on ? juce::Colour (0xffff9a80) : juce::Colour (0xff4a4030));
+        g.drawEllipse (lamp.reduced (0.75f), 1.5f);
+
+        // A grip on blocks that can be moved.
+        if (blocks::info (item.block).movable)
+        {
+            g.setColour (juce::Colour (0xff6c6454));
+
+            for (int row = 0; row < 3; ++row)
+                for (int col = 0; col < 2; ++col)
+                    g.fillEllipse (r.getX() + 7.0f + (float) col * 5.0f, r.getY() + 10.0f + (float) row * 5.0f, 2.2f, 2.2f);
+        }
+
+        g.endTransparencyLayer();
     }
 
     if (dragging)
@@ -303,14 +461,13 @@ void ChainStrip::paint (juce::Graphics& g)
             if (item.block >= 0 && item.block != pressed)
                 others.push_back (&item);
 
-        // The marker stands in the row the block would land in: before the block that would follow it, or after the last one.
         juce::Rectangle<int> beside;
         bool after = false;
 
         if (slot < (int) others.size())       beside = others[(size_t) slot]->bounds;
         else if (! others.empty())            { beside = others.back()->bounds; after = true; }
 
-        const float markerX = after ? (float) beside.getRight() + 8.0f : (float) beside.getX() - 8.0f;
+        const float markerX = after ? (float) beside.getRight() + 5.0f : (float) beside.getX() - 5.0f;
         const float top = (float) beside.getY() - 4.0f, height = (float) beside.getHeight() + 8.0f;
         g.setColour (fd::goldHi().withAlpha (0.3f));
         g.fillRoundedRectangle (markerX - 4.0f, top, 8.0f, height, 4.0f);
@@ -323,9 +480,12 @@ void ChainStrip::paint (juce::Graphics& g)
                 auto ghost = item.bounds.toFloat().withCentre (dragPoint.toFloat());
                 juce::Graphics::ScopedSaveState state (g);
                 g.beginTransparencyLayer (0.85f);
-                fd::drawNineSlice (g, "tile_selected", ghost);
-                g.setColour (juce::Colour (0xffffd6c2));
-                fd::drawGrenze (g, blocks::info (pressed).shortName, ghost, 16.0f, juce::Justification::centred);
+                g.setColour (juce::Colour (0xff2e2a25));
+                g.fillRoundedRectangle (ghost, 9.0f);
+                g.setColour (fd::goldHi());
+                g.drawRoundedRectangle (ghost.reduced (1.0f), 9.0f, 2.0f);
+                g.setColour (fd::cream());
+                fd::drawGrenze (g, nameOf (pressed), ghost, 16.0f, juce::Justification::centred);
                 g.endTransparencyLayer();
             }
     }
@@ -347,12 +507,12 @@ void ChainStrip::mouseDown (const juce::MouseEvent& event)
     pressed = -3;
     dragging = false;
 
-    if (index < 0 || items[(size_t) index].block < 0)
+    if (index < 0)
         return;
 
     const auto& item = items[(size_t) index];
 
-    if (blocks::info (item.block).onId != nullptr && lightOf (item).contains (event.getPosition()))
+    if (blocks::info (item.block).onId != nullptr && getLampBounds (item.block).contains (event.getPosition()))
     {
         toggle (item.block);
         return;

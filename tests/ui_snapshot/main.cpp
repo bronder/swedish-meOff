@@ -158,7 +158,7 @@ int irLibraryTest()
 }
 }
 
-// The two-row chain strip, driven with the mouse: rows, switching a block with its lamp, opening a page, and dragging within a row, across the amp both ways.
+// The one-row chain strip in five sections, driven with the mouse: sections, the wire, switching a block with its lamp, opening a page, and dragging within a section and across the amp both ways.
 int stripTest()
 {
     AmpProcessor processor;
@@ -171,12 +171,13 @@ int stripTest()
     editor->resized();
     juce::MessageManager::getInstance()->runDispatchLoopUntil (50);
     auto& strip = amp->getStrip();
+    using S = ui::ChainStrip;
     int failed = 0;
     const auto check = [&] (bool ok, const juce::String& what) { std::cout << (ok ? "   ok    " : "   FAIL  ") << what << '\n'; failed += ok ? 0 : 1; };
 
-    // Every block is on screen, inside the strip, none on top of another.
+    // Every block is on screen, inside the strip, none on top of another, and they run left to right in the chain order.
     {
-        bool inside = true, apart = true;
+        bool inside = true, apart = true, ordered = true;
         const auto strip0 = strip.getLocalBounds();
 
         for (int a = 0; a < blocks::Count; ++a)
@@ -187,13 +188,33 @@ int stripTest()
                 apart = apart && ! strip.getTileBounds (a).intersects (strip.getTileBounds (b));
         }
 
+        const auto order = blocks::defaultOrder();
+
+        for (int i = 0; i + 1 < blocks::Count; ++i)
+            ordered = ordered && strip.getTileBounds (order[(size_t) i]).getX() < strip.getTileBounds (order[(size_t) i + 1]).getX()
+                              && strip.getTileBounds (order[(size_t) i]).getY() == strip.getTileBounds (order[(size_t) i + 1]).getY();
+
         check (inside && apart, "every block has a tile inside the strip and no two tiles overlap");
-        check (strip.getRowOf (blocks::Amp) == 0 && strip.getRowOf (blocks::Cab) == 1 && strip.getRowOf (blocks::Gate) == 0 && strip.getRowOf (blocks::Delay) == 1
-                   && strip.getRowOf (blocks::Trem) == 1 && strip.getRowOf (blocks::Mod) == 1 && strip.getRowOf (blocks::Reverb) == 1,
-               "before the amp is the top row, the cabinet and everything after the amp the bottom row");
-        check (strip.getTileBounds (blocks::Cab).getX() == strip.getTileBounds (-1).getX()
-                   && strip.getTileBounds (blocks::Cab).getY() > strip.getTileBounds (blocks::Amp).getBottom(),
-               "the bottom row starts under the input and is below the top row");
+        check (ordered, "the tiles stand in one row, left to right in the chain order");
+        check (strip.getSectionOf (blocks::Gate) == S::Before && strip.getSectionOf (blocks::Comp) == S::Before && strip.getSectionOf (blocks::Boost) == S::Before
+                   && strip.getSectionOf (blocks::Drive) == S::Before && strip.getSectionOf (blocks::Amp) == S::Amp && strip.getSectionOf (blocks::Cab) == S::Cab
+                   && strip.getSectionOf (blocks::Eq) == S::Eq && strip.getSectionOf (blocks::Trem) == S::After && strip.getSectionOf (blocks::Mod) == S::After
+                   && strip.getSectionOf (blocks::Delay) == S::After && strip.getSectionOf (blocks::Reverb) == S::After,
+               "Gate, Comp, Boost and Drive are Before the amp; then Amp, Cab, EQ; then Trem, Mod, Delay and Reverb After the cab");
+
+        bool noCustom = true;
+
+        for (int b = 0; b < blocks::Count; ++b)
+            noCustom = noCustom && ! strip.isCustom (b);
+
+        check (noCustom, "in the default order nothing carries the CUSTOM tag");
+
+        bool sectionsContain = true;
+
+        for (int b = 0; b < blocks::Count; ++b)
+            sectionsContain = sectionsContain && strip.getSectionBounds (strip.getSectionOf (b)).contains (strip.getTileBounds (b));
+
+        check (sectionsContain, "every tile sits inside its section's frame");
     }
 
     const auto source = juce::Desktop::getInstance().getMainMouseSource();
@@ -211,11 +232,12 @@ int stripTest()
     const auto click = [&] (juce::Point<int> p) { downAt = p; strip.mouseDown (event (p, false)); strip.mouseUp (event (p, false)); };
     const auto centre = [&] (int block) { return strip.getTileBounds (block).getCentre(); };
     const auto order = [&] { return processor.getChainOrder(); };
-    const auto fresh = [&] { processor.setChainOrder (blocks::defaultOrder()); juce::MessageManager::getInstance()->runDispatchLoopUntil (20); editor->resized(); };
+    const auto settle = [&] { juce::MessageManager::getInstance()->runDispatchLoopUntil (50); };   // the strip re-lays itself out on the processor's change message
+    const auto fresh = [&] { processor.setChainOrder (blocks::defaultOrder()); settle(); editor->resized(); };
 
     // One click on the lamp switches the block; a click elsewhere on the tile opens its page and leaves the switch alone.
     {
-        const auto lamp = strip.getTileBounds (blocks::Drive).getTopRight() + juce::Point<int> (-12, 12);
+        const auto lamp = strip.getLampBounds (blocks::Drive).getCentre();
         const auto isOn = [&] { return processor.apvts.getRawParameterValue ("drive.on")->load() > 0.5f; };
         const bool before = isOn();
         click (lamp);
@@ -224,40 +246,59 @@ int stripTest()
         check (isOn() == before, "and a second click switches it back");
         click (centre (blocks::Delay));
         check (processor.apvts.getRawParameterValue ("delay.on")->load() < 0.5f, "a click on a tile does not switch the block");
-        click (strip.getTileBounds (blocks::Eq).getTopRight() + juce::Point<int> (-12, 12));
-        click (strip.getTileBounds (blocks::Eq).getTopRight() + juce::Point<int> (-12, 12));
+        click (strip.getLampBounds (blocks::Eq).getCentre());
+        click (strip.getLampBounds (blocks::Eq).getCentre());
         click (centre (blocks::Trem));
-        check (amp->getSelectedBlock() == blocks::Trem, "a click on a tile in the bottom row opens its page");
+        check (amp->getSelectedBlock() == blocks::Trem, "a click on a tile after the cab opens its page");
         click (centre (blocks::Comp));
-        check (amp->getSelectedBlock() == blocks::Comp, "and one in the top row opens its page");
+        check (amp->getSelectedBlock() == blocks::Comp, "and one before the amp opens its page");
+    }
+
+    // The Mod tile is named after its mode.
+    {
+        auto* mode = processor.apvts.getParameter ("mod.mode");
+        const float was = mode->getValue();
+        mode->setValueNotifyingHost (mode->convertTo0to1 (1.0f));
+        check (mode->getCurrentValueAsText() == "Flanger", "the modulation mode can be switched (control for the next check)");
+        mode->setValueNotifyingHost (was);
     }
 
     // Dragging.
     {
         fresh();
-        drag (centre (blocks::Trem), centre (blocks::Eq) - juce::Point<int> (20, 0));   // left half of the EQ, same row
-        check (blocks::indexOf (order(), blocks::Trem) == blocks::indexOf (order(), blocks::Eq) - 1, "dragging within the bottom row: Trem goes in front of the EQ");
+        drag (centre (blocks::Reverb), centre (blocks::Delay) - juce::Point<int> (20, 0));   // left half of the delay, same section
+        check (blocks::indexOf (order(), blocks::Reverb) == blocks::indexOf (order(), blocks::Delay) - 1, "dragging within After the cab: Reverb goes in front of the Delay");
+        settle();
+        check (! strip.isCustom (blocks::Reverb) && strip.getSectionOf (blocks::Reverb) == S::After, "and it stays an ordinary tile in that section");
 
         fresh();
-        drag (centre (blocks::Delay), centre (blocks::Boost) - juce::Point<int> (20, 0));   // up into the top row, before the boost
+        drag (centre (blocks::Delay), centre (blocks::Boost) - juce::Point<int> (20, 0));   // back across the amp, before the boost
         auto o = order();
         check (blocks::indexOf (o, blocks::Delay) == blocks::indexOf (o, blocks::Boost) - 1 && blocks::indexOf (o, blocks::Delay) < blocks::indexOf (o, blocks::Amp) && blocks::isValid (o),
-               "dragging from the bottom row up across the amp: the delay lands before the boost, in front of the amp");
-        juce::MessageManager::getInstance()->runDispatchLoopUntil (50);   // the strip re-lays itself out on the processor's change message
-        check (strip.getRowOf (blocks::Delay) == 0, "and its tile is now in the top row");
+               "dragging from After the cab across the amp: the delay lands before the boost, in front of the amp");
+        settle();
+        check (strip.getSectionOf (blocks::Delay) == S::Before && strip.isCustom (blocks::Delay), "its tile is now Before the amp and carries the CUSTOM tag");
+        check (! strip.isCustom (blocks::Boost) && ! strip.isCustom (blocks::Drive), "the blocks that belong there do not");
 
         fresh();
-        drag (centre (blocks::Comp), centre (blocks::Reverb) + juce::Point<int> (30, 0));   // down to the end of the bottom row
+        drag (centre (blocks::Comp), centre (blocks::Reverb) + juce::Point<int> (30, 0));   // to the end of the chain
         o = order();
-        check (blocks::indexOf (o, blocks::Comp) == blocks::Count - 1 && blocks::isValid (o), "dragging from the top row down across the amp: the compressor goes to the very end");
-        juce::MessageManager::getInstance()->runDispatchLoopUntil (50);
-        check (strip.getRowOf (blocks::Comp) == 1, "and its tile is now in the bottom row");
+        check (blocks::indexOf (o, blocks::Comp) == blocks::Count - 1 && blocks::isValid (o), "dragging from Before the amp across it: the compressor goes to the very end");
+        settle();
+        check (strip.getSectionOf (blocks::Comp) == S::After && strip.isCustom (blocks::Comp), "and its tile is After the cab, tagged CUSTOM");
 
         fresh();
-        drag (centre (blocks::Gate), centre (blocks::Cab) - juce::Point<int> (25, 0));   // onto the left half of the cabinet: between the amp and the cabinet
+        drag (centre (blocks::Gate), centre (blocks::Cab) - juce::Point<int> (25, 0));   // onto the left half of the cabinet's own section: right after the cabinet
         o = order();
-        check (blocks::indexOf (o, blocks::Gate) == blocks::indexOf (o, blocks::Cab) - 1 && blocks::indexOf (o, blocks::Gate) == blocks::indexOf (o, blocks::Amp) + 1 && blocks::isValid (o),
-               "a block dropped on the left of the cabinet sits between the amp and the cabinet");
+        check (blocks::indexOf (o, blocks::Gate) == blocks::indexOf (o, blocks::Cab) + 1 && blocks::isValid (o), "a block dropped on the cabinet lands right after it");
+
+        fresh();
+        drag (centre (blocks::Gate), { strip.getTileBounds (blocks::Amp).getRight() + 6, strip.getTileBounds (blocks::Amp).getCentreY() });   // inside the amp's section, right of the amp
+        o = order();
+        check (blocks::indexOf (o, blocks::Gate) == blocks::indexOf (o, blocks::Amp) + 1 && blocks::indexOf (o, blocks::Gate) == blocks::indexOf (o, blocks::Cab) - 1 && blocks::isValid (o),
+               "a block dropped inside the amp's section, right of the amp, sits between the amp and the cabinet");
+        settle();
+        check (strip.getSectionOf (blocks::Gate) == S::Amp && strip.isCustom (blocks::Gate), "it is drawn in the amp's section with the CUSTOM tag");
 
         fresh();
         const auto before = order();
@@ -269,6 +310,16 @@ int stripTest()
         fresh();
         drag (centre (blocks::Boost), centre (blocks::Boost) + juce::Point<int> (3, 2));   // a click that wobbles a few pixels is not a drag
         check (order() == blocks::defaultOrder(), "a click with a small wobble moves nothing");
+
+        // The EQ only has a section of its own while it is right after the cabinet.
+        fresh();
+        check (! strip.getSectionBounds (S::Eq).isEmpty(), "the EQ section is drawn while the EQ is right after the cabinet");
+        drag (centre (blocks::Eq), centre (blocks::Boost) - juce::Point<int> (20, 0));
+        settle();
+        check (strip.getSectionBounds (S::Eq).isEmpty() && strip.getSectionOf (blocks::Eq) == S::Before && strip.isCustom (blocks::Eq),
+               "dragged before the amp, the EQ is drawn among the blocks there (CUSTOM) and its own section goes away");
+        const auto b = strip.getTileBounds (blocks::Eq);
+        check (strip.getLocalBounds().contains (b) && ! b.isEmpty(), "and every tile still fits");
     }
 
     // The saved order that comes out of a drag loads back the same.
@@ -325,7 +376,7 @@ int main (int argc, char** argv)
             { "amp: a knob and its readout",    3, { 70, 250, 220, 260 } },
             { "amp: the whole page",            3, { 28, 218 + ui::fd::stripHeight - 118, 1144, 588 } },
             { "drive pedal: waveform window",   2, { 842, 224, 330, 236 } },
-            { "the whole window",               3, { 0, 0, 1200, 1006 } } };
+            { "the whole window",               3, { 0, 0, 1200, ui::fd::gridHeight } } };
 
         for (const auto& c : cases)
         {

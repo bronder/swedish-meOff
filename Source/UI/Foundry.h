@@ -13,8 +13,8 @@
 
 namespace ui::fd
 {
-// The chain strip is two rows, 186 high (it was one row, 118): the grid is 820 high without it.
-inline constexpr int gridWidth = 1200, stripHeight = 186, gridHeight = 820 + stripHeight;
+// The chain strip is one row of five sections, 124 high: the grid is 820 high without it.
+inline constexpr int gridWidth = 1200, stripHeight = 124, gridHeight = 820 + stripHeight;
 
 inline juce::Colour ember()     { return juce::Colour (0xffff6a2b); }
 inline juce::Colour gold()      { return juce::Colour (0xffd6b25e); }
