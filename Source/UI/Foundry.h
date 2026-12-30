@@ -60,7 +60,7 @@ void drawGlass (juce::Graphics&, juce::Rectangle<float> area);
 void drawIcon (juce::Graphics&, const juce::String& name, juce::Point<float> centre, float size, juce::Colour);
 
 /** What a knob and its value window are drawn on: gold panels, black (top bar, EQ level), or a pedal (white, or red on the yellow Drive). */
-enum class Skin { Gold, Black, Pedal, PedalYellow, Amp };
+enum class Skin { Gold, Black, Pedal, PedalYellow, Amp, Nam };
 
 /** A recessed readout: a black window with gold digits (yellow with a white or red rim on a pedal). */
 void drawReadout (juce::Graphics&, juce::Rectangle<float> area, const juce::String& text, float fontPx, Skin skin = Skin::Gold);

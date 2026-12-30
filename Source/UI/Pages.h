@@ -106,6 +106,9 @@ public:
     void openLibrary();
     void toggleMatchLevels();
     void loadProfile (int channel, const juce::File& file) { chooseProfile (channel, file); }
+
+    /** Head mode: show the NAM unit's controls (the channel's input trim and level, and the tone) instead of the built-in amp's eight. */
+    void setNamMode (bool nam, int channel);
     bool isHead() const { return head; }
 
     /** What the profile controls show for a channel (0 or 1), for the checks. */
@@ -128,6 +131,8 @@ private:
     std::vector<std::unique_ptr<fd::Knob>> knobs;   // gain1 volume1 | gain2 volume2 | bass mid treble presence
     std::unique_ptr<ChannelPad> pad1, pad2;
     std::unique_ptr<ChannelSwitch> channelSwitch;
+    bool namMode = false;
+    int namChannel = 0;
     juce::Rectangle<float> glass, plate, infoPanel;
     float dividerA = 0.0f, dividerB = 0.0f, dividerC = 0.0f;
 

@@ -64,7 +64,7 @@ ArtInfo artInfo (const juce::String& name)
 {
     static const std::map<juce::String, ArtInfo> table =
     {
-        { "knob_body", { 256, 256, 40, 0 } },   { "amp_head", { 1200, 516, 0, 0 } },   { "amp_knob", { 76, 76, 0, 0 } },   { "amp_toggle_up", { 110, 110, 0, 0 } },   { "amp_toggle_down", { 110, 110, 0, 0 } },      { "window_bg", { 1200, 880, 0, 0 } },   { "plate_bg", { 1144, 588, 60, 0 } },
+        { "knob_body", { 256, 256, 40, 0 } },   { "amp_head", { 1200, 516, 0, 0 } },   { "nam_head", { 1200, 516, 0, 0 } },   { "nam_knob", { 76, 76, 0, 0 } },   { "amp_knob", { 76, 76, 0, 0 } },   { "amp_toggle_up", { 110, 110, 0, 0 } },   { "amp_toggle_down", { 110, 110, 0, 0 } },      { "window_bg", { 1200, 880, 0, 0 } },   { "plate_bg", { 1144, 588, 60, 0 } },
         { "chain_bg", { 1144, 118, 24, 20 } },     { "tile", { 98, 92, 24, 16 } },         { "tile_selected", { 98, 92, 48, 16 } },
         { "preset_bar_bg", { 1144, 50, 30, 22 } }, { "glass", { 160, 120, 20, 26 } },      { "selbox", { 160, 44, 14, 18 } },
         { "button_normal", { 120, 38, 20, 16 } },  { "button_on", { 120, 38, 20, 16 } },   { "button_disabled", { 120, 38, 20, 16 } },
@@ -546,11 +546,11 @@ void Knob::paint (juce::Graphics& g)
     const float angle = a0 + (a1 - a0) * (float) v;
     const bool pedal = skin == Skin::Pedal || skin == Skin::PedalYellow;
 
-    if (skin == Skin::Amp)
+    if (skin == Skin::Amp || skin == Skin::Nam)
     {
         // The rendered amp knob (its skirt is 58 of the picture's 76 units); the pointer is drawn here, so it turns with the value.
         const float k = d * 76.0f / 58.0f;
-        drawArt (g, "amp_knob", boxInside.withSizeKeepingCentre (k, k));
+        drawArt (g, skin == Skin::Nam ? "nam_knob" : "amp_knob", boxInside.withSizeKeepingCentre (k, k));
         const auto ta = juce::AffineTransform::rotation (angle).translated (c.x, c.y);
         juce::Path pointer;
         pointer.addRoundedRectangle (-1.9f * d / 58.0f, -d * 0.335f, 3.8f * d / 58.0f, d * 0.24f, 1.6f);

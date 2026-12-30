@@ -35,6 +35,7 @@ public:
     ui::PedalBoard& getBoard() { return boardPre; }       // Pre-Effects
     ui::PedalBoard& getPostBoard() { return boardPost; }  // Post-Effects
     void showTab (int tab);                               // 0 Pre-Effects, 1 Amp, 2 Cab, 3 EQ, 4 Post-Effects
+    bool isShowingNamUnit() const { return ampNam; }
     int getTab() const { return tabs.getCurrent(); }
     ui::HistoryBar& getHistoryBar() { return historyBar; }
     bool isOverlayOpen() const { return overlay.isVisible(); }
@@ -74,6 +75,7 @@ private:
     void showTool (juce::Component* panel);
     void showInOverlay (juce::Component* page, const juce::String& title, int block);
     void toggleRecording();
+    void refreshAmpMode (int channel, bool nam);
     void setStatus (const juce::String&);
     ui::AmpPage* largeAmp() { return static_cast<ui::AmpPage*> (pages[(size_t) blocks::Amp].get()); }
 
@@ -88,7 +90,10 @@ private:
     ui::TabStrip tabs;
     ui::AmpBackdrop ampBackdrop;
     ui::PresetBar tabPresets;   // the presets of the block whose tab is showing (Amp, Cab, EQ)
-    ui::ProfilesPanel profilesPanel;
+    ui::SourceBar sourceBar;
+    ui::NamFace namFace;
+    bool ampNam = false, ampModeKnown = false;
+    int ampChannel = 0;
     ui::PedalBoard boardPre, boardPost;
     juce::Label statusLine;
     Overlay overlay;

@@ -95,7 +95,8 @@ AmpEditor::AmpEditor (AmpProcessor& p)
       overlayPresets (p, blocks::Amp, "Amp"),
       ampHead (p, true),
       tabPresets (p, blocks::Amp, "Amp"),
-      profilesPanel (p, [this] (int channel, const juce::File& file) { largeAmp()->loadProfile (channel, file); }),
+      sourceBar (p),
+      namFace (p, [this] (int channel, const juce::File& file) { largeAmp()->loadProfile (channel, file); }),
       boardPre (p, ui::PedalBoard::Mode::Pre),
       boardPost (p, ui::PedalBoard::Mode::Post),
       tunerPanel (p),
@@ -117,7 +118,8 @@ AmpEditor::AmpEditor (AmpProcessor& p)
     content.addChildComponent (ampBackdrop);
     content.addChildComponent (ampHead);
     content.addChildComponent (tabPresets);
-    content.addChildComponent (profilesPanel);
+    content.addChildComponent (sourceBar);
+    content.addChildComponent (namFace);
     content.addChildComponent (boardPre);
     content.addChildComponent (boardPost);
     content.addAndMakeVisible (statusLine);
@@ -174,8 +176,8 @@ AmpEditor::AmpEditor (AmpProcessor& p)
         board->onStatus = [this] (const juce::String& text) { setStatus (text); };
     }
 
-    profilesPanel.onLibrary = [this] { largeAmp()->openLibrary(); };
-    profilesPanel.onBrowse = [this] { selectBlock (blocks::Amp); largeAmp()->browseTone3000(); };
+    namFace.onLibrary = [this] { largeAmp()->openLibrary(); };
+    namFace.onBrowse = [this] { selectBlock (blocks::Amp); largeAmp()->browseTone3000(); };
 
     // The size can be changed by dragging the corner; the shape stays.
     showTab (1);
@@ -298,7 +300,8 @@ void AmpEditor::showTab (int tab)
     boardPre.setVisible (tab == 0);
     ampBackdrop.setVisible (tab == 1);
     ampHead.setVisible (tab == 1);
-    profilesPanel.setVisible (tab == 1);
+    sourceBar.setVisible (tab == 1);
+    namFace.setVisible (tab == 1 && ampNam);
     boardPost.setVisible (tab == 4);
 
     if (pages[(size_t) blocks::Cab] != nullptr)
@@ -316,6 +319,17 @@ void AmpEditor::showTab (int tab)
 
     setStatus ({});
     repaint();
+}
+
+void AmpEditor::refreshAmpMode (int channel, bool nam)
+{
+    ampNam = nam;
+    ampChannel = channel;
+    ampModeKnown = true;
+    ampBackdrop.setNam (nam);
+    ampHead.setNamMode (nam, channel);
+    namFace.setChannel (channel);
+    namFace.setVisible (tabs.getCurrent() == 1 && nam);
 }
 
 void AmpEditor::toggleRecording()
@@ -352,6 +366,15 @@ void AmpEditor::timerCallback()
     {
         lastSeenWidth = getWidth();
         sizeStillTicks = 0;
+    }
+
+    // The stage follows the channel in use: the gold head for the built-in amp, the black and steel unit for a NAM profile.
+    {
+        const int channel = processor.apvts.getRawParameterValue ("channel")->load() > 0.5f ? 1 : 0;
+        const bool nam = processor.apvts.getRawParameterValue (channel == 0 ? "amp.source1" : "amp.source2")->load() > 0.5f;
+
+        if (nam != ampNam || channel != ampChannel || ! ampModeKnown)
+            refreshAmpMode (channel, nam);
     }
 
     // Meters rise at once and fall at about 20 dB a second.
@@ -411,11 +434,10 @@ void AmpEditor::resized()
     historyBar.setBounds (494, 79, 232, 62);
 
     // The tabs' content fills y 158 to 812.
-    ampBackdrop.setBounds (0, 160, ui::AmpBackdrop::width, ui::AmpBackdrop::height);
-    ampHead.setBounds (ui::AmpBackdrop::facePlate.translated (0, 160));
-    profilesPanel.setBounds (0, 0, 1152, 88);
-    profilesPanel.setStrip (true);
-    profilesPanel.setTransform (juce::AffineTransform::translation (24.0f, 692.0f));
+    sourceBar.setBounds (24, 164, 1152, 46);
+    ampBackdrop.setBounds (0, 214, ui::AmpBackdrop::width, ui::AmpBackdrop::height);
+    ampHead.setBounds (ui::AmpBackdrop::facePlate.translated (0, 214));
+    namFace.setBounds (ui::AmpBackdrop::display.translated (0, 214));
     boardPre.setBounds (0, 158, designWidth, 654);
     boardPost.setBounds (0, 158, designWidth, 654);
     statusLine.setBounds (30, 816, 1140, 18);

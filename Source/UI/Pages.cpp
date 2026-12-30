@@ -729,10 +729,48 @@ void AmpPage::paint (juce::Graphics& g)
     }, 9.0, 1);
 }
 
+void AmpPage::setNamMode (bool nam, int channel)
+{
+    namMode = nam;
+    namChannel = channel;
+    resized();
+    repaint();
+}
+
 void AmpPage::resized()
 {
     if (head)
     {
+        if (namMode)
+        {
+            // The NAM unit: this channel's trim and level, then the tone (the amp's tone stack still shapes a profile).
+            const int trim = namChannel == 0 ? 0 : 2, level = trim + 1;
+            const float xs[6] = { 310.0f, 420.0f, 620.0f, 740.0f, 860.0f, 980.0f };
+            const int order[6] = { trim, level, 4, 5, 6, 7 };
+
+            for (int i = 0; i < 8; ++i)
+            {
+                const bool shown = i == trim || i == level || i >= 4;
+                knobs[(size_t) i]->setVisible (shown);
+                knobs[(size_t) i]->setSkin (fd::Skin::Nam);
+            }
+
+            for (int k = 0; k < 6; ++k)
+                knobs[(size_t) order[k]]->setBox (juce::Rectangle<float> (58.0f, 58.0f).withCentre ({ xs[k], 80.0f }));
+
+            knobs[(size_t) trim]->setTooltip ("Input trim: how hard your guitar hits the profile (centre is 0 dB, plus or minus 12 dB)");
+            knobs[(size_t) level]->setTooltip ("Level: this channel's output level");
+            channelSwitch->setBounds (160, 28, 102, 96);
+            return;
+        }
+
+        for (auto& k : knobs)
+        {
+            k->setVisible (true);
+            k->setSkin (fd::Skin::Amp);
+            k->setTooltip ({});
+        }
+
         // The knobs sit on the rendered plate (tools/amp_art/render_amp.py, KNOBS and TOGGLE): this component starts 236 px down the picture.
         const float xs[8] = { 300.0f, 392.0f, 484.0f, 576.0f, 706.0f, 800.0f, 894.0f, 988.0f };
 

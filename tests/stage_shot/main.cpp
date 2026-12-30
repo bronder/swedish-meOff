@@ -126,21 +126,9 @@ int main (int argc, char** argv)
         save (*editor, folder.getChildFile ("amp_channel2.png"), scale);
 
         const auto src0 = processor.apvts.getRawParameterValue ("amp.source1")->load();
-        std::vector<juce::Component*> nam;
-
-        const auto findButtons = [&] (auto&& self, juce::Component* c) -> void
-        {
-            if (auto* b = dynamic_cast<juce::TextButton*> (c))
-                if (b->getButtonText() == "NAM" && vis (b) && b->getBounds().getWidth() <= 60) nam.push_back (b);
-            for (auto* child : c->getChildren()) self (self, child);
-        };
-        findButtons (findButtons, amp);
-
-        if (! nam.empty())
-            if (auto* b = dynamic_cast<juce::TextButton*> (nam[0]))
-                b->setToggleState (b->getToggleState(), juce::dontSendNotification);
-
-        std::cout << "NAM source buttons in the strip: " << nam.size() << (nam.size() == 2 ? " ok" : " FAIL") << " (source before " << src0 << ")\n";
+        std::vector<juce::Component*> bar;
+        find (find, amp, "Source bar", bar);
+        std::cout << "source bar present: " << (bar.size() == 1 ? "ok" : "FAIL") << " (source before " << src0 << ")\n";
     }
 
     // The strip's NAM buttons with a real profile in each channel: click Built-in -> NAM -> Built-in and measure what the processor outputs.
@@ -158,14 +146,24 @@ int main (int argc, char** argv)
         amp->showTab (1);
         settle();
 
-        std::vector<juce::TextButton*> nam;
+        std::vector<juce::Component*> bar;
         const auto walk = [&] (auto&& self, juce::Component* c) -> void
         {
-            if (auto* b = dynamic_cast<juce::TextButton*> (c))
-                { bool shown = true; for (juce::Component* q = b; q != nullptr && q != amp; q = q->getParentComponent()) shown = shown && q->isVisible(); if (b->getButtonText() == "NAM" && b->getWidth() <= 60 && shown) nam.push_back (b); }
+            if (c->getTitle() == "Source bar") bar.push_back (c);
             for (auto* ch : c->getChildren()) self (self, ch);
         };
         walk (walk, amp);
+
+        // A click on the bar: channel 0/1, source built-in (0) or NAM (1).
+        const auto clickBar = [&] (int ch, int side)
+        {
+            if (bar.empty()) return;
+            const float x = (float) ch * 588.0f + 160.0f + (float) side * 194.0f + 97.0f;
+            const auto src = juce::Desktop::getInstance().getMainMouseSource();
+            const juce::Point<float> pos { x, 23.0f };
+            bar[0]->mouseDown (juce::MouseEvent (src, pos, {}, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, bar[0], bar[0], juce::Time::getCurrentTime(), pos, juce::Time::getCurrentTime(), 1, false));
+            settle (700);
+        };
 
         const auto level = [&] (int channel)
         {
@@ -191,26 +189,32 @@ int main (int argc, char** argv)
         for (int ch = 0; ch < 2; ++ch)
         {
             const auto param = ch == 0 ? "amp.source1" : "amp.source2";
-            const auto setBtn = [&] (bool wantNam)
-            {
-                if (nam.size() == 2 && (nam[(size_t) ch]->getToggleState() != wantNam))
-                    nam[(size_t) ch]->triggerClick();
-                settle (60);
-            };
+            const auto setBtn = [&] (bool wantNam) { clickBar (ch, wantNam ? 1 : 0); };
             setBtn (false);
             const auto a = level (ch);
             const float srcA = processor.apvts.getRawParameterValue (param)->load();
+            const bool gold0 = ! amp->isShowingNamUnit();
             setBtn (true);
+            const bool nam1Shown = amp->isShowingNamUnit() && gold0;
+            save (*editor, folder.getChildFile (ch == 0 ? "nam_ch1.png" : "nam_ch2.png"), scale);
             const auto b = level (ch);
             const float srcB = processor.apvts.getRawParameterValue (param)->load();
             setBtn (false);
+            const bool nam2Shown = amp->isShowingNamUnit();
             const auto c = level (ch);
             const float srcC = processor.apvts.getRawParameterValue (param)->load();
-            std::cout << "channel " << ch + 1 << ": source " << srcA << " -> " << srcB << " -> " << srcC
+            std::cout << "channel " << ch + 1 << ": unit shown while on NAM: " << (nam1Shown ? "NAM" : "gold") << " / after back: " << (nam2Shown ? "NAM" : "gold") << ";  source " << srcA << " -> " << srcB << " -> " << srcC
                       << "   rms " << a.first << " / " << b.first << " / " << c.first
                       << "   zero-crossing rate " << a.second << " / " << b.second << " / " << c.second
-                      << ((srcA < 0.5f && srcB > 0.5f && srcC < 0.5f && std::abs (a.first - b.first) > 0.002 && std::abs (a.first - c.first) < 0.002 * 3) ? "  ok" : "  CHECK") << '\n';
+                      << ((srcA < 0.5f && srcB > 0.5f && srcC < 0.5f && std::abs (a.first - b.first) > 0.002 && std::abs (a.first - c.first) < 0.002 * 3) ? "  ok" : "  CHECK") << (nam1Shown && ! nam2Shown ? "   picture ok" : "   PICTURE CHECK") << '\n';
         }
+
+        processor.clearNamProfile (0);
+        processor.clearNamProfile (1);
+        clickBar (0, 1);
+        save (*editor, folder.getChildFile ("nam_empty.png"), scale);
+        clickBar (0, 0);
+        save (*editor, folder.getChildFile ("builtin_ch1.png"), scale);
 
         if (auto* p = processor.apvts.getParameter ("channel")) p->setValueNotifyingHost (0.0f);
         processor.clearNamProfile (0);

@@ -31,8 +31,69 @@ public:
     void paint (juce::Graphics&) override;
     void resized() override;
 
+    /** The black and steel unit (a channel playing a NAM profile) instead of the gold head. */
+    void setNam (bool on) { if (nam != on) { nam = on; repaint(); } }
+
+    /** Where the NAM unit's glass display is, in this component's coordinates. */
+    static inline const juce::Rectangle<int> display { 110, 64, 980, 166 };
+
 private:
-    juce::Image tolex;
+    bool nam = false;
+};
+
+/** The first thing on the Amp tab: per channel, which amp it plays (the built-in preamp or a NAM profile). The channel in use is lit; clicking
+    a card picks that channel (the same thing as the amp's lever), clicking a half of its switch sets the source and picks the channel too. */
+class SourceBar : public juce::Component,
+                  public juce::SettableTooltipClient,
+                  private juce::Timer
+{
+public:
+    explicit SourceBar (AmpProcessor&);
+    ~SourceBar() override;
+
+    void paint (juce::Graphics&) override;
+    void mouseDown (const juce::MouseEvent&) override;
+    void mouseMove (const juce::MouseEvent&) override { setMouseCursor (juce::MouseCursor::PointingHandCursor); }
+
+private:
+    void timerCallback() override;
+    juce::Rectangle<float> card (int i) const;
+    juce::Rectangle<float> half (int i, int side) const;   // side 0 = built-in, 1 = NAM
+
+    AmpProcessor& processor;
+    int channel = 0;
+    bool nam[2] = { false, false }, loaded[2] = { false, false };
+};
+
+/** What the NAM unit's display shows and does: the profile on the channel in use, previous and next, the library, TONE3000, the cab choice and the level match. */
+class NamFace : public juce::Component,
+                private juce::Timer
+{
+public:
+    NamFace (AmpProcessor&, std::function<void (int, const juce::File&)> load);
+    ~NamFace() override;
+
+    std::function<void()> onLibrary, onBrowse;
+
+    void paint (juce::Graphics&) override;
+    void resized() override;
+    void setChannel (int c);
+
+private:
+    void timerCallback() override;
+    void step (int direction);
+    void layoutFor (bool hasProfile);
+
+    AmpProcessor& processor;
+    std::function<void (int, const juce::File&)> loadInto;
+    int channel = 0;
+    bool hasProfile = false, loading = false;
+    juce::String path, error;
+    juce::TextButton prev { "<" }, next { ">" }, library { "My profiles..." }, browse { "TONE3000" };
+    juce::TextButton match { "Match levels" };
+    juce::ComboBox cab;
+    std::unique_ptr<juce::ComboBoxParameterAttachment> cabAttachment;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> matchAttachment;
 };
 
 /** The cab: the speakers, which IRs are loaded, how the cab behaves under a NAM profile, the IR blend. "Open" opens the full cab page. */

@@ -101,14 +101,302 @@ void AmpBackdrop::resized() {}
 void AmpBackdrop::paint (juce::Graphics& g)
 {
     // The head and the cab it stands on: a rendered picture (tools/amp_art/render_amp.py), lit from the top left.
-    fd::drawArt (g, "amp_head", getLocalBounds().toFloat());
+    fd::drawArt (g, nam ? "nam_head" : "amp_head", getLocalBounds().toFloat());
 
-    // The maker's badge on the grille cloth.
-    fd::drawArt (g, "wordmark", juce::Rectangle<float> (0.0f, 0.0f, 210.0f, 48.0f).withCentre ({ 600.0f, 196.0f }));
+    // The maker's badge on the grille cloth (the NAM unit has a display there instead).
+    if (! nam)
+        fd::drawArt (g, "wordmark", juce::Rectangle<float> (0.0f, 0.0f, 210.0f, 48.0f).withCentre ({ 600.0f, 196.0f }));
 
     // The cab runs off the bottom: let it sink into the window.
     g.setGradientFill (juce::ColourGradient (juce::Colours::transparentBlack, 0.0f, (float) getHeight() - 90.0f, juce::Colour (0xff0e0e10), 0.0f, (float) getHeight() - 6.0f, false));
     g.fillRect (0, getHeight() - 90, getWidth(), 90);
+}
+
+//==============================================================================
+// Which amp each channel plays
+SourceBar::SourceBar (AmpProcessor& p) : processor (p)
+{
+    setTitle ("Source bar");
+    setTooltip ("Pick what each channel plays: the built-in amp, or a NAM profile. The lit channel is the one you are editing.");
+    timerCallback();
+    startTimerHz (10);
+}
+
+SourceBar::~SourceBar() { stopTimer(); }
+
+void SourceBar::timerCallback()
+{
+    const int c = processor.apvts.getRawParameterValue ("channel")->load() > 0.5f ? 1 : 0;
+    bool n[2], l[2];
+
+    for (int i = 0; i < 2; ++i)
+    {
+        n[i] = processor.apvts.getRawParameterValue (i == 0 ? "amp.source1" : "amp.source2")->load() > 0.5f;
+        l[i] = processor.nam.status (i).loaded;
+    }
+
+    if (c != channel || n[0] != nam[0] || n[1] != nam[1] || l[0] != loaded[0] || l[1] != loaded[1])
+    {
+        channel = c;
+        nam[0] = n[0]; nam[1] = n[1]; loaded[0] = l[0]; loaded[1] = l[1];
+        repaint();
+    }
+}
+
+juce::Rectangle<float> SourceBar::card (int i) const
+{
+    const float w = ((float) getWidth() - 24.0f) * 0.5f;
+    return { (float) i * (w + 24.0f), 0.0f, w, (float) getHeight() };
+}
+
+juce::Rectangle<float> SourceBar::half (int i, int side) const
+{
+    const auto c = card (i);
+    const float total = c.getWidth() - 176.0f, w = total * 0.5f;
+    return { c.getX() + 160.0f + (float) side * w, c.getY() + 8.0f, w, c.getHeight() - 16.0f };
+}
+
+void SourceBar::mouseDown (const juce::MouseEvent& e)
+{
+    const auto pos = e.position;
+
+    for (int i = 0; i < 2; ++i)
+    {
+        if (! card (i).contains (pos))
+            continue;
+
+        if (auto* ch = processor.apvts.getParameter ("channel"))
+        {
+            ch->beginChangeGesture();
+            ch->setValueNotifyingHost (i == 1 ? 1.0f : 0.0f);
+            ch->endChangeGesture();
+        }
+
+        for (int side = 0; side < 2; ++side)
+            if (half (i, side).contains (pos))
+                if (auto* src = processor.apvts.getParameter (i == 0 ? "amp.source1" : "amp.source2"))
+                {
+                    src->beginChangeGesture();
+                    src->setValueNotifyingHost (side == 1 ? 1.0f : 0.0f);
+                    src->endChangeGesture();
+                }
+
+        timerCallback();
+        return;
+    }
+}
+
+void SourceBar::paint (juce::Graphics& g)
+{
+    for (int i = 0; i < 2; ++i)
+    {
+        const auto c = card (i);
+        const bool active = channel == i;
+        g.setColour (active ? juce::Colour (0xff231d10) : juce::Colour (0xff131314));
+        g.fillRoundedRectangle (c, 12.0f);
+        g.setColour (active ? fd::gold() : juce::Colour (0xff2c2c30));
+        g.drawRoundedRectangle (c.reduced (0.5f), 12.0f, active ? 2.0f : 1.0f);
+
+        // The lamp, the channel and what it is called.
+        const auto lamp = juce::Rectangle<float> (11.0f, 11.0f).withCentre ({ c.getX() + 22.0f, c.getCentreY() });
+
+        if (active)
+        {
+            g.setColour (fd::lampOn().withAlpha (0.35f));
+            g.fillEllipse (lamp.expanded (6.0f));
+        }
+
+        g.setColour (active ? fd::lampOn() : juce::Colour (0xff3a2a22));
+        g.fillEllipse (lamp);
+        g.setColour (active ? fd::goldHi() : fd::creamDim());
+        g.setFont (fd::font (fd::Face::Bold, 17.0f));
+        g.drawText ("Channel " + juce::String (i + 1), juce::Rectangle<float> (c.getX() + 40.0f, c.getY() + 4.0f, 110.0f, c.getHeight() * 0.55f), juce::Justification::centredLeft, false);
+        g.setColour (fd::creamDim());
+        g.setFont (fd::font (fd::Face::Medium, 12.0f));
+        g.drawText (i == 0 ? "clean" : "gain", juce::Rectangle<float> (c.getX() + 40.0f, c.getCentreY() + 4.0f, 110.0f, 16.0f), juce::Justification::centredLeft, false);
+
+        // The two-way switch.
+        for (int side = 0; side < 2; ++side)
+        {
+            const bool on = (nam[i] ? 1 : 0) == side;
+            const auto h = half (i, side);
+            g.setColour (on ? (side == 1 ? juce::Colour (0xff3ee6ea) : fd::gold()) : juce::Colour (0xff1b1b1e));
+            g.fillRoundedRectangle (h, 8.0f);
+            g.setColour (on ? juce::Colours::black.withAlpha (0.5f) : juce::Colour (0xff34343a));
+            g.drawRoundedRectangle (h.reduced (0.5f), 8.0f, 1.0f);
+            g.setColour (on ? juce::Colour (0xff17100a) : fd::cream());
+            g.setFont (fd::font (fd::Face::Bold, 16.0f));
+            const auto label = side == 0 ? juce::String ("Built-in amp")
+                                         : (nam[i] && ! loaded[i]) ? juce::String ("NAM profile: none yet") : juce::String ("NAM profile");
+            g.drawText (label, h, juce::Justification::centred, false);
+        }
+    }
+}
+
+//==============================================================================
+// The NAM unit's display
+NamFace::NamFace (AmpProcessor& p, std::function<void (int, const juce::File&)> load)
+    : processor (p), loadInto (std::move (load))
+{
+    prev.setTooltip ("The previous favourite (or the previous profile in your library if you have no favourites)");
+    next.setTooltip ("The next favourite (or the next profile in your library if you have no favourites)");
+    prev.onClick = [this] { step (-1); };
+    next.onClick = [this] { step (1); };
+    library.setTooltip ("Every profile you have downloaded or loaded, grouped by amp: search, favourites, one click to load into this channel");
+    library.onClick = [this] { if (onLibrary) onLibrary(); };
+    browse.setTooltip ("Pick a tone on tone3000.com in your browser; the app downloads the models you choose");
+    browse.onClick = [this] { if (onBrowse) onBrowse(); };
+    match.setClickingTogglesState (true);
+    match.setTooltip ("Brings every profile to the same loudness, so switching between them or to the built-in amp does not jump");
+    matchAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (p.apvts, "amp.match", match);
+    cab.addItemList (juce::StringArray { "Auto: off when the profile has a cab", "Always use the Cab tab", "Never use the Cab tab" }, 1);
+    cab.setTooltip ("Whether this channel's sound also goes through the Cab tab's speaker. Many profiles already include a speaker, and a second one would double it.\n"
+                    "Auto: the Cab is skipped when the profile says it already has a speaker. Always: the Cab is always on. Never: the Cab is always skipped.");
+
+    for (auto* c : { (juce::Component*) &prev, (juce::Component*) &next, (juce::Component*) &library, (juce::Component*) &browse, (juce::Component*) &match, (juce::Component*) &cab })
+        addAndMakeVisible (*c);
+
+    setChannel (0);
+    startTimerHz (5);
+}
+
+NamFace::~NamFace() { stopTimer(); }
+
+void NamFace::setChannel (int c)
+{
+    channel = c;
+    cabAttachment.reset();
+    cabAttachment = std::make_unique<juce::ComboBoxParameterAttachment> (*processor.apvts.getParameter (c == 0 ? "amp.cabmode1" : "amp.cabmode2"), cab);
+    timerCallback();
+    resized();
+    repaint();
+}
+
+void NamFace::timerCallback()
+{
+    const auto status = processor.nam.status (channel);
+    const bool has = status.loaded;
+    const auto newPath = has ? status.path : juce::String();
+
+    if (has != hasProfile || newPath != path || status.loading != loading || status.error != error)
+    {
+        hasProfile = has;
+        path = newPath;
+        loading = status.loading;
+        error = status.error;
+        layoutFor (hasProfile);
+        repaint();
+    }
+}
+
+void NamFace::step (int direction)
+{
+    auto list = namlib::scan();
+    juce::Array<namlib::Entry> pool;
+
+    for (const auto& e : list)
+        if (e.favorite)
+            pool.add (e);
+
+    if (pool.isEmpty())
+        pool = list;
+
+    if (pool.isEmpty())
+    {
+        if (onLibrary)
+            onLibrary();
+
+        return;
+    }
+
+    int at = -1;
+
+    for (int i = 0; i < pool.size(); ++i)
+        if (pool[i].file.getFullPathName() == path)
+            at = i;
+
+    const int to = at < 0 ? (direction > 0 ? 0 : pool.size() - 1) : (at + direction + pool.size()) % pool.size();
+
+    if (loadInto)
+        loadInto (channel, pool[to].file);
+}
+
+void NamFace::layoutFor (bool has)
+{
+    const int w = getWidth();
+
+    if (! has)
+    {
+        // Nothing loaded: two big buttons.
+        prev.setVisible (false);
+        next.setVisible (false);
+        match.setVisible (false);
+        cab.setVisible (false);
+        library.setButtonText ("Choose a profile...");
+        library.setBounds (18, 98, 270, 54);
+        browse.setButtonText ("Browse TONE3000");
+        browse.setBounds (300, 98, 270, 54);
+        return;
+    }
+
+    prev.setVisible (true);
+    next.setVisible (true);
+    match.setVisible (true);
+    cab.setVisible (true);
+    library.setButtonText ("My profiles...");
+    prev.setBounds (18, 112, 44, 36);
+    next.setBounds (68, 112, 44, 36);
+    library.setBounds (122, 112, 150, 36);
+    browse.setBounds (280, 112, 130, 36);
+    cab.setBounds (w - 18 - 140 - 8 - 250, 112, 250, 36);
+    match.setBounds (w - 18 - 140, 112, 140, 36);
+}
+
+void NamFace::resized() { layoutFor (hasProfile); }
+
+void NamFace::paint (juce::Graphics& g)
+{
+    const auto area = getLocalBounds().toFloat();
+    const auto cyan = juce::Colour (0xff3ee6ea);
+    g.setColour (juce::Colour (0xe0040a0c));
+    g.fillRoundedRectangle (area.reduced (1.0f), 8.0f);
+    g.setColour (cyan.withAlpha (0.10f));
+
+    for (float y = 4.0f; y < area.getHeight(); y += 4.0f)   // faint scan lines
+        g.fillRect (2.0f, y, area.getWidth() - 4.0f, 1.0f);
+
+    g.setColour (cyan.withAlpha (0.65f));
+    g.setFont (fd::font (fd::Face::Bold, 13.0f, 0.1f));
+    g.drawText ("CHANNEL " + juce::String (channel + 1) + "  -  NAM PROFILE", juce::Rectangle<float> (18.0f, 10.0f, area.getWidth() - 36.0f, 18.0f), juce::Justification::centredLeft, false);
+
+    if (hasProfile)
+    {
+        juce::String amp, creator;
+
+        for (const auto& e : namlib::scan())
+            if (e.file.getFullPathName() == path) { amp = e.amp; creator = e.creator; }
+
+        g.setColour (cyan);
+        g.setFont (fd::font (fd::Face::SemiBold, 40.0f));
+        g.drawText (juce::File (path).getFileNameWithoutExtension(), juce::Rectangle<float> (18.0f, 30.0f, area.getWidth() - 36.0f, 52.0f), juce::Justification::centredLeft, true);
+        g.setColour (cyan.withAlpha (0.55f));
+        g.setFont (fd::font (fd::Face::Medium, 14.0f));
+        const auto sub = amp.isNotEmpty() ? amp + (creator.isNotEmpty() ? "   by " + creator : juce::String()) : juce::String ("from a file");
+        g.drawText (sub, juce::Rectangle<float> (18.0f, 84.0f, area.getWidth() - 36.0f, 20.0f), juce::Justification::centredLeft, true);
+
+        g.setColour (cyan.withAlpha (0.55f));
+        g.setFont (fd::font (fd::Face::Bold, 11.0f, 0.1f));
+        g.drawText ("SPEAKER CAB", juce::Rectangle<float> ((float) cab.getX(), 96.0f, 160.0f, 14.0f), juce::Justification::centredLeft, false);
+    }
+    else
+    {
+        g.setColour (loading ? cyan : juce::Colour (0xffffb04a));
+        g.setFont (fd::font (fd::Face::SemiBold, 36.0f));
+        g.drawText (loading ? "Loading..." : error.isNotEmpty() ? "That profile would not load" : "No profile loaded", juce::Rectangle<float> (18.0f, 30.0f, area.getWidth() - 36.0f, 46.0f), juce::Justification::centredLeft, true);
+        g.setColour (cyan.withAlpha (0.6f));
+        g.setFont (fd::font (fd::Face::Medium, 14.0f));
+        g.drawText (error.isNotEmpty() ? error : "This channel is set to NAM but has no profile yet, so the built-in amp plays until you pick one.", juce::Rectangle<float> (18.0f, 76.0f, area.getWidth() - 36.0f, 20.0f), juce::Justification::centredLeft, true);
+    }
 }
 
 //==============================================================================
