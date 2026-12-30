@@ -11,10 +11,10 @@ nothing is copied from a particular make: no names, logos or signature layouts.
 # foot art: 0 original chrome footswitch, 1 hex nut, 2 black cap
 # font: 0 Archivo Medium, 1 SemiBold, 2 Bold, 3 Expanded ExtraBold, 4 Fraktur, 5 Grenze Gotisch, 6 Lobster (script)
 PEDALS = [
-    dict(block='Gate', art='pedal_gate', w=150, h=336, finish='satin', color=(0.075, 0.08, 0.09), radius=7, lip=0, lipcolor=None, screws=False, rule=True,
+    dict(block='Gate', art='pedal_gate', w=150, h=336, finish='satin', color=(0.038, 0.04, 0.046), radius=7, lip=0, lipcolor=None, screws=False, rule=True,
          font=1, size=15, spacing=0.4, caps=True, name=(75, 30), align=0, ink=(0.96, 0.96, 0.97),
          knob=0, pointer=0, pointer_ink=(1, 1, 1), label_ink=(0.9, 0.9, 0.92),
-         knobs=[(75, 96, 38), (75, 164, 38), (75, 232, 38)],
+         knobs=[(75, 90, 36), (75, 158, 36), (75, 226, 36)],
          foot=(75, 298, 60), footart=2, lamp=(75, 58, 4), lampstyle='round', led=(1.0, 0.18, 0.08)),
     dict(block='Comp', art='pedal_comp', w=172, h=300, finish='enamel', color=(0.16, 0.42, 0.66), radius=20, lip=16, lipcolor=(0.08, 0.24, 0.42), screws=False,
          font=6, size=30, spacing=0.0, caps=False, name=(86, 42), align=0, ink=(0.97, 0.93, 0.8),
@@ -48,10 +48,10 @@ PEDALS = [
          knobs=[(60, 214, 42), (133, 214, 42), (207, 214, 42), (280, 214, 42)],
          display=(28, 54, 292, 142),
          foot=(95, 336, 62), footart=2, foot2=(225, 336, 62), lamp=(95, 284, 5), lampstyle='round', led=(1.0, 0.18, 0.08), lamp2=(225, 284, 5), led2=(0.2, 0.9, 1.0)),
-    dict(block='Reverb', art='pedal_reverb', w=270, h=330, finish='enamel', color=(0.035, 0.05, 0.2), radius=22, lip=16, lipcolor=(0.015, 0.025, 0.1), screws=False,
+    dict(block='Reverb', art='pedal_reverb', w=300, h=330, finish='enamel', color=(0.035, 0.05, 0.2), radius=22, lip=16, lipcolor=(0.015, 0.025, 0.1), screws=False,
          stripes=True,
-         font=3, size=20, spacing=0.2, caps=True, name=(135, 46), align=0, ink=(0.82, 0.86, 0.95),
+         font=3, size=20, spacing=0.2, caps=True, name=(150, 46), align=0, ink=(0.82, 0.86, 0.95),
          knob=3, pointer=1, pointer_ink=(0.04, 0.05, 0.1), label_ink=(0.82, 0.86, 0.95),
-         knobs=[(44, 142, 46), (105, 142, 46), (166, 142, 46), (227, 142, 46)],
-         foot=(135, 268, 66), footart=1, lamp=(135, 206, 6), lampstyle='round', led=(0.55, 0.45, 1.0)),
+         knobs=[(50, 142, 46), (120, 142, 46), (190, 142, 46), (260, 142, 46)],
+         foot=(150, 268, 66), footart=1, lamp=(150, 206, 6), lampstyle='round', led=(0.55, 0.45, 1.0)),
 ]

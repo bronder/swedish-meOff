@@ -69,12 +69,12 @@ ArtInfo artInfo (const juce::String& name)
         { "preset_bar_bg", { 1144, 50, 30, 22 } }, { "glass", { 160, 120, 20, 26 } },      { "selbox", { 160, 44, 14, 18 } },
         { "button_normal", { 120, 38, 20, 16 } },  { "button_on", { 120, 38, 20, 16 } },   { "button_disabled", { 120, 38, 20, 16 } },
         { "pad_normal", { 176, 74, 28, 30 } },     { "pad_selected", { 176, 74, 40, 30 } }, { "screw", { 15, 15, 8, 0 } },
-        { "brand_orb", { 26, 26, 28, 0 } },        { "fader_thumb", { 36, 44, 26, 0 } },   { "cab_front", { 1144, 156, 0, 0 } },
+        { "brand_orb", { 26, 26, 28, 0 } },        { "fader_thumb", { 36, 44, 26, 0 } },   { "cab_front", { 1144, 156, 0, 0 } }, { "cab_4x12", { 340, 372, 0, 0 } }, { "eq_rack", { 1096, 318, 0, 0 } },
         { "cab_panel", { 1144, 150, 20, 24 } },    { "speaker", { 120, 120, 40, 0 } },     { "footswitch", { 98, 98, 40, 0 } },
         { "pedal_gate", { 150, 336, 0, 0 } },      { "pedal_comp", { 172, 300, 0, 0 } },   { "pedal_boost", { 132, 330, 0, 0 } },  { "pedal_drive", { 206, 362, 0, 0 } },
-        { "pedal_mod", { 252, 352, 0, 0 } },       { "pedal_trem", { 218, 316, 0, 0 } },   { "pedal_delay", { 320, 400, 0, 0 } },  { "pedal_reverb", { 270, 330, 0, 0 } },
+        { "pedal_mod", { 252, 352, 0, 0 } },       { "pedal_trem", { 218, 316, 0, 0 } },   { "pedal_delay", { 320, 400, 0, 0 } },  { "pedal_reverb", { 300, 330, 0, 0 } },
         { "pedal_gate_off", { 150, 336, 0, 0 } },  { "pedal_comp_off", { 172, 300, 0, 0 } }, { "pedal_boost_off", { 132, 330, 0, 0 } }, { "pedal_drive_off", { 206, 362, 0, 0 } },
-        { "pedal_mod_off", { 252, 352, 0, 0 } },   { "pedal_trem_off", { 218, 316, 0, 0 } }, { "pedal_delay_off", { 320, 400, 0, 0 } }, { "pedal_reverb_off", { 270, 330, 0, 0 } },
+        { "pedal_mod_off", { 252, 352, 0, 0 } },   { "pedal_trem_off", { 218, 316, 0, 0 } }, { "pedal_delay_off", { 320, 400, 0, 0 } }, { "pedal_reverb_off", { 300, 330, 0, 0 } },
         { "pk_rubber", { 76, 76, 0, 0 } },         { "pk_dome", { 76, 76, 0, 0 } },        { "pk_ivory", { 76, 76, 0, 0 } },         { "pk_chrome", { 76, 76, 0, 0 } },
         { "foot_hex", { 80, 80, 0, 0 } },          { "foot_black", { 80, 80, 0, 0 } },
         { "knob_pedal", { 256, 256, 40, 0 } },     { "gold_panel", { 480, 300, 24, 24 } }, { "wordmark", { 190, 44, 18, 0 } },
@@ -254,7 +254,8 @@ void drawCaptionPill (juce::Graphics& g, juce::Rectangle<float> area, const juce
     const auto f = font (Face::Bold, 12.5f);
     const float w = textWidth (f, text) + 22.0f, h = 22.0f;
     auto pill = juce::Rectangle<float> (w, h).withCentre (area.getCentre());
-    pill = left ? pill.withX (area.getX()) : pill.withRightX (area.getRight());
+    if (! area.isEmpty())
+        pill = left ? pill.withX (area.getX()) : pill.withRightX (area.getRight());
     g.setColour (juce::Colour (0xff050403));
     g.fillRoundedRectangle (pill, 7.0f);
     g.setColour (juce::Colours::white.withAlpha (0.1f));

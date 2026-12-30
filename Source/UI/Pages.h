@@ -329,6 +329,8 @@ private:
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> onAttachment;
     juce::Rectangle<int> panelArea;
     juce::Rectangle<float> front;
+    std::array<juce::Rectangle<float>, 2> slotPanel;
+    juce::Rectangle<float> hintArea;
 };
 
 /** The tuner: the note being played and how far off it is. Opening it mutes the output; closing it restores it. */
