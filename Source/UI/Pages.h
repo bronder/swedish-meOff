@@ -82,6 +82,7 @@ public:
     ~AmpPage() override;
 
     /** What the profile controls show for a channel (0 or 1), for the checks. */
+    static inline bool announceErrors = true;   // a load error opens a message box (switched off by the tests)
     juce::String getProfileText (int channel) const { return rows[(size_t) channel].name.getText(); }
     void chooseProfile (int channel, const juce::File& file) { processor.loadNamProfile (channel, file); setSource (channel, true); }
     juce::String getGainLabel (int channel) const { return knobs[(size_t) (channel == 0 ? 0 : 2)]->getTitle(); }
@@ -129,6 +130,7 @@ private:
     std::unique_ptr<juce::FileChooser> chooser;
     juce::String captionText;
     juce::Rectangle<float> rowArea;
+    std::array<juce::String, 2> shownError;   // the last load error each row has already told the user about
     std::array<std::function<juce::String (double)>, 2> gainText;   // the Gain knobs' own readouts, put back when a channel goes back to built-in
 };
 

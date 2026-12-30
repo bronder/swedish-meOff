@@ -134,8 +134,12 @@ std::unique_ptr<Model> Model::load (const std::string& path, double hostRate, in
 {
     info = {};
     info.hostRate = hostRate;
-    const std::filesystem::path file (path);
-    info.name = file.stem().string();
+    // `path` is UTF-8 (the app passes juce::String::toStdString()): build the path from it as UTF-8, or a name with non-English letters (a, a, o with rings or dots, say) cannot be opened or even converted back.
+    const std::filesystem::path file (std::u8string (path.begin(), path.end()));
+    {
+        const auto stem = file.stem().u8string();
+        info.name.assign (stem.begin(), stem.end());
+    }
 
     try
     {

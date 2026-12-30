@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstdlib>
 #include <cstdio>
 #include <fstream>
 #include <string>
@@ -45,8 +46,23 @@ static double rms (const std::vector<float>& x, size_t from, size_t to)
     return std::sqrt (s / (double) (to - from));
 }
 
-int main()
+int main (int argc, char** argv)
 {
+    if (argc > 1)   // nam_check <file.nam> ... : just try to load each file, run a block, and print what happened
+    {
+        int bad = 0;
+        for (int i = 1; i < argc; ++i)
+        {
+            shrednam::Info info;
+            auto m = shrednam::Model::load (argv[i], std::getenv ("NAM_RATE") ? std::atof (std::getenv ("NAM_RATE")) : 48000.0, 512, info);
+            if (m == nullptr) { std::printf ("FAIL %s\n     %s\n", argv[i], info.error.c_str()); ++bad; continue; }
+            std::vector<float> in (512, 0.1f), out (512, 0.0f);
+            m->process (in.data(), out.data(), 512);
+            std::printf ("ok   %s (rate %.0f, gear \"%s\", loudness %s%.1f)\n", argv[i], info.modelRate, info.gearType.c_str(), info.hasLoudness ? "" : "none ", info.loudnessDb);
+        }
+        return bad ? 1 : 0;
+    }
+
     const std::string dir = NAM_EXAMPLES;
     const char* models[] = { "wavenet.nam", "A2.nam", "lstm.nam", "wavenet_a1_standard.nam" };
 

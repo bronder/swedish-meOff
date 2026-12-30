@@ -418,6 +418,7 @@ int stripTest()
 
 int profileUiTest()
 {
+    ui::AmpPage::announceErrors = false;
     AmpProcessor processor;
     processor.setPlayConfigDetails (1, 2, 48000.0, 256);
     processor.prepareToPlay (48000.0, 256);
@@ -465,6 +466,25 @@ int profileUiTest()
     dynamic_cast<juce::FileDragAndDropTarget*> (page.get())->filesDropped ({ models.getChildFile ("lstm.nam").getFullPathName() }, 0, 0);   // channel 1 is the one in use
     waitLoaded (0);
     check (amp->getProfileText (0) == "lstm", "a .nam file dropped on the page loads into the channel in use");
+
+    if (const auto folder = juce::SystemStats::getEnvironmentVariable ("SHRED_NAM_FOLDER", {}); folder.isNotEmpty())   // every .nam under a folder: load it through the page, play a block through the whole processor
+    {
+        for (const auto& f : juce::File (folder).findChildFiles (juce::File::findFiles, true, "*.nam"))
+        {
+            amp->chooseProfile (0, f);
+            waitLoaded (0);
+            juce::AudioBuffer<float> buffer (2, 256);
+            juce::MidiBuffer midi;
+            for (int b = 0; b < 40; ++b)
+            {
+                for (int i = 0; i < 256; ++i) buffer.setSample (0, i, 0.2f * std::sin (0.05f * (float) (i + b * 256)));
+                buffer.copyFrom (1, 0, buffer, 0, 0, 256);
+                processor.processBlock (buffer, midi);
+            }
+            const bool finite = std::isfinite (buffer.getMagnitude (0, 256));
+            check (amp->getProfileText (0) == f.getFileNameWithoutExtension() && finite, "real capture " + f.getFileName() + " -> \"" + amp->getProfileText (0) + "\"");
+        }
+    }
 
     std::cout << (failed == 0 ? "\nAll profile page checks passed.\n" : "\n" + juce::String (failed) + " check(s) FAILED.\n");
     processor.releaseResources();

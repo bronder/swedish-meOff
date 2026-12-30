@@ -177,8 +177,8 @@ void NamHost::run()
             {
                 s.loaded = true;
                 s.error = {};
-                s.name = info.name;
-                s.gearType = info.gearType;
+                s.name = juce::String::fromUTF8 (info.name.c_str());
+                s.gearType = juce::String::fromUTF8 (info.gearType.c_str());
                 s.modelRate = info.modelRate;
                 s.resampled = info.resampled;
                 s.includesCab = info.includesCab;
@@ -186,7 +186,7 @@ void NamHost::run()
                 s.loudnessDb = info.loudnessDb;
             }
             else
-                s.error = info.error;   // the model that was loaded before stays in use
+                s.error = juce::String::fromUTF8 (info.error.c_str());   // the model that was loaded before stays in use
         }
 
         if (model != nullptr)

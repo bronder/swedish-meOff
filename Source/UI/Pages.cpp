@@ -431,7 +431,20 @@ void AmpPage::refreshProfiles()
         bool bad = false;
 
         if (status.loading)                text = "Loading...";
-        else if (status.error.isNotEmpty()) { text = status.error; bad = true; }
+        else if (status.error.isNotEmpty())
+        {
+            text = "Load failed";   // the whole reason does not fit in the row: it is the tooltip, and a message box says it once
+            bad = true;
+
+            const auto key = status.path + "|" + status.error;
+
+            if (announceErrors && shownError[(size_t) i] != key)
+            {
+                shownError[(size_t) i] = key;
+                juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Could not load the profile",
+                                                        juce::File (status.path).getFileName() + "\n\n" + status.error + "\n\n" + status.path);
+            }
+        }
         else if (status.loaded)            text = status.name;
         else                               text = "no profile";
 
@@ -440,7 +453,7 @@ void AmpPage::refreshProfiles()
             row.lastText = text;
             row.name.setText (text, juce::dontSendNotification);
             row.name.setColour (juce::Label::textColourId, bad ? fd::lampOn() : (status.loaded ? fd::panelInk() : fd::panelInk().withAlpha (0.55f)));
-            row.name.setTooltip (text);
+            row.name.setTooltip (status.error.isNotEmpty() ? status.error + "  (" + status.path + ")" : text);
         }
 
         row.clear.setEnabled (status.loaded || status.error.isNotEmpty() || processor.apvts.state.getProperty (i == 0 ? AmpProcessor::namPathProperty1 : AmpProcessor::namPathProperty2).toString().isNotEmpty());
