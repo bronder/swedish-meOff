@@ -96,10 +96,10 @@ private:
     AmpProcessor& processor;
     std::vector<std::unique_ptr<fd::Knob>> knobs;   // gain1 volume1 | gain2 volume2 | bass mid treble presence
     std::unique_ptr<ChannelPad> pad1, pad2;
-    juce::Rectangle<float> glass, bay, plate, infoPanel;
+    juce::Rectangle<float> glass, plate, infoPanel;
     float dividerA = 0.0f, dividerB = 0.0f, dividerC = 0.0f;
 
-    void timerCallback() override { refreshProfiles(); repaint (bay.toNearestInt()); }   // the tubes follow the gain of the channel in use
+    void timerCallback() override { refreshProfiles(); }
 
     // Profiles (Neural Amp Modeler): per channel a Built-in | NAM switch, the file, how the cab behaves; one switch for level matching.
     struct Row
