@@ -362,3 +362,7 @@ the channel comes back from saved state; notes sent into the plugin leave its au
 ### Rig redesign step 7: modulation type on the strip (2026-12-30)
 **What.** The Mod tile already carried the type's name (Chorus, Flanger, Phaser, from step 1); right-clicking it now offers the three types, with a tick on the current one, next to "Take Mod off the strip". Same parameter (`mod.mode`), same sound.
 **Not done.** A separate Distortion block (the Drive block is the strip's distortion/overdrive slot and stays one block) and a second Mod unit: both need a new block, its saved parameters, DSP, page and tests, and were left out of this round rather than rushed. **Tests.** The strip test switches the type through the menu's function and back.
+
+### Rig redesign step 8: small window, full build, notes (2026-12-30)
+**What.** Pictures of every page at 900 x 660 (0.75 scale, with a profile loaded): everything scales together and stays legible, nothing overlaps. The full app (standalone and VST3) builds in a fresh folder with the profile engine in, and the standalone starts and stays up (not played). `third_party/DEPENDENCIES.md` has the NAM licences and the offline-build switch. All suites run through the rounds still pass: chain, MIDI, DSP (with the external-stage checks), NAM engine, strip, IR library, profile page, juce layer check.
+**Not verified.** Nothing was played by ear and no real captured amp was loaded; the Mac build was not compiled; the AVX2 build option for the profile engine is not tried.
