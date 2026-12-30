@@ -74,16 +74,16 @@ def texcoord_mapping(nt, scale):
 
 # ---- materials ----
 def make_tolex():
-    m = new_mat('tolex', (0.012, 0.012, 0.013), rough=0.52, Specular_IOR_Level=0.5)
+    m = new_mat('tolex', (0.03, 0.03, 0.032), rough=0.42, Specular_IOR_Level=0.7)
 
     def tex(nt, sock):
         mp = texcoord_mapping(nt, (1, 1, 1))
         v = nt.nodes.new('ShaderNodeTexVoronoi')
-        v.inputs['Scale'].default_value = 0.85
+        v.inputs['Scale'].default_value = 0.32
         v.feature = 'F1'
         nt.links.new(mp.outputs['Vector'], v.inputs['Vector'])
         n = nt.nodes.new('ShaderNodeTexNoise')
-        n.inputs['Scale'].default_value = 2.2
+        n.inputs['Scale'].default_value = 0.9
         nt.links.new(mp.outputs['Vector'], n.inputs['Vector'])
         mix = nt.nodes.new('ShaderNodeMath')
         mix.operation = 'MULTIPLY_ADD'
@@ -91,26 +91,26 @@ def make_tolex():
         mix.inputs[1].default_value = 1.0
         nt.links.new(n.outputs['Fac'], mix.inputs[2])
         nt.links.new(mix.outputs['Value'], sock)
-    bump_from(m, tex, 0.55, 0.9)
+    bump_from(m, tex, 1.6, 1.6)
     return m
 
 
 def make_gold_plate():
-    m = new_mat('plate', (0.96, 0.76, 0.34), rough=0.3, metal=1.0, Anisotropic=0.55)
+    m = new_mat('plate', (1.0, 0.80, 0.38), rough=0.26, metal=1.0, Anisotropic=0.7)
 
     def tex(nt, sock):
-        mp = texcoord_mapping(nt, (0.55, 1.0, 0.012))
+        mp = texcoord_mapping(nt, (0.9, 1.0, 0.004))
         n = nt.nodes.new('ShaderNodeTexNoise')
         n.inputs['Scale'].default_value = 1.0
         n.inputs['Detail'].default_value = 8.0
         nt.links.new(mp.outputs['Vector'], n.inputs['Vector'])
         nt.links.new(n.outputs['Fac'], sock)
-    bump_from(m, tex, 0.25, 0.3)
+    bump_from(m, tex, 0.45, 0.4)
     return m
 
 
 def make_cloth(thread=(0.70, 0.55, 0.24)):
-    m = new_mat('cloth', (0.035, 0.03, 0.026), rough=0.95, Sheen_Weight=0.5)
+    m = new_mat('cloth', (0.035, 0.03, 0.026), rough=1.0)
     nt = m.node_tree
     bsdf = nt.nodes['Principled BSDF']
     mp = texcoord_mapping(nt, (1, 1, 1))
@@ -158,7 +158,7 @@ def init_mats():
     MAT['alu'] = new_mat('alu', (0.78, 0.78, 0.8), rough=0.34, metal=1.0, Anisotropic=0.7)
     MAT['rubber'] = new_mat('rubber', (0.01, 0.01, 0.011), rough=0.6)
     MAT['plastic'] = new_mat('plastic', (0.015, 0.015, 0.016), rough=0.28, Coat_Weight=0.4)
-    MAT['ink'] = new_mat('ink', (0.03, 0.02, 0.01), rough=0.7)
+    MAT['ink'] = new_mat('ink', (0.008, 0.005, 0.002), rough=0.6)
     MAT['dark'] = new_mat('dark', (0.002, 0.002, 0.002), rough=0.9)
     lamp = new_mat('lamp', (0.9, 0.05, 0.02), rough=0.15)
     b = lamp.node_tree.nodes['Principled BSDF']
@@ -282,7 +282,7 @@ def torus(name, centre, major, minor, axis, mat):
     return o
 
 
-def text(body, x, y, size, mat, depth=0.0, align='CENTER', font='ArchivoSemiBold.ttf', extrude=0.12, tracking=1.0):
+def text(body, x, y, size, mat, depth=0.0, align='CENTER', font='Archivo-Bold.ttf', extrude=0.12, tracking=1.0):
     cu = bpy.data.curves.new('t', 'FONT')
     cu.body = body
     cu.size = size
@@ -311,11 +311,18 @@ def lighting(dir_vec, strength=3.4):
     o = bpy.data.objects.new('key', sun)
     bpy.context.scene.collection.objects.link(o)
     o.rotation_euler = Vector(dir_vec).to_track_quat('-Z', 'Y').to_euler()
+    fill = bpy.data.lights.new('fill', 'AREA')
+    fill.energy = 4e6
+    fill.size = 1600
+    fo = bpy.data.objects.new('fill', fill)
+    bpy.context.scene.collection.objects.link(fo)
+    fo.location = (-300, -2500, 0)
+    fo.rotation_euler = (math.radians(90), 0, 0)
     w = bpy.data.worlds.new('w')
     w.use_nodes = True
     bg = w.node_tree.nodes['Background']
-    bg.inputs['Color'].default_value = (0.05, 0.05, 0.055, 1)
-    bg.inputs['Strength'].default_value = 1.0
+    bg.inputs['Color'].default_value = (0.55, 0.5, 0.42, 1)
+    bg.inputs['Strength'].default_value = 0.4
     scene.world = w
 
 
@@ -416,27 +423,27 @@ def build_plate_details():
         torus('ring', P(x, KNOB_Y, -3.8), 31.5, 1.6, 'y', MAT['dark'])
     labels = {'gain1': 'GAIN', 'volume1': 'VOLUME', 'gain2': 'GAIN', 'volume2': 'VOLUME', 'bass': 'BASS', 'mid': 'MIDDLE', 'treble': 'TREBLE', 'presence': 'PRESENCE'}
     for k, x in KNOBS.items():
-        text(labels[k], x, 268, 10.0, ink, d, tracking=1.12)
+        text(labels[k], x, 266, 13.5, ink, d, tracking=1.08, extrude=0.5)
     # group headings with a rule either side
     for title, x0, x1 in (('CHANNEL 1', 262, 430), ('CHANNEL 2', 446, 614), ('TONE', 668, 1026)):
         cx = (x0 + x1) / 2
-        w = 9.5 * len(title) * 0.72
-        text(title, cx, 254, 8.0, ink, d, tracking=1.35)
-        line(x0, 254, cx - w / 2 - 6, 254, 1.2, ink, d)
-        line(cx + w / 2 + 6, 254, x1, 254, 1.2, ink, d)
+        w = 13.0 * len(title) * 0.78
+        text(title, cx, 252, 11.0, ink, d, tracking=1.3, extrude=0.5)
+        line(x0, 252, cx - w / 2 - 6, 252, 1.8, ink, d)
+        line(cx + w / 2 + 6, 252, x1, 252, 1.8, ink, d)
     # the input jack and its label
-    text('INPUT', JACK[0], 270, 9.0, ink, d, tracking=1.3)
+    text('INPUT', JACK[0], 268, 12.5, ink, d, tracking=1.2, extrude=0.5)
     cylinder('jack_nut', P(*JACK, -5), 17, 4, 'y', MAT['chrome'], seg=6)
     cylinder('jack_ring', P(*JACK, -7), 11.5, 3, 'y', MAT['alu'], seg=48, bevel=0.6)
     cylinder('jack_hole', P(*JACK, -8.4), 7.2, 2, 'y', MAT['dark'], seg=40)
     # the channel switch: nut and washer (the lever is a separate picture), its labels
-    text('CHANNEL', TOGGLE[0], 262, 8.5, ink, d, tracking=1.3)
-    text('1', TOGGLE[0] + 26, 296, 9.0, ink, d)
-    text('2', TOGGLE[0] + 26, 330, 9.0, ink, d)
+    text('CHANNEL', TOGGLE[0], 266, 12.0, ink, d, tracking=1.2, extrude=0.5)
+    text('1', TOGGLE[0] + 26, 296, 15.0, ink, d, extrude=0.5)
+    text('2', TOGGLE[0] + 26, 330, 15.0, ink, d, extrude=0.5)
     cylinder('tog_washer', P(*TOGGLE, -4.6), 15, 2, 'y', MAT['alu'], seg=48, bevel=0.5)
     cylinder('tog_nut', P(*TOGGLE, -7.2), 11, 4, 'y', MAT['chrome'], seg=6)
     # power: a jewel lamp and a rocker
-    text('POWER', (LAMP[0] + ROCKER[0]) / 2, 262, 8.5, ink, d, tracking=1.3)
+    text('POWER', (LAMP[0] + ROCKER[0]) / 2, 266, 12.0, ink, d, tracking=1.2, extrude=0.5)
     torus('lamp_bezel', P(*LAMP, -7), 11.5, 2.6, 'y', MAT['chrome'])
     sphere('lamp_glass', P(*LAMP, -7.5), 10, MAT['lamp'], scale=(1, 0.55, 1))
     rbox('rocker_frame', ROCKER[0] - 15, ROCKER[1] - 22, ROCKER[0] + 15, ROCKER[1] + 22, -9, -4, MAT['chrome'], bevel=2.5, seg=3)

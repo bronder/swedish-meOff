@@ -558,6 +558,11 @@ void Knob::paint (juce::Graphics& g)
         g.fillPath (pointer, ta.translated (0.0f, 0.8f));
         g.setColour (juce::Colour (0xff0d0b09));
         g.fillPath (pointer, ta);
+
+        // The value, while the mouse is over the knob or turning it (the amp has no value boxes).
+        if (isMouseOverOrDragging())
+            drawReadout (g, juce::Rectangle<float> (60.0f, 20.0f).withCentre ({ c.x, c.y + d * 0.5f + 8.0f }), getTextFromValue (getValue()), 13.0f, Skin::Gold);
+
         return;
     }
 

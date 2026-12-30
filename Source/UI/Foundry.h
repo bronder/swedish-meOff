@@ -116,6 +116,8 @@ public:
     void setLabelColour (juce::Colour c) { labelColour = c; hasLabelColour = true; }
 
     void paint (juce::Graphics&) override;
+    void mouseEnter (const juce::MouseEvent& e) override { juce::Slider::mouseEnter (e); repaint(); }
+    void mouseExit (const juce::MouseEvent& e) override { juce::Slider::mouseExit (e); repaint(); }
     bool hitTest (int x, int y) override;   // the knob and its label, not the glow room round them, so knobs close together do not steal each other's clicks
 
 private:

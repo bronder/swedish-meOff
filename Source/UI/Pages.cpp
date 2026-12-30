@@ -240,8 +240,25 @@ public:
     void mouseDown (const juce::MouseEvent&) override { attachment.setValueAsCompleteGesture (second ? 0.0f : 1.0f); }
     void paint (juce::Graphics& g) override
     {
-        const auto c = getLocalBounds().toFloat().getCentre();
-        fd::drawArt (g, second ? "amp_toggle_down" : "amp_toggle_up", juce::Rectangle<float> (110.0f, 110.0f).withCentre (c));
+        // The lever sits at 198 on the plate and the bounds start at 160; a lamp beside each channel number shows which one is playing.
+        fd::drawArt (g, second ? "amp_toggle_down" : "amp_toggle_up", juce::Rectangle<float> (110.0f, 110.0f).withCentre ({ 38.0f, 48.0f }));
+
+        for (int i = 0; i < 2; ++i)
+        {
+            const bool lit = (i == 1) == second;
+            const auto lamp = juce::Rectangle<float> (9.0f, 9.0f).withCentre ({ 82.0f, i == 0 ? 32.0f : 66.0f });
+
+            if (lit)
+            {
+                g.setColour (fd::lampOn().withAlpha (0.35f));
+                g.fillEllipse (lamp.expanded (6.0f));
+            }
+
+            g.setColour (juce::Colour (0xff201008));
+            g.fillEllipse (lamp.expanded (1.5f));
+            g.setColour (lit ? fd::lampOn() : juce::Colour (0xff4a3a30));
+            g.fillEllipse (lamp);
+        }
     }
 
 private:
@@ -265,6 +282,7 @@ AmpPage::AmpPage (AmpProcessor& p, bool headOnly)
         {
             knobs.back()->setSkin (fd::Skin::Amp);
             knobs.back()->setShowText (false, false);
+            knobs.back()->setNumDecimalPlacesToDisplay (1);
         }
 
         knobs.back()->onValueChange = [this] { repaint(); };
@@ -721,7 +739,7 @@ void AmpPage::resized()
         for (int i = 0; i < 8; ++i)
             knobs[(size_t) i]->setBox (juce::Rectangle<float> (58.0f, 58.0f).withCentre ({ xs[i], 80.0f }));
 
-        channelSwitch->setBounds (juce::Rectangle<int> (60, 96).withCentre ({ 198, 76 }));
+        channelSwitch->setBounds (160, 28, 102, 96);
         return;
     }
 
