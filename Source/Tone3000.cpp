@@ -219,7 +219,7 @@ bool Session::start (const Settings& s)
 void Session::cancel()
 {
     stop = true;
-    choiceIndex = -1;
+    { const juce::ScopedLock sl (choiceLock); choiceIndexes.clear(); }
     choiceMade.signal();
 }
 
@@ -391,31 +391,48 @@ void Session::run()
     if (stop)
         return;
 
-    choiceIndex = -1;
+    { const juce::ScopedLock sl (choiceLock); choiceIndexes.clear(); }
     choiceMade.reset();
     juce::MessageManager::callAsync ([this, tone, alive = alive]
     {
         if (! *alive || ! onChoose)
             return;
 
-        onChoose (tone, [this, alive] (int index)
+        onChoose (tone, [this, alive] (std::vector<int> indexes)
         {
-            if (*alive) { choiceIndex = index; choiceMade.signal(); }
+            if (*alive) { { const juce::ScopedLock sl (choiceLock); choiceIndexes = std::move (indexes); } choiceMade.signal(); }
         });
     });
 
     while (! stop && ! choiceMade.wait (200)) {}
 
-    const int index = choiceIndex;
+    std::vector<int> picks;
+    { const juce::ScopedLock sl (choiceLock); picks = choiceIndexes; }
+    picks.erase (std::remove_if (picks.begin(), picks.end(), [&] (int i) { return i < 0 || i >= (int) tone.models.size(); }), picks.end());
 
-    if (stop || index < 0 || index >= (int) tone.models.size())
+    if (stop || picks.empty())
     {
         say (stop ? "Stopped before anything was downloaded." : "Nothing downloaded: the list of models was closed without choosing one.");
         return;
     }
 
-    const auto& pick = tone.models[(size_t) index];
-    say ("Downloading " + pick.modelName + "...");
+    int done = 0;
+
+    for (size_t n = 0; n < picks.size() && ! stop; ++n)
+    {
+        const auto& pick = tone.models[(size_t) picks[n]];
+        say ("Downloading " + pick.modelName + (picks.size() > 1 ? " (" + juce::String ((int) n + 1) + " of " + juce::String ((int) picks.size()) + ")" : juce::String()) + "...");
+
+        if (downloadModel (tone, pick, token, status, alive))
+            ++done;
+    }
+
+    if (picks.size() > 1)
+        say ("Downloaded " + juce::String (done) + " of " + juce::String ((int) picks.size()) + " models from \"" + tone.title + "\".");
+}
+
+bool Session::downloadModel (const Tone& tone, const Choice& pick, const juce::String& token, int& status, const std::shared_ptr<std::atomic<bool>>& alive)
+{
 
     auto folder = modelFolder().getChildFile (safeFileName (tone.title));   // the library groups by amp: one folder per tone
     folder.createDirectory();
@@ -432,7 +449,7 @@ void Session::run()
         {
             partial.deleteFile();
             say ("The download failed (answer " + juce::String (status) + ").");
-            return;
+            return false;
         }
 
         out.setPosition (0);
@@ -455,7 +472,7 @@ void Session::run()
                 out.flush();
                 partial.deleteFile();
                 say ("That file is far bigger than a NAM model; stopped.");
-                return;
+                return false;
             }
         }
     }
@@ -464,7 +481,7 @@ void Session::run()
     {
         partial.deleteFile();
         say ("The download did not finish.");
-        return;
+        return false;
     }
 
     auto* note = new juce::DynamicObject();
@@ -477,5 +494,6 @@ void Session::run()
     noteFor (target).replaceWithText (juce::JSON::toString (juce::var (note)));
 
     juce::MessageManager::callAsync ([cb = onDownloaded, target, tone, pick, alive = alive] { if (*alive && cb) cb (target, tone, pick); });
+    return true;
 }
 }

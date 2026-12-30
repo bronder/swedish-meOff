@@ -80,7 +80,7 @@ public:
 
     // All callbacks arrive on the message thread.
     std::function<void (const juce::String&)> onStatus;                                  // progress or a reason it stopped
-    std::function<void (const Tone&, std::function<void (int)> pick)> onChoose;          // pick (index) or pick (-1) to give up
+    std::function<void (const Tone&, std::function<void (std::vector<int>)> pick)> onChoose;   // pick (the indexes ticked) or pick ({}) to give up
     std::function<void (const juce::File&, const Tone&, const Choice&)> onDownloaded;
 
     bool start (const Settings&);
@@ -94,12 +94,14 @@ public:
 private:
     void run() override;
     void say (const juce::String&);
+    bool downloadModel (const Tone&, const Choice&, const juce::String& token, int& status, const std::shared_ptr<std::atomic<bool>>& alive);
     juce::String fetch (const juce::URL&, const juce::String& bearer, bool post, int& status);
 
     Settings settings;
     std::atomic<bool> stop { false };
     std::shared_ptr<std::atomic<bool>> alive = std::make_shared<std::atomic<bool>> (true);
     juce::WaitableEvent choiceMade;
-    std::atomic<int> choiceIndex { -1 };
+    juce::CriticalSection choiceLock;
+    std::vector<int> choiceIndexes;
 };
 }

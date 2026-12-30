@@ -314,6 +314,70 @@ void AmpPage::showTone3000Setup()
     }), true);
 }
 
+namespace
+{
+// The models of a TONE3000 tone as a list of tick boxes (a tone often holds several captures), with All / None.
+class ModelTickList : public juce::Component
+{
+public:
+    explicit ModelTickList (const juce::StringArray& names)
+    {
+        const int rows = names.size();
+        const int rowH = 26, width = 520;
+
+        for (int i = 0; i < rows; ++i)
+        {
+            auto* b = boxes.add (new juce::ToggleButton (names[i]));
+            b->setToggleState (rows == 1, juce::dontSendNotification);   // a single model starts ticked
+            content.addAndMakeVisible (b);
+            b->setBounds (4, i * rowH, width - 28, rowH);
+        }
+
+        content.setSize (width - 8, juce::jmax (rowH, rows * rowH));
+        view.setViewedComponent (&content, false);
+        view.setScrollBarsShown (true, false);
+        addAndMakeVisible (view);
+
+        allButton.setButtonText ("Tick all");
+        noneButton.setButtonText ("Clear");
+        allButton.onClick = [this] { setAll (true); };
+        noneButton.onClick = [this] { setAll (false); };
+        addAndMakeVisible (allButton);
+        addAndMakeVisible (noneButton);
+
+        setSize (width, juce::jmin (rows, 9) * rowH + 8 + 34);
+    }
+
+    std::vector<int> ticked() const
+    {
+        std::vector<int> out;
+
+        for (int i = 0; i < boxes.size(); ++i)
+            if (boxes[i]->getToggleState())
+                out.push_back (i);
+
+        return out;
+    }
+
+    void resized() override
+    {
+        auto r = getLocalBounds();
+        auto bar = r.removeFromBottom (30);
+        allButton.setBounds (bar.removeFromLeft (90).reduced (2));
+        noneButton.setBounds (bar.removeFromLeft (90).reduced (2));
+        view.setBounds (r.reduced (0, 2));
+    }
+
+private:
+    void setAll (bool on) { for (auto* b : boxes) b->setToggleState (on, juce::dontSendNotification); }
+
+    juce::OwnedArray<juce::ToggleButton> boxes;
+    juce::Component content;
+    juce::Viewport view;
+    juce::TextButton allButton, noneButton;
+};
+}
+
 void AmpPage::browseTone3000()
 {
     if (tone3000Session != nullptr && tone3000Session->running())
@@ -335,37 +399,47 @@ void AmpPage::browseTone3000()
 
     tone3000Session = std::make_unique<tone3000::Session>();
     juce::Component::SafePointer<AmpPage> safe (this);
-    tone3000Session->onStatus = [safe] (const juce::String& text)
+    auto loadedFirst = std::make_shared<bool> (false);
+    tone3000Session->onStatus =[safe] (const juce::String& text)
     {
         if (safe == nullptr) return;
         safe->browseStatus = text;
         safe->browseStatusAge = 0;
         safe->browseButton.setButtonText ("Browse TONE3000");
     };
-    tone3000Session->onChoose = [safe] (const tone3000::Tone& tone, std::function<void (int)> pick)
+    tone3000Session->onChoose = [safe, loadedFirst] (const tone3000::Tone& tone, std::function<void (std::vector<int>)> pick)
     {
-        if (safe == nullptr) { pick (-1); return; }
+        if (safe == nullptr) { pick ({}); return; }
+        *loadedFirst = false;
 
         // A window, not a pop-up menu: a menu closes by itself when the app was not the front program a moment ago (the browser was), and that counted as "nothing chosen".
         juce::Process::makeForegroundProcess();
-        auto* window = new juce::AlertWindow (tone.title + " by " + tone.creator, tone3000::licenceText (tone.licence) + "\n\nWhich model do you want?", juce::MessageBoxIconType::NoIcon);
+        auto* window = new juce::AlertWindow (tone.title + " by " + tone.creator, tone3000::licenceText (tone.licence) + "\n\nTick the models you want (each is kept in your NAM library; the first is loaded):", juce::MessageBoxIconType::NoIcon);
         juce::StringArray names;
 
         for (const auto& m : tone.models)
             names.add (m.modelName + (m.size.isNotEmpty() ? "  (" + m.size + ")" : juce::String()) + "  A" + juce::String (m.architecture));
 
-        window->addComboBox ("model", names, "Model");
+        auto list = std::make_shared<ModelTickList> (names);
+        window->addCustomComponent (list.get());
         window->addButton ("Download", 1, juce::KeyPress (juce::KeyPress::returnKey));
         window->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
-        window->enterModalState (true, juce::ModalCallbackFunction::create ([window, pick] (int result)
+        window->enterModalState (true, juce::ModalCallbackFunction::create ([window, list, pick] (int result)
                                  {
-                                     pick (result == 1 ? window->getComboBoxComponent ("model")->getSelectedItemIndex() : -1);
+                                     pick (result == 1 ? list->ticked() : std::vector<int>());
                                  }), true);
     };
-    tone3000Session->onDownloaded = [safe] (const juce::File& file, const tone3000::Tone& tone, const tone3000::Choice& choice)
+    tone3000Session->onDownloaded = [safe, loadedFirst] (const juce::File& file, const tone3000::Tone& tone, const tone3000::Choice& choice)
     {
         if (safe == nullptr) return;
-        safe->chooseProfile (safe->processor.apvts.getRawParameterValue ("channel")->load() > 0.5f ? 1 : 0, file);
+
+        if (! *loadedFirst)   // several models in one go: all are kept in the library, the first is loaded into the channel in use
+        {
+            *loadedFirst = true;
+            safe->chooseProfile (safe->processor.apvts.getRawParameterValue ("channel")->load() > 0.5f ? 1 : 0, file);
+        }
+        else
+            safe->processor.namLibraryBroadcaster.sendChangeMessage();   // already in the library: let the Library window show it
         safe->browseStatus = "Downloaded " + choice.modelName + " by " + tone.creator + " (" + tone3000::licenceText (tone.licence) + ")";
         safe->browseStatusAge = 0;
         safe->browseButton.setButtonText ("Browse TONE3000");
