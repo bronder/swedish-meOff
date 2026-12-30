@@ -79,7 +79,7 @@ void TopBar::resized()
 void TopBar::paint (juce::Graphics& g)
 {
     // The wordmark, spelled exactly shred-meOff: gold blackletter, drawn as art.
-    fd::drawArt (g, "wordmark", { 20.0f, 25.0f, 150.0f, 34.7f });
+    fd::drawArt (g, "logo_mark", { 18.0f, 26.0f, 156.0f, 35.2f });
 
     // Names over the knobs, and the level ladders beside them (the readouts sit under the knobs).
     g.setFont (fd::font (fd::Face::Bold, 11.5f, 0.1f));

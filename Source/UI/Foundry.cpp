@@ -64,7 +64,7 @@ ArtInfo artInfo (const juce::String& name)
 {
     static const std::map<juce::String, ArtInfo> table =
     {
-        { "knob_body", { 256, 256, 40, 0 } },   { "amp_head", { 1200, 516, 0, 0 } },   { "nam_head", { 1200, 516, 0, 0 } },   { "nam_knob", { 76, 76, 0, 0 } },   { "amp_knob", { 76, 76, 0, 0 } },   { "amp_toggle_up", { 110, 110, 0, 0 } },   { "amp_toggle_down", { 110, 110, 0, 0 } },      { "window_bg", { 1200, 880, 0, 0 } },   { "plate_bg", { 1144, 588, 60, 0 } },
+        { "knob_body", { 256, 256, 40, 0 } },   { "amp_head", { 1200, 516, 0, 0 } },   { "logo_plaque", { 560, 150, 0, 0 } },   { "logo_mark", { 426, 96, 0, 0 } },   { "nam_head", { 1200, 516, 0, 0 } },   { "nam_knob", { 76, 76, 0, 0 } },   { "amp_knob", { 76, 76, 0, 0 } },   { "amp_toggle_up", { 110, 110, 0, 0 } },   { "amp_toggle_down", { 110, 110, 0, 0 } },      { "window_bg", { 1200, 880, 0, 0 } },   { "plate_bg", { 1144, 588, 60, 0 } },
         { "chain_bg", { 1144, 118, 24, 20 } },     { "tile", { 98, 92, 24, 16 } },         { "tile_selected", { 98, 92, 48, 16 } },
         { "preset_bar_bg", { 1144, 50, 30, 22 } }, { "glass", { 160, 120, 20, 26 } },      { "selbox", { 160, 44, 14, 18 } },
         { "button_normal", { 120, 38, 20, 16 } },  { "button_on", { 120, 38, 20, 16 } },   { "button_disabled", { 120, 38, 20, 16 } },

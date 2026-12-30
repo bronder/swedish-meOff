@@ -105,7 +105,7 @@ void AmpBackdrop::paint (juce::Graphics& g)
 
     // The maker's badge on the grille cloth (the NAM unit has a display there instead).
     if (! nam)
-        fd::drawArt (g, "wordmark", juce::Rectangle<float> (0.0f, 0.0f, 210.0f, 48.0f).withCentre ({ 600.0f, 196.0f }));
+        fd::drawArt (g, "logo_plaque", { 320.0f, 63.0f, 560.0f, 150.0f });
 
     // The cab runs off the bottom: let it sink into the window.
     g.setGradientFill (juce::ColourGradient (juce::Colours::transparentBlack, 0.0f, (float) getHeight() - 90.0f, juce::Colour (0xff0e0e10), 0.0f, (float) getHeight() - 6.0f, false));
