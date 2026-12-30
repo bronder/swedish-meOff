@@ -1,0 +1,30 @@
+@font-face{font-family:'Archivo';font-weight:500;src:url('../../Source/UI/fonts/Archivo-Medium.ttf')}
+@font-face{font-family:'Archivo';font-weight:600;src:url('../../Source/UI/fonts/Archivo-SemiBold.ttf')}
+@font-face{font-family:'Archivo';font-weight:700;src:url('../../Source/UI/fonts/Archivo-Bold.ttf')}
+@font-face{font-family:'ArchivoX';font-weight:800;src:url('../../Source/UI/fonts/ArchivoExpanded-ExtraBold.ttf')}
+@font-face{font-family:'Fraktur';font-weight:700;src:url('../../Source/UI/fonts/UnifrakturCook-Bold.ttf')}
+@font-face{font-family:'Grenze';font-weight:700;src:url('../../Source/UI/fonts/GrenzeGotisch.ttf')}
+:root{--gold:#d6b25e;--goldhi:#f1dc9c;--goldlo:#6b4e14;--ink:#17100a;--cream:#f4ecd4;--dim:#a8986f;--lamp:#ff4a2a;--led:#3ee6ea}
+*{box-sizing:border-box}
+html,body{margin:0;background:#000}
+#win{position:relative;width:1200px;height:880px;overflow:hidden;font-family:Archivo,sans-serif;color:var(--cream);
+ background:url(../../Source/UI/art_mix/window_bg.png) 0 0/1200px 880px}
+#win>.fl{position:absolute;inset:0;background:url(../../Source/UI/art_mix/flames.png) 0 0/1200px 880px;opacity:.9}
+.abs{position:absolute}
+.fr{font-family:Fraktur}.gr{font-family:Grenze;font-weight:700}
+.btn{position:absolute;height:34px;border-radius:9px;background:linear-gradient(#2b2724,#14110f);border:1px solid #4a4030;box-shadow:0 2px 0 #000,inset 0 1px 0 rgba(255,255,255,.08);
+ display:flex;align-items:center;justify-content:center;gap:7px;font-weight:700;font-size:13px;color:var(--cream)}
+.btn.on{background:linear-gradient(#f1dc9c,#c9a24c);color:var(--ink);border-color:#f1dc9c}
+.dot{width:9px;height:9px;border-radius:50%;background:var(--lamp);box-shadow:0 0 6px var(--lamp)}
+.pill{position:absolute;border-radius:6px;background:#0c0a08;border:1px solid #3a3226;font:700 11px/1 Archivo;letter-spacing:.06em;color:var(--cream);display:flex;align-items:center;justify-content:center;text-transform:none}
+.kv{position:absolute;height:20px;border-radius:5px;background:#050403;border:1px solid #000;box-shadow:inset 0 0 0 1px #3a2f18;color:var(--goldhi);font:700 12.5px/20px Archivo;text-align:center}
+.lbl{position:absolute;font:800 11px/1 Archivo;letter-spacing:.1em;text-transform:uppercase;color:var(--ink);text-align:center;white-space:nowrap}
+.bar{position:absolute;border-radius:12px;background:linear-gradient(#1b1815,#0b0908);border:1px solid #3d3322;box-shadow:0 0 0 2px #000,inset 0 1px 0 rgba(255,255,255,.06)}
+.cap{position:absolute;font:700 12px/1 Archivo;letter-spacing:.08em;color:#0c0a08;background:var(--goldhi);border-radius:5px;padding:5px 9px;text-transform:none}
+.glass{position:absolute;border-radius:10px;background:#050403;border:2px solid #b8924a;box-shadow:inset 0 0 20px #000,0 0 0 1px #000}
+.gp{position:absolute;border-radius:10px;background:url(../../Source/UI/art_mix/gold_panel.png) 0 0/100% 100%;}
+.goldp{position:absolute;border-radius:10px;border:1px solid #f1dc9c;box-shadow:0 0 0 2px #000,0 6px 14px rgba(0,0,0,.6);
+ background:repeating-linear-gradient(90deg,rgba(255,255,255,.05) 0 1px,rgba(0,0,0,.05) 1px 2px),linear-gradient(#e9cf85,#c9a24c 55%,#b58c3a)}
+.sel{position:absolute;height:32px;border-radius:7px;background:#070605;border:1px solid #000;box-shadow:inset 0 0 0 1px #3a3226;font:600 13px/32px Archivo;padding:0 12px;color:var(--cream);overflow:hidden;white-space:nowrap}
+.sel:after{content:"";position:absolute;right:12px;top:13px;border:4px solid transparent;border-top:5px solid #999}
+.tag{position:absolute;font:700 10px/1 Archivo;letter-spacing:.08em;padding:4px 7px;border-radius:4px;white-space:nowrap}
