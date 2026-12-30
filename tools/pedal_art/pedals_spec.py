@@ -1,0 +1,57 @@
+"""
+The eight pedals of shred-meOff: one entry each, in design pixels (a card is drawn at this size, then scaled to fit).
+Shared by render_pedals.py (the Blender art) and gen_pedal_specs.py (the C++ table Source/UI/PedalSpecs.inc): keep them in one place.
+
+Every pedal is an original design: the era and type of pedal sets the feeling (size, enclosure, knobs, switch, lettering, finish),
+nothing is copied from a particular make: no names, logos or signature layouts.
+"""
+
+# knob art: 0 rubber (black, fluted), 1 dome (aluminium), 2 ivory (cream, pointer wedge), 3 chrome dome, 4 the yellow enamel set (the original Drive look)
+# pointer: 0 line, 1 dot, 2 wedge
+# foot art: 0 original chrome footswitch, 1 hex nut, 2 black cap
+# font: 0 Archivo Medium, 1 SemiBold, 2 Bold, 3 Expanded ExtraBold, 4 Fraktur, 5 Grenze Gotisch, 6 Lobster (script)
+PEDALS = [
+    dict(block='Gate', art='pedal_gate', w=150, h=336, finish='hammer', color=(0.15, 0.19, 0.11), radius=4, lip=0, lipcolor=None, screws=True,
+         font=2, size=15, spacing=0.22, caps=True, name=(75, 28), align=0, ink=(0.92, 0.9, 0.74),
+         knob=1, pointer=0, pointer_ink=(0.05, 0.05, 0.05), label_ink=(0.92, 0.9, 0.74),
+         knobs=[(75, 94, 34), (75, 160, 34), (75, 226, 34)],
+         foot=(75, 298, 60), footart=1, lamp=(75, 56, 5), lampstyle='round', led=(1.0, 0.18, 0.08)),
+    dict(block='Comp', art='pedal_comp', w=172, h=300, finish='enamel', color=(0.16, 0.42, 0.66), radius=20, lip=16, lipcolor=(0.08, 0.24, 0.42), screws=False,
+         font=6, size=30, spacing=0.0, caps=False, name=(86, 42), align=0, ink=(0.97, 0.93, 0.8),
+         knob=2, pointer=2, pointer_ink=(0.1, 0.08, 0.06), label_ink=(0.97, 0.93, 0.8),
+         knobs=[(52, 122, 60), (120, 122, 60)],
+         foot=(86, 240, 64), footart=2, lamp=(86, 186, 8), lampstyle='jewel', led=(1.0, 0.2, 0.1)),
+    dict(block='Boost', art='pedal_boost', w=132, h=330, finish='brushed', color=(0.8, 0.8, 0.82), radius=10, lip=0, lipcolor=None, screws=False,
+         font=0, size=17, spacing=0.06, caps=False, name=(66, 30), align=0, ink=(0.08, 0.08, 0.09),
+         knob=1, pointer=0, pointer_ink=(0.04, 0.04, 0.04), label_ink=(0.1, 0.1, 0.11),
+         knobs=[(66, 100, 64), (36, 190, 30), (96, 190, 30)],
+         foot=(66, 284, 60), footart=0, lamp=(66, 238, 4), lampstyle='round', led=(1.0, 0.45, 0.08)),
+    dict(block='Drive', art='pedal_drive', w=206, h=362, finish='enamel', color=(1.0, 0.86, 0.0), radius=20, lip=16, lipcolor=(0.78, 0.62, 0.0), screws=False,
+         font=4, size=36, spacing=0.0, caps=False, name=(103, 44), align=0, ink=(0.72, 0.07, 0.05),
+         knob=4, pointer=1, pointer_ink=(1, 1, 1), label_ink=(0.72, 0.07, 0.05),
+         knobs=[(56, 126, 60), (150, 126, 60), (103, 216, 60)],
+         foot=(103, 306, 64), footart=0, lamp=(178, 24, 6), lampstyle='round', led=(1.0, 0.18, 0.08)),
+    dict(block='Mod', art='pedal_mod', w=252, h=352, finish='enamel', color=(0.06, 0.42, 0.43), radius=14, lip=16, lipcolor=(0.03, 0.24, 0.26), screws=False,
+         font=3, size=19, spacing=0.12, caps=True, name=(126, 34), align=0, ink=(0.94, 0.98, 0.97),
+         knob=0, pointer=0, pointer_ink=(1, 1, 1), label_ink=(0.9, 0.97, 0.96),
+         knobs=[(48, 120, 52), (126, 120, 52), (204, 120, 52)],
+         foot=(126, 292, 64), footart=1, lamp=(222, 34, 6), lampstyle='square', led=(1.0, 0.8, 0.1), selector=(126, 212)),
+    dict(block='Trem', art='pedal_trem', w=218, h=316, finish='chrome', color=(0.8, 0.8, 0.82), radius=10, lip=0, lipcolor=None, screws=True,
+         plate=(14, 14, 204, 302, (0.88, 0.82, 0.64)),
+         font=1, size=17, spacing=0.3, caps=True, name=(109, 42), align=0, ink=(0.1, 0.08, 0.06),
+         knob=3, pointer=0, pointer_ink=(0.05, 0.05, 0.05), label_ink=(0.1, 0.08, 0.06),
+         knobs=[(46, 124, 50), (109, 124, 50), (172, 124, 50)],
+         foot=(109, 258, 64), footart=0, lamp=(109, 200, 9), lampstyle='jewel', led=(1.0, 0.2, 0.1)),
+    dict(block='Delay', art='pedal_delay', w=320, h=400, finish='matte', color=(0.05, 0.05, 0.056), radius=12, lip=16, lipcolor=(0.02, 0.02, 0.024), screws=True,
+         font=2, size=18, spacing=0.2, caps=True, name=(160, 30), align=0, ink=(0.94, 0.92, 0.88),
+         knob=0, pointer=1, pointer_ink=(1, 1, 1), label_ink=(0.9, 0.88, 0.84),
+         knobs=[(50, 214, 48), (127, 214, 48), (203, 214, 48), (280, 214, 48)],
+         display=(28, 54, 292, 142),
+         foot=(95, 336, 62), footart=2, foot2=(225, 336, 62), lamp=(95, 284, 5), lampstyle='round', led=(1.0, 0.18, 0.08), lamp2=(225, 284, 5), led2=(0.2, 0.9, 1.0)),
+    dict(block='Reverb', art='pedal_reverb', w=270, h=330, finish='enamel', color=(0.035, 0.05, 0.2), radius=22, lip=16, lipcolor=(0.015, 0.025, 0.1), screws=False,
+         stripes=True,
+         font=5, size=36, spacing=0.0, caps=False, name=(135, 48), align=0, ink=(0.82, 0.86, 0.95),
+         knob=3, pointer=1, pointer_ink=(0.04, 0.05, 0.1), label_ink=(0.82, 0.86, 0.95),
+         knobs=[(52, 142, 54), (135, 142, 54), (218, 142, 54)],
+         foot=(135, 268, 66), footart=1, lamp=(135, 206, 6), lampstyle='round', led=(0.55, 0.45, 1.0)),
+]

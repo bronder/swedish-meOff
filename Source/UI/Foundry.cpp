@@ -11,7 +11,7 @@ namespace ui::fd
 //==============================================================================
 static juce::Typeface::Ptr typefaceFor (Face face)
 {
-    static auto& faces = *new std::array<juce::Typeface::Ptr, 6>();
+    static auto& faces = *new std::array<juce::Typeface::Ptr, 7>();
     auto& slot = faces[(int) face];
 
     if (slot == nullptr)
@@ -19,7 +19,7 @@ static juce::Typeface::Ptr typefaceFor (Face face)
         const char* name = face == Face::Medium ? "ArchivoMedium_ttf"
                          : face == Face::SemiBold ? "ArchivoSemiBold_ttf"
                          : face == Face::Bold ? "ArchivoBold_ttf" : face == Face::Fraktur ? "UnifrakturCookBold_ttf"
-                         : face == Face::Grenze ? "GrenzeGotisch_ttf" : "ArchivoExpandedExtraBold_ttf";
+                         : face == Face::Grenze ? "GrenzeGotisch_ttf" : face == Face::Script ? "LobsterRegular_ttf" : "ArchivoExpandedExtraBold_ttf";
         int size = 0;
         const auto* data = BinaryData::getNamedResource (name, size);
         jassert (data != nullptr);
@@ -71,9 +71,12 @@ ArtInfo artInfo (const juce::String& name)
         { "pad_normal", { 176, 74, 28, 30 } },     { "pad_selected", { 176, 74, 40, 30 } }, { "screw", { 15, 15, 8, 0 } },
         { "brand_orb", { 26, 26, 28, 0 } },        { "fader_thumb", { 36, 44, 26, 0 } },   { "cab_front", { 1144, 156, 0, 0 } },
         { "cab_panel", { 1144, 150, 20, 24 } },    { "speaker", { 120, 120, 40, 0 } },     { "footswitch", { 98, 98, 40, 0 } },
-        { "pedal_comp", { 400, 578, 120, 0 } },    { "pedal_boost", { 400, 578, 120, 0 } }, { "pedal_drive", { 400, 578, 120, 0 } },
-        { "pedal_delay", { 520, 578, 120, 0 } },   { "pedal_reverb", { 400, 578, 120, 0 } },
-        { "pedal_gate", { 400, 578, 120, 0 } },     { "pedal_trem", { 400, 578, 120, 0 } },     { "pedal_mod", { 400, 578, 120, 0 } },
+        { "pedal_gate", { 150, 336, 0, 0 } },      { "pedal_comp", { 172, 300, 0, 0 } },   { "pedal_boost", { 132, 330, 0, 0 } },  { "pedal_drive", { 206, 362, 0, 0 } },
+        { "pedal_mod", { 252, 352, 0, 0 } },       { "pedal_trem", { 218, 316, 0, 0 } },   { "pedal_delay", { 320, 400, 0, 0 } },  { "pedal_reverb", { 270, 330, 0, 0 } },
+        { "pedal_gate_off", { 150, 336, 0, 0 } },  { "pedal_comp_off", { 172, 300, 0, 0 } }, { "pedal_boost_off", { 132, 330, 0, 0 } }, { "pedal_drive_off", { 206, 362, 0, 0 } },
+        { "pedal_mod_off", { 252, 352, 0, 0 } },   { "pedal_trem_off", { 218, 316, 0, 0 } }, { "pedal_delay_off", { 320, 400, 0, 0 } }, { "pedal_reverb_off", { 270, 330, 0, 0 } },
+        { "pk_rubber", { 76, 76, 0, 0 } },         { "pk_dome", { 76, 76, 0, 0 } },        { "pk_ivory", { 76, 76, 0, 0 } },         { "pk_chrome", { 76, 76, 0, 0 } },
+        { "foot_hex", { 80, 80, 0, 0 } },          { "foot_black", { 80, 80, 0, 0 } },
         { "knob_pedal", { 256, 256, 40, 0 } },     { "gold_panel", { 480, 300, 24, 24 } }, { "wordmark", { 190, 44, 18, 0 } },
         { "flames", { 1200, 880, 0, 0 } },         { "win_bg", { 1000, 720, 0, 0 } },
     };
@@ -562,6 +565,46 @@ void Knob::paint (juce::Graphics& g)
         // The value, while the mouse is over the knob or turning it (the amp has no value boxes).
         if (isMouseOverOrDragging())
             drawReadout (g, juce::Rectangle<float> (60.0f, 20.0f).withCentre ({ c.x, c.y + d * 0.5f + 8.0f }), getTextFromValue (getValue()), 13.0f, Skin::Gold);
+
+        return;
+    }
+
+    if (skin == Skin::Sprite)
+    {
+        // A pedal's rendered knob (its skirt is 58 of the picture's 76 units); the pointer turns with the value; the name sits under it and gives way to the value while it is used.
+        const float k = d * 76.0f / 58.0f;
+        drawArt (g, spriteArt, boxInside.withSizeKeepingCentre (k, k));
+        const auto ta = juce::AffineTransform::rotation (angle).translated (c.x, c.y);
+        juce::Path pointer;
+
+        if (pointerKind == 1)
+            pointer.addEllipse (-d * 0.05f, -d * 0.40f, d * 0.10f, d * 0.10f);
+        else if (pointerKind == 2)
+        {
+            pointer.startNewSubPath (0.0f, -d * 0.60f);
+            pointer.lineTo (d * 0.17f, -d * 0.05f);
+            pointer.lineTo (-d * 0.17f, -d * 0.05f);
+            pointer.closeSubPath();
+            pointer = pointer.createPathWithRoundedCorners (d * 0.05f);
+        }
+        else
+            pointer.addRoundedRectangle (-1.8f * d / 58.0f, -d * 0.40f, 3.6f * d / 58.0f, d * 0.26f, 1.5f);
+
+        g.setColour (juce::Colours::black.withAlpha (pointerKind == 2 ? 0.45f : 0.22f));
+        g.fillPath (pointer, ta.translated (0.0f, pointerKind == 2 ? 1.6f : 0.8f));
+        g.setColour (pointerInk);
+        g.fillPath (pointer, ta);
+
+        const float by = boxInside.getBottom() + juce::jmax (4.0f, d * 0.12f);
+
+        if (isMouseOverOrDragging() || ! showLabel)
+            drawReadout (g, juce::Rectangle<float> (juce::jmax (52.0f, d + 8.0f), 20.0f).withCentre ({ c.x, by + 11.0f }), getTextFromValue (getValue()), 13.0f, Skin::Gold);
+        else
+        {
+            g.setColour (hasLabelColour ? labelColour : juce::Colours::white);
+            g.setFont (font (Face::Bold, 11.5f * labelScale, 0.1f));
+            g.drawText (labelText.toUpperCase(), juce::Rectangle<float> (boxInside.getX() - 30.0f, by, d + 60.0f, 17.0f * labelScale), juce::Justification::centred, false);
+        }
 
         return;
     }

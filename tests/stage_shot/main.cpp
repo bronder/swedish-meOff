@@ -14,6 +14,16 @@ void save (juce::Component& c, const juce::File& file, float scale)
     std::cout << "wrote " << file.getFullPathName() << "  " << image.getWidth() << "x" << image.getHeight() << '\n';
 }
 
+// The offscreen editor is never "showing": a control counts as visible when it and its parents up to the editor are.
+bool visibleInEditor (juce::Component* c)
+{
+    for (; c != nullptr && dynamic_cast<juce::AudioProcessorEditor*> (c) == nullptr; c = c->getParentComponent())
+        if (! c->isVisible())
+            return false;
+
+    return c != nullptr;
+}
+
 void settle (int ms = 120) { juce::MessageManager::getInstance()->runDispatchLoopUntil (ms); }
 }
 
@@ -238,6 +248,156 @@ int main (int argc, char** argv)
     amp->showTab (4);
     settle();
     save (*editor, folder.getChildFile ("post_moved.png"), scale);
+
+
+    // The pedals' own looks: every pedal on, a different width each, every control reachable and working, at a big and a small window.
+    {
+        for (int b : { (int) blocks::Gate, (int) blocks::Comp, (int) blocks::Boost, (int) blocks::Drive, (int) blocks::Trem, (int) blocks::Mod, (int) blocks::Delay, (int) blocks::Reverb })
+            if (auto* p = processor.apvts.getParameter (blocks::info (b).onId))
+                p->setValueNotifyingHost (1.0f);
+
+        processor.setChainOrder (blocks::defaultOrder());   // gate, comp, boost, drive, amp, cab, eq, trem, mod, delay, reverb
+        amp->showTab (0);
+        settle();
+        save (*editor, folder.getChildFile ("pedals_pre.png"), scale);
+        amp->showTab (4);
+        settle();
+        save (*editor, folder.getChildFile ("pedals_post.png"), scale);
+
+        std::vector<juce::Component*> all;
+        const auto walk = [&] (auto&& self, juce::Component* c) -> void
+        {
+            all.push_back (c);
+            for (auto* ch : c->getChildren()) self (self, ch);
+        };
+
+        // Every pedal's footswitch flips its own on/off parameter (and back); the page it is on is shown first.
+        int footOk = 0, footTotal = 0;
+
+        for (int b : { (int) blocks::Gate, (int) blocks::Comp, (int) blocks::Boost, (int) blocks::Drive })
+        {
+            amp->showTab (0);
+            settle();
+            all.clear();
+            walk (walk, amp);
+
+            for (auto* c : all)
+                if (c->getTitle() == juce::String (blocks::info (b).name) + " on or off" && visibleInEditor (c))
+                {
+                    auto* button = dynamic_cast<juce::Button*> (c);
+                    auto* param = processor.apvts.getRawParameterValue (blocks::info (b).onId);
+                    const float before = param->load();
+                    button->triggerClick();
+                    settle (60);
+                    const bool flipped = (param->load() > 0.5f) != (before > 0.5f);
+                    button->triggerClick();
+                    settle (60);
+                    ++footTotal;
+                    footOk += (flipped && (param->load() > 0.5f) == (before > 0.5f)) ? 1 : 0;
+                }
+        }
+
+        for (int b : { (int) blocks::Trem, (int) blocks::Mod, (int) blocks::Delay, (int) blocks::Reverb })
+        {
+            amp->showTab (4);
+            settle();
+            all.clear();
+            walk (walk, amp);
+
+            for (auto* c : all)
+                if (c->getTitle() == juce::String (blocks::info (b).name) + " on or off" && visibleInEditor (c))
+                {
+                    auto* button = dynamic_cast<juce::Button*> (c);
+                    auto* param = processor.apvts.getRawParameterValue (blocks::info (b).onId);
+                    const float before = param->load();
+                    button->triggerClick();
+                    settle (60);
+                    const bool flipped = (param->load() > 0.5f) != (before > 0.5f);
+                    button->triggerClick();
+                    settle (60);
+                    ++footTotal;
+                    footOk += (flipped && (param->load() > 0.5f) == (before > 0.5f)) ? 1 : 0;
+                }
+        }
+
+        std::cout << "pedal footswitches: " << footOk << " of " << footTotal << (footOk == 8 && footTotal == 8 ? " ok" : " FAIL") << '\n';
+
+        // The delay's second switch (tempo mode) and the modulation selector (a click on each of the three lamps).
+        amp->showTab (4);
+        settle();
+        all.clear();
+        walk (walk, amp);
+        bool tempoOk = false, modOk = false;
+
+        for (auto* c : all)
+        {
+            if (c->getTitle() == "Delay tempo mode" && visibleInEditor (c))
+            {
+                auto* sync = processor.apvts.getRawParameterValue ("delay.sync");
+                const float before = sync->load();
+                dynamic_cast<juce::Button*> (c)->triggerClick();
+                settle (60);
+                tempoOk = (sync->load() > 0.5f) != (before > 0.5f);
+                save (*editor, folder.getChildFile ("pedals_post_tempo.png"), scale);
+                dynamic_cast<juce::Button*> (c)->triggerClick();
+                settle (60);
+            }
+
+            if (c->getTitle() == "Modulation type" && visibleInEditor (c))
+            {
+                int seen = 0;
+
+                for (int stop = 0; stop < 3; ++stop)
+                {
+                    const float x = c->getWidth() * 0.5f + (float) (stop - 1) * 50.0f * ((float) c->getWidth() / 140.0f);
+                    c->mouseDown (juce::MouseEvent (juce::Desktop::getInstance().getMainMouseSource(), { x, c->getHeight() * 0.3f }, {}, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, c, c, juce::Time::getCurrentTime(), { x, c->getHeight() * 0.3f }, juce::Time::getCurrentTime(), 1, false));
+                    settle (60);
+                    seen += (int) (processor.apvts.getRawParameterValue ("mod.mode")->load() + 0.5f) == stop ? 1 : 0;
+                }
+
+                modOk = seen == 3;
+            }
+        }
+
+        std::cout << "delay tempo switch: " << (tempoOk ? "ok" : "FAIL") << "   modulation selector: " << (modOk ? "ok" : "FAIL") << '\n';
+
+        // All eight on one side of the amp, at the biggest and at a small window: every card inside the board, none on top of another.
+        for (int widthTest : { width, 760 })
+        {
+            editor->setSize (widthTest, widthTest * ui::fd::gridHeight / ui::fd::gridWidth);
+            editor->resized();
+
+            for (int b : { (int) blocks::Gate, (int) blocks::Comp, (int) blocks::Boost, (int) blocks::Drive, (int) blocks::Trem, (int) blocks::Mod, (int) blocks::Delay, (int) blocks::Reverb })
+                processor.setChainOrder (blocks::moved (processor.getChainOrder(), b, blocks::Amp));
+
+            amp->showTab (0);
+            settle (250);
+            auto& board = amp->getBoard();
+            bool inside = true, apart = true;
+            juce::Rectangle<int> last;
+            const auto area = board.getLocalBounds();
+            std::vector<juce::Rectangle<int>> rects;
+
+            for (int b : { (int) blocks::Gate, (int) blocks::Comp, (int) blocks::Boost, (int) blocks::Drive, (int) blocks::Trem, (int) blocks::Mod, (int) blocks::Delay, (int) blocks::Reverb })
+                rects.push_back (board.getCardBounds (b));
+
+            for (size_t i = 0; i < rects.size(); ++i)
+            {
+                inside = inside && ! rects[i].isEmpty() && area.contains (rects[i]);
+
+                for (size_t j = i + 1; j < rects.size(); ++j)
+                    apart = apart && ! rects[i].intersects (rects[j]);
+            }
+
+            std::cout << "all eight before the amp at width " << widthTest << ": inside " << (inside ? "ok" : "FAIL") << ", apart " << (apart ? "ok" : "FAIL") << '\n';
+            save (*editor, folder.getChildFile ("pedals_pre_all_" + juce::String (widthTest) + ".png"), scale);
+        }
+
+        editor->setSize (width, width * ui::fd::gridHeight / ui::fd::gridWidth);
+        editor->resized();
+        processor.setChainOrder (blocks::defaultOrder());
+        settle();
+    }
 
     std::cout << "board: " << (amp->getBoard().isOnBoard (blocks::Drive) ? "drive on board" : "drive missing") << '\n';
     editor.reset();

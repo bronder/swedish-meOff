@@ -36,7 +36,7 @@ inline juce::Colour track()     { return juce::Colour (0xff1f2227); }
 
 float textWidth (const juce::Font&, const juce::String&);
 
-enum class Face { Medium, SemiBold, Bold, Display, Fraktur, Grenze };
+enum class Face { Medium, SemiBold, Bold, Display, Fraktur, Grenze, Script };
 
 /** An Archivo face at a size in design pixels, with letter spacing in em. */
 juce::Font font (Face face, float px, float spacingEm = 0.0f);
@@ -60,7 +60,7 @@ void drawGlass (juce::Graphics&, juce::Rectangle<float> area);
 void drawIcon (juce::Graphics&, const juce::String& name, juce::Point<float> centre, float size, juce::Colour);
 
 /** What a knob and its value window are drawn on: gold panels, black (top bar, EQ level), or a pedal (white, or red on the yellow Drive). */
-enum class Skin { Gold, Black, Pedal, PedalYellow, Amp, Nam };
+enum class Skin { Gold, Black, Pedal, PedalYellow, Amp, Nam, Sprite };
 
 /** A recessed readout: a black window with gold digits (yellow with a white or red rim on a pedal). */
 void drawReadout (juce::Graphics&, juce::Rectangle<float> area, const juce::String& text, float fontPx, Skin skin = Skin::Gold);
@@ -114,6 +114,12 @@ public:
     void setShowText (bool label, bool value) { showLabel = label; showValue = value; repaint(); }
     void setSkin (Skin s) { skin = s; repaint(); }
     void setLabelColour (juce::Colour c) { labelColour = c; hasLabelColour = true; }
+    void setLabelScale (float s) { if (labelScale != s) { labelScale = s; repaint(); } }   // a smaller name when the pedal is drawn small
+    /** A rendered knob (one of the pedals' sprites): the picture, a pointer drawn here (0 line, 1 dot, 2 wedge) so it turns with the value, and the name. */
+    void setSprite (const juce::String& art, int pointerKindToUse, juce::Colour pointerColour)
+    {
+        spriteArt = art; pointerKind = pointerKindToUse; pointerInk = pointerColour; skin = Skin::Sprite; repaint();
+    }
 
     void paint (juce::Graphics&) override;
     void mouseEnter (const juce::MouseEvent& e) override { juce::Slider::mouseEnter (e); repaint(); }
@@ -124,6 +130,10 @@ private:
     juce::String labelText;
     bool xl = false, showLabel = true, showValue = true;
     Skin skin = Skin::Gold;
+    juce::String spriteArt;
+    float labelScale = 1.0f;
+    int pointerKind = 0;
+    juce::Colour pointerInk = juce::Colours::white;
     bool hasLabelColour = false;
     juce::Colour labelColour = label();
     juce::Rectangle<float> boxInside;                  // the knob, in this component's coordinates

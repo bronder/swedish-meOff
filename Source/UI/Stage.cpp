@@ -6,6 +6,66 @@ namespace ui
 {
 namespace
 {
+/** How one pedal looks and is laid out on the board, in its own design pixels (the card is this size times a scale). From tools/pedal_art. */
+struct PedalSpec
+{
+    int block;
+    const char* art;
+    float w, h;
+    int font;
+    float nameSize, nameSpacing;
+    bool caps;
+    float nameX, nameY;
+    juce::uint32 nameInk;
+    int knobArt, pointer;
+    juce::uint32 pointerInk, labelInk;
+    float reserved;
+    int nKnobs;
+    float kx[4], ky[4], kd[4];
+    float footX, footY, footSize;
+    int footArt;
+    float lampX, lampY, lampR;
+    juce::uint32 led;
+    float disp[4];
+    float selX, selY;
+    float foot2X, foot2Y, foot2Size;
+    juce::uint32 led2;
+};
+
+const PedalSpec pedalSpecs[] =
+{
+#include "PedalSpecs.inc"
+};
+
+const PedalSpec* specFor (int block)
+{
+    for (const auto& s : pedalSpecs)
+        if (s.block == block)
+            return &s;
+
+    return nullptr;
+}
+
+fd::Face faceFor (int font)
+{
+    switch (font)
+    {
+        case 0:  return fd::Face::Medium;
+        case 1:  return fd::Face::SemiBold;
+        case 2:  return fd::Face::Bold;
+        case 3:  return fd::Face::Display;
+        case 4:  return fd::Face::Fraktur;
+        case 5:  return fd::Face::Grenze;
+        default: return fd::Face::Script;
+    }
+}
+
+const char* knobSprite (int art)
+{
+    static const char* names[] = { "pk_rubber", "pk_dome", "pk_ivory", "pk_chrome" };
+    return names[juce::jlimit (0, 3, art)];
+}
+
 juce::Colour pedalColour (int b)
 {
     switch (b)
@@ -30,6 +90,7 @@ std::vector<int> shownKnobs (int b)
         case blocks::Comp:   return { 0, 1 };
         case blocks::Boost:  return { 0, 2, 1 };
         case blocks::Reverb: return { 0, 1, 3 };
+        case blocks::Delay:  return { 0, 1, 2, 3 };
         default:             return { 0, 1, 2 };
     }
 }
@@ -896,7 +957,7 @@ void EqPanel::paint (juce::Graphics& g)
 class PedalBoard::Card : public juce::Component
 {
 public:
-    Card (PedalBoard& b, int blockId) : board (b), block (blockId)
+    Card (PedalBoard& b, int blockId) : board (b), block (blockId), spec (b.mode != PedalBoard::Mode::Both ? specFor (blockId) : nullptr)
     {
         const auto& info = blocks::info (block);
 
@@ -905,24 +966,60 @@ public:
             const auto& k = info.knobs[index];
             knobs.push_back (std::make_unique<fd::Knob> (b.processor.apvts, k.id, k.label, knobFormatFor (k.id)));
             auto& knob = *knobs.back();
-            knob.setSkin (block == blocks::Drive ? fd::Skin::PedalYellow : fd::Skin::Pedal);
+            if (spec != nullptr && spec->knobArt < 4)
+            {
+                knob.setSprite (knobSprite (spec->knobArt), spec->pointer, juce::Colour (spec->pointerInk));
+                knob.setLabelColour (juce::Colour (spec->labelInk));
+            }
+            else
+                knob.setSkin (block == blocks::Drive ? fd::Skin::PedalYellow : fd::Skin::Pedal);
+
             knob.setShowText (true, false);
-            knob.onValueChange = [this, &knob] { board.say (pedalName (board.processor, block) + ":  " + knob.getTitle() + "  " + knob.getTextFromValue (knob.getValue())); };
+            knob.onValueChange = [this, &knob]
+            {
+                board.say (pedalName (board.processor, block) + ":  " + knob.getTitle() + "  " + knob.getTextFromValue (knob.getValue()));
+                repaint();   // the delay's display follows its Time knob
+            };
             addAndMakeVisible (knob);
         }
 
-        foot = std::make_unique<Foot> (*this);
+        foot = std::make_unique<Foot> (*this, 0);
         foot->setTitle (juce::String (info.name) + " on or off");
         foot->setTooltip ("Switch " + juce::String (info.name) + " on or off");
         onAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (b.processor.apvts, info.onId, *foot);
         foot->onStateChange = [this] { updateLook(); };
         addAndMakeVisible (*foot);
+
+        if (spec != nullptr && spec->foot2X >= 0.0f)
+        {
+            // The delay's second switch: tempo mode (a tempo and a note in place of the Time knob).
+            foot2 = std::make_unique<Foot> (*this, 1);
+            foot2->setTitle ("Delay tempo mode");
+            foot2->setTooltip ("Tempo mode: the delay time follows a tempo and a note (set them on the large page) instead of the Time knob");
+            foot2Attachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (b.processor.apvts, "delay.sync", *foot2);
+            foot2->onStateChange = [this] { repaint(); };
+            addAndMakeVisible (*foot2);
+        }
+
+        if (spec != nullptr && spec->selX >= 0.0f && block == blocks::Mod)
+        {
+            modeSwitch = std::make_unique<ModeSwitch> (*this);
+            addAndMakeVisible (*modeSwitch);
+        }
+
         addMouseListener (this, true);
         setPaintingIsUnclipped (true);   // the cast shadow reaches past the card
         updateLook();
     }
 
     int number = 0;
+    const PedalSpec* spec = nullptr;   // how this pedal looks (null on the single-row board, which keeps the small cards)
+
+    float scale() const { return spec != nullptr ? (float) getWidth() / spec->w : 1.0f; }
+    float specWidth() const { return spec != nullptr ? spec->w : 100.0f; }
+    float specHeight() const { return spec != nullptr ? spec->h : 280.0f; }
+
+    bool delaySync() const { return board.processor.apvts.getRawParameterValue ("delay.sync")->load() > 0.5f; }
 
     void refresh()
     {
@@ -930,6 +1027,25 @@ public:
 
         if (name != shownName || on != isOn (board.processor, block))
             updateLook();
+
+        if (spec != nullptr && (block == blocks::Delay || block == blocks::Mod))
+        {
+            // The delay's display and tempo lamp, and the modulation selector, follow their parameters (which the large page and presets also move).
+            auto& apvts = board.processor.apvts;
+            const auto key = block == blocks::Delay
+                ? juce::String (delaySync() ? 1 : 0) + "|" + juce::String (apvts.getRawParameterValue ("delay.tempo")->load()) + "|"
+                      + juce::String (apvts.getRawParameterValue ("delay.division")->load()) + "|" + juce::String (knobs[0]->getValue())
+                : juce::String();
+
+            if (key != shownKey)
+            {
+                shownKey = key;
+                repaint();
+            }
+
+            if (modeSwitch != nullptr)
+                modeSwitch->refresh();
+        }
     }
 
     void updateLook()
@@ -946,6 +1062,28 @@ public:
     {
         const int w = getWidth();
         const int n = (int) knobs.size();
+
+        if (spec != nullptr)
+        {
+            const float sc = scale();
+
+            for (int i = 0; i < n && i < spec->nKnobs; ++i)
+                knobs[(size_t) i]->setLabelScale (juce::jlimit (0.62f, 1.0f, sc / 0.8f));
+
+            for (int i = 0; i < n && i < spec->nKnobs; ++i)
+                knobs[(size_t) i]->setBox ({ (spec->kx[i] - spec->kd[i] * 0.5f) * sc, (spec->ky[i] - spec->kd[i] * 0.5f) * sc, spec->kd[i] * sc, spec->kd[i] * sc });
+
+            const auto place = [&] (juce::Component& c, float x, float y, float size) { c.setBounds (juce::Rectangle<int> (juce::roundToInt (size * 1.3f * sc), juce::roundToInt (size * 1.3f * sc)).withCentre ({ juce::roundToInt (x * sc), juce::roundToInt (y * sc) })); };
+            place (*foot, spec->footX, spec->footY, spec->footSize);
+
+            if (foot2 != nullptr)
+                place (*foot2, spec->foot2X, spec->foot2Y, spec->foot2Size);
+
+            if (modeSwitch != nullptr)
+                modeSwitch->setBounds (juce::Rectangle<int> (juce::roundToInt (140.0f * sc), juce::roundToInt (62.0f * sc)).withCentre ({ juce::roundToInt (spec->selX * sc), juce::roundToInt ((spec->selY + 7.0f) * sc) }));
+
+            return;
+        }
 
         if (big() && w >= 160 && n >= 2)
         {
@@ -980,11 +1118,135 @@ public:
     }
 
     juce::Rectangle<float> body() const { return getLocalBounds().toFloat().reduced (2.0f).withTrimmedBottom (2.0f); }
-    bool big() const { return getHeight() > 330; }
-    juce::Rectangle<int> titleArea() const { return big() ? juce::Rectangle<int> (8, 32, getWidth() - 16, 48) : juce::Rectangle<int> (6, 18, getWidth() - 12, 32); }
+    bool big() const { return spec != nullptr; }
+    juce::Rectangle<int> titleArea() const
+    {
+        if (spec != nullptr)
+        {
+            const float sc = scale(), hgt = juce::jmax (spec->nameSize * 1.5f, 22.0f);
+            return juce::Rectangle<float> (10.0f * sc, (spec->nameY - hgt * 0.5f) * sc, (spec->w - 20.0f) * sc, hgt * sc).toNearestInt();
+        }
+
+        return juce::Rectangle<int> (6, 18, getWidth() - 12, 32);
+    }
+
+    void paintLamp (juce::Graphics& g, juce::Point<float> at, float radius, juce::Colour led, bool lit)
+    {
+        if (lit)
+        {
+            g.setGradientFill (juce::ColourGradient (led.withAlpha (0.5f), at.x, at.y, led.withAlpha (0.0f), at.x + radius * 3.2f, at.y, true));
+            g.fillEllipse (at.x - radius * 3.2f, at.y - radius * 3.2f, radius * 6.4f, radius * 6.4f);
+        }
+
+        const auto disc = juce::Rectangle<float> (radius * 2.0f, radius * 2.0f).withCentre (at);
+        g.setGradientFill (juce::ColourGradient (lit ? led.brighter (0.8f) : led.darker (2.4f), at.x - radius * 0.4f, at.y - radius * 0.5f,
+                                                 lit ? led.darker (0.2f) : led.darker (3.4f), at.x + radius, at.y + radius, true));
+        g.fillEllipse (disc);
+        g.setColour (juce::Colours::black.withAlpha (0.4f));
+        g.drawEllipse (disc, 0.8f);
+    }
+
+    void paintDesigned (juce::Graphics& g)
+    {
+        const float sc = scale();
+        const auto r = getLocalBounds().toFloat();
+
+        // The cast shadow on the stage, then the pedal itself (its dimmed twin when it is off), then what is printed and lit on it.
+        for (int i = 6; i >= 1; --i)
+        {
+            g.setColour (juce::Colours::black.withAlpha (0.09f));
+            g.fillRoundedRectangle (r.translated (5.0f * sc, 12.0f * sc).expanded ((float) i * 2.2f * sc), (14.0f + (float) i * 2.2f) * sc);
+        }
+
+        g.setOpacity (1.0f);   // a picture is drawn at the current colour's opacity: the shadow's would leave it faint
+        fd::drawArt (g, on ? juce::String (spec->art) : juce::String (spec->art) + "_off", r);
+
+        if (board.selected == block)
+        {
+            g.setColour (fd::goldHi());
+            g.drawRoundedRectangle (r.expanded (3.0f), 16.0f * sc + 3.0f, 2.5f);
+        }
+
+        const juce::Colour ink (spec->nameInk);
+        g.setColour (ink.withAlpha (0.4f));
+
+        for (int i = 0; i < 6; ++i)   // the grip: drag from here
+            g.fillEllipse (9.0f + (float) (i % 2) * 6.0f, 9.0f + (float) (i / 2) * 5.0f, 3.2f, 3.2f);
+
+        g.setColour (ink.withAlpha (on ? 0.75f : 0.45f));
+        g.setFont (fd::font (fd::Face::Bold, 11.0f));
+        g.drawText (juce::String (number), juce::Rectangle<float> (21.0f, 7.0f, 22.0f, 15.0f), juce::Justification::centredLeft, false);
+
+        shownName = pedalName (board.processor, block);
+        auto text = shownName;
+
+        if (spec->caps)
+            text = text.toUpperCase();
+
+        const auto nameBox = titleArea().toFloat();
+        const bool lightInk = ink.getPerceivedBrightness() > 0.55f;
+        g.setFont (fd::font (faceFor (spec->font), spec->nameSize * sc, spec->nameSpacing));
+
+        if (lightInk)
+        {
+            g.setColour (juce::Colours::black.withAlpha (on ? 0.28f : 0.15f));
+            g.drawFittedText (text, nameBox.translated (0.0f, 1.2f * sc).toNearestInt(), juce::Justification::centred, 1, 0.7f);
+        }
+
+        g.setColour (ink.withAlpha (on ? 1.0f : 0.55f));
+        g.drawFittedText (text, nameBox.toNearestInt(), juce::Justification::centred, 1, 0.7f);
+
+        paintLamp (g, { spec->lampX * sc, spec->lampY * sc }, spec->lampR * sc, juce::Colour (spec->led), on);
+
+        if (foot2 != nullptr)
+        {
+            paintLamp (g, { spec->foot2X * sc, spec->lampY * sc }, spec->lampR * sc, juce::Colour (spec->led2), delaySync());
+            g.setColour (ink.withAlpha (0.75f));
+            g.setFont (fd::font (fd::Face::Bold, juce::jmax (8.0f, 9.5f * sc), 0.12f));
+            g.drawText ("EFFECT", juce::Rectangle<float> (spec->footX * sc - 40.0f, (spec->lampY - 18.0f) * sc, 80.0f, 12.0f), juce::Justification::centred, false);
+            g.drawText ("TEMPO", juce::Rectangle<float> (spec->foot2X * sc - 40.0f, (spec->lampY - 18.0f) * sc, 80.0f, 12.0f), juce::Justification::centred, false);
+        }
+
+        if (spec->disp[2] > 0.0f)
+        {
+            // The delay's display: the time in milliseconds and the tempo it comes to, or the tempo and note in tempo mode.
+            const auto box = juce::Rectangle<float> (spec->disp[0], spec->disp[1], spec->disp[2] - spec->disp[0], spec->disp[3] - spec->disp[1]) * sc;
+            auto& apvts = board.processor.apvts;
+            const bool sync = delaySync();
+            const double ms = 40.0 * std::pow (25.0, knobs[0]->getValue() / 10.0);
+            const int bpm = sync ? juce::roundToInt (apvts.getRawParameterValue ("delay.tempo")->load()) : juce::roundToInt (60000.0 / ms);
+            juce::String note;
+
+            if (auto* division = apvts.getParameter ("delay.division"))
+                note = division->getCurrentValueAsText();
+
+            const juce::Colour lcd = on ? juce::Colour (0xff4ff0ff) : juce::Colour (0xff1b5a63);
+            g.setColour (juce::Colour (0xff03181c));
+            g.fillRoundedRectangle (box, 3.0f * sc);
+            g.setColour (lcd.withAlpha (0.06f));
+
+            for (float y = box.getY() + 2.0f; y < box.getBottom(); y += 3.0f)
+                g.drawHorizontalLine ((int) y, box.getX() + 2.0f, box.getRight() - 2.0f);
+
+            g.setColour (lcd.withAlpha (0.8f));
+            g.setFont (fd::font (fd::Face::Bold, 11.0f * sc, 0.14f));
+            g.drawText (sync ? "TEMPO MODE" : "TIME", box.reduced (10.0f * sc, 6.0f * sc).withHeight (14.0f * sc), juce::Justification::centredLeft, false);
+            g.drawText (sync ? note : "= " + juce::String (bpm) + " BPM", box.reduced (10.0f * sc, 6.0f * sc).withHeight (14.0f * sc), juce::Justification::centredRight, false);
+            g.setColour (lcd);
+            g.setFont (fd::font (fd::Face::Bold, 38.0f * sc, 0.02f));
+            const auto reading = sync ? juce::String (bpm) + " BPM" : (ms >= 995.0 ? juce::String ("1.0 s") : juce::String (juce::roundToInt (ms)) + " ms");
+            g.drawText (reading, box.withTrimmedTop (18.0f * sc).reduced (10.0f * sc, 0.0f), juce::Justification::centred, false);
+        }
+    }
 
     void paint (juce::Graphics& g) override
     {
+        if (spec != nullptr)
+        {
+            paintDesigned (g);
+            return;
+        }
+
         const auto r = body();
         const auto c = pedalColour (block);
         const auto face = on ? c : c.withMultipliedSaturation (0.3f).withMultipliedBrightness (0.5f);
@@ -1160,20 +1422,97 @@ private:
     class Foot : public juce::Button
     {
     public:
-        explicit Foot (Card& c) : juce::Button ({}), card (c) { setClickingTogglesState (true); setMouseCursor (juce::MouseCursor::PointingHandCursor); }
+        Foot (Card& c, int whichSwitch) : juce::Button ({}), card (c), which (whichSwitch) { setClickingTogglesState (true); setMouseCursor (juce::MouseCursor::PointingHandCursor); }
 
         void paintButton (juce::Graphics& g, bool, bool down) override
         {
+            if (card.spec != nullptr)
+            {
+                // The pedal's own switch: the cap sprite a little bigger than the well that is printed into the pedal under it.
+                const float fs = which == 0 ? card.spec->footSize : card.spec->foot2Size;
+                const int art = card.spec->footArt;
+                const float object = (art == 1 ? (fs + 8.0f) * 80.0f / 72.0f : art == 2 ? (fs + 10.0f) * 80.0f / 67.0f : fs * 70.0f / 60.0f) * card.scale();
+                fd::drawArt (g, art == 1 ? "foot_hex" : art == 2 ? "foot_black" : "footswitch",
+                             juce::Rectangle<float> (object, object).withCentre (getLocalBounds().toFloat().getCentre()).translated (0.0f, down ? 1.5f : 0.0f));
+                return;
+            }
+
             const auto object = getLocalBounds().toFloat().withSizeKeepingCentre (card.big() ? 70.0f : 42.0f, card.big() ? 70.0f : 42.0f).translated (0.0f, down ? 1.5f : 0.0f);
             fd::drawArt (g, "footswitch", object);
         }
 
         Card& card;
+        int which;
+    };
+
+    /** The modulation pedal's three-way selector (chorus, flanger, phaser): three lamps in a slot, click one. */
+    class ModeSwitch : public juce::Component, public juce::SettableTooltipClient
+    {
+    public:
+        explicit ModeSwitch (Card& c) : card (c)
+        {
+            setMouseCursor (juce::MouseCursor::PointingHandCursor);
+            setTooltip ("Modulation type: chorus, flanger or phaser");
+            setTitle ("Modulation type");
+        }
+
+        int current() const
+        {
+            if (auto* p = card.board.processor.apvts.getParameter ("mod.mode"))
+                return juce::jlimit (0, 2, juce::roundToInt (p->convertFrom0to1 (p->getValue())));
+
+            return 0;
+        }
+
+        void refresh()
+        {
+            if (current() != shown)
+                repaint();
+        }
+
+        void paint (juce::Graphics& g) override
+        {
+            const float sc = card.scale();
+            shown = current();
+            const juce::Colour led (card.spec->led);
+            static const char* names[] = { "CHORUS", "FLANGER", "PHASER" };
+
+            for (int i = 0; i < 3; ++i)
+            {
+                const juce::Point<float> at (70.0f * sc + (float) (i - 1) * 50.0f * sc, 24.0f * sc - 7.0f * sc);
+                card.paintLamp (g, at, 5.0f * sc, led, i == shown);
+                g.setColour (juce::Colour (card.spec->labelInk).withAlpha (i == shown ? 1.0f : 0.6f));
+                g.setFont (fd::font (fd::Face::Bold, juce::jmax (7.5f, 8.5f * sc), 0.04f));
+                g.drawText (names[i], juce::Rectangle<float> (at.x - 26.0f * sc, at.y + 32.0f * sc, 52.0f * sc, 14.0f * sc), juce::Justification::centred, false);
+            }
+        }
+
+        void mouseDown (const juce::MouseEvent& e) override
+        {
+            const float mid = 70.0f * card.scale(), reach = 25.0f * card.scale();
+            const int index = (float) e.x < mid - reach ? 0 : (float) e.x > mid + reach ? 2 : 1;
+
+            if (auto* p = card.board.processor.apvts.getParameter ("mod.mode"))
+            {
+                p->beginChangeGesture();
+                p->setValueNotifyingHost (p->convertTo0to1 ((float) index));
+                p->endChangeGesture();
+            }
+
+            card.board.say ("Modulation: " + juce::String (index == 0 ? "Chorus" : index == 1 ? "Flanger" : "Phaser"));
+            repaint();
+            card.repaint();
+        }
+
+        Card& card;
+        int shown = -1;
     };
 
     std::vector<std::unique_ptr<fd::Knob>> knobs;
-    std::unique_ptr<Foot> foot;
-    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> onAttachment;
+    std::unique_ptr<Foot> foot, foot2;
+    std::unique_ptr<ModeSwitch> modeSwitch;
+    juce::String shownKey;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> onAttachment, foot2Attachment;
     juce::Point<int> downPoint;
     bool pressed = false, dragging = false;
 };
@@ -1285,18 +1624,34 @@ void PedalBoard::layoutCards()
         // One side of the amp, large: the pedals in a row, centred, with a plus after the last.
         const auto& list = mode == Mode::Pre ? pre : post;
         const int n = (int) list.size();
-        const int room = getWidth() - 2 * 40 - bigPlus - bigGap;
-        const int pw = n == 0 ? 220 : juce::jlimit (120, 230, (room - juce::jmax (0, n - 1) * bigGap) / n);
+        const int room = getWidth() - 2 * 40 - bigPlus - bigGap - juce::jmax (0, n - 1) * bigGap;
+        float sum = 0.0f, tallest = 1.0f;
+
+        for (int b : list)
+        {
+            sum += cards[(size_t) b]->specWidth();
+            tallest = juce::jmax (tallest, cards[(size_t) b]->specHeight());
+        }
+
+        // Every pedal at its own size, all at one scale: as big as fits (a little over 1 when there are few), never taller than the page.
+        const float scale = n == 0 ? 1.0f : juce::jlimit (0.3f, 1.3f, juce::jmin ((float) room / sum, (float) bigHeight / tallest));
         const int top = juce::jmax (8, (getHeight() - bigHeight) / 2 - 10);
-        const int total = n * pw + juce::jmax (0, n - 1) * bigGap + bigGap + bigPlus;
+        int widths = 0;
+
+        for (int b : list)
+            widths += juce::roundToInt (cards[(size_t) b]->specWidth() * scale);
+
+        const int total = (n == 0 ? 220 : widths) + juce::jmax (0, n - 1) * bigGap + bigGap + bigPlus;
         int x = (getWidth() - total) / 2;
         int number = mode == Mode::Pre ? 1 : (int) pre.size() + 1;
 
         for (int b : list)
         {
             auto& card = *cards[(size_t) b];
+            const int pw = juce::roundToInt (card.specWidth() * scale);
+            const int ph = juce::roundToInt (card.specHeight() * (float) pw / card.specWidth());
             card.number = number++;
-            card.setBounds (x, top, pw, bigHeight);
+            card.setBounds (x, top + bigHeight - ph, pw, ph);   // all stand on the same line
             card.setVisible (true);
             card.repaint();
             x += pw + bigGap;
