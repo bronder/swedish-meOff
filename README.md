@@ -21,6 +21,11 @@ the size is remembered in `AmpSim/window.txt`; a window saved by an older build 
 bar trim the level going in and out, with a level ladder each.
 
 The bar under the presets has **Record**, **Tuner** (mutes the output while open) and **Metronome**.
+The **Whole rig** preset list ends with nine **Factory** presets (under their own heading): Clean Shimmer, Warm Blues, Edge Of Breakup, Tight Rhythm, Singing Lead, Creamy Solo,
+Wall Of Gain, Open Space and Surf Tremolo. They are starting points aimed at sustain, a clear pick attack and smooth mids without a thin or fizzy top, and they are level-matched to each other
+(within 0.2 dB on a real dry take). They use the built-in cabinet and the default order of the blocks, switch off everything they do not use, and leave your Input and Output levels and the
+metronome alone. They cannot be deleted; tweak one and the list reads "(edited)"; **Save** under any name makes a preset of your own (a name the same as a factory one is just yours). Undo takes a load back.
+
 At the right end of the same bar are **Undo** and **Redo** (also Ctrl+Z and Ctrl+Y, or Ctrl+Shift+Z) and the **A** / **B** compare slots. Undo steps back through
 what you changed in the rig: knobs, switches, the order of the blocks, the cabinet files (the last 200 changes; a knob you keep turning is one step, and a preset load is one step).
 It leaves the metronome and the other tools alone. **A** and **B** are two versions of the whole rig: pressing the other letter keeps this one as it is and loads that one, so you can flip

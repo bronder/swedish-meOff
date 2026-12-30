@@ -338,6 +338,7 @@ private:
     void showRigState();
     void refill (const juce::String& select = {});
     void load (const juce::String& name);
+    void loadFactory (const juce::String& name);
     void askNameAndSave();
     void save (const juce::String& name);
     void confirmDelete();
@@ -348,6 +349,7 @@ private:
     juce::ComboBox list;
     juce::TextButton saveButton { "Save" }, deleteButton { "Delete" };
     bool filling = false;
+    static constexpr int factoryIdBase = 1000;   // list ids from here are the factory presets (the whole-rig list only)
     juce::Rectangle<int> captionArea;
 };
 

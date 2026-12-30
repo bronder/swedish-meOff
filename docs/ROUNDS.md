@@ -17,7 +17,7 @@ Checked against master and the other worktrees on 2026-12-29: none of these exis
 | --- | --- | --- | --- | --- | --- |
 | Speed trainer (the metronome steps its tempo up every N bars) | 4 | 5 | 5 | 14 | **Done in round 2** (the loop-of-bars part is the next idea below) |
 | Tremolo (depth, rate, wave shape, tempo sync) | 3 | 5 | 5 | 13 | **Done in round 3** (the extras are the next idea below) |
-| Factory presets (clean, crunch, lead, rhythm, with the gate set for each) | 4 | 4 | 4 | 12 | Needs Scott's ears; offer them as short clips to choose from |
+| Factory presets (clean, crunch, lead, rhythm, with the gate set for each) | 4 | 4 | 4 | 12 | **Done in round 7** (nine; Scott's ears decide which to keep and how to voice them) |
 | Chorus (then phaser, flanger on the same modulated delay) | 3 | 4 | 4 | 11 | One block with a mode switch is the small version |
 | Wah (pedal position, auto-wah by pick strength) | 4 | 4 | 3 | 11 | Position wants a MIDI or mouse control to be useful |
 | Undo / redo and A/B compare of the whole rig | 4 | 4 | 3 | 11 | **Done in round 6** (the slots and history are not saved with a session; saving them is the next slice) |
@@ -240,3 +240,37 @@ DSP, effect, chain and JUCE-layer checks pass; Release standalone and VST3 build
 a switch between very different amp settings can be audible as a jump. The Mac build was not compiled (Cmd+Z is handled through `isCommandDown`).
 
 **Next:** saving A/B with a session; factory presets; IR and preset favourites.
+
+### Round 7: factory presets (2026-12-29)
+
+**Shipped.** Nine whole-rig factory presets at the end of the Whole rig list under a **Factory** heading: Clean Shimmer, Warm Blues, Edge Of Breakup, Tight Rhythm, Singing Lead, Creamy Solo, Wall Of Gain,
+Open Space, Surf Tremolo (original names; `Source/FactoryPresets.h`, plain data with a one-line "about" each). Each is a list of values over the defaults, so it also switches off what it does not use, uses the
+built-in cabinet and the default order (it never leans on an IR file), and leaves the Input and Output levels and the metronome alone. `AmpProcessor::loadFactoryPreset` goes through the same `applyState` as a file
+preset (so Undo takes it back) and remembers `factory:<name>` so the list can show it selected, and "(edited)" once a knob moves; it cannot be deleted; Save under any name makes an ordinary preset of the user's own,
+and nothing in the user's Presets folder is ever written or overwritten by loading one.
+
+**How they were voiced** (from the sound target and a read of Scott's own saved rigs, which are not in the repo: compressor sustain about 6, bass up, treble about 4, EQ rolling off the top, high gain with the master low):
+the lead presets lean on the compressor with a slow attack (so the pick comes through) and a mid-focused boost or drive in front of moderate amp gain rather than more gain, with treble and presence kept down, an EQ dip at
+4 and 8 kHz (Singing Lead), a dark short echo, and a medium room; Wall Of Gain has a gate, a boost that trims the lows and the cabinet's high cut at 8 so it cannot fizz. Chosen by numbers, not ears.
+
+**Level-matching** was done by measurement on a real dry take (`2026-12-29 20-49-10 (clean guitar)`, first 14 s, peak 0.46, RMS -26 dB): the nine come out at -29.4 to -29.6 dB RMS (within 0.2 dB; the amp's `volume`
+knobs set the voicing and each preset's Cabinet **Level** trims the rest). Peaks differ by design (clean 0.44 to 0.47, the high-gain ones 0.12 to 0.2 because the amp compresses them). On a plucked-string stand-in
+used by the permanent test the span is 5.4 dB, because the clean presets follow the input level and the high-gain ones do not. The top band (5 to 10 kHz against 0.5 to 3 kHz) is at least 22 dB down for every preset.
+
+**Listening clips** (the same dry take through each preset, one shared gain so the levels are as they will be, loudest peak -3 dBFS): `C:\Users\scott\AmpSim\FactoryClips\1 Clean Shimmer.wav` ... `9 Surf Tremolo.wav`, not in
+the repository. Whether any of them sings is for ears; this round only measured level, clipping, hiss and the top band.
+
+**Tests.** `tests/juce_layer_check` (about 70 checks): at least eight, unique names; every id exists and every value is in range; loading each one sets what it names, leaves the rest at defaults, leaves the metronome and
+the levels, uses the default order and built-in cabinet (even if the rig had a chain order and an IR set), is remembered and not "edited", and turning a knob makes it edited; Undo takes it back and an unknown name changes
+nothing; each one on the stand-in phrase is finite, does not clip, is level-matched (within 6 dB) and has a top band 12 dB under the body; silence in is silence out and +32 dB in stays finite. With `SHRED_DRY_WAV` it prints the
+same numbers for a real take and with `SHRED_FACTORY_CLIPS` writes the clips. `tests/ui_snapshot`: the list holds them, choosing one loads and names it, "(edited)", choosing it again restores; a picture (looked at).
+DSP, effect, chain and JUCE-layer checks pass; Release standalone and VST3 build.
+
+**Learned.**
+- The amp's output volume is an audio taper after the power stage (gain = knob squared), and at full gain and volume it is calibrated to a 0.75 peak, so edge-of-breakup settings are quiet at the volume knob's end; the cabinet's Level (2.4 dB a step) is the clean way to trim a preset.
+- Knobs step by 0.1, so a preset value like 8.05 reads back as 8.1 and would show as "edited"; use values on the step.
+- A fixed-level test phrase says little about level-matching across clean and high-gain voices; matching has to be done on the real playing.
+
+**Not verified.** Whether the presets sound good, are voiced the way Scott likes, or are even the right nine. Only level, clipping, hiss and the top band were measured. The Mac build was not compiled.
+
+**Next:** pick the keepers by ear and revoice them; a favourites list for presets and IRs; the sustainer.

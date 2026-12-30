@@ -2680,7 +2680,9 @@ PresetBar::PresetBar (AmpProcessor& p, int blockId, const juce::String& caption)
     list.setTitle ("Presets");
     list.onChange = [this]
     {
-        if (! filling && list.getSelectedId() > 0)
+        if (! filling && list.getSelectedId() >= factoryIdBase)
+            loadFactory (list.getText());
+        else if (! filling && list.getSelectedId() > 0)
             load (list.getText());
     };
     addAndMakeVisible (list);
@@ -2712,8 +2714,11 @@ void PresetBar::timerCallback()
 void PresetBar::showRigState()
 {
     const auto name = processor.currentRigPreset();
+    const bool isFactory = name.startsWith (AmpProcessor::factoryPrefix);
     const auto names = processor.listPresets (-1);
-    const int index = names.indexOf (name);
+    const auto factoryNames = AmpProcessor::factoryPresetNames();
+    const auto shownName = isFactory ? name.substring (AmpProcessor::factoryPrefix.length()) : name;
+    const int index = isFactory ? factoryNames.indexOf (shownName) : names.indexOf (name);
     filling = true;
 
     if (index < 0)
@@ -2724,12 +2729,13 @@ void PresetBar::showRigState()
     else
     {
         const bool edited = processor.rigPresetEdited (name);
-        const auto shown = edited ? name + " (edited)" : name;
+        const auto shown = edited ? shownName + " (edited)" : shownName;
+        const int id = isFactory ? factoryIdBase + index : index + 1;
 
-        if (list.getNumItems() != names.size())
+        if (list.getNumItems() != names.size() + factoryNames.size())
             refill (name);
 
-        if (list.getText() != shown)
+        if (list.getText() != shown || (! edited && list.getSelectedId() != id))
         {
             if (edited)
             {
@@ -2738,11 +2744,11 @@ void PresetBar::showRigState()
             }
             else
             {
-                list.setSelectedId (index + 1, juce::dontSendNotification);
+                list.setSelectedId (id, juce::dontSendNotification);
             }
         }
 
-        deleteButton.setEnabled (true);
+        deleteButton.setEnabled (! isFactory);   // the factory presets are part of the app
     }
 
     filling = false;
@@ -2767,9 +2773,30 @@ void PresetBar::refill (const juce::String& select)
     for (int i = 0; i < names.size(); ++i)
         list.addItem (names[i], i + 1);
 
-    const int index = names.indexOf (select);
-    list.setSelectedId (index >= 0 ? index + 1 : 0, juce::dontSendNotification);
-    deleteButton.setEnabled (index >= 0);
+    int selectedId = 0;
+
+    if (const int index = names.indexOf (select); index >= 0)
+        selectedId = index + 1;
+
+    // The whole-rig list ends with the presets that come with the app, under their own heading.
+    if (block < 0)
+    {
+        if (names.size() > 0)
+            list.addSeparator();
+
+        list.addSectionHeading ("Factory");
+        const auto factoryNames = AmpProcessor::factoryPresetNames();
+
+        for (int i = 0; i < factoryNames.size(); ++i)
+            list.addItem (factoryNames[i], factoryIdBase + i);
+
+        if (select.startsWith (AmpProcessor::factoryPrefix))
+            if (const int index = factoryNames.indexOf (select.substring (AmpProcessor::factoryPrefix.length())); index >= 0)
+                selectedId = factoryIdBase + index;
+    }
+
+    list.setSelectedId (selectedId, juce::dontSendNotification);
+    deleteButton.setEnabled (selectedId > 0 && selectedId < factoryIdBase);
     filling = false;
 }
 
@@ -2781,6 +2808,15 @@ void PresetBar::load (const juce::String& name)
     if (! result.ok)
         showMessage (result.message);
     else if (result.message.isNotEmpty())
+        showMessage (result.message);
+}
+
+void PresetBar::loadFactory (const juce::String& name)
+{
+    const auto result = processor.loadFactoryPreset (name);
+    deleteButton.setEnabled (false);
+
+    if (! result.ok)
         showMessage (result.message);
 }
 
@@ -2816,6 +2852,9 @@ void PresetBar::save (const juce::String& name)
 
 void PresetBar::confirmDelete()
 {
+    if (list.getSelectedId() >= factoryIdBase)
+        return;   // the factory presets are not files
+
     const auto name = list.getSelectedId() > 0 ? list.getText() : (block < 0 ? processor.currentRigPreset() : juce::String());
 
     if (name.isEmpty() || ! processor.listPresets (block).contains (name))

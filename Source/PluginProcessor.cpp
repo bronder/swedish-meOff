@@ -2,6 +2,7 @@
 
 #include <map>
 #include "PluginEditor.h"
+#include "FactoryPresets.h"
 
 #include <juce_audio_formats/juce_audio_formats.h>
 
@@ -1545,8 +1546,98 @@ AmpProcessor::PresetResult AmpProcessor::savePreset (int block, const juce::Stri
     return { true, {} };
 }
 
+juce::ValueTree AmpProcessor::factoryTree (const juce::String& name) const
+{
+    const factory::Preset* found = nullptr;
+
+    for (const auto& preset : factory::presets())
+        if (name == preset.name)
+            found = &preset;
+
+    if (found == nullptr)
+        return {};
+
+    // Every parameter on its default, then the preset's values. The input and output levels and the metronome keep what they have.
+    juce::ValueTree tree (apvts.state.getType());
+
+    for (auto* parameter : getParameters())
+        if (auto* withId = dynamic_cast<juce::RangedAudioParameter*> (parameter))
+        {
+            const auto id = withId->getParameterID();
+            const bool keep = id.startsWith ("metro.") || id == "input.level" || id == "output.level";
+            float value = keep ? apvts.getRawParameterValue (id)->load()
+                               : withId->convertFrom0to1 (withId->getDefaultValue());
+
+            if (! keep)
+                for (const auto& v : found->values)
+                    if (id == v.id)
+                        value = v.value;
+
+            juce::ValueTree child ("PARAM");
+            child.setProperty ("id", id, nullptr);
+            child.setProperty ("value", (double) value, nullptr);
+            tree.appendChild (child, nullptr);
+        }
+
+    return tree;
+}
+
+juce::StringArray AmpProcessor::factoryPresetNames()
+{
+    juce::StringArray names;
+
+    for (const auto& preset : factory::presets())
+        names.add (preset.name);
+
+    return names;
+}
+
+juce::String AmpProcessor::factoryPresetAbout (const juce::String& name)
+{
+    for (const auto& preset : factory::presets())
+        if (name == preset.name)
+            return preset.about;
+
+    return {};
+}
+
+const juce::String AmpProcessor::factoryPrefix { "factory:" };
+
+AmpProcessor::PresetResult AmpProcessor::loadFactoryPreset (const juce::String& name)
+{
+    auto tree = factoryTree (name);
+
+    if (! tree.isValid())
+        return { false, "There is no factory preset called \"" + name + "\"." };
+
+    applyState (tree);   // no chain order and no IR files in it: the default order and the built-in cabinet
+    apvts.state.setProperty (rigPresetProperty, factoryPrefix + name, nullptr);
+    presetBroadcaster.sendChangeMessage();
+    return { true, {} };
+}
+
 bool AmpProcessor::rigPresetEdited (const juce::String& name) const
 {
+    if (name.startsWith (factoryPrefix))
+    {
+        const auto saved = factoryTree (name.substring (factoryPrefix.length()));
+
+        if (! saved.isValid())
+            return false;
+
+        for (const auto& child : saved)
+            if (auto* now = apvts.getRawParameterValue (child.getProperty ("id").toString()))
+                if (std::abs ((double) now->load() - (double) child.getProperty ("value")) > 0.002)
+                    return true;
+
+        for (const auto& property : { cabIrProperty, cabIr2Property })
+            if (apvts.state.getProperty (property).toString().isNotEmpty())
+                return true;
+
+        return apvts.state.getProperty (chainOrderProperty).toString().isNotEmpty()
+               && apvts.state.getProperty (chainOrderProperty).toString() != juce::String (blocks::toString (blocks::defaultOrder()));
+    }
+
     auto xml = juce::XmlDocument::parse (presetFolder (-1).getChildFile (juce::File::createLegalFileName (name) + ".ampsimpreset"));
 
     if (xml == nullptr)

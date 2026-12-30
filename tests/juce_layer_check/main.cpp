@@ -5,6 +5,7 @@
 // written to a folder named AmpSimJuceCheck in the temporary directory.
 #include <juce_audio_devices/juce_audio_devices.h>
 #include "PluginProcessor.h"
+#include "FactoryPresets.h"
 #include "dsp/fx/Doubler.h"
 #include "Normalize.h"
 #include "Video/CameraFeed.h"
@@ -2037,6 +2038,345 @@ int main()
             }
 
             check (finite && loudest < 8.0f && p.getLatencySamples() == latency0, "switching slots and undoing while audio runs: finite, bounded, no change in latency");
+        }
+    }
+
+    //----------------------------------------------------------------------------------------------------
+    std::cout << "\nFactory presets\n";
+    {
+        const auto names = AmpProcessor::factoryPresetNames();
+        const auto get = [] (AmpProcessor& p, const char* id) { auto* q = p.apvts.getParameter (id); return q->convertFrom0to1 (q->getValue()); };
+        const auto set = [] (AmpProcessor& p, const char* id, float v) { auto* q = p.apvts.getParameter (id); q->setValueNotifyingHost (q->convertTo0to1 (v)); };
+
+        check (names.size() >= 8, "there are at least eight factory presets (" + std::to_string (names.size()) + ")");
+
+        {
+            juce::StringArray unique (names);
+            unique.removeDuplicates (true);
+            check (unique.size() == names.size(), "the names are all different");
+        }
+
+        // Every id is a real parameter and every value is inside its range.
+        {
+            AmpProcessor probe;
+            bool idsOk = true, rangesOk = true;
+            juce::String bad;
+
+            for (const auto& preset : factory::presets())
+                for (const auto& v : preset.values)
+                {
+                    auto* q = probe.apvts.getParameter (v.id);
+                    idsOk = idsOk && q != nullptr;
+
+                    if (q == nullptr) { bad += juce::String (preset.name) + ":" + v.id + " "; continue; }
+
+                    const auto range = q->getNormalisableRange();
+                    const bool inside = v.value >= range.start - 1.0e-4f && v.value <= range.end + 1.0e-4f;
+                    rangesOk = rangesOk && inside;
+                    if (! inside) bad += juce::String (preset.name) + ":" + v.id + "=" + juce::String (v.value) + " ";
+                }
+
+            if (bad.isNotEmpty()) std::cout << "   problems: " << bad << "\n";
+            check (idsOk, "every parameter a factory preset names exists");
+            check (rangesOk, "every value is inside the parameter's range");
+        }
+
+        // Loading: everything not named is at its default, the tools and levels are left alone, it uses the built-in cabinet and the default order, and it is not "edited".
+        for (const auto& name : names)
+        {
+            AmpProcessor p;
+            prepare (p, 48000.0, 256);
+            set (p, "metro.bpm", 133.0f);
+            set (p, "metro.trainer", 1.0f);
+            set (p, "input.level", 3.0f);
+            set (p, "output.level", -4.0f);
+            set (p, "gain1", 9.0f);                                     // something not in most presets
+            set (p, "delay.time", 8.0f);
+            p.apvts.state.setProperty (AmpProcessor::cabIrProperty, "C:/nowhere/some.wav", nullptr);
+            p.setChainOrder (blocks::moved (p.getChainOrder(), blocks::Gate, blocks::Delay));
+            const auto result = p.loadFactoryPreset (name);
+            bool valuesOk = true, defaultsOk = true;
+            const factory::Preset* preset = nullptr;
+
+            for (const auto& f : factory::presets())
+                if (name == f.name) preset = &f;
+
+            for (const auto& v : preset->values)
+                valuesOk = valuesOk && std::abs (get (p, v.id) - v.value) < 0.01f;
+
+            for (auto* parameter : p.getParameters())
+                if (auto* withId = dynamic_cast<juce::RangedAudioParameter*> (parameter))
+                {
+                    const auto id = withId->getParameterID();
+
+                    if (id.startsWith ("metro.") || id == "input.level" || id == "output.level")
+                        continue;
+
+                    bool listed = false;
+                    for (const auto& v : preset->values) listed = listed || id == v.id;
+
+                    if (! listed && std::abs (withId->getValue() - withId->getDefaultValue()) > 1.0e-4f)
+                        defaultsOk = false;
+                }
+
+            check (result.ok && valuesOk, ("factory \"" + name + "\" sets what it names").toStdString());
+            check (defaultsOk, "and leaves everything else on its default");
+            check (std::abs (get (p, "metro.bpm") - 133.0f) < 0.01f && get (p, "metro.trainer") > 0.5f && std::abs (get (p, "input.level") - 3.0f) < 0.01f && std::abs (get (p, "output.level") + 4.0f) < 0.01f,
+                   "it leaves the metronome and the input and output levels as they were");
+            check (p.getChainOrder() == blocks::defaultOrder() && rememberedIr (p).isEmpty(), "it uses the default order and the built-in cabinet");
+            check (p.currentRigPreset() == "factory:" + name && ! p.rigPresetEdited (p.currentRigPreset()), "it is remembered as the loaded preset, and is not edited");
+            set (p, "treble", get (p, "treble") > 5.0f ? 2.0f : 8.0f);
+            check (p.rigPresetEdited (p.currentRigPreset()), "turning a knob makes it edited");
+        }
+
+        // It is a normal change to the rig: Undo takes it back. A name that does not exist changes nothing.
+        {
+            AmpProcessor p;
+            prepare (p, 48000.0, 256);
+            p.resetRigHistory();
+            set (p, "gain2", 4.0f);
+            p.flushRigHistory (true);
+            p.loadFactoryPreset ("Wall Of Gain");
+            p.flushRigHistory (true);
+            check (std::abs (get (p, "gain2") - 9.0f) < 0.01f && p.undoRig() && std::abs (get (p, "gain2") - 4.0f) < 0.01f, "Undo takes a factory preset back");
+            check (! p.loadFactoryPreset ("No Such Preset").ok && std::abs (get (p, "gain2") - 4.0f) < 0.01f, "an unknown name is refused and changes nothing");
+        }
+
+        // The sound, on a plucked-string phrase (a deterministic stand-in for a guitar): finite, never clipping, level-matched, no hiss in silence, no fizz.
+        const auto phrase = [] (double fs)
+        {
+            const double notes[] = { 82.41, 110.0, 146.83, 196.0, 246.94, 329.63, 110.0, 164.81 };
+            std::vector<float> out;
+            juce::Random random (7);
+
+            for (double f : notes)
+            {
+                const int n = (int) (fs * 0.9);
+                const size_t start = out.size();
+                out.resize (start + (size_t) n, 0.0f);
+
+                for (int i = 0; i < n; ++i)
+                {
+                    const double t = (double) i / fs;
+                    double v = 0.0;
+
+                    for (int h = 1; h <= 14; ++h)
+                        v += std::sin (2.0 * 3.14159265358979 * f * (double) h * t) / (double) h * std::exp (-t * (0.7 + 0.25 * (double) h));
+
+                    v *= std::min (1.0, t / 0.002);                                     // 2 ms attack
+                    v += 1.2 * (random.nextDouble() * 2.0 - 1.0) * std::exp (-t / 0.0025);   // the pick
+                    out[start + (size_t) i] = (float) (0.10 * v);
+                }
+            }
+
+            return out;
+        };
+
+        struct Stats { double rmsDb = 0, peak = 0, fizzDb = 0, midDb = 0; bool finite = true; };
+
+        const auto render = [] (AmpProcessor& p, const std::vector<float>& in, double fs, std::vector<float>* keepLeft = nullptr, std::vector<float>* keepRight = nullptr)
+        {
+            Stats s;
+            const int block = 256;
+            const size_t total = in.size() + (size_t) (fs * 1.0);   // a second of tail
+            std::vector<float> left (total, 0.0f), right (total, 0.0f);
+            juce::MidiBuffer midi;
+
+            for (size_t at = 0; at < total; at += (size_t) block)
+            {
+                juce::AudioBuffer<float> buffer (2, block);
+                buffer.clear();
+
+                for (int i = 0; i < block; ++i)
+                    if (at + (size_t) i < in.size())
+                        buffer.setSample (0, i, in[at + (size_t) i]);
+
+                p.processBlock (buffer, midi);
+
+                for (int i = 0; i < block && at + (size_t) i < total; ++i)
+                {
+                    left[at + (size_t) i] = buffer.getSample (0, i);
+                    right[at + (size_t) i] = buffer.getSample (1, i);
+                }
+            }
+
+            double sum = 0.0;
+
+            for (size_t i = 0; i < in.size(); ++i)
+            {
+                const double v = 0.5 * ((double) left[i] + (double) right[i]);
+                sum += v * v;
+            }
+
+            for (size_t i = 0; i < total; ++i)
+            {
+                s.peak = std::max (s.peak, (double) std::max (std::abs (left[i]), std::abs (right[i])));
+                s.finite = s.finite && std::isfinite (left[i]) && std::isfinite (right[i]);
+            }
+
+            s.rmsDb = 10.0 * std::log10 (sum / (double) in.size() + 1.0e-20);
+
+            // Average power spectrum of the played part: the fizz band (5 to 10 kHz) against the body (0.5 to 3 kHz).
+            const int order = 12, size = 1 << order;
+            juce::dsp::FFT fft (order);
+            std::vector<float> data ((size_t) size * 2);
+            std::vector<double> power ((size_t) size / 2, 0.0);
+
+            for (size_t at = 0; at + (size_t) size <= in.size(); at += (size_t) size / 2)
+            {
+                std::fill (data.begin(), data.end(), 0.0f);
+
+                for (int i = 0; i < size; ++i)
+                {
+                    const double w = 0.5 - 0.5 * std::cos (2.0 * 3.14159265358979 * (double) i / (double) size);
+                    data[(size_t) i] = (float) (w * 0.5 * ((double) left[at + (size_t) i] + (double) right[at + (size_t) i]));
+                }
+
+                fft.performFrequencyOnlyForwardTransform (data.data());
+
+                for (size_t k = 0; k < power.size(); ++k)
+                    power[k] += (double) data[k] * (double) data[k];
+            }
+
+            const auto band = [&] (double lo, double hi)
+            {
+                double sumPower = 0.0;
+
+                for (size_t k = 0; k < power.size(); ++k)
+                {
+                    const double f = (double) k * fs / (double) size;
+                    if (f >= lo && f < hi) sumPower += power[k];
+                }
+
+                return 10.0 * std::log10 (sumPower + 1.0e-20);
+            };
+
+            s.midDb = band (500.0, 3000.0);
+            s.fizzDb = band (5000.0, 10000.0) - s.midDb;
+
+            if (keepLeft != nullptr) *keepLeft = left;
+            if (keepRight != nullptr) *keepRight = right;
+            return s;
+        };
+
+        const double fs = 48000.0;
+        const auto input = phrase (fs);
+        {
+            double pk = 0.0, sum = 0.0;
+            for (float v : input) { pk = std::max (pk, (double) std::abs (v)); sum += (double) v * (double) v; }
+            std::cout << "   test phrase: peak " << pk << ", RMS " << 10.0 * std::log10 (sum / (double) input.size()) << " dB\n";
+        }
+        std::vector<Stats> stats;
+
+        for (const auto& name : names)
+        {
+            AmpProcessor p;
+            prepare (p, fs, 256);
+            p.loadFactoryPreset (name);
+            juce::Thread::sleep (700);   // the room is built a moment after it is set
+            auto s = render (p, input, fs);
+            stats.push_back (s);
+            std::cout << "   " << name << ": level " << s.rmsDb << " dB RMS, peak " << s.peak << ", fizz band " << s.fizzDb << " dB below the body... (5-10 kHz vs 0.5-3 kHz)\n";
+            check (s.finite && s.peak < 0.98, ("\"" + name + "\" is finite and does not clip").toStdString());
+        }
+
+        double lowest = 1.0e9, highest = -1.0e9, fizziest = -1.0e9;
+
+        for (const auto& s : stats)
+        {
+            lowest = std::min (lowest, s.rmsDb);
+            highest = std::max (highest, s.rmsDb);
+            fizziest = std::max (fizziest, s.fizzDb);
+        }
+
+        std::cout << "   levels span " << (highest - lowest) << " dB; the fizziest preset has its 5-10 kHz band " << fizziest << " dB against the body\n";
+        check (highest - lowest <= 6.0, "the presets are level-matched on a stand-in phrase to within 6 dB (on a real dry take they were tuned to within 0.2 dB, see the real-playing numbers when SHRED_DRY_WAV is set)");
+        check (fizziest < -12.0, "none of them has a harsh top (5-10 kHz more than 12 dB under the 0.5-3 kHz body)");
+
+        // Optional, for tuning and for the listening clips: SHRED_DRY_WAV is a dry guitar recording and SHRED_FACTORY_CLIPS a folder.
+        // Prints the same numbers for the real playing, and writes one clip a preset with one shared gain (loudest peak at -3 dBFS).
+        if (const auto dryPath = juce::SystemStats::getEnvironmentVariable ("SHRED_DRY_WAV", {}); dryPath.isNotEmpty())
+        {
+            juce::AudioFormatManager manager;
+            manager.registerBasicFormats();
+            std::unique_ptr<juce::AudioFormatReader> reader (manager.createReaderFor (juce::File (dryPath)));
+
+            if (reader != nullptr)
+            {
+                const double dryRate = reader->sampleRate;
+                const int count = (int) std::min<juce::int64> (reader->lengthInSamples, (juce::int64) (dryRate * 14.0));
+                juce::AudioBuffer<float> raw (1, count);
+                reader->read (&raw, 0, count, 0, true, false);
+                std::vector<float> dry (raw.getReadPointer (0), raw.getReadPointer (0) + count);
+                std::vector<std::vector<float>> lefts, rights;
+                double loudest = 0.0;
+                double dryPeak = 0.0, drySum = 0.0;
+                for (float v : dry) { dryPeak = std::max (dryPeak, (double) std::abs (v)); drySum += (double) v * (double) v; }
+                std::cout << "   Real playing (" << juce::File (dryPath).getFileName() << ", " << count / dryRate << " s, peak " << dryPeak << ", RMS " << 10.0 * std::log10 (drySum / (double) count) << " dB):\n";
+
+                for (const auto& name : names)
+                {
+                    AmpProcessor p;
+                    prepare (p, dryRate, 256);
+                    p.loadFactoryPreset (name);
+                    juce::Thread::sleep (700);
+                    std::vector<float> l, r;
+                    const auto st = render (p, dry, dryRate, &l, &r);
+                    std::cout << "     " << name << ": level " << st.rmsDb << " dB RMS, peak " << st.peak << ", top band " << st.fizzDb << " dB\n";
+                    loudest = std::max (loudest, st.peak);
+                    lefts.push_back (l);
+                    rights.push_back (r);
+                }
+
+                if (const auto clipFolder = juce::SystemStats::getEnvironmentVariable ("SHRED_FACTORY_CLIPS", {}); clipFolder.isNotEmpty() && loudest > 0.0)
+                {
+                    const float gain = (float) (0.7079 / loudest);   // -3 dBFS
+                    juce::File folder (clipFolder);
+                    folder.createDirectory();
+                    juce::WavAudioFormat wav;
+
+                    for (size_t i = 0; i < names.size(); ++i)
+                    {
+                        const auto file = folder.getChildFile (juce::String (i + 1) + " " + names[(int) i] + ".wav");
+                        file.deleteFile();
+                        std::unique_ptr<juce::FileOutputStream> out (file.createOutputStream());
+                        std::unique_ptr<juce::AudioFormatWriter> writer (wav.createWriterFor (out.get(), dryRate, 2, 24, {}, 0));
+                        out.release();
+                        juce::AudioBuffer<float> clip (2, (int) lefts[i].size());
+
+                        for (int n = 0; n < clip.getNumSamples(); ++n)
+                        {
+                            clip.setSample (0, n, lefts[i][(size_t) n] * gain);
+                            clip.setSample (1, n, rights[i][(size_t) n] * gain);
+                        }
+
+                        writer->writeFromAudioSampleBuffer (clip, 0, clip.getNumSamples());
+                    }
+
+                    std::cout << "   clips written to " << clipFolder << " with one shared gain of " << 20.0 * std::log10 (gain) << " dB\n";
+                }
+            }
+        }
+
+        // Silence in is silence out (no hiss from a preset), and a very loud input stays finite.
+        for (const auto& name : names)
+        {
+            AmpProcessor p;
+            prepare (p, fs, 256);
+            p.loadFactoryPreset (name);
+            juce::Thread::sleep (200);
+            std::vector<float> silence ((size_t) fs, 0.0f);
+            const auto s = render (p, silence, fs);
+            std::vector<float> loud (input);
+
+            for (auto& v : loud) v *= 40.0f;   // +32 dB
+
+            AmpProcessor q;
+            prepare (q, fs, 256);
+            q.loadFactoryPreset (name);
+            juce::Thread::sleep (200);
+            const auto l = render (q, loud, fs);
+            check (s.peak < 1.0e-4 && l.finite && l.peak < 4.0, ("\"" + name + "\": silent in, silent out; +32 dB in stays finite").toStdString());
         }
     }
 

@@ -129,6 +129,14 @@ public:
     PresetResult savePreset (int block, const juce::String& name);
     PresetResult loadPreset (int block, const juce::String& name);
     bool deletePreset (int block, const juce::String& name);
+
+    // The rig presets that come with the app (see FactoryPresets.h). They are not files: they cannot be deleted, saving over a name makes an ordinary
+    // preset of your own, and the loaded one is remembered as "factory:<name>" so it can be shown as selected (and as edited). Loading one is a normal
+    // whole-rig load that leaves the input and output levels and the metronome alone, and uses the built-in cabinet.
+    static juce::StringArray factoryPresetNames();
+    static juce::String factoryPresetAbout (const juce::String& name);
+    static const juce::String factoryPrefix;       // "factory:"
+    PresetResult loadFactoryPreset (const juce::String& name);
     juce::ChangeBroadcaster presetBroadcaster;   // a preset was loaded: pages that hold values outside the parameters may refresh
 
     // Undo / redo and A/B compare of the whole rig (every knob, switch, the order of the blocks and the chosen IRs; the metronome
@@ -203,6 +211,7 @@ public:
 private:
     friend class RigHistory;
     void applyState (const juce::ValueTree& loaded);
+    juce::ValueTree factoryTree (const juce::String& name) const;   // the state a factory preset stands for (invalid if there is none)
     static juce::StringArray blockParameterIds (int block);
     void useSavedIr (double sampleRate);      // loads the IRs the state names (or the built-in one) into the cabinet
     void useBuiltinIr (double sampleRate);

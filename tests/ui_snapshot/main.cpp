@@ -558,6 +558,58 @@ int main (int argc, char** argv)
         set ("metro.subdiv", 0.0f);
     }
 
+    // The factory presets in the whole-rig list: loading one shows its name (and "(edited)" once a knob moves), and the list has them under a heading.
+    {
+        const auto findList = [] (juce::Component& root, const juce::String& withItem)
+        {
+            std::function<juce::ComboBox* (juce::Component&)> search = [&] (juce::Component& c) -> juce::ComboBox*
+            {
+                if (auto* box = dynamic_cast<juce::ComboBox*> (&c))
+                    for (int i = 0; i < box->getNumItems(); ++i)
+                        if (box->getItemText (i) == withItem)
+                            return box;
+
+                for (auto* child : c.getChildren())
+                    if (auto* found = search (*child))
+                        return found;
+
+                return nullptr;
+            };
+
+            return search (root);
+        };
+
+        juce::MemoryBlock stateBefore;
+        processor.getStateInformation (stateBefore);
+        auto* list = findList (*editor, "Singing Lead");
+        check (list != nullptr, "the whole-rig list holds the factory presets");
+
+        if (list != nullptr)
+        {
+            list->setSelectedId (1000 + AmpProcessor::factoryPresetNames().indexOf ("Singing Lead"), juce::sendNotificationSync);
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (900);
+            check (processor.currentRigPreset() == "factory:Singing Lead" && list->getText() == "Singing Lead", "choosing a factory preset loads it and shows its name");
+
+            auto* q = processor.apvts.getParameter ("treble");
+            q->setValueNotifyingHost (q->convertTo0to1 (9.0f));
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (1200);
+            check (list->getText() == "Singing Lead (edited)", "a knob moved: it reads (edited)");
+
+            list->setSelectedId (1000 + AmpProcessor::factoryPresetNames().indexOf ("Singing Lead"), juce::sendNotificationSync);
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (900);
+            check (list->getText() == "Singing Lead", "choosing it again puts it back");
+        }
+
+        amp->selectBlock (blocks::Amp);
+        editor->resized();
+        const auto image = editor->createComponentSnapshot (editor->getLocalBounds(), true, 1.0f);
+        juce::FileOutputStream out (folder.getChildFile ("factory_loaded.png"));
+        out.setPosition (0);
+        out.truncate();
+        juce::PNGImageFormat().writeImageToStream (image, out);
+        processor.setStateInformation (stateBefore.getData(), (int) stateBefore.getSize());   // the pictures after this one are of the rig as it was
+    }
+
     // Undo, redo and A/B in the tools bar: the buttons, the keys, and a picture with B active and undo available.
     {
         const auto set = [&] (const char* id, float v) { auto* q = processor.apvts.getParameter (id); q->setValueNotifyingHost (q->convertTo0to1 (v)); };
