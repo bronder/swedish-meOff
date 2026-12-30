@@ -45,6 +45,8 @@ public:
 
     bool isBusesLayoutSupported (const BusesLayout& layouts) const override;
 
+        /** Which shimmer is used: 0 the first one, 1 Glass, 2 Pad, 3 Dream. */
+    void setShimmerVoicing (int v) { shimmerVoicing = v; }
     juce::AudioProcessorEditor* createEditor() override;
     bool hasEditor() const override { return true; }
 
@@ -361,6 +363,11 @@ private:
     juce::AudioBuffer<float> roomWet;
     juce::SmoothedValue<float> roomLevel;         // wet gain; 0 means the room is bypassed
     bool roomRunning = false;
+    amp::fx::ShimmerVoice shimmerVoiceFx[2];      // the redesigned shimmer (voicings 1 to 3)
+    std::atomic<int> shimmerVoicing { 1 };        // 0 is the first Shimmer, kept for comparison; 1 Glass, 2 Pad, 3 Dream
+    float shimmerRing[2][128] {};
+    unsigned shimmerTime = 0;
+    juce::AudioBuffer<float> shimmerHeard;
     amp::fx::OctaveUp shimmerShift[2];            // the reverb's shimmer: its wet, an octave up, fed back into its input
     juce::AudioBuffer<float> shimmerFb;
     juce::SmoothedValue<float> shimmerGain;       // 0 is off, and the reverb is then exactly as it was before Shimmer existed

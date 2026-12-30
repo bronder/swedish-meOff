@@ -755,10 +755,15 @@ void AmpProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     roomRunning = false;
     shimmerFb.setSize (2, maxBlock);
     shimmerFb.clear();
+    shimmerHeard.setSize (2, maxBlock);
+    shimmerHeard.clear();
     shimmerGain.reset (sampleRate, 0.05);
     shimmerGain.setCurrentAndTargetValue (0.0f);
     shimmerShift[0].prepare (sampleRate);
     shimmerShift[1].prepare (sampleRate);
+
+    for (int c = 0; c < 2; ++c)
+        shimmerVoiceFx[c].prepare (sampleRate, juce::jlimit (1, 3, shimmerVoicing.load()), c);
     shimmerRunning = false;
 
     dryCopy.setSize (2, maxBlock);
@@ -1483,58 +1488,128 @@ void AmpProcessor::processReverb (float* const* channels, int numChannels, int n
         shimmerGain.setTargetValue (blockOn (blocks::Reverb) ? apvts.getRawParameterValue ("reverb.shimmer")->load() * (0.9f / 10.0f) : 0.0f);
         const bool shimmer = shimmerGain.getTargetValue() > 0.0f || shimmerGain.isSmoothing();
 
-        if (shimmer)
+        const int voicing = shimmerVoicing.load();
+
+        if (shimmer && voicing > 0)
         {
+            // The redesigned shimmer. The room is run in slices of at most 64 samples, and what the shifter makes of one slice goes back in
+            // exactly 64 samples later, so the loop is the same whatever buffer the host uses.
             if (! shimmerRunning)
             {
                 shimmerRunning = true;
-                shimmerFb.clear();
-                shimmerShift[0].reset();
-                shimmerShift[1].reset();
+
+                for (int c = 0; c < 2; ++c)
+                {
+                    shimmerVoiceFx[c].reset();
+                    std::fill (std::begin (shimmerRing[c]), std::end (shimmerRing[c]), 0.0f);
+                }
+
+                shimmerTime = 0;
             }
+
+            const float fbScale = voicing == 1 ? 1.0f : voicing == 2 ? 1.12f : 0.85f;
+            float gains[64];
+
+            for (int start = 0; start < numSamples; start += 64)
+            {
+                const int len = juce::jmin (64, numSamples - start);
+
+                for (int i = 0; i < len; ++i)
+                    gains[i] = shimmerGain.getNextValue() * fbScale;
+
+                for (int channel = 0; channel < numChannels; ++channel)
+                {
+                    auto* wet = roomWet.getWritePointer (channel);
+                    const int c = juce::jmin (channel, 1);
+
+                    for (int i = 0; i < len; ++i)
+                        wet[start + i] += shimmerRing[c][(shimmerTime + (unsigned) i + 64u) & 127u] * gains[i];
+                }
+
+                juce::dsp::AudioBlock<float> slice (roomWet.getArrayOfWritePointers(), (size_t) numChannels, (size_t) start, (size_t) len);
+                juce::dsp::ProcessContextReplacing<float> sliceContext (slice);
+                room.process (sliceContext);
+
+                for (int channel = 0; channel < numChannels; ++channel)
+                {
+                    const int c = juce::jmin (channel, 1);
+
+                    for (int i = 0; i < len; ++i)
+                    {
+                        float heard = 0.0f;
+                        shimmerRing[c][(shimmerTime + (unsigned) i) & 127u] = shimmerVoiceFx[c].process (roomWet.getReadPointer (channel)[start + i], heard);
+                        shimmerHeard.getWritePointer (channel)[start + i] = heard;
+                    }
+                }
+
+                shimmerTime += (unsigned) len;
+            }
+
+            const float voice = shimmerGain.getCurrentValue() * ((voicing == 1 ? 0.4f : 0.75f) / 0.9f);
 
             for (int n = 0; n < numSamples; ++n)
             {
-                const float g = shimmerGain.getNextValue();
+                const float level = roomLevel.getNextValue();
 
                 for (int channel = 0; channel < numChannels; ++channel)
-                    roomWet.getWritePointer (channel)[n] += shimmerFb.getReadPointer (channel)[n] * g;
+                    channels[channel][n] += roomWet.getReadPointer (channel)[n] * level + shimmerHeard.getReadPointer (channel)[n] * voice;
             }
         }
         else
         {
-            shimmerRunning = false;
-        }
+            if (shimmer)
+            {
+                if (! shimmerRunning)
+                {
+                    shimmerRunning = true;
+                    shimmerFb.clear();
+                    shimmerShift[0].reset();
+                    shimmerShift[1].reset();
+                }
 
-        juce::dsp::AudioBlock<float> roomBlock (roomWet.getArrayOfWritePointers(), (size_t) numChannels, 0, (size_t) numSamples);
-        juce::dsp::ProcessContextReplacing<float> roomContext (roomBlock);
-        room.process (roomContext);
-
-        if (shimmer)
-        {
-            for (int channel = 0; channel < numChannels; ++channel)
                 for (int n = 0; n < numSamples; ++n)
-                    shimmerFb.getWritePointer (channel)[n] = shimmerShift[channel].process (roomWet.getReadPointer (channel)[n]);
+                {
+                    const float g = shimmerGain.getNextValue();
+
+                    for (int channel = 0; channel < numChannels; ++channel)
+                        roomWet.getWritePointer (channel)[n] += shimmerFb.getReadPointer (channel)[n] * g;
+                }
+            }
+            else
+            {
+                shimmerRunning = false;
+            }
+
+            juce::dsp::AudioBlock<float> roomBlock (roomWet.getArrayOfWritePointers(), (size_t) numChannels, 0, (size_t) numSamples);
+            juce::dsp::ProcessContextReplacing<float> roomContext (roomBlock);
+            room.process (roomContext);
+
+            if (shimmer)
+            {
+                for (int channel = 0; channel < numChannels; ++channel)
+                    for (int n = 0; n < numSamples; ++n)
+                        shimmerFb.getWritePointer (channel)[n] = shimmerShift[channel].process (roomWet.getReadPointer (channel)[n]);
+            }
+
+            for (int n = 0; n < numSamples; ++n)
+            {
+                const float level = roomLevel.getNextValue();
+
+                for (int channel = 0; channel < numChannels; ++channel)
+                    channels[channel][n] += roomWet.getReadPointer (channel)[n] * level;
+            }
+
+            // The octave-up itself is heard too (the room's own level is far below it), so Shimmer is a voice of its own: 0 to 20% as the knob goes up.
+            if (shimmer)
+            {
+                const float voice = shimmerGain.getCurrentValue() * (0.2f / 0.9f);
+
+                for (int channel = 0; channel < numChannels; ++channel)
+                    for (int n = 0; n < numSamples; ++n)
+                        channels[channel][n] += shimmerFb.getReadPointer (channel)[n] * voice;
+            }
         }
-
-        for (int n = 0; n < numSamples; ++n)
-        {
-            const float level = roomLevel.getNextValue();
-
-            for (int channel = 0; channel < numChannels; ++channel)
-                channels[channel][n] += roomWet.getReadPointer (channel)[n] * level;
         }
-
-        // The octave-up itself is heard too (the room's own level is far below it), so Shimmer is a voice of its own: 0 to 20% as the knob goes up.
-        if (shimmer)
-        {
-            const float voice = shimmerGain.getCurrentValue() * (0.2f / 0.9f);
-
-            for (int channel = 0; channel < numChannels; ++channel)
-                for (int n = 0; n < numSamples; ++n)
-                    channels[channel][n] += shimmerFb.getReadPointer (channel)[n] * voice;
-        }
-    }
     else
     {
         roomRunning = false;

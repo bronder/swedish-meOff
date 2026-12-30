@@ -495,6 +495,24 @@ int main (int argc, char** argv)
         run (burst, secs);
         std::cout << "shimmer cost at a 64-sample buffer: off " << (secsOff / 14.0 * 100.0) << " % of real time, shimmer 10 " << (secs / 14.0 * 100.0) << " %\n";
 
+        for (int vo : { 0, 1, 2, 3 })
+        {
+            processor.setShimmerVoicing (vo);
+            restart();
+            rig (10.0f);
+            setKnob ("reverb.decay", 10.0f);
+            setKnob ("reverb.size", 10.0f);
+            setKnob ("room", 10.0f);
+            double sv = 0.0;
+            const auto tl = run (burst, sv);
+            double pk = 0.0;
+            for (int i = 0; i < tl.getNumSamples(); ++i) pk = juce::jmax (pk, (double) std::abs (tl.getSample (0, i)));
+            const double e1 = rmsOf (tl, 3.0, 6.0), l1 = rmsOf (tl, 10.0, 13.0);
+            std::cout << "voicing " << vo << " shimmer 10 longest tail: peak " << pk << ", rms 3-6 s " << e1 << ", 10-13 s " << l1 << ", cost " << (sv / 14.0 * 100.0) << " %"
+                      << (std::isfinite (pk) && pk < 1.5 && l1 < e1 ? "  ok" : "  FAIL (does not die away)") << '\n';
+        }
+
+        processor.setShimmerVoicing (1);
         const juce::String dryPath = juce::SystemStats::getEnvironmentVariable ("SHRED_DRY_WAV", {});
         const juce::String clipFolder = juce::SystemStats::getEnvironmentVariable ("SHIMMER_CLIPS", {});
 
@@ -522,46 +540,55 @@ int main (int argc, char** argv)
                 }
 
                 juce::File (clipFolder).createDirectory();
-                struct Variant { const char* name; float shimmer; };
-                std::vector<juce::AudioBuffer<float>> clips;
-                const Variant variants[] = { { "1 reverb only", 0.0f }, { "2 light shimmer", 3.0f }, { "3 strong shimmer", 7.0f } };
+                struct Variant { const char* name; float shimmer; int voicing; };
+                const Variant variants[] = { { "A current shimmer", 5.0f, 0 }, { "B Glass", 5.0f, 1 }, { "C Pad", 5.0f, 2 }, { "D Dream", 5.0f, 3 }, { "E reverb only", 0.0f, 1 } };
 
-                for (const auto& v : variants)
+                for (int sound = 0; sound < 2; ++sound)
                 {
-                    restart();
-                    rig (v.shimmer);
-                    double t = 0.0;
-                    clips.push_back (run (dry, t));
+                    std::vector<juce::AudioBuffer<float>> clips;
+
+                    for (const auto& v : variants)
+                    {
+                        processor.setShimmerVoicing (v.voicing);
+                        restart();
+                        rig (v.shimmer);
+                        setKnob ("channel", sound == 0 ? 0.0f : 1.0f);
+                        setKnob (sound == 0 ? "gain1" : "gain2", sound == 0 ? 3.0f : 8.5f);
+                        double t = 0.0;
+                        clips.push_back (run (dry, t));
+                    }
+
+                    // Level-match every clip on the playing (the first 14 s) to the first (the current shimmer), then one shared gain so the loudest peak is -3 dBFS.
+                    const double target = rmsOf (clips[0], 0.0, 14.0);
+                    double loudest = 0.0;
+
+                    for (auto& c : clips)
+                    {
+                        c.applyGain ((float) (target / juce::jmax (1.0e-9, rmsOf (c, 0.0, 14.0))));
+                        loudest = juce::jmax (loudest, (double) c.getMagnitude (0, c.getNumSamples()));
+                    }
+
+                    const float shared = (float) (0.7079 / juce::jmax (1.0e-9, loudest));
+
+                    for (size_t k = 0; k < clips.size(); ++k)
+                    {
+                        clips[k].applyGain (shared);
+                        const auto file = juce::File (clipFolder).getChildFile (juce::String (sound == 0 ? "clean - " : "lead - ") + variants[k].name + ".wav");
+                        file.deleteFile();
+                        std::unique_ptr<juce::FileOutputStream> stream (file.createOutputStream());
+                        juce::WavAudioFormat wav;
+                        if (stream != nullptr)
+                            if (std::unique_ptr<juce::AudioFormatWriter> writer { wav.createWriterFor (stream.get(), 48000.0, 2, 24, {}, 0) })
+                            {
+                                stream.release();
+                                writer->writeFromAudioSampleBuffer (clips[k], 0, clips[k].getNumSamples());
+                            }
+
+                        std::cout << "clip " << file.getFileName() << ": peak " << clips[k].getMagnitude (0, clips[k].getNumSamples()) << ", rms of the playing " << rmsOf (clips[k], 0.0, 14.0) << '\n';
+                    }
                 }
 
-                // Level-match on the playing (the first 14 s) to the plain reverb, then one shared gain so the loudest peak is -3 dBFS.
-                const double target = rmsOf (clips[0], 0.0, 14.0);
-                double loudest = 0.0;
-
-                for (auto& c : clips)
-                {
-                    c.applyGain ((float) (target / juce::jmax (1.0e-9, rmsOf (c, 0.0, 14.0))));
-                    loudest = juce::jmax (loudest, (double) c.getMagnitude (0, c.getNumSamples()));
-                }
-
-                const float shared = (float) (0.7079 / juce::jmax (1.0e-9, loudest));
-
-                for (size_t k = 0; k < clips.size(); ++k)
-                {
-                    clips[k].applyGain (shared);
-                    const auto file = juce::File (clipFolder).getChildFile (juce::String (variants[k].name) + ".wav");
-                    file.deleteFile();
-                    std::unique_ptr<juce::FileOutputStream> stream (file.createOutputStream());
-                    juce::WavAudioFormat wav;
-                    if (stream != nullptr)
-                        if (std::unique_ptr<juce::AudioFormatWriter> writer { wav.createWriterFor (stream.get(), 48000.0, 2, 24, {}, 0) })
-                        {
-                            stream.release();
-                            writer->writeFromAudioSampleBuffer (clips[k], 0, clips[k].getNumSamples());
-                        }
-
-                    std::cout << "clip " << variants[k].name << ": peak " << clips[k].getMagnitude (0, clips[k].getNumSamples()) << ", rms of the playing " << rmsOf (clips[k], 0.0, 14.0) << '\n';
-                }
+                processor.setShimmerVoicing (1);
             }
         }
 
