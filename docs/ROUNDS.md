@@ -343,3 +343,7 @@ the channel comes back from saved state; notes sent into the plugin leave its au
 ### Rig redesign step 3: the amp page as a head with tubes (2026-12-30)
 **What.** The Amp page is laid out like a valve head: a tube bay across the top (a dark window under a fine mesh) with three preamp valves in the middle and a power valve at each end, each labelled underneath ("Preamp tubes", "Power tubes", clear of the glass), then one long gold control plate: Channel 1 (Gain, Volume), the two channel pads with their lamps, Channel 2, and Tone (Bass, Mid, Treble, Presence), then the tone-response window and a short "Power amp" note. The valves glow harder as the Gain of the channel in use goes up. Layout and art only: same knobs, same parameters, same saved state and sound.
 **Tests.** Strip checks still pass; pictures of the page looked at. **Not verified.** Not heard (no audio change); 900 x 660 left for the last step.
+
+### Rig redesign step 4: cab page drop zone (2026-12-30)
+**What.** The Cab page already loaded IRs (Load, Add, a drop on the page, the library window, two IR slots with a blend). It now says so: a label on the cabinet front ("Drop impulse response .wav files (or a folder of them) here") and a gold outline with "Let go to add these impulse responses" while files are dragged over. Nothing else changed: same buttons, state and sound.
+**Tests.** The IR library test still passes; picture looked at. **Not verified.** A real drag from Explorer was not made (the drop handler was already tested).

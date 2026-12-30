@@ -2092,6 +2092,8 @@ bool CabPage::isInterestedInFileDrag (const juce::StringArray& paths)
 
 void CabPage::filesDropped (const juce::StringArray& paths, int, int)
 {
+    dropping = false;
+    repaint (front.toNearestInt());
     juce::Array<juce::File> sources;
 
     for (const auto& path : paths)
@@ -2258,6 +2260,16 @@ void CabPage::paint (juce::Graphics& g)
         // A black label on the cabinet front, beside the speaker.
         const juce::String label = i == 0 ? juce::String ("IR 1") : (second ? juce::String ("IR 2") : juce::String ("IR 2  empty"));
         fd::drawCaptionPill (g, juce::Rectangle<float> (spk.getRight() - 6.0f, spk.getCentreY() - 12.0f, 120.0f, 24.0f), label, true);
+    }
+
+    // The drop zone: a hint along the bottom of the front, and a gold outline while files are over the page.
+    const juce::String hint = dropping ? "Let go to add these impulse responses" : "Drop impulse response .wav files (or a folder of them) here";
+    fd::drawCaptionPill (g, juce::Rectangle<float> (front.getCentreX() - 200.0f, front.getBottom() - 34.0f, 400.0f, 24.0f), hint, false);
+
+    if (dropping)
+    {
+        g.setColour (fd::goldHi());
+        g.drawRoundedRectangle (front.reduced (3.0f), 10.0f, 2.5f);
     }
 
     // The IR panel.

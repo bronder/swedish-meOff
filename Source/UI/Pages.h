@@ -211,6 +211,9 @@ private:
     void importIrFiles (const juce::Array<juce::File>&, int slot);   // the copying behind Add... and dropping files or folders
     bool isInterestedInFileDrag (const juce::StringArray&) override;
     void filesDropped (const juce::StringArray&, int, int) override;
+    void fileDragEnter (const juce::StringArray&, int, int) override { dropping = true; repaint (front.toNearestInt()); }
+    void fileDragExit (const juce::StringArray&) override { dropping = false; repaint (front.toNearestInt()); }
+    bool dropping = false;
     void removeLoadedIr (int slot);    // moves the IR in this slot to the Recycle Bin and moves on to the next one
     void openManager();                // the library window: pick several IRs and recycle them
     void say (const juce::String&);    // a line under the IR lists, for a few seconds
