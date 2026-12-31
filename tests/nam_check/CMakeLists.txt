@@ -12,3 +12,8 @@ include (${CMAKE_CURRENT_SOURCE_DIR}/../../cmake/Nam.cmake)
 add_executable (nam_check main.cpp)
 target_link_libraries (nam_check PRIVATE ShredNam)
 target_compile_definitions (nam_check PRIVATE NAM_EXAMPLES="${SHRED_NAM_CORE_DIR}/example_models")
+
+# nam_levels: how loud each profile is for a guitar-like signal (used to check level matching)
+add_executable (nam_levels levels.cpp)
+target_link_libraries (nam_levels PRIVATE ShredNam)
+target_compile_features (nam_levels PRIVATE cxx_std_17)

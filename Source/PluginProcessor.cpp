@@ -1045,8 +1045,10 @@ void AmpProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuf
     params.presence = knob ("presence");
     params.nam1 = useNam1;
     params.nam2 = useNam2;
-    params.namIn1 = decibelsToGainFor (knob ("gain1")) * (match ? nam.levelMatchGain (0) : 1.0f);
-    params.namIn2 = decibelsToGainFor (knob ("gain2")) * (match ? nam.levelMatchGain (1) : 1.0f);
+    params.namIn1 = decibelsToGainFor (knob ("gain1"));
+    params.namOut1 = match ? nam.levelMatchGain (0) : 1.0f;
+    params.namIn2 = decibelsToGainFor (knob ("gain2"));
+    params.namOut2 = match ? nam.levelMatchGain (1) : 1.0f;
 
     // Never more than was prepared for, should a host misbehave.
     const int numChannels = juce::jmin (buffer.getNumChannels(), dryCopy.getNumChannels());

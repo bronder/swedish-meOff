@@ -128,6 +128,13 @@ void Amp::process (float* const* channels, int numChannelsIn, int numSamples, co
             lastExtGain[(size_t) k] = target;
             stage->process (scratch.data(), scratch.data(), numSamples);
 
+            const float outTarget = k == 0 ? params.namOut1 : params.namOut2;
+
+            for (int n = 0; n < numSamples; ++n)
+                scratch[(size_t) n] *= lastExtOut[(size_t) k] + (outTarget - lastExtOut[(size_t) k]) * (float) (n + 1) / (float) numSamples;
+
+            lastExtOut[(size_t) k] = outTarget;
+
             auto& delay = extDelay[(size_t) k];
             const int length = std::min ((int) delay.size() - 1, std::max (0, builtInLatency - stage->latencySamples()));
             int& pos = extDelayPos[(size_t) k];

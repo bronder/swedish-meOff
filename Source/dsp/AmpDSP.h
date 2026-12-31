@@ -39,6 +39,7 @@ struct Params
     // A channel can run a captured profile (Neural Amp Modeler) instead of the built-in preamp. namIn is the linear gain in front of the profile.
     bool  nam1 = false, nam2 = false;
     float namIn1 = 1.0f, namIn2 = 1.0f;
+    float namOut1 = 1.0f, namOut2 = 1.0f;   // linear gain after the profile: the level match, so profiles come out about equally loud without changing how hard they are driven
 };
 
 /** Something outside the amp that replaces a channel's preamp (a captured profile): mono in, mono out, same rate as the host. */
@@ -633,6 +634,7 @@ private:
     std::array<std::vector<float>, 2> extDelay;
     std::array<int, 2> extDelayPos {}, extDelayLength {};
     std::array<float, 2> lastExtGain { { 1.0f, 1.0f } };
+    std::array<float, 2> lastExtOut { { 1.0f, 1.0f } };
     int maxBlock = 512;
 
     detail::Ramp gain1Ramp, gain2Ramp, volume1Ramp, volume2Ramp, channelRamp,

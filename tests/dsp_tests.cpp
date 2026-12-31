@@ -875,6 +875,12 @@ void testExternalStage()
     const auto trimmed = render (t, &unity, &unity, 64);
     check (rmsOf (trimmed, 24000, 48000) < rmsOf (a, 24000, 48000) * 0.5, "the trim lowers what reaches the profile");
 
+    // The level match sits after the profile: it changes how loud the profile comes out, not how hard it is driven.
+    amp::Params m = q;
+    m.namOut1 = 0.5f;
+    const auto matched = render (m, &unity, &unity, 64);
+    check (rmsOf (matched, 24000, 48000) < rmsOf (a, 24000, 48000) * 0.8f && rmsOf (matched, 24000, 48000) > rmsOf (a, 24000, 48000) * 0.3f, "the level match after the profile lowers what comes out");
+
     // Channel 2 as profile, channel 1 built in, and a switch between them mid-run: nothing jumps.
     amp::Params s = p;
     s.nam2 = true;
