@@ -2505,9 +2505,10 @@ public:
     NamLibraryManager (AmpProcessor& p, std::function<void (int, const juce::File&)> loadInto, std::function<int()> channelInUse)
         : processor (p), load (std::move (loadInto)), inUse (std::move (channelInUse))
     {
+        setLookAndFeel (&look);   // the app's own buttons and drop-downs
         list.setModel (this);
         list.setMultipleSelectionEnabled (true);
-        list.setRowHeight (28);
+        list.setRowHeight (46);
         list.setColour (juce::ListBox::backgroundColourId, juce::Colour (0xff070605));
         list.setColour (juce::ListBox::outlineColourId, fd::gold().withAlpha (0.8f));
         list.setOutlineThickness (2);
@@ -2523,6 +2524,25 @@ public:
 
         favoritesOnly.onClick = [this] { rebuild(); };
         favoritesOnly.setClickingTogglesState (true);
+        favoritesOnly.getProperties().set ("chip", true);
+
+        sortBox.addItemList (juce::StringArray { "Sort: by amp", "Sort: A to Z", "Sort: newest first", "Sort: by creator" }, 1);
+        sortBox.setSelectedId (1, juce::dontSendNotification);
+        sortBox.setTooltip ("How the list is ordered. By amp groups the profiles under the amp they were captured from (a group with several profiles can be folded by clicking its name).");
+        sortBox.onChange = [this] { rebuild(); };
+        creatorBox.setTooltip ("Show only the profiles from one creator");
+        creatorBox.onChange = [this] { rebuild(); };
+        emptyNote.setJustificationType (juce::Justification::centred);
+        emptyNote.setColour (juce::Label::textColourId, fd::cream().withAlpha (0.6f));
+        emptyNote.setInterceptsMouseClicks (false, false);
+        counts.setJustificationType (juce::Justification::centredRight);
+        counts.setColour (juce::Label::textColourId, fd::gold().withAlpha (0.85f));
+        counts.setFont (fd::font (fd::Face::Medium, 13.0f));
+        counts.setInterceptsMouseClicks (false, false);
+        addAndMakeVisible (sortBox);
+        addAndMakeVisible (creatorBox);
+        addAndMakeVisible (counts);
+        addChildComponent (emptyNote);
         favoritesOnly.setTooltip ("Show only the profiles marked with a star");
 
         for (auto* b : { &favoritesOnly, &addFiles, &addFolder, &load1, &load2, &trash, &showFolder })
@@ -2547,10 +2567,14 @@ public:
         processor.namLibraryBroadcaster.addChangeListener (this);
         refresh (true);
         startTimer (3000);
-        setSize (720, 560);
+        setSize (760, 680);
     }
 
-    ~NamLibraryManager() override { processor.namLibraryBroadcaster.removeChangeListener (this); }
+    ~NamLibraryManager() override
+    {
+        processor.namLibraryBroadcaster.removeChangeListener (this);
+        setLookAndFeel (nullptr);
+    }
 
     void paint (juce::Graphics& g) override
     {
@@ -2558,6 +2582,45 @@ public:
         g.setImageResamplingQuality (juce::Graphics::highResamplingQuality);
         fd::drawQuietPanel (g, getLocalBounds().toFloat().reduced (14.0f));
         fd::drawHeading (g, { 38.0f, 32.0f, (float) getWidth() - 76.0f, 30.0f }, "NAM library", "Everything you have downloaded or loaded", false);
+
+        // What is known about the profile that is selected, under the list.
+        if (! detailArea.isEmpty())
+        {
+            const auto box = detailArea.toFloat();
+            g.setColour (juce::Colour (0xff0d0b09));
+            g.fillRoundedRectangle (box, 6.0f);
+            g.setColour (fd::gold().withAlpha (0.35f));
+            g.drawRoundedRectangle (box.reduced (0.5f), 6.0f, 1.0f);
+            const auto inner = detailArea.reduced (12, 6);
+            const auto sel = selectedEntries();
+
+            if (sel.size() == 1)
+            {
+                const auto& e = sel[0];
+                g.setColour (fd::cream());
+                g.setFont (fd::font (fd::Face::Bold, 15.0f));
+                g.drawText (e.model, inner.getX(), inner.getY(), inner.getWidth(), 20, juce::Justification::centredLeft, true);
+                g.setColour (fd::goldHi().withAlpha (0.9f));
+                g.setFont (fd::font (fd::Face::Medium, 12.0f));
+                juce::StringArray bits;
+                bits.add (e.amp);
+                if (e.creator.isNotEmpty()) bits.add ("by " + e.creator);
+                bits.add (sizeText (e.file));
+                bits.add ("added " + e.file.getLastModificationTime().formatted ("%d %b %Y"));
+                g.drawText (bits.joinIntoString ("   \xc2\xb7   "), inner.getX(), inner.getY() + 21, inner.getWidth(), 16, juce::Justification::centredLeft, true);
+                g.setColour (fd::cream().withAlpha (0.65f));
+                g.drawFittedText (tone3000::licenceText (e.licence) + (e.source.isNotEmpty() ? "   \xc2\xb7   " + e.source : juce::String()),
+                                  inner.getX(), inner.getY() + 39, inner.getWidth(), 28, juce::Justification::topLeft, 2, 1.0f);
+            }
+            else
+            {
+                g.setColour (fd::cream().withAlpha (0.55f));
+                g.setFont (fd::font (fd::Face::Medium, 13.0f));
+                g.drawText (sel.isEmpty() ? "Click a profile to see its details. Double-click it to load it into the channel in use."
+                                          : juce::String (sel.size()) + " profiles selected",
+                            inner, juce::Justification::centredLeft, true);
+            }
+        }
     }
 
     void resized() override
@@ -2573,12 +2636,21 @@ public:
         top.removeFromRight (8);
         search.setBounds (top);
         r.removeFromTop (8);
+        auto second = r.removeFromTop (28);
+        sortBox.setBounds (second.removeFromLeft (170));
+        second.removeFromLeft (8);
+        creatorBox.setBounds (second.removeFromLeft (190));
+        counts.setBounds (second);
+        r.removeFromTop (8);
 
         auto bar = r.removeFromBottom (34);
         r.removeFromBottom (6);
-        message.setBounds (r.removeFromBottom (40));
+        message.setBounds (r.removeFromBottom (24));
         r.removeFromBottom (4);
+        detailArea = r.removeFromBottom (74);
+        r.removeFromBottom (6);
         list.setBounds (r);
+        emptyNote.setBounds (r.reduced (30, 0));
         trash.setBounds (bar.removeFromRight (150));
         bar.removeFromRight (8);
         showFolder.setBounds (bar.removeFromRight (100));
@@ -2610,7 +2682,7 @@ public:
 
     /** For the checks: the rows as shown, and a way to drive the buttons. */
     int numProfilesShown() const override { int n = 0; for (const auto& r : rows) n += r.header ? 0 : 1; return n; }
-    int numGroupsShown() const override { int n = 0; for (const auto& r : rows) n += r.header ? 1 : 0; return n; }
+    int numGroupsShown() const override { return groupsShown; }
     void setSearch (const juce::String& text) override { search.setText (text, false); rebuild(); }
     void setFavoritesOnly (bool on) override { favoritesOnly.setToggleState (on, juce::dontSendNotification); rebuild(); }
     void selectProfile (const juce::String& model) override { for (int i = 0; i < rows.size(); ++i) if (! rows[i].header && rows[i].entry.model == model) list.selectRow (i); }
@@ -2653,7 +2725,7 @@ public:
     }
 
 private:
-    struct Row { bool header = false; juce::String title; namlib::Entry entry; };
+    struct Row { bool header = false; bool folded = false; int count = 0; juce::String title, meta; namlib::Entry entry; };
 
     void changeListenerCallback (juce::ChangeBroadcaster*) override { refresh (true); }
     void timerCallback() override { refresh (false); }
@@ -2674,7 +2746,34 @@ private:
         }
 
         all = found;
+        refillCreators();
         rebuild();
+    }
+
+    static juce::String sizeText (const juce::File& f)
+    {
+        const double mb = (double) f.getSize() / (1024.0 * 1024.0);
+        return mb >= 1.0 ? juce::String (mb, 1) + " MB" : juce::String (juce::roundToInt ((double) f.getSize() / 1024.0)) + " KB";
+    }
+
+    void refillCreators()
+    {
+        const auto before = creatorBox.getSelectedId() > 1 ? creatorBox.getText() : juce::String();
+        juce::StringArray creators;
+
+        for (const auto& e : all)
+            if (e.creator.isNotEmpty())
+                creators.addIfNotAlreadyThere (e.creator);
+
+        creators.sort (true);
+        creatorBox.clear (juce::dontSendNotification);
+        creatorBox.addItem ("All creators", 1);
+
+        for (int i = 0; i < creators.size(); ++i)
+            creatorBox.addItem (creators[i], i + 2);
+
+        const int index = before.isEmpty() ? -1 : creators.indexOf (before);
+        creatorBox.setSelectedId (index >= 0 ? index + 2 : 1, juce::dontSendNotification);
     }
 
     void rebuild()
@@ -2687,11 +2786,16 @@ private:
 
         rows.clear();
         const auto words = juce::StringArray::fromTokens (search.getText().trim(), " ", "");
-        juce::String lastAmp;
+        const auto creatorWanted = creatorBox.getSelectedId() > 1 ? creatorBox.getText() : juce::String();
+        const int mode = juce::jmax (0, sortBox.getSelectedId() - 1);
+        std::vector<namlib::Entry> passing;
 
         for (const auto& e : all)
         {
             if (favoritesOnly.getToggleState() && ! e.favorite)
+                continue;
+
+            if (creatorWanted.isNotEmpty() && e.creator != creatorWanted)
                 continue;
 
             const auto hay = e.amp + " " + e.model + " " + e.creator + " " + tone3000::licenceText (e.licence);
@@ -2700,22 +2804,90 @@ private:
             for (const auto& w : words)
                 ok = ok && hay.containsIgnoreCase (w);
 
-            if (! ok)
-                continue;
+            if (ok)
+                passing.push_back (e);
+        }
 
-            if (e.amp != lastAmp)
-            {
-                lastAmp = e.amp;
-                Row h;
-                h.header = true;
-                h.title = e.amp;
-                rows.add (h);
-            }
-
+        const auto addRow = [this] (const namlib::Entry& e, bool withAmp)
+        {
             Row r;
             r.entry = e;
+            juce::StringArray bits;
+
+            if (withAmp) bits.add (e.amp);
+            if (e.creator.isNotEmpty()) bits.add (e.creator);
+            bits.add (sizeText (e.file));
+            r.meta = bits.joinIntoString ("   \xc2\xb7   ");
             rows.add (r);
+        };
+
+        groupsShown = 0;
+
+        if (mode == 0)
+        {
+            // By amp: a group with several profiles has a heading that folds it; a profile alone under its amp needs none (its row says the amp).
+            for (size_t a = 0; a < passing.size();)
+            {
+                size_t b = a;
+
+                while (b < passing.size() && passing[b].amp == passing[a].amp)
+                    ++b;
+
+                ++groupsShown;
+
+                if (b - a >= 2)
+                {
+                    Row h;
+                    h.header = true;
+                    h.title = passing[a].amp;
+                    h.count = (int) (b - a);
+                    h.folded = collapsed.contains (h.title) && words.isEmpty();
+                    rows.add (h);
+
+                    if (! h.folded)
+                        for (size_t k = a; k < b; ++k)
+                            addRow (passing[k], false);
+                }
+                else
+                    addRow (passing[a], true);
+
+                a = b;
+            }
         }
+        else
+        {
+            std::vector<std::pair<juce::int64, size_t>> order;
+
+            for (size_t k = 0; k < passing.size(); ++k)
+                order.push_back ({ mode == 2 ? passing[k].file.getLastModificationTime().toMilliseconds() : 0, k });
+
+            std::stable_sort (order.begin(), order.end(), [&] (const auto& x, const auto& y)
+            {
+                const auto& ex = passing[x.second];
+                const auto& ey = passing[y.second];
+
+                if (mode == 2) return x.first > y.first;
+                if (mode == 3) { const int c = ex.creator.compareIgnoreCase (ey.creator); if (c != 0) return c < 0; }
+                return ex.model.compareNatural (ey.model) < 0;
+            });
+
+            juce::StringArray amps;
+
+            for (const auto& o : order)
+            {
+                amps.addIfNotAlreadyThere (passing[o.second].amp);
+                addRow (passing[o.second], true);
+            }
+
+            groupsShown = amps.size();
+        }
+
+        shownCount = (int) passing.size();
+        counts.setText (juce::String (all.size()) + (all.size() == 1 ? " profile" : " profiles") + "   \xc2\xb7   " + juce::String (ampCount()) + (ampCount() == 1 ? " amp" : " amps")
+                            + (shownCount != all.size() ? "   \xc2\xb7   " + juce::String (shownCount) + " shown" : juce::String()), juce::dontSendNotification);
+        emptyNote.setText (all.isEmpty() ? "Your library is empty.\n\nUse Browse TONE3000 in the app, Add files... or Add folder..., or drop .nam files here."
+                                         : "Nothing matches. Clear the search or the filters.", juce::dontSendNotification);
+        emptyNote.setVisible (rows.isEmpty());
 
         list.updateContent();
         list.deselectAllRows();
@@ -2744,8 +2916,18 @@ private:
         {
             g.fillAll (juce::Colour (0xff1c1608));
             g.setColour (fd::gold());
-            g.setFont (fd::font (fd::Face::Bold, 13.0f, 0.06f));
-            g.drawText (r.title, 10, 0, width - 20, height, juce::Justification::centredLeft, true);
+            juce::Path arrow;
+            const float cy = (float) height * 0.5f;
+
+            if (r.folded) arrow.addTriangle (12.0f, cy - 5.0f, 12.0f, cy + 5.0f, 19.0f, cy);
+            else          arrow.addTriangle (11.0f, cy - 3.0f, 21.0f, cy - 3.0f, 16.0f, cy + 5.0f);
+
+            g.fillPath (arrow);
+            g.setFont (fd::font (fd::Face::Bold, 14.0f, 0.04f));
+            g.drawText (r.title, 30, 0, width - 150, height, juce::Justification::centredLeft, true);
+            g.setColour (fd::gold().withAlpha (0.6f));
+            g.setFont (fd::font (fd::Face::Medium, 12.0f));
+            g.drawText (juce::String (r.count) + (r.count == 1 ? " profile" : " profiles"), width - 110, 0, 100, height, juce::Justification::centredRight, true);
             return;
         }
 
@@ -2765,26 +2947,44 @@ private:
         else
             g.strokePath (s, juce::PathStrokeType (1.2f));
 
-        juce::String tags;
+        // Which channels have it loaded right now: a lit gold chip each.
+        int chipsW = 0;
 
-        for (int c = 0; c < 2; ++c)
+        for (int c = 1; c >= 0; --c)
             if (processor.nam.status (c).path == r.entry.file.getFullPathName())
-                tags << "CH " << (c + 1) << "  ";
+            {
+                const auto chip = juce::Rectangle<float> ((float) (width - 12 - chipsW - 44), (float) height * 0.5f - 10.0f, 44.0f, 20.0f);
+                g.setColour (fd::gold());
+                g.fillRoundedRectangle (chip, 10.0f);
+                g.setColour (fd::panelInk());
+                g.setFont (fd::font (fd::Face::Bold, 12.0f, 0.04f));
+                g.drawText ("CH " + juce::String (c + 1), chip, juce::Justification::centred, false);
+                chipsW += 50;
+            }
 
-        const auto by = r.entry.creator.isNotEmpty() ? r.entry.creator + "  \xc2\xb7  " + tone3000::licenceText (r.entry.licence) : juce::String();
-
+        const int textW = width - 36 - chipsW - 14;
         g.setColour (fd::cream());
-        g.setFont (fd::font (fd::Face::SemiBold, 14.0f));
-        const int rightW = (tags + by).isEmpty() ? 0 : juce::jmin (260, (int) std::ceil (fd::textWidth (fd::font (fd::Face::Medium, 12.0f), tags + by)) + 14);
-        g.drawText (r.entry.model, 36, 0, width - 36 - rightW - 8, height, juce::Justification::centredLeft, true);
-        g.setColour (fd::goldHi());
+        g.setFont (fd::font (fd::Face::SemiBold, 15.0f));
+        g.drawText (r.entry.model, 36, 5, textW, 22, juce::Justification::centredLeft, true);
+        g.setColour (fd::goldHi().withAlpha (0.75f));
         g.setFont (fd::font (fd::Face::Medium, 12.0f));
-        g.drawText (tags + by, width - rightW - 8, 0, rightW, height, juce::Justification::centredRight, true);
+        g.drawText (r.meta, 36, 25, textW, 16, juce::Justification::centredLeft, true);
     }
 
     void listBoxItemClicked (int row, const juce::MouseEvent& e) override
     {
-        if (juce::isPositiveAndBelow (row, rows.size()) && ! rows[row].header && e.x < 32)
+        if (! juce::isPositiveAndBelow (row, rows.size()))
+            return;
+
+        if (rows[row].header)
+        {
+            const auto title = rows[row].title;
+
+            if (collapsed.contains (title)) collapsed.removeString (title); else collapsed.add (title);
+
+            rebuild();
+        }
+        else if (e.x < 32)
             toggleFavorite (row);
     }
 
@@ -2806,7 +3006,7 @@ private:
 
     void deleteKeyPressed (int) override { trashSelected(); }
     void returnKeyPressed (int) override { loadSelected (inUse()); }
-    void selectedRowsChanged (int) override { updateButtons(); }
+    void selectedRowsChanged (int) override { updateButtons(); repaint (detailArea); }
 
     juce::Array<namlib::Entry> selectedEntries() const
     {
@@ -2886,6 +3086,14 @@ private:
     juce::TextEditor search;
     juce::Array<namlib::Entry> all;
     juce::Array<Row> rows;
+    int ampCount() const { juce::StringArray amps; for (const auto& e : all) amps.addIfNotAlreadyThere (e.amp); return amps.size(); }
+
+    fd::Look look;
+    juce::ComboBox sortBox, creatorBox;
+    juce::Label emptyNote, counts;
+    juce::StringArray collapsed;
+    juce::Rectangle<int> detailArea;
+    int groupsShown = 0, shownCount = 0;
     juce::TextButton favoritesOnly { "Favorites" }, addFiles { "Add files..." }, addFolder { "Add folder..." },
                      load1 { "Load into CH 1" }, load2 { "Load into CH 2" }, trash { "Move to " SHRED_BIN_NAME }, showFolder { "Open folder" };
     juce::Label message;

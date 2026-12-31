@@ -682,6 +682,15 @@ int main (int argc, char** argv)
             c->setBounds (0, 0, c->getWidth() > 0 ? c->getWidth() : 700, c->getHeight() > 0 ? c->getHeight() : 600);
             settle();
             save (*c, folder.getChildFile ("nam_library.png"), 1.0f);
+            if (auto* probe = dynamic_cast<ui::NamLibraryProbe*> (c))
+            {
+                const int all = probe->numProfilesShown();
+                probe->setSearch ("zzzzqqqqxx");
+                const int none = probe->numProfilesShown();
+                probe->setSearch ({});
+                const int again = probe->numProfilesShown();
+                std::cout << "library window: search narrows to nothing and back: " << (none == 0 && again == all ? "ok" : "FAIL") << " (" << all << " profiles shown)\n";
+            }
         }
     }
 
