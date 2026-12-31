@@ -1697,6 +1697,8 @@ void PedalPage::paintDesigned (juce::Graphics& g)
     if (spec->bandY >= 0.0f)
         pedallook::paintBand (g, spec, pedal.getX(), pedal.getY(), sc, ink.withAlpha (on ? 0.8f : 0.45f));
 
+    pedallook::paintSub (g, spec, pedal.getX(), pedal.getY(), sc, ink.withAlpha (on ? 0.7f : 0.4f));
+
     const auto footSprite = [&] (const juce::Component& c, float footSize)
     {
         const int art = spec->footArt;

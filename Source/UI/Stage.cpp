@@ -1199,6 +1199,8 @@ public:
         if (spec->bandY >= 0.0f)
             paintBand (g, spec, 0.0f, 0.0f, sc, ink.withAlpha (on ? 0.8f : 0.45f));
 
+        paintSub (g, spec, 0.0f, 0.0f, sc, ink.withAlpha (on ? 0.7f : 0.4f));
+
         if (foot2 != nullptr)
         {
             if (spec->footArt == 3)
@@ -1808,16 +1810,33 @@ void PedalBoard::layoutCards()
             const int room1 = getWidth() - 2 * 24 - bigPlus - bigGap - juce::jmax (0, n - 1) * bigGap;
             scale = juce::jlimit (0.3f, 1.3f, juce::jmin ((float) room1 / widthOf (0, n), (float) bigHeight / tallest));
 
+            float best = 0.0f;
+            std::vector<float> trial ((size_t) n + 1, 0.0f);
+
             for (int cut = 1; cut < n && n >= 4; ++cut)
             {
                 const int roomA = getWidth() - 2 * 24 - (cut - 1) * bigGap, roomB = getWidth() - 2 * 24 - bigPlus - bigGap - (n - cut - 1) * bigGap;
-                const float s2 = juce::jlimit (0.3f, 1.3f, juce::jmin ((float) roomA / widthOf (0, cut), juce::jmin ((float) roomB / widthOf (cut, n), (float) (stageH - rowGap) / (2.0f * tallest))));
+                trial[(size_t) cut] = juce::jlimit (0.3f, 1.3f, juce::jmin ((float) roomA / widthOf (0, cut), juce::jmin ((float) roomB / widthOf (cut, n), (float) (stageH - rowGap) / (2.0f * tallest))));
+                best = juce::jmax (best, trial[(size_t) cut]);
+            }
 
-                if (s2 > scale * 1.12f && s2 > (split == n ? 0.0f : 0.0f))
-                {
-                    scale = s2;
-                    split = cut;
-                }
+            if (best > scale * 1.12f)
+            {
+                // among the cuts nearly as big as the best, the one that makes the two rows closest in width
+                float bestGap = 1.0e9f;
+
+                for (int cut = 1; cut < n; ++cut)
+                    if (trial[(size_t) cut] >= best * 0.9f)
+                    {
+                        const float gap = std::abs (widthOf (0, cut) - widthOf (cut, n));
+
+                        if (gap < bestGap)
+                        {
+                            bestGap = gap;
+                            split = cut;
+                            scale = trial[(size_t) cut];
+                        }
+                    }
             }
         }
 

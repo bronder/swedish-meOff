@@ -9,6 +9,8 @@ def build_modern(s):
     ink = new_mat('printed', s['label_ink'], rough=0.5)
     sub_ink = new_mat('subink', s.get('sub_ink', s['label_ink']), rough=0.5)
     rbox('box', M, 0, w - M, h, 0.0, 70, body_m, bevel=r, seg=10)
+    if s.get('graphic_path'):
+        decal(s['graphic_path'], w, h, -0.12)
     zface = -0.4
     # jacks: chrome barrels poking out of both sides
     jy = s.get('jacks', h * 0.45)
@@ -52,6 +54,6 @@ def build_modern(s):
             L = math.hypot(bx - ax, by - ay) + 4.2
             o = rbox('seg', (ax + bx) / 2 - L / 2, (ay + by) / 2 - 2.1, (ax + bx) / 2 + L / 2, (ay + by) / 2 + 2.1, zface - 0.7, zface + 0.5, sub_ink, bevel=1.0, seg=2)
             o.rotation_euler = (0, -math.atan2(by - ay, bx - ax), 0)
-    if s.get('subtitle'):
+    if False and s.get('subtitle'):   # the second line is drawn live by the app (sharp)
         t, (tx, ty), tsz = s['subtitle']
         inset_text(t, tx, ty, tsz, sub_ink, depth=zface - 0.3, tracking=1.25)

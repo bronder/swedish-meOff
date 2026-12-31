@@ -220,9 +220,9 @@ def mat_for(kind, col, s=None):
         tc = _n(nt, 'ShaderNodeTexCoord')
         mp = _n(nt, 'ShaderNodeMapping'); mp.inputs['Scale'].default_value = (1, 1, 1)
         nt.links.new(tc.outputs['Object'], mp.inputs['Vector'])
-        nz = _n(nt, 'ShaderNodeTexNoise'); nz.inputs['Scale'].default_value = 5.0; nz.inputs['Detail'].default_value = 3.0
+        nz = _n(nt, 'ShaderNodeTexNoise'); nz.inputs['Scale'].default_value = 60.0; nz.inputs['Detail'].default_value = 5.0
         nt.links.new(mp.outputs['Vector'], nz.inputs['Vector'])
-        bp = _n(nt, 'ShaderNodeBump'); bp.inputs['Strength'].default_value = 0.22; bp.inputs['Distance'].default_value = 0.3
+        bp = _n(nt, 'ShaderNodeBump'); bp.inputs['Strength'].default_value = 0.35; bp.inputs['Distance'].default_value = 0.3
         nt.links.new(nz.outputs['Fac'], bp.inputs['Height'])
         nt.links.new(bp.outputs['Normal'], bsdf.inputs['Normal'])
         return m
@@ -454,6 +454,34 @@ def decorate(s, body_m, ink, w, h, zface):
 exec(open(os.path.join(here, 'pedal_modern.py')).read())
 
 
+def decal(path, w, h, depth=-0.12):
+    """A printed picture laid on the face: a plane with a transparent image on it, just in front of the paint."""
+    me = bpy.data.meshes.new('decal')
+    bm = bmesh.new()
+    vs = [bm.verts.new(P(x, y, depth)) for (x, y) in ((0, 0), (w, 0), (w, h), (0, h))]
+    f = bm.faces.new(vs)
+    uv = bm.loops.layers.uv.new('uv')
+    for loop, (u, v) in zip(f.loops, ((0, 1), (1, 1), (1, 0), (0, 0))):
+        loop[uv].uv = (u, v)
+    bm.to_mesh(me); bm.free()
+    m = bpy.data.materials.new('decal'); m.use_nodes = True
+    nt = m.node_tree; bsdf = nt.nodes['Principled BSDF']
+    tex = nt.nodes.new('ShaderNodeTexImage'); tex.image = bpy.data.images.load(path); tex.image.alpha_mode = 'STRAIGHT'
+    nt.links.new(tex.outputs['Color'], bsdf.inputs['Base Color'])
+    bsdf.inputs['Roughness'].default_value = 0.45
+    tr = nt.nodes.new('ShaderNodeBsdfTransparent')
+    mix = nt.nodes.new('ShaderNodeMixShader')
+    nt.links.new(tex.outputs['Alpha'], mix.inputs[0])
+    nt.links.new(tr.outputs['BSDF'], mix.inputs[1])
+    nt.links.new(bsdf.outputs['BSDF'], mix.inputs[2])
+    nt.links.new(mix.outputs['Shader'], nt.nodes['Material Output'].inputs['Surface'])
+    o = bpy.data.objects.new('decal', me)
+    o.visible_shadow = False
+    o.data.materials.append(m)
+    bpy.context.collection.objects.link(o)
+    return o
+
+
 def build_body(s):
     if s.get('modern'):
         build_modern(s)
@@ -627,10 +655,10 @@ def foot_sprite(kind):
         chm = paint('steelnut', (0.9, 0.91, 0.93), rough=0.08, metal=1.0, coat=0.0, peel=0.0, smudge=0.0, ao=False)
         cylinder('hex', Vector((0, -4, 0)), 31, 6, 'y', chm, seg=6, bevel=3.6)
         cylinder('ringbase', Vector((0, -8.5, 0)), 28.0, 3.0, 'y', chm, seg=96, bevel=1.6)
-        cylinder('well', Vector((0, -9.7, 0)), 26.0, 1.0, 'y', MAT['dark'], seg=96)
-        st = paint('steelcap', (0.80, 0.81, 0.83), rough=0.30, metal=1.0, coat=0.0, peel=0.0, smudge=0.0, ao=False)
-        cylinder('cap', Vector((0, -13.0, 0)), 24.5, 7.0, 'y', st, seg=96, bevel=4.5)
-        sphere('capdome', Vector((0, -16.0, 0)), 23.0, st, scale=(1, 0.16, 1))
+        cylinder('well', Vector((0, -9.7, 0)), 24.5, 1.0, 'y', MAT['dark'], seg=96)
+        st = paint('steelcap', (0.50, 0.52, 0.55), rough=0.26, metal=1.0, coat=0.0, peel=0.0, smudge=0.0, ao=False)
+        cylinder('cap', Vector((0, -13.0, 0)), 20.5, 7.0, 'y', st, seg=96, bevel=4.5)
+        sphere('capdome', Vector((0, -16.0, 0)), 19.2, st, scale=(1, 0.18, 1))
     elif kind == 'black':
         cylinder('collar', Vector((0, -4, 0)), 33.5, 7, 'y', MAT['chrome'], seg=96, bevel=1.4)
         thread_rings(30.0, 31.6, 2, -8.0, MAT['dark'])
@@ -668,6 +696,9 @@ def render_all():
         if not want(s['block']):
             continue
         clear()
+        s = dict(s)
+        if s.get('graphic'):
+            s['graphic_path'] = os.path.join(OUTDIR, 'graphic_%s.png' % s['art'][6:])   # made by pedal_graphics.py before this runs
         build_body(s)
         studio(s['w'] / 2, -s['h'] / 2, s['w'], s['h'])
         camera(s['w'] / 2, s['h'] / 2, max(s['w'], s['h']), s['w'] * PX, s['h'] * PX)

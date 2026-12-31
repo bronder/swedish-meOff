@@ -39,6 +39,8 @@ struct PedalSpec
     float bandY;              // a printed section label across the face (the Reverb's SHIMMER row), or -1
     const char* bandText;
     float moreX, moreY;       // the small MORE button that opens the large page, or -1 on a pedal that shows everything
+    const char* sub;          // the small second line under the name (OVERDRIVE), or ""
+    float subX, subY, subSize;
 };
 
 inline const PedalSpec pedalSpecs[] =
@@ -125,6 +127,17 @@ inline const char* faceLabel (int b, int index, const char* label)
         return "Treb";   // three small knobs side by side: the short word fits
 
     return label;
+}
+
+/** The small second line under a pedal's name, drawn live so it stays sharp. (ox, oy) is the pedal's top left, sc its scale. */
+inline void paintSub (juce::Graphics& g, const PedalSpec* spec, float ox, float oy, float sc, juce::Colour ink)
+{
+    if (spec->sub == nullptr || spec->sub[0] == 0)
+        return;
+
+    g.setColour (ink);
+    g.setFont (fd::font (fd::Face::Bold, juce::jmax (7.0f, spec->subSize * sc), 0.2f));
+    g.drawText (spec->sub, juce::Rectangle<float> (ox + (spec->subX - 90.0f) * sc, oy + (spec->subY - 8.0f) * sc, 180.0f * sc, 16.0f * sc), juce::Justification::centred, false);
 }
 
 /** A printed section label across a pedal's face: a hairline, the word, a hairline (the Reverb's SHIMMER row). (ox, oy) is the pedal's top left, sc its scale. */

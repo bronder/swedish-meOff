@@ -21,10 +21,12 @@ for s in PEDALS:
     sel = s.get('selector', (-1, -1))
     f2 = s.get('foot2', (-1, -1, 0))
     lamp2 = s.get('lamp2', (-1, -1, 0))
-    out.append('    { blocks::%s, "%s", %g, %g, %d, %g, %g, %s, %g, %g, %s, %d, %d, %s, %s, %g, %d, { %s }, { %s }, { %s }, %g, %g, %g, %d, %g, %g, %g, %s, { %g, %g, %g, %g }, %g, %g, %g, %g, %g, %s, %g, "%s", %g, %g },'
+    st = s.get('subtitle', ('', (0, 0), 10))
+    sub = (st[0], st[1], st[2])
+    out.append('    { blocks::%s, "%s", %g, %g, %d, %g, %g, %s, %g, %g, %s, %d, %d, %s, %s, %g, %d, { %s }, { %s }, { %s }, %g, %g, %g, %d, %g, %g, %g, %s, { %g, %g, %g, %g }, %g, %g, %g, %g, %g, %s, %g, "%s", %g, %g, "%s", %g, %g, %g },'
                % (s['block'], s['art'], s['w'], s['h'], s['font'], s['size'], s['spacing'], 'true' if s['caps'] else 'false', s['name'][0], s['name'][1], col(s['ink']),
                   s['knob'], s['pointer'], col(s['pointer_ink']), col(s['label_ink']), 0, len(k), kx, ky, kd,
                   s['foot'][0], s['foot'][1], s['foot'][2], s['footart'], s['lamp'][0], s['lamp'][1], s['lamp'][2], col(s['led']),
-                  disp[0], disp[1], disp[2], disp[3], sel[0], sel[1], f2[0], f2[1], f2[2], col(s.get('led2', (1, 0.2, 0.1))), band[0], band[1], more[0], more[1]))
+                  disp[0], disp[1], disp[2], disp[3], sel[0], sel[1], f2[0], f2[1], f2[2], col(s.get('led2', (1, 0.2, 0.1))), band[0], band[1], more[0], more[1], sub[0], sub[1][0], sub[1][1], sub[2]))
 open(os.path.join(here, '..', '..', 'Source', 'UI', 'PedalSpecs.inc'), 'w').write('\n'.join(out) + '\n')
 print('written', len(PEDALS))
