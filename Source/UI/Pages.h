@@ -105,6 +105,8 @@ public:
 
     void browseTone3000();   // the Browse TONE3000 button's action (its progress shows on the full page)
     void openLibrary();
+    bool browseRunning() const { return tone3000Session != nullptr && tone3000Session->running(); }
+    juce::String browseStatusText() const { return browseStatus; }   // what the TONE3000 flow last said (the Stage's NAM unit shows it too)
     void toggleMatchLevels();
     void loadProfile (int channel, const juce::File& file) { chooseProfile (channel, file); }
 

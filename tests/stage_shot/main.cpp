@@ -2,6 +2,7 @@
 #include "PluginEditor.h"
 #include "UI/RecordWindow.h"
 #include "UI/Pages.h"
+#include "UI/Stage.h"
 
 #include <iostream>
 
@@ -216,6 +217,23 @@ int main (int argc, char** argv)
             setBtn (true);
             const bool nam1Shown = amp->isShowingNamUnit() && gold0;
             save (*editor, folder.getChildFile (ch == 0 ? "nam_ch1.png" : "nam_ch2.png"), scale);
+            if (ch == 0)
+            {
+                // What the TONE3000 flow says is shown on the NAM unit itself (the Stage), with the button turned into Cancel.
+                std::function<ui::NamFace* (juce::Component&)> find = [&find] (juce::Component& c) -> ui::NamFace*
+                {
+                    if (auto* f = dynamic_cast<ui::NamFace*> (&c)) return f;
+                    for (auto* child : c.getChildren()) if (auto* r = find (*child)) return r;
+                    return nullptr;
+                };
+
+                if (auto* face = find (*editor))
+                {
+                    face->setBrowseStatus ("Opening TONE3000 in your browser...", true);
+                    save (*editor, folder.getChildFile ("nam_browsing.png"), scale);
+                    face->setBrowseStatus ({}, false);
+                }
+            }
             const auto b = level (ch);
             const float srcB = processor.apvts.getRawParameterValue (param)->load();
             setBtn (false);

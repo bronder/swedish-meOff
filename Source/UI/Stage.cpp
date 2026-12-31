@@ -280,6 +280,17 @@ void NamFace::timerCallback()
     }
 }
 
+void NamFace::setBrowseStatus (const juce::String& text, bool busy)
+{
+    if (text == browseText && busy == browsing)
+        return;
+
+    browseText = text;
+    browsing = busy;
+    layoutFor (hasProfile);
+    repaint();
+}
+
 void NamFace::step (int direction)
 {
     auto list = namlib::scan();
@@ -325,7 +336,7 @@ void NamFace::layoutFor (bool has)
         cab.setVisible (false);
         library.setButtonText ("Choose a profile...");
         library.setBounds (18, 98, 270, 54);
-        browse.setButtonText ("Browse TONE3000");
+        browse.setButtonText (browsing ? "Cancel" : "Browse TONE3000");
         browse.setBounds (300, 98, 270, 54);
         return;
     }
@@ -338,6 +349,7 @@ void NamFace::layoutFor (bool has)
     prev.setBounds (18, 112, 44, 36);
     next.setBounds (68, 112, 44, 36);
     library.setBounds (122, 112, 150, 36);
+    browse.setButtonText (browsing ? "Cancel" : "TONE3000");
     browse.setBounds (280, 112, 130, 36);
     cab.setBounds (w - 18 - 140 - 8 - 250, 112, 250, 36);
     match.setBounds (w - 18 - 140, 112, 140, 36);
@@ -372,7 +384,8 @@ void NamFace::paint (juce::Graphics& g)
         g.drawText (juce::File (path).getFileNameWithoutExtension(), juce::Rectangle<float> (18.0f, 30.0f, area.getWidth() - 36.0f, 52.0f), juce::Justification::centredLeft, true);
         g.setColour (cyan.withAlpha (0.55f));
         g.setFont (fd::font (fd::Face::Medium, 14.0f));
-        const auto sub = amp.isNotEmpty() ? amp + (creator.isNotEmpty() ? "   by " + creator : juce::String()) : juce::String ("from a file");
+        auto sub = amp.isNotEmpty() ? amp + (creator.isNotEmpty() ? "   by " + creator : juce::String()) : juce::String ("from a file");
+        if (browseText.isNotEmpty()) { sub = "TONE3000: " + browseText; g.setColour (cyan.withAlpha (0.95f)); }
         g.drawText (sub, juce::Rectangle<float> (18.0f, 84.0f, area.getWidth() - 36.0f, 20.0f), juce::Justification::centredLeft, true);
 
         g.setColour (cyan.withAlpha (0.55f));
@@ -386,7 +399,8 @@ void NamFace::paint (juce::Graphics& g)
         g.drawText (loading ? "Loading..." : error.isNotEmpty() ? "That profile would not load" : "No profile loaded", juce::Rectangle<float> (18.0f, 30.0f, area.getWidth() - 36.0f, 46.0f), juce::Justification::centredLeft, true);
         g.setColour (cyan.withAlpha (0.6f));
         g.setFont (fd::font (fd::Face::Medium, 14.0f));
-        g.drawText (error.isNotEmpty() ? error : "This channel is set to NAM but has no profile yet, so the built-in amp plays until you pick one.", juce::Rectangle<float> (18.0f, 76.0f, area.getWidth() - 36.0f, 20.0f), juce::Justification::centredLeft, true);
+        if (browseText.isNotEmpty()) g.setColour (cyan.withAlpha (0.95f));
+        g.drawText (browseText.isNotEmpty() ? "TONE3000: " + browseText : error.isNotEmpty() ? error : "This channel is set to NAM but has no profile yet, so the built-in amp plays until you pick one.", juce::Rectangle<float> (18.0f, 76.0f, area.getWidth() - 36.0f, 20.0f), juce::Justification::centredLeft, true);
     }
 }
 

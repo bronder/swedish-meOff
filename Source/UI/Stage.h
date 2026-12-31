@@ -78,6 +78,7 @@ public:
     void paint (juce::Graphics&) override;
     void resized() override;
     void setChannel (int c);
+    void setBrowseStatus (const juce::String& text, bool busy);   // what the TONE3000 flow says; shown on the display, and the button becomes Cancel while it runs
 
 private:
     void timerCallback() override;
@@ -88,7 +89,8 @@ private:
     std::function<void (int, const juce::File&)> loadInto;
     int channel = 0;
     bool hasProfile = false, loading = false;
-    juce::String path, error;
+    juce::String path, error, browseText;
+    bool browsing = false;
     juce::TextButton prev { "<" }, next { ">" }, library { "My profiles..." }, browse { "TONE3000" };
     juce::TextButton match { "Match levels" };
     juce::ComboBox cab;

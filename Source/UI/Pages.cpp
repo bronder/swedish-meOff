@@ -365,6 +365,7 @@ void AmpPage::showTone3000Setup()
                                        "4. Paste the Publishable key below.\n\n"
                                        "It is kept on this computer only, never in a preset or a saved rig.",
                                        juce::MessageBoxIconType::QuestionIcon, this);
+    box->setLookAndFeel (&getLookAndFeel());
     box->addTextEditor ("key", settings.clientId, "Publishable key");
     box->addButton ("Save", 1, juce::KeyPress (juce::KeyPress::returnKey));
     box->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
@@ -482,7 +483,8 @@ void AmpPage::browseTone3000()
 
         // A window, not a pop-up menu: a menu closes by itself when the app was not the front program a moment ago (the browser was), and that counted as "nothing chosen".
         juce::Process::makeForegroundProcess();
-        auto* window = new juce::AlertWindow (tone.title + " by " + tone.creator, tone3000::licenceText (tone.licence) + "\n\nTick the models you want (each is kept in your NAM library; the first is loaded):", juce::MessageBoxIconType::NoIcon);
+        auto* window = new juce::AlertWindow (tone.title + " by " + tone.creator, tone3000::licenceText (tone.licence) + "\n\nTick the models you want (each is kept in your NAM library; the first is loaded):", juce::MessageBoxIconType::NoIcon, safe.getComponent());
+        window->setLookAndFeel (&safe->getLookAndFeel());   // the same dark and gold look as the rest of the app, not the plain system one
         juce::StringArray names;
 
         for (const auto& m : tone.models)

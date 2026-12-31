@@ -177,7 +177,8 @@ AmpEditor::AmpEditor (AmpProcessor& p)
     }
 
     namFace.onLibrary = [this] { largeAmp()->openLibrary(); };
-    namFace.onBrowse = [this] { selectBlock (blocks::Amp); largeAmp()->browseTone3000(); };
+    // Browsing TONE3000 stays on the Stage: the flow runs in the large Amp page, which stays hidden, and what it says is shown on the NAM unit.
+    namFace.onBrowse = [this] { largeAmp()->browseTone3000(); };
 
     // The size can be changed by dragging the corner; the shape stays.
     showTab (1);
@@ -343,6 +344,9 @@ void AmpEditor::toggleRecording()
 
 void AmpEditor::timerCallback()
 {
+    if (auto* amp = largeAmp())
+        namFace.setBrowseStatus (amp->browseStatusText(), amp->browseRunning());
+
     const bool recording = processor.isRecording();
 
     if (toolBar.recButton.getToggleState() != recording)
