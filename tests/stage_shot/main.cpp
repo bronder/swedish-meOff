@@ -512,6 +512,65 @@ int main (int argc, char** argv)
                       << (std::isfinite (pk) && pk < 1.5 && l1 < e1 ? "  ok" : "  FAIL (does not die away)") << '\n';
         }
 
+        // The shimmer's own knobs, at every corner of their range, with the longest tail: each must still die away.
+        {
+            int worst = 0; double worstPeak = 0.0, worstLate = 0.0, worstEarly = 1.0;
+            bool allOk = true;
+
+            for (int combo = 0; combo < 16; ++combo)
+            {
+                restart();
+                rig (10.0f);
+                setKnob ("reverb.decay", 10.0f);
+                setKnob ("reverb.size", 10.0f);
+                setKnob ("room", 10.0f);
+                setKnob ("reverb.shdelay", (combo & 1) ? 10.0f : 0.0f);
+                setKnob ("reverb.shswell", (combo & 2) ? 10.0f : 0.0f);
+                setKnob ("reverb.shtone",  (combo & 4) ? 10.0f : 0.0f);
+                setKnob ("reverb.shlow",   (combo & 8) ? 10.0f : 0.0f);
+                double sv = 0.0;
+                const auto tl = run (burst, sv);
+                double pk = 0.0;
+                for (int i = 0; i < tl.getNumSamples(); ++i) pk = juce::jmax (pk, (double) std::abs (tl.getSample (0, i)));
+                const double e1 = rmsOf (tl, 3.0, 6.0), l1 = rmsOf (tl, 10.0, 13.0);
+                const bool ok = std::isfinite (pk) && pk < 1.5 && l1 < e1;
+                allOk = allOk && ok;
+                if (pk > worstPeak) { worstPeak = pk; worst = combo; }
+                worstLate = juce::jmax (worstLate, l1 / juce::jmax (1.0e-12, e1));
+                std::cout << "  shimmer knobs delay " << ((combo & 1) ? 10 : 0) << " swell " << ((combo & 2) ? 10 : 0) << " tone " << ((combo & 4) ? 10 : 0) << " low " << ((combo & 8) ? 10 : 0)
+                          << ": peak " << pk << ", rms 3-6 s " << e1 << ", 10-13 s " << l1 << (ok ? "  ok" : "  FAIL (does not die away)") << '\n';
+            }
+            (void) worst; (void) worstEarly;
+            std::cout << "shimmer knob corners: " << (allOk ? "all ok" : "FAIL") << ", highest peak " << worstPeak << ", worst late/early " << worstLate << '\n';
+
+            // The Delay knob holds the shimmer back: with it up, the first half second carries far less of the shimmer than with it at 0.
+            const auto early = [&] (float delayKnob, float shimmerAmount)
+            {
+                restart();
+                rig (shimmerAmount);
+                setKnob ("reverb.shdelay", delayKnob);
+                setKnob ("reverb.shswell", 10.0f);
+                double sv = 0.0;
+                return run (burst, sv);
+            };
+            const auto none = early (0.0f, 0.0f), d0 = early (0.0f, 10.0f), d10 = early (10.0f, 10.0f);
+            const auto diffRms = [&] (const juce::AudioBuffer<float>& a, double from, double to)
+            {
+                double sum = 0.0; int n = 0;
+                for (int i = (int) (from * 48000.0); i < (int) (to * 48000.0); ++i, ++n)
+                    sum += std::pow ((double) a.getSample (0, i) - none.getSample (0, i), 2.0);
+                return std::sqrt (sum / juce::jmax (1, n));
+            };
+            // The delayed shimmer is missing from 0.6 to 0.8 s (where the undelayed one is strongest) and is there from 1.0 s on.
+            const double a0 = diffRms (d0, 0.6, 0.8), a10 = diffRms (d10, 0.6, 0.8), b0 = diffRms (d0, 1.0, 1.6), b10 = diffRms (d10, 1.0, 1.6);
+            std::cout << "shimmer delay: 0.6-0.8 s " << a0 << " at 0, " << a10 << " at 10; 1.0-1.6 s " << b0 << " at 0, " << b10 << " at 10"
+                      << (a10 < a0 * 0.5 && b10 > b0 * 2.0 ? "  ok (held back, then arrives)" : "  FAIL") << '\n';
+
+            for (const char* id : { "reverb.shdelay", "reverb.shswell", "reverb.shtone", "reverb.shlow" })
+                if (auto* p = processor.apvts.getParameter (id))
+                    p->setValueNotifyingHost (p->getDefaultValue());
+        }
+
         processor.setShimmerVoicing (3);
         const juce::String dryPath = juce::SystemStats::getEnvironmentVariable ("SHRED_DRY_WAV", {});
         const juce::String clipFolder = juce::SystemStats::getEnvironmentVariable ("SHIMMER_CLIPS", {});

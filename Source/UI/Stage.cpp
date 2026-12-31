@@ -36,7 +36,7 @@ const char* blurbFor (int b)
         case blocks::Trem:   return "Tremolo: the level rising and falling. Rate is how fast, Depth how far.";
         case blocks::Mod:    return "Modulation: chorus, flanger or phaser (pick the type on its large page).";
         case blocks::Delay:  return "Delay: echoes. Time is how far apart, Repeats how many, Mix how loud.";
-        case blocks::Reverb: return "Reverb: the room round the sound. Room is how much, Decay how long.";
+        case blocks::Reverb: return "Reverb: the room round the sound. Mix is how much, Decay how long.";
         default:             return "";
     }
 }

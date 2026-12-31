@@ -320,12 +320,13 @@ public:
     {
         voicing = voicingIn;
         const double pi = 3.14159265358979;
+        sampleRate = rate;
         const float hpHz = voicing == 1 ? 350.0f : voicing == 2 ? 260.0f : 200.0f;
-        const float lpHz = voicing == 1 ? 6500.0f : voicing == 2 ? 3200.0f : 2500.0f;
         hpCoeff = (float) (1.0 - std::exp (-2.0 * pi * hpHz / rate));
-        lpCoeff = (float) (1.0 - std::exp (-2.0 * pi * lpHz / rate));
+        baseLpHz = voicing == 1 ? 6500.0f : voicing == 2 ? 3200.0f : 2500.0f;
+        baseSwell = voicing == 1 ? 0.15f : voicing == 2 ? 0.5f : 0.4f;
         fast = (float) (1.0 - std::exp (-1.0 / (rate * 0.004)));
-        slow = (float) (1.0 - std::exp (-1.0 / (rate * (voicing == 1 ? 0.15 : voicing == 2 ? 0.5 : 0.4))));
+        setShape (1.0f, 1.0f, 0.45f);
         pv.reset();
         grainUp.prepare (rate, voicing == 2 ? 130.0f : 110.0f, 4, (unsigned) (channel + 1) * 7u + (unsigned) voicing);
         grainDown.prepare (rate, 150.0f, 4, (unsigned) (channel + 1) * 13u + 5u);
@@ -335,6 +336,17 @@ public:
         smear[2].prepare (rate, 13.7f * spread, 0.55f);
         smearCount = voicing == 1 ? 2 : 3;
         reset();
+    }
+
+    /** The player's controls on the voice. `swellScale` stretches how long the copy you hear takes to bloom, `toneScale` moves the top of
+        the shimmer's range up or down, and `downMix` is how much octave-down goes with the octave-up (Dream only). 1, 1 and 0.45 are the voicing as designed. */
+    void setShape (float swellScale, float toneScale, float downMixIn)
+    {
+        const double pi = 3.14159265358979;
+        const float lpHz = std::min (baseLpHz * toneScale, (float) (sampleRate * 0.45));
+        lpCoeff = (float) (1.0 - std::exp (-2.0 * pi * lpHz / sampleRate));
+        slow = (float) (1.0 - std::exp (-1.0 / (sampleRate * (double) (baseSwell * swellScale))));
+        downMix = downMixIn;
     }
 
     void reset()
@@ -359,7 +371,7 @@ public:
         else if (voicing == 2)
             shifted = grainUp.process (x, 2.0f);
         else
-            shifted = grainUp.process (x, 2.0f) + 0.45f * grainDown.process (x, 0.5f);
+            shifted = grainUp.process (x, 2.0f) + downMix * grainDown.process (x, 0.5f);
 
         hp += hpCoeff * (shifted - hp);
         float y = shifted - hp;
@@ -385,6 +397,8 @@ private:
     GrainShift grainUp, grainDown;
     AllpassSmear smear[3];
     int voicing = 1, smearCount = 2;
+    double sampleRate = 48000.0;
+    float baseLpHz = 2500.0f, baseSwell = 0.4f, downMix = 0.45f;
     float hpCoeff = 0.0f, lpCoeff = 0.0f, fast = 0.0f, slow = 0.0f;
     float hp = 0.0f, lp1 = 0.0f, lp2 = 0.0f, envFast = 0.0f, envSlow = 0.0f;
 };

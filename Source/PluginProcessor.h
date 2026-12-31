@@ -365,7 +365,10 @@ private:
     bool roomRunning = false;
     amp::fx::ShimmerVoice shimmerVoiceFx[2];      // the redesigned shimmer (voicings 1 to 3)
     std::atomic<int> shimmerVoicing { 3 };        // 0 is the first Shimmer, kept for comparison; 1 Glass, 2 Pad, 3 Dream
-    float shimmerRing[2][128] {};
+    std::vector<float> shimmerRing[2], shimmerHeardRing[2];   // what the shifter made, and the swelled copy you hear, each kept long enough for the Delay knob
+    static constexpr unsigned shimmerRingMask = 131071u;
+    juce::SmoothedValue<float> shimmerDelaySamples;
+    float shimmerShapeKey[3] { -1.0f, -1.0f, -1.0f };
     unsigned shimmerTime = 0;
     juce::AudioBuffer<float> shimmerHeard;
     amp::fx::OctaveUp shimmerShift[2];            // the reverb's shimmer: its wet, an octave up, fed back into its input

@@ -394,14 +394,38 @@ public:
         stage1.reset(); stage2.reset(); stage3.reset();
     }
 
+    // Where the knob sits on the way from nearly clean to saturated. The clippers
+    // lose their drive in dB, straight along the knob, which left the breakup
+    // dropping away fast just below full. This holds the top of the knob nearer
+    // saturation and spreads the change over the lower half instead: 0.8 lands
+    // about where 0.9 used to, 0.6 about where 0.7 did. 0 and 1 stay put.
+    static float gainCurve (float knob)
+    {
+        constexpr float amount[] = { 0.00f, 0.10f, 0.20f, 0.30f, 0.40f, 0.50f, 0.60f, 0.70f, 0.80f, 0.90f, 1.00f };
+        constexpr float depth[]  = { 0.00f, 0.10f, 0.20f, 0.31f, 0.44f, 0.58f, 0.70f, 0.80f, 0.89f, 0.95f, 1.00f };
+        constexpr int points = 11;
+
+        const float position = std::clamp (knob, 0.0f, 1.0f) * (float) (points - 1);
+        const int i = std::min (points - 2, (int) position);
+        (void) amount;
+        return depth[i] + (depth[i + 1] - depth[i]) * (position - (float) i);
+    }
+
     // Nearly clean at 0, saturated at 1. The clippers lose 34, 30 and 30 dB of
     // drive over the bottom of the knob, so the first one lets go first and
     // the breakup arrives across the middle. The voicing opens up with them:
     // an amp that is pushed harder puts more of its output into harmonics.
-    void setGain (float amount)
+    // At the top the second stage is pushed a little harder again (the first
+    // keeps its touch response, and the last one and the tone after it are left
+    // alone, so no extra fizz comes with it); that part only starts above the
+    // middle of the range.
+    void setGain (float knob)
     {
+        const float amount = gainCurve (knob);
+        const float extra  = decibelsToGain (topBoostDb * amount * amount);
+
         stage1.setDrive (stage1Drive * decibelsToGain (34.0f * (amount - 1.0f)));
-        stage2.setDrive (stage2Drive * decibelsToGain (30.0f * (amount - 1.0f)));
+        stage2.setDrive (stage2Drive * extra * decibelsToGain (30.0f * (amount - 1.0f)));
         stage3.setDrive (stage3Drive * decibelsToGain (30.0f * (amount - 1.0f)));
 
         inputHighpass.set (lowCutCleanHz * std::pow (lowCutFullHz / lowCutCleanHz, amount));
@@ -483,6 +507,7 @@ private:
     static constexpr float postHighHz = 3600.0f, postHighQ = 0.8f, postHighDb = -3.0f;
     static constexpr float interstageRolloffHz = 4500.0f;   // keeps stage 1 and 2 harmonics out of the next clipper, where they would alias
     static constexpr float followReference = 0.07f, followFloor = 0.1f;
+    static constexpr float topBoostDb     = 2.0f;    // extra drive into the second stage at full gain
     static constexpr float fullGain       = 0.138f;  // keeps a hard-picked note at the same loudness at full gain as before the pedal and pick lift were added
 
     // Make-up gain in dB every 0.05 of the knob, measured on the channel

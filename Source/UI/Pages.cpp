@@ -1198,7 +1198,7 @@ void PedalPage::paintSideText (juce::Graphics& g, juce::Rectangle<float> column,
             "Sits before the amp. Drag it on the pedalboard to move it in the chain.",
             "", "", "",
             "Echoes after the cabinet. Set the time by hand, by tapping, or by a note length at the tempo. Host follows your DAW.",
-            "The small room after the cabinet. At 5 each it is the room the amp was voiced with; Room at 0 takes it out of the signal path.",
+            "The small room after the cabinet. Mix is how much room you hear (0 takes it out of the signal path), Decay how long it rings, Tone how dark or bright. Shimmer feeds an octave up back into the room so the tail blooms. Under More controls: Shim Delay waits before the shimmer starts, Shim Swell is how slowly it builds, Shim Tone how bright it is, Shim Low how much octave-down joins it.",
             "Shuts the sound off between notes, so the hiss and hum in front of a high-gain amp are not turned up. Threshold is how loud a note must be to open it, Release how slowly it fades, Depth how far it closes. It opens fast enough to keep the pick.",
             "The level rising and falling, like the tremolo in an old amp. Rate is how fast, Depth how far the level falls (the top is always full level, so it never gets louder), Shape goes from a smooth sine through a triangle to a soft square chop. Tempo makes one cycle one note.",
             "Chorus, flanger and phaser, picked with the selector on the pedal. All three sweep a copy of your sound. Rate is how fast, Depth how far it sweeps, Mix how much is added. Chorus thickens the note, Flanger gives a jet-like whoosh, Phaser sweeps two notches through it." };
@@ -1789,11 +1789,18 @@ void PedalPage::layoutDesigned()
     if (! extraKnobs.empty())
     {
         float x = x0 + 10.0f;
+        const float rowStep = 112.0f;
 
         for (int index : extraKnobs)
         {
+            if (x + 76.0f > x0 + w + 4.0f)   // a full row: on to the next
+            {
+                x = x0 + 10.0f;
+                y += rowStep;
+            }
+
             knobs[(size_t) index]->setBox ({ x, y, 76.0f, 76.0f });
-            x += 110.0f;
+            x += 98.0f;
         }
 
         y += 140.0f;
@@ -1974,6 +1981,18 @@ std::function<juce::String (double)> formatFor (const juce::String& id)
 
     if (id == "reverb.tone")
         return [spread] (double v) { return juce::String (5.0 * spread (v), 1) + " kHz"; };
+
+    if (id == "reverb.shdelay")
+        return [] (double v) { return v < 0.05 ? juce::String ("none") : juce::String (juce::roundToInt (80.0 * v)) + " ms"; };
+
+    if (id == "reverb.shswell")
+        return [] (double v) { return juce::String (std::pow (4.0, (v - 5.0) / 5.0) * 0.4, 2) + " s"; };
+
+    if (id == "reverb.shtone")
+        return [] (double v) { return juce::String (2.5 * std::pow (2.0, (v - 5.0) / 5.0), 1) + " kHz"; };
+
+    if (id == "reverb.shlow")
+        return [] (double v) { return v < 0.05 ? juce::String ("none") : juce::String (juce::roundToInt (v * 20.0)) + "%"; };
 
     if (id == "reverb.shimmer")
         return [] (double v) { return v < 0.05 ? juce::String ("off") : juce::String (juce::roundToInt (v * 10.0)) + "%"; };

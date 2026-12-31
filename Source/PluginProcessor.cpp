@@ -599,7 +599,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout AmpProcessor::createParamete
 
     layout.add (makeKnob ("gain1",   "Ch 1 Gain",    3.0f),
                 makeKnob ("volume1", "Ch 1 Volume",  7.5f),
-                makeKnob ("gain2",   "Ch 2 Gain",    6.0f),
+                makeKnob ("gain2",   "Ch 2 Gain",    5.2f),
                 makeKnob ("volume2", "Ch 2 Volume",  6.0f));
 
     layout.add (makeKnob ("bass",     "Bass",     5.0f),
@@ -610,7 +610,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout AmpProcessor::createParamete
     layout.add (std::make_unique<juce::AudioParameterBool> (withVersionHint ("cab"), "Cabinet", true));
 
     // The room reverb after the cabinet. 5 is the voicing the amp was tuned with; 0 bypasses it.
-    layout.add (makeKnob ("room", "Room", 5.0f));
+    layout.add (makeKnob ("room", "Reverb Mix", 5.0f));
 
     // The effect blocks. Each has an on/off switch (the new effects start off, the reverb stays on) and its knobs.
     // The reverb's only knob is "room", declared above; its switch is new.
@@ -764,6 +764,15 @@ void AmpProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 
     for (int c = 0; c < 2; ++c)
         shimmerVoiceFx[c].prepare (sampleRate, juce::jlimit (1, 3, shimmerVoicing.load()), c);
+    for (int c = 0; c < 2; ++c)
+    {
+        shimmerRing[c].assign (shimmerRingMask + 1u, 0.0f);
+        shimmerHeardRing[c].assign (shimmerRingMask + 1u, 0.0f);
+    }
+
+    shimmerDelaySamples.reset (sampleRate, 0.15);
+    shimmerDelaySamples.setCurrentAndTargetValue (0.0f);
+    shimmerShapeKey[0] = shimmerShapeKey[1] = shimmerShapeKey[2] = -1.0f;
     shimmerRunning = false;
 
     dryCopy.setSize (2, maxBlock);
@@ -1493,21 +1502,49 @@ void AmpProcessor::processReverb (float* const* channels, int numChannels, int n
         if (shimmer && voicing > 0)
         {
             // The redesigned shimmer. The room is run in slices of at most 64 samples, and what the shifter makes of one slice goes back in
-            // exactly 64 samples later, so the loop is the same whatever buffer the host uses.
-            if (! shimmerRunning)
+            // exactly 64 samples later (plus the Delay knob's wait), so the loop is the same whatever buffer the host uses.
+            const bool starting = ! shimmerRunning;
+
+            if (starting)
             {
                 shimmerRunning = true;
 
                 for (int c = 0; c < 2; ++c)
                 {
                     shimmerVoiceFx[c].reset();
-                    std::fill (std::begin (shimmerRing[c]), std::end (shimmerRing[c]), 0.0f);
+                    std::fill (shimmerRing[c].begin(), shimmerRing[c].end(), 0.0f);
+                    std::fill (shimmerHeardRing[c].begin(), shimmerHeardRing[c].end(), 0.0f);
                 }
 
                 shimmerTime = 0;
             }
 
-            const float fbScale = voicing == 1 ? 1.0f : voicing == 2 ? 1.12f : 0.85f;
+            // The shimmer's own controls (all in the middle, or at 0 for Delay, is the voicing as it was).
+            const float delayKnob = apvts.getRawParameterValue ("reverb.shdelay")->load();
+            const float swellKnob = apvts.getRawParameterValue ("reverb.shswell")->load();
+            const float toneKnob  = apvts.getRawParameterValue ("reverb.shtone")->load();
+            const float lowKnob   = apvts.getRawParameterValue ("reverb.shlow")->load();
+            const float downMix   = 0.45f * (lowKnob / 5.0f);
+            shimmerDelaySamples.setTargetValue (0.8f * (delayKnob / 10.0f) * (float) getSampleRate());
+
+            if (starting)   // the wait is whatever the knob says from the first sample, not a glide up from none
+                shimmerDelaySamples.setCurrentAndTargetValue (shimmerDelaySamples.getTargetValue());
+
+            if (swellKnob != shimmerShapeKey[0] || toneKnob != shimmerShapeKey[1] || lowKnob != shimmerShapeKey[2])
+            {
+                shimmerShapeKey[0] = swellKnob; shimmerShapeKey[1] = toneKnob; shimmerShapeKey[2] = lowKnob;
+
+                for (auto& v : shimmerVoiceFx)
+                    v.setShape (std::pow (4.0f, (swellKnob - 5.0f) / 5.0f), std::pow (2.0f, (toneKnob - 5.0f) / 5.0f), downMix);
+            }
+
+            // More octave-down, or a brighter top, puts more into the loop, so it comes back lower to keep the tail dying away.
+            const float toneScale = std::pow (2.0f, (toneKnob - 5.0f) / 5.0f);
+            const float downLoud  = std::min (1.0f, 1.45f / (1.0f + downMix));
+            const float loudness  = voicing == 3 ? downLoud * downLoud * (toneScale > 1.0f ? 1.0f / toneScale : 1.0f) : 1.0f;
+            const float fbScale = (voicing == 1 ? 1.0f : voicing == 2 ? 1.12f : 0.85f) * loudness;
+            const float heardScale = ((voicing == 1 ? 0.4f : 0.75f) / 0.9f) * (voicing == 3 ? downLoud : 1.0f);
+            const unsigned mask = shimmerRingMask;
             float gains[64];
 
             for (int start = 0; start < numSamples; start += 64)
@@ -1515,15 +1552,27 @@ void AmpProcessor::processReverb (float* const* channels, int numChannels, int n
                 const int len = juce::jmin (64, numSamples - start);
 
                 for (int i = 0; i < len; ++i)
-                    gains[i] = shimmerGain.getNextValue() * fbScale;
+                    gains[i] = shimmerGain.getNextValue();
+
+                const float wait = shimmerDelaySamples.getNextValue();
+                shimmerDelaySamples.skip (len - 1);
+                const float offset = 64.0f + wait;
+                const int whole = (int) offset;
+                const float part = offset - (float) whole;
 
                 for (int channel = 0; channel < numChannels; ++channel)
                 {
                     auto* wet = roomWet.getWritePointer (channel);
                     const int c = juce::jmin (channel, 1);
+                    const auto* ring = shimmerRing[c].data();
 
                     for (int i = 0; i < len; ++i)
-                        wet[start + i] += shimmerRing[c][(shimmerTime + (unsigned) i + 64u) & 127u] * gains[i];
+                    {
+                        const unsigned t = shimmerTime + (unsigned) i;
+                        const float a = ring[(t - (unsigned) whole) & mask];
+                        const float b = ring[(t - (unsigned) whole - 1u) & mask];
+                        wet[start + i] += (part == 0.0f ? a : a + (b - a) * part) * gains[i] * fbScale;
+                    }
                 }
 
                 juce::dsp::AudioBlock<float> slice (roomWet.getArrayOfWritePointers(), (size_t) numChannels, (size_t) start, (size_t) len);
@@ -1533,26 +1582,34 @@ void AmpProcessor::processReverb (float* const* channels, int numChannels, int n
                 for (int channel = 0; channel < numChannels; ++channel)
                 {
                     const int c = juce::jmin (channel, 1);
+                    auto* ring = shimmerRing[c].data();
+                    auto* heardRing = shimmerHeardRing[c].data();
 
                     for (int i = 0; i < len; ++i)
                     {
                         float heard = 0.0f;
-                        shimmerRing[c][(shimmerTime + (unsigned) i) & 127u] = shimmerVoiceFx[c].process (roomWet.getReadPointer (channel)[start + i], heard);
-                        shimmerHeard.getWritePointer (channel)[start + i] = heard;
+                        const unsigned t = shimmerTime + (unsigned) i;
+                        ring[t & mask] = shimmerVoiceFx[c].process (roomWet.getReadPointer (channel)[start + i], heard);
+                        heardRing[t & mask] = heard;
+
+                        // The copy you hear waits the same Delay before it blooms.
+                        const int w = (int) wait;
+                        const float f = wait - (float) w;
+                        const float a = heardRing[(t - (unsigned) w) & mask];
+                        const float b = heardRing[(t - (unsigned) w - 1u) & mask];
+                        shimmerHeard.getWritePointer (channel)[start + i] = (f == 0.0f ? a : a + (b - a) * f) * gains[i] * heardScale;
                     }
                 }
 
                 shimmerTime += (unsigned) len;
             }
 
-            const float voice = shimmerGain.getCurrentValue() * ((voicing == 1 ? 0.4f : 0.75f) / 0.9f);
-
             for (int n = 0; n < numSamples; ++n)
             {
                 const float level = roomLevel.getNextValue();
 
                 for (int channel = 0; channel < numChannels; ++channel)
-                    channels[channel][n] += roomWet.getReadPointer (channel)[n] * level + shimmerHeard.getReadPointer (channel)[n] * voice;
+                    channels[channel][n] += roomWet.getReadPointer (channel)[n] * level + shimmerHeard.getReadPointer (channel)[n];
             }
         }
         else
