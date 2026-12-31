@@ -61,7 +61,7 @@ PEDALS = [
     dict(block='Reverb', flake=0.9, wear=0.3, art='pedal_reverb', w=360, h=400, finish='enamel', color=(0.035, 0.05, 0.2), radius=22, lip=16, lipcolor=(0.015, 0.025, 0.1), screws=False,
          stripes=True,
          font=3, size=20, spacing=0.2, caps=True, name=(180, 46), align=0, ink=(0.82, 0.86, 0.95),
-         knob=3, pointer=0, pointer_ink=(0.04, 0.05, 0.1), label_ink=(0.82, 0.86, 0.95),
+         knob=1, pointer=0, pointer_ink=(0.04, 0.05, 0.1), label_ink=(0.82, 0.86, 0.95),
          knobs=[(60, 138, 46), (140, 138, 46), (220, 138, 46), (300, 138, 46),
                 (52, 252, 38), (116, 252, 38), (180, 252, 38), (244, 252, 38), (308, 252, 38)],
          band=(204, 'SHIMMER'),

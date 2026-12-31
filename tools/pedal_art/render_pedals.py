@@ -26,6 +26,7 @@ PX = (1, 2, 2)[QUAL]        # pixels per design unit for the bodies
 random.seed(7)
 
 KEY2 = (0.27, 0.82, -0.42)  # the key light's way: from the top left and front, steep enough for short soft shadows
+CASE_STEP = True
 BOX_D = 44.0                 # how deep the case is behind the face (the study renders a deeper one)
 KNOB_H = {0: 15.0, 1: 13.0, 2: 12.0, 3: 15.0, 4: 13.0}   # how tall each knob type stands (for its shadow)
 
@@ -455,7 +456,10 @@ def build_body(s):
     w, h, r = s['w'], s['h'], s['radius']
     body_m = mat_for(s['finish'], s['color'], s)
     ink = new_mat('printed', s['label_ink'], rough=0.5)
-    box = rbox('box', 0, 0, w, h, -0.0, BOX_D, body_m, bevel=r, seg=10)
+    box = rbox('box', 0, 0, w, h, 4.0 if CASE_STEP else 0.0, BOX_D, body_m, bevel=r, seg=10)
+    if CASE_STEP:
+        # the casting: a second, smaller body stands proud of the first by a chamfered step, so the edge reads as thick metal from the front
+        rbox('step', 8, 8, w - 8, h - 8, -0.2, 12, body_m, bevel=5.0, seg=3)
     if s.get('lip'):
         lm = mat_for('enamel' if s['finish'] == 'enamel' else s['finish'], s['lipcolor'], s)
         rbox('lip', 1.0, h - s['lip'], w - 1.0, h, -7.0, 40, lm, bevel=min(r, 9), seg=8)
@@ -608,22 +612,28 @@ def foot_sprite(kind):
         thread_rings(25.0, 28.0, 4, -11.0, MAT['dark'])
         cylinder('barrel', Vector((0, -17, 0)), 24, 12, 'y', MAT['chrome'], seg=96, bevel=1.2)
         sat = brushed_metal('stompcap', (0.74, 0.75, 0.77), rough=0.3, aniso=0.5, streak=0.15, ao=False)
-        cylinder('cap', Vector((0, -26, 0)), 22.6, 6, 'y', sat, seg=96, bevel=2.4)
-        sphere('capdome', Vector((0, -28.5, 0)), 21.5, sat, scale=(1, 0.16, 1))
+        toothed('cap', 22.6, 21.6, 72, 19.0, 29.0, sat, shrink=0.97)
+        sphere('capdome', Vector((0, -29.0, 0)), 20.6, sat, scale=(1, 0.2, 1))
+        ring('capgroove', 0, 0, 14.5, 0.5, MAT['dark'], -31.6)
+        cylinder('plungerneck', Vector((0, -20, 0)), 15.5, 2.0, 'y', MAT['dark'], seg=64)
     elif kind == 'black':
         cylinder('collar', Vector((0, -4, 0)), 33.5, 7, 'y', MAT['chrome'], seg=96, bevel=1.4)
         thread_rings(30.0, 31.6, 2, -8.0, MAT['dark'])
         cylinder('barrel', Vector((0, -13, 0)), 25.5, 13, 'y', MAT['chrome'], seg=96, bevel=1.2)
-        cylinder('cap', Vector((0, -22, 0)), 24.2, 8, 'y', black, seg=96, bevel=3.2)
-        sphere('capdome', Vector((0, -25.2, 0)), 23.0, black, scale=(1, 0.2, 1))
+        toothed('cap', 24.4, 23.4, 80, 17.0, 27.0, black, shrink=0.97)
+        sphere('capdome', Vector((0, -27.0, 0)), 22.4, black, scale=(1, 0.24, 1))
+        ring('capgroove', 0, 0, 15.0, 0.45, MAT['alu'], -29.6)
+        cylinder('plungerneck', Vector((0, -17.5, 0)), 17.0, 2.0, 'y', MAT['dark'], seg=64)
     else:   # chrome: the classic 3PDT stomp button
         hexm = paint('hexchrome', (0.82, 0.83, 0.85), rough=0.22, metal=1.0, coat=0.0, peel=0.0, smudge=0.02, ao=False)
         cylinder('hex', Vector((0, -4, 0)), 34, 7, 'y', hexm, seg=6, bevel=1.5)
         cylinder('washer', Vector((0, -9.5, 0)), 29, 2.6, 'y', MAT['chrome'], seg=96, bevel=0.7)
         cylinder('barrel', Vector((0, -17, 0)), 24.4, 13, 'y', MAT['chrome'], seg=96, bevel=1.4)
         ch = paint('stompchrome', (0.82, 0.83, 0.86), rough=0.1, metal=1.0, coat=0.0, peel=0.0, smudge=0.02, ao=False)
-        cylinder('cap', Vector((0, -25.5, 0)), 22.3, 7, 'y', ch, seg=96, bevel=2.6)
-        sphere('capdome', Vector((0, -28.5, 0)), 21.8, ch, scale=(1, 0.28, 1))
+        toothed('cap', 22.4, 21.4, 72, 20.0, 29.5, ch, shrink=0.97)
+        sphere('capdome', Vector((0, -29.5, 0)), 20.6, ch, scale=(1, 0.3, 1))
+        ring('capgroove', 0, 0, 13.5, 0.5, MAT['dark'], -33.0)
+        cylinder('plungerneck', Vector((0, -21, 0)), 15.0, 2.0, 'y', MAT['dark'], seg=64)
 
 
 def render_to(path, rw, rh):

@@ -1147,7 +1147,11 @@ void PedalPage::timerCallback()
     {
         lastReadout = text;
         lastSide = side;
-        repaint (echoGlass.toNearestInt());
+        // the designed page draws its display somewhere else than the old echo window: redraw all of it, or the new digits land on half of the old ones
+        if (spec != nullptr && spec->disp[2] > 0.0f)
+            repaint();
+        else
+            repaint (echoGlass.toNearestInt());
     }
 
     updateDelayControls();
@@ -1850,15 +1854,15 @@ void PedalPage::layoutDesigned()
             rowOf ({ &attackSlow, &attackFast }, { 90.0f, 90.0f });
             break;
         case blocks::Trem:
-            rowOf ({ &syncButton, &hostButton }, { 90.0f, 70.0f });
+            rowOf ({ &syncButton, &hostButton }, { 104.0f, 84.0f });
             rowOf ({ &divisionBox }, { 170.0f });
             break;
         case blocks::Reverb:
             rowOf ({ &divisionBox }, { 170.0f });
             break;
         case blocks::Delay:
-            rowOf ({ &delayModeBox, &syncButton, &hostButton, &tapButton }, { 98.0f, 62.0f, 52.0f, 44.0f });
-            rowOf ({ &divisionBox }, { 130.0f });
+            rowOf ({ &delayModeBox, &syncButton, &hostButton }, { 124.0f, 76.0f, 64.0f });
+            rowOf ({ &tapButton, &divisionBox }, { 70.0f, 150.0f });
             break;
         default:
             break;

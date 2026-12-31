@@ -1478,19 +1478,45 @@ private:
         {
             setMouseCursor (juce::MouseCursor::PointingHandCursor);
             setTitle (tip.upToFirstOccurrenceOf (":", false, false));
-            setTooltip (tip + " (click the left half for the previous, the right for the next)");
+            setTooltip (tip + " (arrows step through them, click the name for the whole list)");
             onClick = [this]
             {
                 if (auto* p = card.board.processor.apvts.getParameter (paramId))
                 {
                     const int n = names.size(), now = current();
-                    const int next = (now + (clickedLeft ? n - 1 : 1)) % n;
-                    p->beginChangeGesture();
-                    p->setValueNotifyingHost (p->convertTo0to1 ((float) next));
-                    p->endChangeGesture();
-                    card.board.say (names[next]);
+
+                    if (clickedMiddle)
+                    {
+                        // the name opens the whole list
+                        juce::PopupMenu menu;
+
+                        for (int i = 0; i < n; ++i)
+                            menu.addItem (i + 1, names[i], true, i == now);
+
+                        juce::Component::SafePointer<TypeButton> safe (this);
+                        menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this).withMinimumWidth (juce::jmax (140, getWidth())),
+                                            [safe] (int chosen)
+                                            {
+                                                if (chosen > 0 && safe != nullptr)
+                                                    safe->choose (chosen - 1);
+                                            });
+                        return;
+                    }
+
+                    choose ((now + (clickedLeft ? n - 1 : 1)) % n);
                 }
             };
+        }
+
+        void choose (int next)
+        {
+            if (auto* p = card.board.processor.apvts.getParameter (paramId))
+            {
+                p->beginChangeGesture();
+                p->setValueNotifyingHost (p->convertTo0to1 ((float) next));
+                p->endChangeGesture();
+                card.board.say (names[next]);
+            }
         }
 
         int current() const
@@ -1509,6 +1535,7 @@ private:
 
         void mouseDown (const juce::MouseEvent& e) override
         {
+            clickedMiddle = e.x >= getWidth() * 3 / 10 && e.x < getWidth() * 7 / 10;
             clickedLeft = e.x < getWidth() / 2;
             juce::Button::mouseDown (e);
         }
@@ -1537,7 +1564,7 @@ private:
         juce::String paramId;
         juce::StringArray names;
         int shown = 0;
-        bool clickedLeft = false;
+        bool clickedLeft = false, clickedMiddle = false;
     };
 
     /** The modulation pedal's three-way selector (chorus, flanger, phaser): three lamps in a slot, click one. */
