@@ -580,30 +580,39 @@ def knob_sprite(kind):
         sphere('dome', Vector((0, -8.5, 0)), 27.4, ch, scale=(1, 0.55, 1))
 
 
+def thread_rings(r0, r1, n, z, mat):
+    for k in range(n):
+        ring('thread', 0, 0, r0 + (r1 - r0) * k / max(1, n - 1), 0.3, mat, z)
+
+
 def foot_sprite(kind):
+    """The stomp switches: a hex nut on a threaded bushing, and a smooth domed cap in chrome, brushed aluminium or black."""
     init_pedal_mats()
-    studio(0, 0, 90, 90)
+    studio(0, 0, 90, 90, reflector=False, sun_e=2.6, fill_e=0.0, world_e=1.1)
+    black = paint('stompblack', (0.012, 0.012, 0.014), rough=0.26, coat=0.7, coat_rough=0.06, peel=0.0, smudge=0.03, ao=False)
     if kind == 'hex':
-        hexm = brushed_metal('hexnut', (0.8, 0.8, 0.82), rough=0.26, aniso=0.7, streak=0.3, direction='h', ao=False)
-        cylinder('hex', Vector((0, -4, 0)), 36, 8, 'y', hexm, seg=6, bevel=1.4)
-        cylinder('washer', Vector((0, -9, 0)), 28.5, 2.0, 'y', MAT['chrome'], seg=96, bevel=0.5)
-        cylinder('cap', Vector((0, -17, 0)), 25, 16, 'y', MAT['alu'], seg=96, bevel=4)
-        for rr in (7.0, 11.0, 15.0, 19.0):
-            ring('groove', 0, 0, rr, 0.28, MAT['dark'], -25.1)
-        ring('lipring', 0, 0, 22.8, 0.8, MAT['chrome'], -24.6)
+        hexm = brushed_metal('hexnut', (0.8, 0.8, 0.82), rough=0.28, aniso=0.7, streak=0.3, direction='h', ao=False)
+        cylinder('hex', Vector((0, -4, 0)), 36, 8, 'y', hexm, seg=6, bevel=1.6)
+        cylinder('washer', Vector((0, -9.5, 0)), 29.5, 2.4, 'y', MAT['chrome'], seg=96, bevel=0.6)
+        thread_rings(25.0, 28.0, 4, -11.0, MAT['dark'])
+        cylinder('barrel', Vector((0, -17, 0)), 24, 12, 'y', MAT['chrome'], seg=96, bevel=1.2)
+        sat = brushed_metal('stompcap', (0.74, 0.75, 0.77), rough=0.3, aniso=0.5, streak=0.15, ao=False)
+        cylinder('cap', Vector((0, -26, 0)), 22.6, 6, 'y', sat, seg=96, bevel=2.4)
+        sphere('capdome', Vector((0, -28.5, 0)), 21.5, sat, scale=(1, 0.16, 1))
     elif kind == 'black':
-        ring('ring', 0, 0, 31, 2.6, MAT['chrome'], -4)
-        cylinder('cap', Vector((0, -10, 0)), 27, 16, 'y', MAT['rubber'], seg=96, bevel=5)
-        cylinder('pad', Vector((0, -18.2, 0)), 21.5, 1.6, 'y', MAT['plastic'], seg=96, bevel=0.8)
-        for rr in (6.0, 10.0, 14.0, 18.0):
-            ring('tread', 0, 0, rr, 0.35, MAT['dark'], -19.2)
-        ring('lip', 0, 0, 22.8, 0.8, MAT['alu'], -19.0)
-    else:   # chrome: the classic stomp button in a polished bezel
-        ring('bezel', 0, 0, 27.6, 2.4, MAT['chrome'], -3.0)
-        cylinder('collar', Vector((0, -6, 0)), 25.5, 6, 'y', MAT['chrome'], seg=96, bevel=1.2)
-        cylinder('cap', Vector((0, -12, 0)), 22.5, 10, 'y', MAT['alu'], seg=96, bevel=4.0)
-        for rr in (5.0, 9.0, 13.0, 17.0):
-            ring('groove', 0, 0, rr, 0.25, MAT['dark'], -17.3)
+        cylinder('collar', Vector((0, -4, 0)), 33.5, 7, 'y', MAT['chrome'], seg=96, bevel=1.4)
+        thread_rings(30.0, 31.6, 2, -8.0, MAT['dark'])
+        cylinder('barrel', Vector((0, -13, 0)), 25.5, 13, 'y', MAT['chrome'], seg=96, bevel=1.2)
+        cylinder('cap', Vector((0, -22, 0)), 24.2, 8, 'y', black, seg=96, bevel=3.2)
+        sphere('capdome', Vector((0, -25.2, 0)), 23.0, black, scale=(1, 0.2, 1))
+    else:   # chrome: the classic 3PDT stomp button
+        hexm = paint('hexchrome', (0.82, 0.83, 0.85), rough=0.22, metal=1.0, coat=0.0, peel=0.0, smudge=0.02, ao=False)
+        cylinder('hex', Vector((0, -4, 0)), 34, 7, 'y', hexm, seg=6, bevel=1.5)
+        cylinder('washer', Vector((0, -9.5, 0)), 29, 2.6, 'y', MAT['chrome'], seg=96, bevel=0.7)
+        cylinder('barrel', Vector((0, -17, 0)), 24.4, 13, 'y', MAT['chrome'], seg=96, bevel=1.4)
+        ch = paint('stompchrome', (0.82, 0.83, 0.86), rough=0.1, metal=1.0, coat=0.0, peel=0.0, smudge=0.02, ao=False)
+        cylinder('cap', Vector((0, -25.5, 0)), 22.3, 7, 'y', ch, seg=96, bevel=2.6)
+        sphere('capdome', Vector((0, -28.5, 0)), 21.8, ch, scale=(1, 0.28, 1))
 
 
 def render_to(path, rw, rh):
