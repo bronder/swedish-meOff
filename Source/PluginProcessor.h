@@ -344,7 +344,7 @@ private:
     amp::fx::Delay delay;
     FxSlot slots[blocks::Count];
     FxPtrs fxPtrs[blocks::Count];
-    std::atomic<float>* delayPingPong = nullptr, * delaySync = nullptr, * delayHost = nullptr, * delayTempo = nullptr, * delayDivision = nullptr;
+    std::atomic<float>* delayPingPong = nullptr, * delayMode = nullptr, * delaySync = nullptr, * delayHost = nullptr, * delayTempo = nullptr, * delayDivision = nullptr;
     std::atomic<float> delayMs { 0.0f };
     std::atomic<double> hostBpm { 0.0 };
     std::atomic<float>* inputLevelDb = nullptr, * outputLevelDb = nullptr;

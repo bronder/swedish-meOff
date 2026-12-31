@@ -219,7 +219,9 @@ private:
     std::unique_ptr<FootSwitch> foot;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> onAttachment;
 
-    juce::TextButton pingButton { "Ping-pong" }, syncButton { "Tempo" }, hostButton { "Host" }, tapButton { "Tap" };
+    juce::ComboBox delayModeBox;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> delayModeAttachment;
+    juce::TextButton syncButton { "Tempo" }, hostButton { "Host" }, tapButton { "Tap" };
     juce::ComboBox divisionBox;
     juce::TextButton attackSlow { "Slow" }, attackFast { "Fast" };
     juce::Rectangle<float> attackLabel;

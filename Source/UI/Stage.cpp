@@ -944,9 +944,15 @@ public:
             addAndMakeVisible (*more);
         }
 
-        if (spec != nullptr && block == blocks::Reverb)
+        if (spec != nullptr && (block == blocks::Reverb || block == blocks::Delay))
         {
-            typeButton = std::make_unique<TypeButton> (*this);
+            if (block == blocks::Reverb)
+                typeButton = std::make_unique<TypeButton> (*this, "reverb.type", juce::StringArray { "Room", "Plate", "Hall", "Cathedral", "Spring" },
+                                                           "Reverb type: room, plate, hall, cathedral or spring");
+            else
+                typeButton = std::make_unique<TypeButton> (*this, "delay.mode", juce::StringArray { "Stereo", "Analog", "Ping Pong" },
+                                                           "Delay type: stereo (each side repeats itself), analog (darker and softer, with a slight wobble) or ping pong (the repeats alternate left and right)");
+
             addAndMakeVisible (*typeButton);
         }
 
@@ -1029,7 +1035,7 @@ public:
                 modeSwitch->setBounds (juce::Rectangle<int> (juce::roundToInt (140.0f * sc), juce::roundToInt (62.0f * sc)).withCentre ({ juce::roundToInt (spec->selX * sc), juce::roundToInt ((spec->selY + 7.0f) * sc) }));
 
             if (typeButton != nullptr)
-                typeButton->setBounds (juce::Rectangle<int> (juce::jmax (64, juce::roundToInt (112.0f * sc)), juce::jmax (15, juce::roundToInt (19.0f * sc))).withCentre ({ juce::roundToInt (180.0f * sc), juce::roundToInt (66.0f * sc) }));
+                typeButton->setBounds (juce::Rectangle<int> (juce::jmax (64, juce::roundToInt (112.0f * sc)), juce::jmax (15, juce::roundToInt (19.0f * sc))).withCentre ({ juce::roundToInt ((block == blocks::Delay ? 160.0f : 180.0f) * sc), juce::roundToInt ((block == blocks::Delay ? 158.0f : 66.0f) * sc) }));
 
             if (more != nullptr)
                 more->setBounds (juce::Rectangle<int> (juce::jmax (40, juce::roundToInt (50.0f * sc)), juce::jmax (14, juce::roundToInt (18.0f * sc))).withCentre ({ juce::roundToInt (spec->moreX * sc), juce::roundToInt (spec->moreY * sc) }));
@@ -1454,29 +1460,29 @@ private:
     class TypeButton : public juce::Button
     {
     public:
-        explicit TypeButton (Card& c) : juce::Button ({}), card (c)
+        TypeButton (Card& c, juce::String id, juce::StringArray choices, juce::String tip) : juce::Button ({}), card (c), paramId (id), names (choices)
         {
             setMouseCursor (juce::MouseCursor::PointingHandCursor);
-            setTitle ("Reverb type");
-            setTooltip ("Reverb type: room, plate, hall, cathedral or spring (click the left half for the previous, the right for the next)");
+            setTitle (tip.upToFirstOccurrenceOf (":", false, false));
+            setTooltip (tip + " (click the left half for the previous, the right for the next)");
             onClick = [this]
             {
-                if (auto* p = card.board.processor.apvts.getParameter ("reverb.type"))
+                if (auto* p = card.board.processor.apvts.getParameter (paramId))
                 {
-                    const int n = amp::roomTypeCount, now = current();
+                    const int n = names.size(), now = current();
                     const int next = (now + (clickedLeft ? n - 1 : 1)) % n;
                     p->beginChangeGesture();
                     p->setValueNotifyingHost (p->convertTo0to1 ((float) next));
                     p->endChangeGesture();
-                    card.board.say (juce::String ("Reverb: ") + amp::roomTypeNames[next]);
+                    card.board.say (names[next]);
                 }
             };
         }
 
         int current() const
         {
-            if (auto* p = card.board.processor.apvts.getParameter ("reverb.type"))
-                return juce::jlimit (0, amp::roomTypeCount - 1, juce::roundToInt (p->convertFrom0to1 (p->getValue())));
+            if (auto* p = card.board.processor.apvts.getParameter (paramId))
+                return juce::jlimit (0, names.size() - 1, juce::roundToInt (p->convertFrom0to1 (p->getValue())));
 
             return 0;
         }
@@ -1503,7 +1509,7 @@ private:
             g.drawRoundedRectangle (r, r.getHeight() * 0.5f, 1.0f);
             g.setColour (juce::Colours::white.withAlpha (over ? 1.0f : 0.9f));
             g.setFont (fd::font (fd::Face::Bold, juce::jmax (7.0f, r.getHeight() * 0.52f), 0.1f));
-            g.drawText (juce::String (amp::roomTypeNames[shown]).toUpperCase(), r, juce::Justification::centred, false);
+            g.drawText (names[shown].toUpperCase(), r, juce::Justification::centred, false);
 
             const float cy = r.getCentreY(), s = r.getHeight() * 0.17f, inset = r.getHeight() * 0.55f;
             juce::Path left, right;
@@ -1514,6 +1520,8 @@ private:
         }
 
         Card& card;
+        juce::String paramId;
+        juce::StringArray names;
         int shown = 0;
         bool clickedLeft = false;
     };

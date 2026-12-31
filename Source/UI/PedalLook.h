@@ -81,7 +81,7 @@ inline std::vector<int> shownKnobs (int b)
     switch (b)
     {
         case blocks::Comp:   return { 0, 1 };
-        case blocks::Boost:  return { 0, 2, 1 };
+        case blocks::Boost:  return { 0, 3, 1, 2 };   // Gain, then Bass, Treble, Level
         case blocks::Reverb: return { 0, 1, 2, 3, 4, 5, 6, 7, 8 };
         case blocks::Delay:  return { 0, 1, 2, 3 };
         case blocks::Mod:    return { 0, 1, 3, 2 };         // the phaser: Rate, Depth, Feedback, Mix
@@ -101,6 +101,9 @@ inline const char* faceLabel (int b, int index, const char* label)
         if (index >= 4 && index <= 8)
             return shimmer[index - 4];
     }
+
+    if (b == blocks::Boost && index == 1)
+        return "Treb";   // three small knobs side by side: the short word fits
 
     return label;
 }

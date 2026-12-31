@@ -984,18 +984,23 @@ void PedalPage::setUpDelayControls()
     tempoKnob->setSkin (fd::Skin::Pedal);
     addChildComponent (*tempoKnob);
 
-    for (auto* button : { &pingButton, &syncButton, &hostButton })
+    for (auto* button : { &syncButton, &hostButton })
     {
         button->setClickingTogglesState (true);
         button->getProperties().set ("chip", true);
         addAndMakeVisible (*button);
     }
 
-    buttonAttachments.push_back (std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (apvts, "delay.pingpong", pingButton));
     buttonAttachments.push_back (std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (apvts, "delay.sync", syncButton));
     buttonAttachments.push_back (std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (apvts, "delay.host", hostButton));
 
-    pingButton.setTooltip ("On: the repeats alternate left and right. Off: they are centred.");
+    for (int i = 0; i < 3; ++i)
+        delayModeBox.addItem (juce::StringArray { "Stereo", "Analog", "Ping Pong" }[i], i + 1);
+
+    delayModeAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (apvts, "delay.mode", delayModeBox);
+    delayModeBox.setTitle ("Delay type");
+    delayModeBox.setTooltip ("Stereo: each side repeats itself. Analog: a tape-style delay, darker and softer, with a slight wobble. Ping Pong: the repeats alternate left and right.");
+    addAndMakeVisible (delayModeBox);
     syncButton.setTooltip ("On: the delay time follows a tempo and a note, and the Time knob steps aside.");
     hostButton.setTooltip ("Follow the tempo of the program running the plugin (not available in the standalone app).");
 
@@ -1011,7 +1016,7 @@ void PedalPage::setUpDelayControls()
     tapButton.setTooltip ("Tap the beat. Switches the delay to tempo mode.");
     addAndMakeVisible (tapButton);
 
-    for (auto* b : { &pingButton, &syncButton, &hostButton })
+    for (auto* b : { &syncButton, &hostButton })
         b->onStateChange = [this] { updateDelayControls(); };
 
     updateDelayControls();
@@ -1850,7 +1855,7 @@ void PedalPage::layoutDesigned()
             rowOf ({ &divisionBox }, { 170.0f });
             break;
         case blocks::Delay:
-            rowOf ({ &pingButton, &syncButton, &hostButton, &tapButton }, { 76.0f, 62.0f, 52.0f, 44.0f });
+            rowOf ({ &delayModeBox, &syncButton, &hostButton, &tapButton }, { 98.0f, 62.0f, 52.0f, 44.0f });
             rowOf ({ &divisionBox }, { 130.0f });
             break;
         default:
@@ -1933,7 +1938,7 @@ void PedalPage::resized()
             knobs[1]->setBox (at (524.0f, 382.0f, 96.0f, 96.0f));
             knobs[2]->setBox (at (622.0f, 382.0f, 96.0f, 96.0f));
             knobs[3]->setBox (at (720.0f, 382.0f, 96.0f, 96.0f));
-            pingButton.setBounds (at (373.5f, 596.0f, 108.5f, 34.0f).toNearestInt());
+            delayModeBox.setBounds (at (373.5f, 596.0f, 108.5f, 34.0f).toNearestInt());
             syncButton.setBounds (at (490.0f, 596.0f, 85.5f, 34.0f).toNearestInt());
             hostButton.setBounds (at (583.5f, 596.0f, 73.0f, 34.0f).toNearestInt());
             tapButton.setBounds (at (664.5f, 596.0f, 50.0f, 34.0f).toNearestInt());

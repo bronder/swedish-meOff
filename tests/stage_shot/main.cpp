@@ -813,6 +813,35 @@ int main (int argc, char** argv)
                   << ", cathedral rings longer than room in the processor " << (cathedral > room * 1.2 ? "ok" : "FAIL") << " (" << cathedral << " vs " << room << ")\n";
     }
 
+    {
+        // The delay's types. Run a click through it (left side only) and look at where the repeats come out.
+        const auto run = [] (bool pingPong, bool analog, bool leftOnly)
+        {
+            amp::fx::Delay d;
+            d.prepare (48000.0, 512, 2);
+            amp::fx::DelayParams p;
+            p.timeMs = 100.0f; p.feedback = 0.5f; p.mix = 1.0f; p.tone = 1.0f; p.pingPong = pingPong; p.analog = analog;
+            d.setParams (p);
+            d.reset();
+            std::vector<float> l (48000, 0.0f), r (48000, 0.0f);
+            l[0] = 1.0f;
+            if (! leftOnly) r[0] = 1.0f;
+            for (int i = 0; i < 48000; i += 500) { float* ch[2] = { l.data() + i, r.data() + i }; d.process (ch, 2, 500); }
+            return std::make_pair (l, r);
+        };
+        const auto peak = [] (const std::vector<float>& v, int from, int to) { float m = 0.0f; for (int i = from; i < to; ++i) m = std::max (m, std::abs (v[(size_t) i])); return m; };
+        const int t1 = 4800, t2 = 9600;   // the first and second repeat
+        const auto st = run (false, false, true), mono = run (false, false, false), an = run (false, true, false), pp = run (true, false, false);
+        bool stereoOk = peak (st.first, t1 - 5, t1 + 5) > 0.3f && peak (st.second, t1 - 5, t1 + 80) < 1.0e-4f;                     // left in, left repeats only
+        bool monoOk = std::abs (peak (mono.first, t1 - 5, t1 + 5) - peak (mono.second, t1 - 5, t1 + 5)) < 1.0e-5f && peak (mono.first, t1 - 5, t1 + 5) > 0.3f;   // same on both sides
+        bool pingOk = peak (pp.first, t1 - 5, t1 + 5) > 0.3f && peak (pp.second, t1 - 5, t1 + 5) < 1.0e-4f && peak (pp.second, t2 - 5, t2 + 5) > 0.1f;
+        double diff = 0.0; for (int i = 0; i < 48000; ++i) diff = std::max (diff, (double) std::abs (an.first[(size_t) i] - mono.first[(size_t) i]));
+        bool analogOk = diff > 0.01 && peak (an.first, t2 - 100, t2 + 100) > 0.05f && peak (an.first, 0, 20) < 1.5f;
+        float analogLoud = peak (an.first, 0, 48000);
+        std::cout << "delay types: stereo " << (stereoOk ? "ok" : "FAIL") << ", mono input same both sides " << (monoOk ? "ok" : "FAIL") << ", ping pong " << (pingOk ? "ok" : "FAIL")
+                  << ", analog differs and repeats " << (analogOk ? "ok" : "FAIL") << " (peak " << analogLoud << ")\n";
+    }
+
     std::cout << "board: " << (amp->getBoard().isOnBoard (blocks::Drive) ? "drive on board" : "drive missing") << '\n';
     editor.reset();
     processor.releaseResources();

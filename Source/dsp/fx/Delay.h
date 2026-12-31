@@ -11,7 +11,8 @@ struct DelayParams
     float mix      = 0.3f;    // wet level beside the dry sound; 0 = no repeats at all
     float tone     = 0.6f;    // darkness of the repeats: 0 = very dark (~1.5 kHz lowpass) ... 1 = bright (~12 kHz)
     float timeMs   = 0.0f;    // if above 0, the delay time in ms (tempo mode), and `time` is ignored; held to 20 ms .. 2000 ms
-    bool  pingPong = true;    // true: repeats alternate left and right; false: every repeat is centred (the same on both sides)
+    bool  pingPong = true;    // true: repeats alternate left and right; false: each side repeats itself (with a mono input, both sides the same)
+    bool  analog   = false;   // true (and not ping-pong): a tape-style delay: centred, darker, the repeats soften and wobble a little
 };
 
 /** Note divisions for the tempo mode: name, and length in beats (a beat is a quarter note). */
@@ -69,6 +70,8 @@ public:
         timeSamples.snap (timeSamples.getTarget());  mixAmount.snap (mixAmount.getTarget());
         feedbackGain.snap (feedbackGain.getTarget());  toneAmount.snap (toneAmount.getTarget());
         counter = 0;
+        wobblePhase = 0.0f;
+        softLow = 0.0f;
     }
 
     void setParams (const DelayParams& p)
@@ -100,16 +103,29 @@ public:
             float input = ch[0][i];
             if (n == 2) input = 0.5f * (ch[0][i] + ch[1][i]);
 
-            if (n == 2 && ! params.pingPong)
+            if (n == 2 && ! params.pingPong && ! params.analog)
             {
-                // Centred: one line feeds itself, and both sides hear it.
-                const float out = read (0, t);
-                write (0, input + fb * condition (0, out));
+                // Stereo: each side repeats itself (a mono input gives the same repeats on both sides).
+                const float outL = read (0, t), outR = read (1, t);
+                write (0, ch[0][i] + fb * condition (0, outL));
+                write (1, ch[1][i] + fb * condition (1, outR));
+                advance();
+                ch[0][i] += m * outL;
+                ch[1][i] += m * outR;
+            }
+            else if (n == 2 && ! params.pingPong)
+            {
+                // Analog: one line feeds itself, and both sides hear it. The repeats are softened (a gentle saturation), darker, and the time wobbles a little.
+                wobblePhase += 0.55f / (float) rate;
+                if (wobblePhase >= 1.0f) wobblePhase -= 1.0f;
+                const float wobble = (float) rate * 0.0007f * std::sin (6.2831853f * wobblePhase);
+                const float out = read (0, std::max (1.0f, t + wobble));
+                write (0, input + fb * soften (condition (0, out)));
                 advance();
                 ch[0][i] += m * out;
                 ch[1][i] += m * out;
             }
-            else if (n == 2)
+            else if (n == 2 && params.pingPong)
             {
                 // Ping-pong: left holds the input and the right's repeats; right holds the left's repeats.
                 const float outL = read (0, t), outR = read (1, t);
@@ -149,6 +165,14 @@ private:
     void write (int c, float v) { line[(size_t) c][(size_t) writePos] = v; }
     void advance() { writePos = (writePos + 1) & mask; }
 
+    /** Tape-style softening of a repeat: gentle saturation, a little darker again. */
+    float soften (float v)
+    {
+        const float y = std::tanh (1.6f * v) * (1.0f / 1.6f) * 1.05f;
+        softLow += 0.35f * (y - softLow);
+        return softLow;
+    }
+
     /** What the loop does to a repeat on its way back: lowpass and rumble highpass. */
     float condition (int c, float v)
     {
@@ -168,6 +192,7 @@ private:
     double rate = 44100.0;
     int channels = 1, size = 1, mask = 0, writePos = 0;
     unsigned counter = 0;
+    float wobblePhase = 0.0f, softLow = 0.0f;
     DelayParams params;
     Smoothed timeSamples, mixAmount, feedbackGain, toneAmount;
     std::array<std::vector<float>, maxChannels> line;

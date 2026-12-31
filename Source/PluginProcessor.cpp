@@ -515,7 +515,8 @@ AmpProcessor::AmpProcessor()
     tremSync = apvts.getRawParameterValue ("trem.sync");
     tremHost = apvts.getRawParameterValue ("trem.host");
     tremDivision = apvts.getRawParameterValue ("trem.division");
-    delayPingPong = apvts.getRawParameterValue ("delay.pingpong");
+    delayPingPong = apvts.getRawParameterValue ("delay.pingpong");   // kept for rigs saved before the delay had a mode
+    delayMode = apvts.getRawParameterValue ("delay.mode");
     delaySync = apvts.getRawParameterValue ("delay.sync");
     delayHost = apvts.getRawParameterValue ("delay.host");
     delayTempo = apvts.getRawParameterValue ("delay.tempo");
@@ -631,6 +632,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout AmpProcessor::createParamete
 
     // The delay's extras: ping-pong or centred repeats, and a tempo mode (a tempo and a note division in place of the Time knob).
     layout.add (std::make_unique<juce::AudioParameterBool> (withVersionHint ("delay.pingpong", 2), "Delay Ping-pong", false));
+    layout.add (std::make_unique<juce::AudioParameterChoice> (withVersionHint ("delay.mode", 2), "Delay Type", juce::StringArray { "Stereo", "Analog", "Ping Pong" }, 0));
     layout.add (std::make_unique<juce::AudioParameterBool> (withVersionHint ("delay.sync", 2), "Delay Tempo Mode", false));
     layout.add (std::make_unique<juce::AudioParameterBool> (withVersionHint ("delay.host", 2), "Delay Follow Host Tempo", false));
     layout.add (std::make_unique<juce::AudioParameterFloat> (withVersionHint ("delay.tempo", 2), "Delay Tempo",
@@ -1194,7 +1196,9 @@ void AmpProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuf
                 delayParams.feedback = knobValue (blocks::Delay, 1);
                 delayParams.mix = knobValue (blocks::Delay, 2);
                 delayParams.tone = knobValue (blocks::Delay, 3);
-                delayParams.pingPong = delayPingPong->load() > 0.5f;
+                const int delayKind = juce::jlimit (0, 2, (int) (delayMode->load() + 0.5f));   // Stereo, Analog or Ping Pong
+                delayParams.pingPong = delayKind == 2;
+                delayParams.analog = delayKind == 1;
 
                 if (delaySync->load() > 0.5f)
                 {
@@ -1756,6 +1760,11 @@ void AmpProcessor::applyState (const juce::ValueTree& loaded)
                 out->setValueNotifyingHost (out->convertTo0to1 (5.0f));
     }
 
+    // A rig saved before the delay had a type: ping-pong on is Ping Pong, off is Stereo (which sounds as the centred repeats did).
+    if (saved.contains ("delay.pingpong") && ! saved.contains ("delay.mode"))
+        if (auto* kind = apvts.getParameter ("delay.mode"))
+            kind->setValueNotifyingHost (kind->convertTo0to1 (apvts.getRawParameterValue ("delay.pingpong")->load() > 0.5f ? 2.0f : 0.0f));
+
     // A rig saved when one Modulation block held a chorus, a flanger and a phaser (picked by a mode) moves to the pedal of that kind:
     // its knobs and switch go over, and the new pedal takes the old one's place in the chain. It sounds as it did.
     int movedTo = -1;
@@ -1991,7 +2000,7 @@ juce::StringArray AmpProcessor::blockParameterIds (int block)
         ids.add (info.knobs[k].id);
 
     if (block == blocks::Delay)
-        ids.addArray ({ "delay.pingpong", "delay.sync", "delay.host", "delay.tempo", "delay.division" });
+        ids.addArray ({ "delay.mode", "delay.sync", "delay.host", "delay.tempo", "delay.division" });
 
     if (block == blocks::Reverb)
         ids.add ("reverb.type");
