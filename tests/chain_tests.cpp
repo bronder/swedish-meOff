@@ -36,7 +36,7 @@ int main()
     check (moved (d, Gate, -1)[Count - 1] == Gate, "the gate can go to the very end");
 
     // The tremolo: after the EQ and before the delay by default; an order saved before it gains it in that place, the rest unchanged.
-    check (indexOf (d, Trem) == indexOf (d, Eq) + 1 && indexOf (d, Trem) == indexOf (d, Delay) - 2 && indexOf (d, Trem) > indexOf (d, Cab), "the tremolo is after the EQ and before the modulation and the delay by default");
+    check (indexOf (d, Trem) == indexOf (d, Eq) + 1 && indexOf (d, Trem) == indexOf (d, Delay) - 4 && indexOf (d, Trem) > indexOf (d, Cab), "the tremolo is after the EQ and before the modulation and the delay by default");
     const Order beforeTrem = fromString ("gate,comp,boost,drive,amp,cab,eq,delay,reverb");
     check (beforeTrem == d, "an order saved before the tremolo and the modulation gains them between the EQ and the delay, the rest unchanged");
     const Order movedEq = fromString ("gate,comp,boost,drive,amp,cab,delay,reverb,eq");
@@ -48,16 +48,19 @@ int main()
     check (info (Trem).numKnobs == 3 && std::string (info (Trem).knobs[0].id) == "trem.rate" && std::string (info (Trem).onId) == "trem.on", "its parameter ids are trem.on, trem.rate, trem.depth, trem.shape");
 
     // The modulation block (chorus, flanger, phaser): after the tremolo and before the delay by default.
-    check (indexOf (d, Mod) == indexOf (d, Trem) + 1 && indexOf (d, Mod) == indexOf (d, Delay) - 1, "the modulation block is after the tremolo and before the delay by default");
+    check (indexOf (d, Chorus) == indexOf (d, Trem) + 1 && indexOf (d, Flanger) == indexOf (d, Chorus) + 1 && indexOf (d, Mod) == indexOf (d, Flanger) + 1 && indexOf (d, Mod) == indexOf (d, Delay) - 1,
+           "the chorus, flanger and phaser follow the tremolo and come before the delay by default");
     const Order beforeMod = fromString ("gate,comp,boost,drive,amp,cab,eq,trem,delay,reverb");
     check (beforeMod == d, "an order saved before the modulation block gains it between the tremolo and the delay, the rest unchanged");
     check (info (Mod).onId != nullptr && ! info (Mod).defaultOn && info (Mod).movable, "the modulation block starts off and can be dragged");
     check (unpack (pack (moved (d, Mod, Comp))) == moved (d, Mod, Comp) && isValid (moved (d, Mod, Comp)), "a moved modulation block survives pack/unpack (44 bits)");
     check (indexOf (moved (d, Mod, Amp), Mod) == indexOf (moved (d, Mod, Amp), Amp) - 1, "the modulation block can sit right before the amp");
     check (moved (d, Mod, -1)[Count - 1] == Mod, "the modulation block can go to the very end");
-    check (info (Mod).numKnobs == 3 && std::string (info (Mod).knobs[0].id) == "mod.rate" && std::string (info (Mod).knobs[2].id) == "mod.mix" && std::string (info (Mod).onId) == "mod.on",
-           "its parameter ids are mod.on, mod.rate, mod.depth, mod.mix (and mod.mode)");
-    check (Count == 11 && Mod == 10, "the modulation block takes the next id after the tremolo, so no earlier block's id changed");
+    check (info (Mod).numKnobs == 4 && std::string (info (Mod).knobs[0].id) == "mod.rate" && std::string (info (Mod).knobs[2].id) == "mod.mix" && std::string (info (Mod).knobs[3].id) == "mod.feedback" && std::string (info (Mod).onId) == "mod.on",
+           "the phaser keeps its ids (mod.on, mod.rate, mod.depth, mod.mix) and gains mod.feedback");
+    check (info (Chorus).numKnobs == 3 && std::string (info (Chorus).onId) == "chorus.on" && info (Flanger).numKnobs == 5 && std::string (info (Flanger).knobs[3].id) == "flanger.manual" && std::string (info (Flanger).knobs[4].id) == "flanger.feedback",
+           "the chorus has rate, depth, mix; the flanger adds manual and feedback");
+    check (Count == 13 && Mod == 10 && Chorus == 11 && Flanger == 12, "the modulation block takes the next id after the tremolo, so no earlier block's id changed");
 
     const Order eqFirst = moved (d, Eq, Comp);
     check (indexOf (eqFirst, Eq) == indexOf (eqFirst, Comp) - 1 && isValid (eqFirst), "EQ can be dragged in front of the compressor");

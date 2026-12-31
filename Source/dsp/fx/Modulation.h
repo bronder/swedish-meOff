@@ -36,6 +36,8 @@ struct ModulationParams
     float depth = 0.50f;   // 0..1: how far the sweep goes, 0 = holds still
     float mix   = 0.60f;   // 0..1: 0 = nothing added, 1 = half dry, half effect
     int   mode  = 0;       // ModMode
+    float feedback = -1.0f; // 0..1: how much of the effect is fed back (flanger, phaser); below 0 = the fixed amount the block always had
+    float manual = 0.0f;    // 0..1: the flanger's starting delay, 0.5 ms (0, as it always was) up to 3.5 ms
 };
 
 inline float modulationRateHz (float rate01) { return 0.1f * std::pow (80.0f, clamp01 (rate01)); }
@@ -43,9 +45,16 @@ inline float modulationRateHz (float rate01) { return 0.1f * std::pow (80.0f, cl
 inline constexpr float modFlangerFeedback = 0.5f, modPhaserFeedback = 0.4f;
 
 /** How long the chorus or flanger copy is delayed, in milliseconds, with the sweep at `lfo` (-1..1). */
-inline float modDelayMs (int mode, float depth, float lfo)
+inline float modDelayMs (int mode, float depth, float lfo, float manual = 0.0f)
 {
-    return mode == (int) ModMode::Flanger ? 0.5f + 4.5f * depth * (0.5f + 0.5f * lfo) : 14.0f + 6.0f * depth * lfo;
+    return mode == (int) ModMode::Flanger ? 0.5f + 3.0f * clamp01 (manual) + 4.5f * depth * (0.5f + 0.5f * lfo) : 14.0f + 6.0f * depth * lfo;
+}
+
+/** The feedback a Feedback knob (0..1) sets, or the block's fixed amount when `feedback` is below 0. Never over 0.9, so it cannot run away. */
+inline float modFeedback (int mode, float feedback)
+{
+    const float fixedAmount = mode == (int) ModMode::Flanger ? modFlangerFeedback : mode == (int) ModMode::Phaser ? modPhaserFeedback : 0.0f;
+    return mode == (int) ModMode::Chorus ? 0.0f : feedback < 0.0f ? fixedAmount : 0.9f * clamp01 (feedback);
 }
 
 /** Where the phaser's all-pass stages turn over, in Hz. */
@@ -56,7 +65,7 @@ inline float modPhaserHz (float depth, float lfo, double sampleRate)
 
 /** The block's gain at one pitch (linear, dry and effect together) with the sweep held at `lfo`; the same arithmetic the effect runs,
     used by the page's picture and by the tests. */
-inline double modulationResponse (int mode, float mix, float depth, float lfo, double hz, double sampleRate)
+inline double modulationResponse (int mode, float mix, float depth, float lfo, double hz, double sampleRate, float feedbackKnob = -1.0f, float manual = 0.0f)
 {
     using C = std::complex<double>;
     const double w = 2.0 * 3.14159265358979 * hz / sampleRate;
@@ -73,12 +82,12 @@ inline double modulationResponse (int mode, float mix, float depth, float lfo, d
         for (int i = 0; i < 4; ++i)
             all *= stage;
 
-        effect = all / (C (1.0) - (double) modPhaserFeedback * z (1.0) * all);
+        effect = all / (C (1.0) - (double) modFeedback (mode, feedbackKnob) * z (1.0) * all);
     }
     else
     {
-        const double d = std::max (1.0, (double) modDelayMs (mode, depth, lfo) * 0.001 * sampleRate);
-        effect = mode == (int) ModMode::Flanger ? z (d) / (C (1.0) - (double) modFlangerFeedback * z (d + 1.0)) : z (d);
+        const double d = std::max (1.0, (double) modDelayMs (mode, depth, lfo, manual) * 0.001 * sampleRate);
+        effect = mode == (int) ModMode::Flanger ? z (d) / (C (1.0) - (double) modFeedback (mode, feedbackKnob) * z (d + 1.0)) : z (d);
     }
 
     return std::abs ((1.0 - wet) + wet * effect);
@@ -101,6 +110,8 @@ public:
         rateSm.setup (rate);
         depthSm.setup (rate);
         mixSm.setup (rate);
+        manualSm.setup (rate);
+        feedbackSm.setup (rate);
         setParams (params);
         reset();
     }
@@ -125,6 +136,8 @@ public:
         rateSm.snap (rateSm.getTarget());
         depthSm.snap (depthSm.getTarget());
         mixSm.snap (mixSm.getTarget());
+        manualSm.snap (manualSm.getTarget());
+        feedbackSm.snap (feedbackSm.getTarget());
         meterPhase.store (0.0f, std::memory_order_relaxed);
     }
 
@@ -135,6 +148,8 @@ public:
         rateSm.setTarget (modulationRateHz (p.rate) / (float) rate);
         depthSm.setTarget (clamp01 (p.depth));
         mixSm.setTarget (clamp01 (p.mix));
+        manualSm.setTarget (clamp01 (p.manual));
+        feedbackSm.setTarget (p.feedback < 0.0f ? -1.0f : clamp01 (p.feedback));
     }
 
     void process (float* const* ch, int numChannels, int numSamples)
@@ -161,6 +176,8 @@ public:
 
             const float depth = depthSm.next();
             const float mix = mixSm.next();
+            curManual = manualSm.next();
+            curFeedback = feedbackSm.next();
             const bool fading = fade < 1.0f;
 
             for (int c = 0; c < n; ++c)
@@ -199,8 +216,8 @@ private:
             return phaser (c, x, lfo, depth);
 
         const int which = m == (int) ModMode::Flanger ? 1 : 0;
-        const float delayMs = modDelayMs (m, depth, lfo);
-        const float fb = which == 0 ? 0.0f : modFlangerFeedback;
+        const float delayMs = modDelayMs (m, depth, lfo, curManual);
+        const float fb = modFeedback (m, curFeedback);
         auto& buf = line[which][c];
         const float d = std::max (1.0f, std::min ((float) (lineSize - 4), delayMs * 0.001f * (float) rate));
 
@@ -225,7 +242,7 @@ private:
         const float hz = modPhaserHz (depth, lfo, rate);
         const float t = std::tan (3.14159265f * hz / (float) rate);
         const float a = (t - 1.0f) / (t + 1.0f);
-        float v = x + modPhaserFeedback * phaserFeedback[c];
+        float v = x + modFeedback ((int) ModMode::Phaser, curFeedback) * phaserFeedback[c];
 
         for (float& z : stage[c])
         {
@@ -264,7 +281,8 @@ private:
     int channels = 1;
     int lineSize = 1500, writePos = 0;
     ModulationParams params;
-    Smoothed rateSm, depthSm, mixSm;
+    Smoothed rateSm, depthSm, mixSm, manualSm, feedbackSm;
+    float curManual = 0.0f, curFeedback = -1.0f;
     std::vector<float> line[2][maxChannels];
     float feedback[2][maxChannels] {};
     float stage[maxChannels][4] {};

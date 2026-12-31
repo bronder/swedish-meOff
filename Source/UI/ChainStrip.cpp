@@ -10,7 +10,7 @@ constexpr float plusWidth = 22.0f;
 constexpr float tileMax = 68.0f, tileGap = 6.0f, groupPad = 12.0f, groupGapMin = 8.0f, ampExtra = 12.0f;
 
 bool isBeforeKind (int b) { return blocks::isBeforeKind (b); }
-bool isAfterKind (int b)  { return b == blocks::Trem || b == blocks::Mod || b == blocks::Delay || b == blocks::Reverb; }
+bool isAfterKind (int b)  { return b == blocks::Trem || b == blocks::Chorus || b == blocks::Flanger || b == blocks::Mod || b == blocks::Delay || b == blocks::Reverb; }
 
 juce::Colour tint (int b)
 {
@@ -22,6 +22,8 @@ juce::Colour tint (int b)
         case blocks::Drive:  return juce::Colour (0xfff1d300);
         case blocks::Trem:   return juce::Colour (0xff9d2a50);
         case blocks::Mod:    return juce::Colour (0xff2a9d99);
+        case blocks::Chorus: return juce::Colour (0xff2a7fa8);
+        case blocks::Flanger: return juce::Colour (0xff6b5fb0);
         case blocks::Delay:  return juce::Colour (0xff2c875b);
         case blocks::Reverb: return juce::Colour (0xff7353b9);
         default:             return fd::gold();
@@ -296,15 +298,6 @@ void ChainStrip::showMenu (juce::Point<int> where, int section, int block)
             menu.addItem (100 + b, blocks::info (b).name);
     }
 
-    if (block == blocks::Mod)
-    {
-        const int current = (int) (processor.apvts.getRawParameterValue ("mod.mode")->load() + 0.5f);
-        menu.addSectionHeader ("Modulation type");
-
-        for (int m = 0; m < 3; ++m)
-            menu.addItem (400 + m, juce::String (m == 0 ? "Chorus" : m == 1 ? "Flanger" : "Phaser"), true, m == current);
-    }
-
     if (block >= 0 && blocks::info (block).movable)
         menu.addItem (200 + block, "Take " + juce::String (blocks::info (block).name) + " off the strip");
 
@@ -335,10 +328,6 @@ bool ChainStrip::isOn (int block) const
 
 juce::String ChainStrip::nameOf (int block) const
 {
-    if (block == blocks::Mod)
-        if (auto* mode = processor.apvts.getParameter ("mod.mode"))
-            return mode->getCurrentValueAsText();
-
     return blocks::info (block).shortName;
 }
 

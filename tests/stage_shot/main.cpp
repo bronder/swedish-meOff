@@ -67,7 +67,7 @@ int main (int argc, char** argv)
     // A pedal's own page, and a tool, open over the tab.
     amp->showTab (0);
 
-    for (int block : { (int) blocks::Gate, (int) blocks::Comp, (int) blocks::Boost, (int) blocks::Drive, (int) blocks::Trem, (int) blocks::Mod, (int) blocks::Delay, (int) blocks::Reverb })
+    for (int block : { (int) blocks::Gate, (int) blocks::Comp, (int) blocks::Boost, (int) blocks::Drive, (int) blocks::Trem, (int) blocks::Chorus, (int) blocks::Flanger, (int) blocks::Mod, (int) blocks::Delay, (int) blocks::Reverb })
     {
         amp->selectBlock (block);
         settle();
@@ -261,7 +261,7 @@ int main (int argc, char** argv)
 
     // The pedals' own looks: every pedal on, a different width each, every control reachable and working, at a big and a small window.
     {
-        for (int b : { (int) blocks::Gate, (int) blocks::Comp, (int) blocks::Boost, (int) blocks::Drive, (int) blocks::Trem, (int) blocks::Mod, (int) blocks::Delay, (int) blocks::Reverb })
+        for (int b : { (int) blocks::Gate, (int) blocks::Comp, (int) blocks::Boost, (int) blocks::Drive, (int) blocks::Trem, (int) blocks::Chorus, (int) blocks::Flanger, (int) blocks::Mod, (int) blocks::Delay, (int) blocks::Reverb })
             if (auto* p = processor.apvts.getParameter (blocks::info (b).onId))
                 p->setValueNotifyingHost (1.0f);
 
@@ -306,7 +306,7 @@ int main (int argc, char** argv)
                 }
         }
 
-        for (int b : { (int) blocks::Trem, (int) blocks::Mod, (int) blocks::Delay, (int) blocks::Reverb })
+        for (int b : { (int) blocks::Trem, (int) blocks::Chorus, (int) blocks::Flanger, (int) blocks::Mod, (int) blocks::Delay, (int) blocks::Reverb })
         {
             amp->showTab (4);
             settle();
@@ -329,14 +329,14 @@ int main (int argc, char** argv)
                 }
         }
 
-        std::cout << "pedal footswitches: " << footOk << " of " << footTotal << (footOk == 8 && footTotal == 8 ? " ok" : " FAIL") << '\n';
+        std::cout << "pedal footswitches: " << footOk << " of " << footTotal << (footOk == 10 && footTotal == 10 ? " ok" : " FAIL") << '\n';
 
         // The delay's second switch (tempo mode) and the modulation selector (a click on each of the three lamps).
         amp->showTab (4);
         settle();
         all.clear();
         walk (walk, amp);
-        bool tempoOk = false, modOk = false;
+        bool tempoOk = false, modOk = false, modSelectorFound = false;
 
         for (auto* c : all)
         {
@@ -352,23 +352,12 @@ int main (int argc, char** argv)
                 settle (60);
             }
 
-            if (c->getTitle() == "Modulation type" && visibleInEditor (c))
-            {
-                int seen = 0;
-
-                for (int stop = 0; stop < 3; ++stop)
-                {
-                    const float x = c->getWidth() * 0.5f + (float) (stop - 1) * 50.0f * ((float) c->getWidth() / 140.0f);
-                    c->mouseDown (juce::MouseEvent (juce::Desktop::getInstance().getMainMouseSource(), { x, c->getHeight() * 0.3f }, {}, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, c, c, juce::Time::getCurrentTime(), { x, c->getHeight() * 0.3f }, juce::Time::getCurrentTime(), 1, false));
-                    settle (60);
-                    seen += (int) (processor.apvts.getRawParameterValue ("mod.mode")->load() + 0.5f) == stop ? 1 : 0;
-                }
-
-                modOk = seen == 3;
-            }
+            if (c->getTitle() == "Modulation type")
+                modSelectorFound = true;   // the old three-way selector is gone: chorus, flanger and phaser are pedals of their own
         }
 
-        std::cout << "delay tempo switch: " << (tempoOk ? "ok" : "FAIL") << "   modulation selector: " << (modOk ? "ok" : "FAIL") << '\n';
+        modOk = ! modSelectorFound;
+        std::cout << "delay tempo switch: " << (tempoOk ? "ok" : "FAIL") << "   no modulation selector: " << (modOk ? "ok" : "FAIL") << '\n';
 
         // All eight on one side of the amp, at the biggest and at a small window: every card inside the board, none on top of another.
         for (int widthTest : { width, 760 })
@@ -376,7 +365,7 @@ int main (int argc, char** argv)
             editor->setSize (widthTest, widthTest * ui::fd::gridHeight / ui::fd::gridWidth);
             editor->resized();
 
-            for (int b : { (int) blocks::Gate, (int) blocks::Comp, (int) blocks::Boost, (int) blocks::Drive, (int) blocks::Trem, (int) blocks::Mod, (int) blocks::Delay, (int) blocks::Reverb })
+            for (int b : { (int) blocks::Gate, (int) blocks::Comp, (int) blocks::Boost, (int) blocks::Drive, (int) blocks::Trem, (int) blocks::Chorus, (int) blocks::Flanger, (int) blocks::Mod, (int) blocks::Delay, (int) blocks::Reverb })
                 processor.setChainOrder (blocks::moved (processor.getChainOrder(), b, blocks::Amp));
 
             amp->showTab (0);
@@ -387,7 +376,7 @@ int main (int argc, char** argv)
             const auto area = board.getLocalBounds();
             std::vector<juce::Rectangle<int>> rects;
 
-            for (int b : { (int) blocks::Gate, (int) blocks::Comp, (int) blocks::Boost, (int) blocks::Drive, (int) blocks::Trem, (int) blocks::Mod, (int) blocks::Delay, (int) blocks::Reverb })
+            for (int b : { (int) blocks::Gate, (int) blocks::Comp, (int) blocks::Boost, (int) blocks::Drive, (int) blocks::Trem, (int) blocks::Chorus, (int) blocks::Flanger, (int) blocks::Mod, (int) blocks::Delay, (int) blocks::Reverb })
                 rects.push_back (board.getCardBounds (b));
 
             for (size_t i = 0; i < rects.size(); ++i)
@@ -676,6 +665,95 @@ int main (int argc, char** argv)
             settle();
             save (*c, folder.getChildFile ("nam_library.png"), 1.0f);
         }
+    }
+
+    {
+        // The chorus, the flanger and the phaser are pedals of their own: an old saved rig (one Modulation block with a mode) moves to the right pedal,
+        // and the new knobs (flanger Manual and Feedback, phaser Feedback) change the sound.
+        const auto knob = [] (AmpProcessor& p, const char* id, float v) { auto* q = p.apvts.getParameter (id); q->setValueNotifyingHost (q->convertTo0to1 (v)); };
+        const auto val = [] (AmpProcessor& p, const char* id) { auto* q = p.apvts.getParameter (id); return q->convertFrom0to1 (q->getValue()); };
+        bool migrated = true;
+        static const char* const names[3] = { "chorus", "flanger", "mod" };
+
+        for (int mode = 0; mode < 3; ++mode)
+        {
+            AmpProcessor old;
+            old.apvts.getParameter ("mod.on")->setValueNotifyingHost (1.0f);
+            knob (old, "mod.rate", 2.5f); knob (old, "mod.depth", 8.0f); knob (old, "mod.mix", 3.0f);
+            old.setChainOrder (blocks::moved (old.getChainOrder(), blocks::Mod, blocks::Comp));
+            juce::MemoryBlock state;
+            old.getStateInformation (state);
+            auto xml = AmpProcessor::getXmlFromBinary (state.getData(), (int) state.getSize());
+            auto tree = juce::ValueTree::fromXml (*xml);
+
+            for (int i = tree.getNumChildren() - 1; i >= 0; --i)
+            {
+                const auto id = tree.getChild (i).getProperty ("id").toString();
+
+                if (id.startsWith ("chorus.") || id.startsWith ("flanger.") || id == "mod.feedback")
+                    tree.removeChild (i, nullptr);
+                else if (id == "mod.mode")
+                    tree.getChild (i).setProperty ("value", (float) mode, nullptr);
+            }
+
+            auto oldXml = tree.createXml();
+            juce::MemoryBlock saved;
+            AmpProcessor::copyXmlToBinary (*oldXml, saved);
+            AmpProcessor loaded;
+            loaded.setStateInformation (saved.getData(), (int) saved.getSize());
+            const std::string mine = names[mode];
+            const bool away = mode != 2;
+            const auto order = loaded.getChainOrder();
+            const bool here = away ? blocks::indexOf (order, mode == 0 ? blocks::Chorus : blocks::Flanger) == blocks::indexOf (order, blocks::Mod) - 1
+                                   : blocks::indexOf (order, blocks::Mod) == blocks::indexOf (order, blocks::Comp) - 1;
+            migrated = migrated && val (loaded, (mine + ".on").c_str()) > 0.5f && std::abs (val (loaded, (mine + ".rate").c_str()) - 2.5f) < 0.05f
+                       && std::abs (val (loaded, (mine + ".depth").c_str()) - 8.0f) < 0.05f && std::abs (val (loaded, (mine + ".mix").c_str()) - 3.0f) < 0.05f
+                       && (val (loaded, "mod.on") < 0.5f) == away && here;
+        }
+
+        std::cout << "old rigs move to the right modulation pedal: " << (migrated ? "ok" : "FAIL") << '\n';
+
+        // Does turning a knob change the sound?
+        const auto render = [&] (const char* prefix, const char* what, float value)
+        {
+            AmpProcessor p;
+            p.setPlayConfigDetails (1, 2, 48000.0, 64);
+            p.prepareToPlay (48000.0, 64);
+            knob (p, "gain1", 0.0f);
+            p.apvts.getParameter ((std::string (prefix) + ".on").c_str())->setValueNotifyingHost (1.0f);
+            knob (p, (std::string (prefix) + ".mix").c_str(), 10.0f);
+            knob (p, (std::string (prefix) + ".depth").c_str(), 0.0f);
+            knob (p, (std::string (prefix) + "." + what).c_str(), value);
+            std::vector<float> out;
+            juce::AudioBuffer<float> block (2, 64);
+            juce::MidiBuffer midi;
+
+            for (int b = 0; b < 750; ++b)
+            {
+                block.clear();
+                for (int i = 0; i < 64; ++i)
+                    block.setSample (0, i, 0.2f * std::sin (6.2831853f * 220.0f * (float) (b * 64 + i) / 48000.0f) + 0.1f * std::sin (6.2831853f * 1370.0f * (float) (b * 64 + i) / 48000.0f));
+                p.processBlock (block, midi);
+
+                if (b >= 300)
+                    for (int i = 0; i < 64; ++i)
+                        out.push_back (block.getSample (0, i));
+            }
+
+            return out;
+        };
+        const auto gap = [] (const std::vector<float>& a, const std::vector<float>& b)
+        {
+            double g = 0.0;
+            for (size_t i = 0; i < a.size(); ++i) g = std::max (g, (double) std::abs (a[i] - b[i]));
+            return g;
+        };
+        const bool manualOk = gap (render ("flanger", "manual", 0.0f), render ("flanger", "manual", 9.0f)) > 0.01;
+        const bool flFbOk = gap (render ("flanger", "feedback", 0.0f), render ("flanger", "feedback", 9.0f)) > 0.01;
+        const bool phFbOk = gap (render ("mod", "feedback", 0.0f), render ("mod", "feedback", 9.0f)) > 0.01;
+        const bool chorusOk = gap (render ("chorus", "mix", 0.0f), render ("chorus", "mix", 10.0f)) > 0.01;
+        std::cout << "modulation knobs change the sound: flanger manual " << (manualOk ? "ok" : "FAIL") << ", flanger feedback " << (flFbOk ? "ok" : "FAIL")
+                  << ", phaser feedback " << (phFbOk ? "ok" : "FAIL") << ", chorus mix " << (chorusOk ? "ok" : "FAIL") << '\n';
     }
 
     std::cout << "board: " << (amp->getBoard().isOnBoard (blocks::Drive) ? "drive on board" : "drive missing") << '\n';

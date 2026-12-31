@@ -111,7 +111,7 @@ public:
     float getTremoloHz() const    { return tremoloHz.load(); }
 
     // The modulation block's sweep position (0..1), for its page.
-    float getModulationPhase() const { return modulation.getPhase(); }
+    float getModulationPhase (int block = blocks::Mod) const { return block == blocks::Chorus ? chorus.getPhase() : block == blocks::Flanger ? flanger.getPhase() : modulation.getPhase(); }
 
     blocks::Order getChainOrder() const;
     void setChainOrder (const blocks::Order&);
@@ -332,7 +332,8 @@ private:
     amp::Amp engine;
     amp::fx::Gate gate;
     amp::fx::Tremolo tremolo;
-    amp::fx::Modulation modulation;
+    amp::fx::Modulation modulation;   // the phaser
+    amp::fx::Modulation chorus, flanger;
     std::atomic<float>* modMode = nullptr;
     std::atomic<float> tremoloHz { 0.0f };
     std::atomic<float>* tremSync = nullptr, * tremHost = nullptr, * tremDivision = nullptr;

@@ -230,7 +230,7 @@ def mat_for(kind, col, s=None):
 
 
 MATS = {}
-PLATE_RAISE = {'Comp': 1.2, 'Drive': 1.4, 'Mod': 1.2, 'Reverb': 1.3}   # the raised face plates (see decorate): printing and hardware sit on top of them
+PLATE_RAISE = {'Comp': 1.2, 'Drive': 1.4, 'Mod': 1.2, 'Reverb': 1.3, 'Flanger': 1.2}   # the raised face plates (see decorate): printing and hardware sit on top of them
 
 
 def init_pedal_mats():
@@ -422,6 +422,16 @@ def decorate(s, body_m, ink, w, h, zface):
             screw(sx, sy, 3.8, 'hex', MAT['chrome'], depth=-1.6)
         for yy in (60, 66):
             rbox('pipe', 22, yy, w - 22, yy + 1.5, -3.0, 1.0, MAT['chrome'], bevel=0.7, seg=3)
+    elif b == 'Chorus':
+        for (sx, sy) in [(w / 2 - 22, h - 15), (w / 2 + 22, h - 15)]:
+            screw(sx, sy, 3.4, 'hex', MAT['chrome'], depth=-0.8)
+        line(24, 62, w - 24, 62, 1.1, ink, depth=-0.6, h=0.3)
+    elif b == 'Flanger':
+        plate(7, 7, w - 7, h - 21, body_m, bevel=3.0, raise_=1.2)
+        for (sx, sy) in [(19, 19), (w - 19, 19), (19, h - 40), (w - 19, h - 40)]:
+            screw(sx, sy, 3.8, 'phillips', MAT['chrome'], depth=-1.6)
+        for yy in (72, 77):
+            rbox('pipe', 24, yy, w - 24, yy + 1.2, -3.0, 1.0, MAT['brass'], bevel=0.6, seg=3)
     elif b == 'Trem':
         for (sx, sy) in [(27, 27), (w - 27, 27), (27, h - 27), (w - 27, h - 27)]:
             rivet(sx, sy, 3.6, MAT['brass'], depth=-3.0)

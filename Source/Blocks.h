@@ -23,7 +23,9 @@
 namespace blocks
 {
 // Gate, Trem and Mod are last in this list (the ids index the table, and a block's id never changes) but sit elsewhere in the default chain order.
-enum Id : int { Comp, Boost, Drive, Amp, Cab, Eq, Delay, Reverb, Gate, Trem, Mod, Count };
+// Mod is the Phaser (it was one Modulation block with a chorus, flanger and phaser mode; the chorus and the flanger are now pedals of their own).
+enum Id : int { Comp, Boost, Drive, Amp, Cab, Eq, Delay, Reverb, Gate, Trem, Mod, Chorus, Flanger, Count };
+constexpr Id Phaser = Mod;
 
 constexpr int maxKnobs = 11;
 
@@ -73,15 +75,20 @@ inline constexpr Info table[Count] =
       { { "gate.threshold", "Threshold", 3.5f }, { "gate.release", "Release", 4.0f }, { "gate.depth", "Depth", 7.0f } } },
     { "trem",   "Tremolo",    "Trem",   "trem.on",   true,  false, true, 3,
       { { "trem.rate", "Rate", 6.0f }, { "trem.depth", "Depth", 5.0f }, { "trem.shape", "Shape", 0.0f } } },
-    { "mod",    "Modulation", "Mod",    "mod.on",    true,  false, true, 3,
-      { { "mod.rate", "Rate", 4.0f }, { "mod.depth", "Depth", 5.0f }, { "mod.mix", "Mix", 6.0f } } },
+    { "mod",    "Phaser",     "Phaser", "mod.on",    true,  false, true, 4,
+      { { "mod.rate", "Rate", 4.0f }, { "mod.depth", "Depth", 5.0f }, { "mod.mix", "Mix", 6.0f }, { "mod.feedback", "Feedback", 5.0f } } },
+    { "chorus", "Chorus",     "Chorus", "chorus.on", true,  false, true, 3,
+      { { "chorus.rate", "Rate", 4.0f }, { "chorus.depth", "Depth", 5.0f }, { "chorus.mix", "Mix", 6.0f } } },
+    { "flanger", "Flanger",   "Flanger", "flanger.on", true, false, true, 5,
+      { { "flanger.rate", "Rate", 3.0f }, { "flanger.depth", "Depth", 6.0f }, { "flanger.mix", "Mix", 6.0f }, { "flanger.manual", "Manual", 3.0f },
+        { "flanger.feedback", "Feedback", 5.0f } } },
 };
 
 inline const Info& info (int id) { return table[id]; }
 
 using Order = std::array<int, Count>;
 
-inline Order defaultOrder() { return { Gate, Comp, Boost, Drive, Amp, Cab, Eq, Trem, Mod, Delay, Reverb }; }
+inline Order defaultOrder() { return { Gate, Comp, Boost, Drive, Amp, Cab, Eq, Trem, Chorus, Flanger, Mod, Delay, Reverb }; }
 
 inline int indexOf (const Order& order, int block)
 {
@@ -237,6 +244,9 @@ inline Order moved (const Order& order, int block, int beforeBlock)
     result[(size_t) at] = block;
     return isValid (result) ? result : order;
 }
+
+/** The chorus, the flanger and the phaser: one sweeping effect in three pedals. */
+inline bool isModulation (int b) { return b == Chorus || b == Flanger || b == Mod; }
 
 /** Is this kind of block usually found before the amp (gate, compressor, boost, drive)? */
 inline bool isBeforeKind (int b) { return b == Gate || b == Comp || b == Boost || b == Drive; }

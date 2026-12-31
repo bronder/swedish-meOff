@@ -84,6 +84,8 @@ inline std::vector<int> shownKnobs (int b)
         case blocks::Boost:  return { 0, 2, 1 };
         case blocks::Reverb: return { 0, 1, 2, 3, 4, 5, 6, 7, 8 };
         case blocks::Delay:  return { 0, 1, 2, 3 };
+        case blocks::Mod:    return { 0, 1, 3, 2 };         // the phaser: Rate, Depth, Feedback, Mix
+        case blocks::Flanger: return { 0, 1, 3, 4, 2 };   // Rate, Depth, Manual, Feedback, Mix
         default:             return { 0, 1, 2 };
     }
 }

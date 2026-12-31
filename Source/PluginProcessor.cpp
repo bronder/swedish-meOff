@@ -653,7 +653,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout AmpProcessor::createParamete
         layout.add (std::make_unique<juce::AudioParameterChoice> (withVersionHint ("midi.channel", 2), "MIDI Channel", channels, 0));
     }
 
-    // The modulation block's mode: chorus, flanger or phaser.
+    // The old modulation block's mode (chorus, flanger or phaser). The three are pedals of their own now; this stays only so a saved rig that has it can be moved over.
     {
         juce::StringArray modes;
 
@@ -799,6 +799,8 @@ void AmpProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     gate.prepare (sampleRate, maxBlock, 2);
     tremolo.prepare (sampleRate, maxBlock, 2);
     modulation.prepare (sampleRate, maxBlock, 2);
+    chorus.prepare (sampleRate, maxBlock, 2);
+    flanger.prepare (sampleRate, maxBlock, 2);
     compressor.prepare (sampleRate, maxBlock, 2);
     boost.prepare (sampleRate, maxBlock, 2);
     drive.prepare (sampleRate, maxBlock, 2);
@@ -820,6 +822,8 @@ void AmpProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     slots[blocks::Gate].latency  = gate.getLatencySamples();
     slots[blocks::Trem].latency  = tremolo.getLatencySamples();
     slots[blocks::Mod].latency   = modulation.getLatencySamples();
+    slots[blocks::Chorus].latency  = chorus.getLatencySamples();
+    slots[blocks::Flanger].latency = flanger.getLatencySamples();
     slots[blocks::Comp].latency  = compressor.getLatencySamples();
     slots[blocks::Boost].latency = boost.getLatencySamples();
     slots[blocks::Drive].latency = drive.getLatencySamples();
@@ -833,7 +837,7 @@ void AmpProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     activePacked = chainPacked.load();
 
     // The oversampling filters delay the audio; tell the host so it can line it back up. The room adds none.
-    setLatencySamples (engine.getLatencySamples() + cabSim.getLatencySamples() + gate.getLatencySamples() + tremolo.getLatencySamples() + modulation.getLatencySamples() + compressor.getLatencySamples()
+    setLatencySamples (engine.getLatencySamples() + cabSim.getLatencySamples() + gate.getLatencySamples() + tremolo.getLatencySamples() + modulation.getLatencySamples() + chorus.getLatencySamples() + flanger.getLatencySamples() + compressor.getLatencySamples()
                        + boost.getLatencySamples() + drive.getLatencySamples() + eq.getLatencySamples() + delay.getLatencySamples());
 }
 
@@ -923,6 +927,8 @@ void AmpProcessor::resetEffects()
     gate.reset();
     tremolo.reset();
     modulation.reset();
+    chorus.reset();
+    flanger.reset();
     compressor.reset();
     boost.reset();
     drive.reset();
@@ -1108,9 +1114,20 @@ void AmpProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuf
                 break;
             }
 
-            case blocks::Mod:
-                modulation.setParams ({ knobValue (blocks::Mod, 0), knobValue (blocks::Mod, 1), knobValue (blocks::Mod, 2), (int) modMode->load() });
+            case blocks::Mod:   // the phaser: rate, depth, mix, feedback
+                modulation.setParams ({ knobValue (blocks::Mod, 0), knobValue (blocks::Mod, 1), knobValue (blocks::Mod, 2), (int) amp::fx::ModMode::Phaser, knobValue (blocks::Mod, 3), 0.0f });
                 runEffect (slots[b], modulation, blockOn (blocks::Mod), channels, active, numSamples);
+                break;
+
+            case blocks::Chorus:
+                chorus.setParams ({ knobValue (blocks::Chorus, 0), knobValue (blocks::Chorus, 1), knobValue (blocks::Chorus, 2), (int) amp::fx::ModMode::Chorus });
+                runEffect (slots[b], chorus, blockOn (blocks::Chorus), channels, active, numSamples);
+                break;
+
+            case blocks::Flanger:   // rate, depth, mix, manual, feedback
+                flanger.setParams ({ knobValue (blocks::Flanger, 0), knobValue (blocks::Flanger, 1), knobValue (blocks::Flanger, 2), (int) amp::fx::ModMode::Flanger,
+                                     knobValue (blocks::Flanger, 4), knobValue (blocks::Flanger, 3) });
+                runEffect (slots[b], flanger, blockOn (blocks::Flanger), channels, active, numSamples);
                 break;
 
             case blocks::Comp:
@@ -1726,7 +1743,50 @@ void AmpProcessor::applyState (const juce::ValueTree& loaded)
                 out->setValueNotifyingHost (out->convertTo0to1 (5.0f));
     }
 
-    chainPacked.store (blocks::pack (blocks::fromString (apvts.state.getProperty (chainOrderProperty, juce::var()).toString().toStdString())));
+    // A rig saved when one Modulation block held a chorus, a flanger and a phaser (picked by a mode) moves to the pedal of that kind:
+    // its knobs and switch go over, and the new pedal takes the old one's place in the chain. It sounds as it did.
+    int movedTo = -1;
+
+    if (saved.contains ("mod.mode") && ! saved.contains ("chorus.on"))
+    {
+        const auto setKnob = [this] (const char* id, float knobValue)
+        {
+            if (auto* p = apvts.getParameter (id))
+                p->setValueNotifyingHost (p->convertTo0to1 (knobValue));
+        };
+        const auto getKnob = [this] (const char* id) { return apvts.getRawParameterValue (id)->load(); };
+        const int mode = (int) (getKnob ("mod.mode") + 0.5f);
+        const bool wasOn = getKnob ("mod.on") > 0.5f;
+        const float rate = getKnob ("mod.rate"), depth = getKnob ("mod.depth"), mix = getKnob ("mod.mix");
+
+        if (mode == (int) amp::fx::ModMode::Chorus || mode == (int) amp::fx::ModMode::Flanger)
+        {
+            const bool flanger = mode == (int) amp::fx::ModMode::Flanger;
+            const juce::String id = flanger ? "flanger" : "chorus";
+            setKnob ((id + ".rate").toRawUTF8(), rate);
+            setKnob ((id + ".depth").toRawUTF8(), depth);
+            setKnob ((id + ".mix").toRawUTF8(), mix);
+
+            if (flanger)
+            {
+                setKnob ("flanger.manual", 0.0f);
+                setKnob ("flanger.feedback", amp::fx::modFlangerFeedback / 0.9f * 10.0f);   // the fixed amount it always had
+            }
+
+            setKnob ((id + ".on").toRawUTF8(), wasOn ? 1.0f : 0.0f);
+            setKnob ("mod.on", 0.0f);
+            movedTo = flanger ? (int) blocks::Flanger : (int) blocks::Chorus;
+        }
+        else
+            setKnob ("mod.feedback", amp::fx::modPhaserFeedback / 0.9f * 10.0f);
+    }
+
+    auto order = blocks::fromString (apvts.state.getProperty (chainOrderProperty, juce::var()).toString().toStdString());
+
+    if (movedTo >= 0)
+        order = blocks::moved (order, movedTo, blocks::Mod);
+
+    chainPacked.store (blocks::pack (order));
     chainBroadcaster.sendChangeMessage();
 
     // The profiles the rig names: load them (or let go of the ones it no longer names).
@@ -1919,9 +1979,6 @@ juce::StringArray AmpProcessor::blockParameterIds (int block)
 
     if (block == blocks::Delay)
         ids.addArray ({ "delay.pingpong", "delay.sync", "delay.host", "delay.tempo", "delay.division" });
-
-    if (block == blocks::Mod)
-        ids.add ("mod.mode");
 
     if (block == blocks::Trem)
         ids.addArray ({ "trem.sync", "trem.host", "trem.division" });

@@ -19,6 +19,8 @@ juce::Colour pedalColour (int b)
         case blocks::Drive:  return juce::Colour (0xffffdf00);
         case blocks::Trem:   return juce::Colour (0xffa84a6a);
         case blocks::Mod:    return juce::Colour (0xff33a7a0);
+        case blocks::Chorus: return juce::Colour (0xffd8580c);
+        case blocks::Flanger: return juce::Colour (0xff7a2742);
         case blocks::Delay:  return juce::Colour (0xff2f8f60);
         case blocks::Reverb: return juce::Colour (0xff7a58c4);
         default:             return fd::gold();
@@ -34,7 +36,9 @@ const char* blurbFor (int b)
         case blocks::Boost:  return "Boost: clean level in front of the amp. Gain sets how much, Treble and Level shape what comes out.";
         case blocks::Drive:  return "Drive: an overdrive in front of the amp. Drive is how hard, Tone how bright, Level how loud.";
         case blocks::Trem:   return "Tremolo: the level rising and falling. Rate is how fast, Depth how far.";
-        case blocks::Mod:    return "Modulation: chorus, flanger or phaser (pick the type on its large page).";
+        case blocks::Mod:    return "Phaser: two moving notches sweep through the sound. Rate is how fast, Depth how far, Feedback how sharp.";
+        case blocks::Chorus: return "Chorus: a slightly detuned copy thickens the note. Rate is how fast, Depth how far, Mix how much.";
+        case blocks::Flanger: return "Flanger: a jet-like sweep. Manual is where it starts, Feedback how hard it rings.";
         case blocks::Delay:  return "Delay: echoes. Time is how far apart, Repeats how many, Mix how loud.";
         case blocks::Reverb: return "Reverb: the room round the sound. Mix is how much, Decay how long.";
         default:             return "";
@@ -49,10 +53,6 @@ bool isOn (AmpProcessor& p, int block)
 
 juce::String pedalName (AmpProcessor& p, int block)
 {
-    if (block == blocks::Mod)
-        if (auto* mode = p.apvts.getParameter ("mod.mode"))
-            return mode->getCurrentValueAsText();
-
     return blocks::info (block).shortName;
 }
 
@@ -1714,7 +1714,7 @@ void PedalBoard::showAddMenu (bool beforeAmp)
     juce::PopupMenu menu;
     menu.addSectionHeader (beforeAmp ? "Add a pedal before the amp" : "Add a pedal after the cab");
 
-    for (int b : { (int) blocks::Gate, (int) blocks::Comp, (int) blocks::Boost, (int) blocks::Drive, (int) blocks::Trem, (int) blocks::Mod, (int) blocks::Delay, (int) blocks::Reverb })
+    for (int b : { (int) blocks::Gate, (int) blocks::Comp, (int) blocks::Boost, (int) blocks::Drive, (int) blocks::Trem, (int) blocks::Chorus, (int) blocks::Flanger, (int) blocks::Mod, (int) blocks::Delay, (int) blocks::Reverb })
         if (cards[(size_t) b] != nullptr)
             menu.addItem (100 + b, juce::String (blocks::info (b).name) + (isOnBoard (b) ? "   (on the board)" : ""), ! isOnBoard (b));
 
@@ -1729,17 +1729,6 @@ void PedalBoard::showAddMenu (bool beforeAmp)
 void PedalBoard::showCardMenu (int block)
 {
     juce::PopupMenu menu;
-
-    if (block == blocks::Mod)
-    {
-        const int current = (int) (processor.apvts.getRawParameterValue ("mod.mode")->load() + 0.5f);
-        menu.addSectionHeader ("Modulation type");
-
-        for (int m = 0; m < 3; ++m)
-            menu.addItem (400 + m, juce::String (m == 0 ? "Chorus" : m == 1 ? "Flanger" : "Phaser"), true, m == current);
-
-        menu.addSeparator();
-    }
 
     if (isOnBoard (block))
         menu.addItem (500, isBeforeAmp (block) ? "Move to Post-Effects (after the cab)" : "Move to Pre-Effects (before the amp)");
@@ -1756,15 +1745,6 @@ void PedalBoard::showCardMenu (int block)
         {
             const bool toPre = ! safe->isBeforeAmp (block);
             safe->processor.setChainOrder (blocks::moved (safe->processor.getChainOrder(), block, toPre ? (int) blocks::Amp : -1));
-        }
-        else if (result >= 400)
-        {
-            if (auto* parameter = safe->processor.apvts.getParameter ("mod.mode"))
-            {
-                parameter->beginChangeGesture();
-                parameter->setValueNotifyingHost (parameter->convertTo0to1 ((float) (result - 400)));
-                parameter->endChangeGesture();
-            }
         }
         else if (result >= 300)  safe->processor.setChainOrder (blocks::tidied (safe->processor.getChainOrder()));
         else if (result >= 200)  safe->takeOff (result - 200);
