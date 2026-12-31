@@ -898,6 +898,47 @@ int main (int argc, char** argv)
         save (*editor, folder.getChildFile ("after_undo_reset.png"), scale);
     }
 
+    // The pop-up menus, drawn as the app draws them: the pedal picker, a pedal's right-click menu and a drop-down.
+    {
+        const auto popups = [&] (const juce::String& name)
+        {
+            settle (350);
+            auto& desktop = juce::Desktop::getInstance();
+            int n = 0;
+
+            for (int i = 0; i < desktop.getNumComponents(); ++i)
+                if (auto* c = desktop.getComponent (i))
+                    if (c->getWidth() > 20 && c != editor.get())
+                        save (*c, folder.getChildFile (name + (n++ ? juce::String (n) : juce::String()) + ".png"), scale);
+
+            juce::PopupMenu::dismissAllActiveMenus();
+            settle (200);
+        };
+
+        amp->showTab (0);
+        settle();
+        amp->getBoard().showAddMenu (true);
+        popups ("menu_add");
+        amp->getBoard().showCardMenu (blocks::Drive);
+        popups ("menu_card");
+
+        amp->selectBlock (blocks::Reverb);
+        settle();
+        std::function<juce::ComboBox* (juce::Component&)> findBox = [&] (juce::Component& c) -> juce::ComboBox*
+        {
+            if (auto* b = dynamic_cast<juce::ComboBox*> (&c)) if (visibleInEditor (b)) return b;
+            for (auto* k : c.getChildren()) if (auto* r = findBox (*k)) return r;
+            return nullptr;
+        };
+        if (auto* box = findBox (*editor))
+        {
+            box->showPopup();
+            popups ("menu_combo");
+        }
+        else
+            std::cout << "FAIL: no drop-down found\n";
+    }
+
     std::cout << "board: " << (amp->getBoard().isOnBoard (blocks::Drive) ? "drive on board" : "drive missing") << '\n';
     editor.reset();
     processor.releaseResources();

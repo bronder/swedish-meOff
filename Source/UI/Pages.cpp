@@ -3680,6 +3680,7 @@ void CabPage::showIrMenu (int slot)
     juce::TextButton* actions[5] = { slot == 0 ? &removeIr1 : &removeIr2, slot == 0 ? &manageIr1 : &manageIr2, slot == 0 ? &addIr1 : &addIr2,
                                      slot == 0 ? &loadIr1 : &loadIr2, slot == 0 ? &builtinIr : &clearIr2 };
     juce::PopupMenu menu;
+    menu.setLookAndFeel (&getLookAndFeel());
 
     for (int k = 0; k < 5; ++k)
         menu.addItem (k + 1, actions[k]->getButtonText(), actions[k]->isEnabled());

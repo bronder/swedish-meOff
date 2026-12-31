@@ -293,6 +293,7 @@ void ChainStrip::timerCallback()
 void ChainStrip::showMenu (juce::Point<int> where, int section, int block)
 {
     juce::PopupMenu menu;
+    menu.setLookAndFeel (&getLookAndFeel());
 
     if ((section == Before || section == After) && ! hiddenFor (section).empty())
     {
@@ -311,7 +312,7 @@ void ChainStrip::showMenu (juce::Point<int> where, int section, int block)
     if (menu.getNumItems() == 0)
         return;
 
-    menu.showMenuAsync (juce::PopupMenu::Options().withTargetScreenArea (juce::Rectangle<int> (where, where).translated (getScreenX(), getScreenY()).expanded (1)),
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this).withTargetScreenArea (juce::Rectangle<int> (where, where).translated (getScreenX(), getScreenY()).expanded (1)),
                         [safe = juce::Component::SafePointer<ChainStrip> (this), section] (int result)
                         {
                             if (safe == nullptr || result == 0)

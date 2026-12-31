@@ -517,9 +517,82 @@ juce::Font Look::getPopupMenuFont()                { return font (Face::Medium, 
 
 void Look::drawPopupMenuBackground (juce::Graphics& g, int width, int height)
 {
-    g.fillAll (findColour (juce::PopupMenu::backgroundColourId));
-    g.setColour (juce::Colour (0xff2a2c31));
-    g.drawRect (0, 0, width, height, 1);
+    drawPopupMenuBackgroundWithOptions (g, width, height, {});
+}
+
+void Look::drawPopupMenuBackgroundWithOptions (juce::Graphics& g, int width, int height, const juce::PopupMenu::Options&)
+{
+    const auto r = juce::Rectangle<float> (0.0f, 0.0f, (float) width, (float) height);
+    g.fillAll (juce::Colour (0xff060504));
+    g.setGradientFill (juce::ColourGradient (juce::Colour (0xff1c1610), 0.0f, 0.0f, juce::Colour (0xff0d0a07), 0.0f, (float) height, false));
+    g.fillRoundedRectangle (r.reduced (1.5f), 7.0f);
+    g.setColour (goldLo().withAlpha (0.9f));
+    g.drawRoundedRectangle (r.reduced (1.5f), 7.0f, 1.2f);
+    g.setColour (gold().withAlpha (0.16f));                       // a lit top edge
+    g.drawLine (10.0f, 2.5f, (float) width - 10.0f, 2.5f, 1.0f);
+}
+
+void Look::getIdealPopupMenuItemSizeWithOptions (const juce::String& text, bool isSeparator, int, int& w, int& h, const juce::PopupMenu::Options&)
+{
+    if (isSeparator) { w = 20; h = 11; return; }
+    w = (int) textWidth (getPopupMenuFont(), text) + 62;
+    h = 32;
+}
+
+void Look::getIdealPopupMenuSectionHeaderSizeWithOptions (const juce::String& text, int, int& w, int& h, const juce::PopupMenu::Options&)
+{
+    w = (int) textWidth (font (Face::SemiBold, 11.0f, 0.16f), text.toUpperCase()) + 36;
+    h = 30;
+}
+
+void Look::drawPopupMenuSectionHeaderWithOptions (juce::Graphics& g, const juce::Rectangle<int>& area, const juce::String& name, const juce::PopupMenu::Options&)
+{
+    auto r = area.toFloat().reduced (12.0f, 0.0f);
+    g.setColour (gold());
+    g.setFont (font (Face::SemiBold, 11.0f, 0.16f));
+    g.drawText (name.toUpperCase(), r.withTrimmedBottom (4.0f), juce::Justification::bottomLeft, false);
+    g.setColour (goldLo().withAlpha (0.8f));
+    g.drawLine (r.getX(), r.getBottom() - 1.5f, r.getRight(), r.getBottom() - 1.5f, 1.0f);
+}
+
+void Look::drawPopupMenuItemWithOptions (juce::Graphics& g, const juce::Rectangle<int>& area, bool highlighted, const juce::PopupMenu::Item& item, const juce::PopupMenu::Options&)
+{
+    if (item.isSeparator)
+    {
+        g.setColour (goldLo().withAlpha (0.7f));
+        g.drawLine ((float) area.getX() + 12.0f, (float) area.getCentreY(), (float) area.getRight() - 12.0f, (float) area.getCentreY(), 1.0f);
+        return;
+    }
+
+    const bool active = item.isEnabled;
+    auto r = area.toFloat().reduced (4.0f, 1.0f);
+
+    if (highlighted && active)
+    {
+        g.setGradientFill (juce::ColourGradient (juce::Colour (0xff5a4618), r.getX(), r.getY(), juce::Colour (0xff3a2d0e), r.getX(), r.getBottom(), false));
+        g.fillRoundedRectangle (r, 5.0f);
+        g.setColour (gold());
+        g.fillRoundedRectangle (r.getX() + 1.5f, r.getY() + 6.0f, 3.0f, r.getHeight() - 12.0f, 1.5f);
+    }
+
+    auto text = r.reduced (14.0f, 0.0f);
+
+    if (item.isTicked)
+    {
+        g.setColour (active ? gold() : dim());
+        g.fillEllipse (r.getX() + 6.0f, r.getCentreY() - 3.0f, 6.0f, 6.0f);
+    }
+
+    if (item.subMenu != nullptr)
+    {
+        g.setColour (active ? creamDim() : dim());
+        g.setFont (font (Face::Medium, 12.0f));
+        g.drawText (juce::String::fromUTF8 ("\xe2\x96\xb8"), text.removeFromRight (14.0f), juce::Justification::centred, false);
+    }
+
+    g.setColour (! active ? dim() : highlighted ? goldHi() : item.colour != juce::Colour() ? item.colour : cream());
+    g.setFont (getPopupMenuFont());
+    g.drawFittedText (item.text, text.toNearestInt(), juce::Justification::centredLeft, 1);
 }
 
 //==============================================================================

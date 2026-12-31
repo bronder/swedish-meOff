@@ -225,6 +225,9 @@ public:
     void mouseMove (const juce::MouseEvent&) override;
     void mouseExit (const juce::MouseEvent&) override { if (onStatus) onStatus ({}); }
 
+    void showAddMenu (bool beforeAmp);   // the lists of pedals to add and the right-click menu of one pedal (public so the picture tool can open them)
+    void showCardMenu (int block);
+
 private:
     class Card;
     friend class Card;
@@ -234,8 +237,6 @@ private:
     void layoutCards();
     void say (const juce::String&);
     bool visibleOnBoard (int block) const;
-    void showAddMenu (bool beforeAmp);
-    void showCardMenu (int block);
     int dropBefore (juce::Point<int> where, int dragged) const;   // the block the dragged one would go in front of (the amp for the end of the front group, -1 for the very end)
     void dropAt (int block, juce::Point<int> where);
 

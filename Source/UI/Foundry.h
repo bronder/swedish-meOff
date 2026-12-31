@@ -99,7 +99,13 @@ public:
     void positionComboBoxText (juce::ComboBox&, juce::Label&) override;
     juce::Font getComboBoxFont (juce::ComboBox&) override;
     juce::Font getPopupMenuFont() override;
-    void drawPopupMenuBackground (juce::Graphics&, int width, int height) override;
+    void drawPopupMenuBackground (juce::Graphics&, int width, int height) override;
+    void drawPopupMenuBackgroundWithOptions (juce::Graphics&, int width, int height, const juce::PopupMenu::Options&) override;
+    void drawPopupMenuItemWithOptions (juce::Graphics&, const juce::Rectangle<int>& area, bool highlighted, const juce::PopupMenu::Item&, const juce::PopupMenu::Options&) override;
+    void drawPopupMenuSectionHeaderWithOptions (juce::Graphics&, const juce::Rectangle<int>& area, const juce::String& name, const juce::PopupMenu::Options&) override;
+    void getIdealPopupMenuItemSizeWithOptions (const juce::String& text, bool isSeparator, int standardHeight, int& w, int& h, const juce::PopupMenu::Options&) override;
+    void getIdealPopupMenuSectionHeaderSizeWithOptions (const juce::String& text, int standardHeight, int& w, int& h, const juce::PopupMenu::Options&) override;
+    int getPopupMenuBorderSizeWithOptions (const juce::PopupMenu::Options&) override { return 7; }
 };
 
 /** A rotary knob with its label and value, bound to a parameter. `box` is where the knob itself sits (design px);

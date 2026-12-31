@@ -1533,6 +1533,7 @@ private:
                     {
                         // the name opens the whole list
                         juce::PopupMenu menu;
+                        menu.setLookAndFeel (&getLookAndFeel());
 
                         for (int i = 0; i < n; ++i)
                             menu.addItem (i + 1, names[i], true, i == now);
@@ -1941,14 +1942,117 @@ void PedalBoard::putBack (int block, bool beforeAmp)
     layoutCards();
 }
 
+namespace
+{
+    /** One row of the "add a pedal" menu: the pedal's own picture, its name and what it does. A pedal already on the board is dimmed and cannot be picked. */
+    class PedalPickItem : public juce::PopupMenu::CustomComponent
+    {
+    public:
+        PedalPickItem (int blockId, const juce::String& artName, const juce::String& blurbText, bool onBoardAlready)
+            : block (blockId), art (artName), blurb (blurbText), onBoard (onBoardAlready) {}
+
+        void getIdealSize (int& w, int& h) override { w = 292; h = 44; }
+
+        void paint (juce::Graphics& g) override
+        {
+            auto r = getLocalBounds().toFloat().reduced (4.0f, 1.0f);
+            const bool lit = isItemHighlighted() && ! onBoard;
+
+            if (lit)
+            {
+                g.setGradientFill (juce::ColourGradient (juce::Colour (0xff5a4618), r.getX(), r.getY(), juce::Colour (0xff3a2d0e), r.getX(), r.getBottom(), false));
+                g.fillRoundedRectangle (r, 5.0f);
+                g.setColour (ui::fd::gold());
+                g.fillRoundedRectangle (r.getX() + 1.5f, r.getY() + 7.0f, 3.0f, r.getHeight() - 14.0f, 1.5f);
+            }
+
+            // The picture sits in a small recessed window so every pedal reads the same size.
+            auto well = juce::Rectangle<float> (r.getX() + 12.0f, r.getY() + 3.0f, 36.0f, r.getHeight() - 6.0f);
+            g.setColour (juce::Colour (0xff070605));
+            g.fillRoundedRectangle (well, 4.0f);
+            g.setColour (ui::fd::goldLo().withAlpha (0.7f));
+            g.drawRoundedRectangle (well, 4.0f, 1.0f);
+
+            const auto info = ui::fd::artInfo (art);
+            const float scale = juce::jmin ((well.getWidth() - 6.0f) / (float) info.w, (well.getHeight() - 6.0f) / (float) info.h);
+            const auto pic = juce::Rectangle<float> ((float) info.w * scale, (float) info.h * scale).withCentre (well.getCentre());
+
+            {
+                juce::Graphics::ScopedSaveState save (g);
+                g.setOpacity (onBoard ? 0.35f : 1.0f);
+                ui::fd::drawArt (g, art, pic);
+            }
+
+            auto text = r.withTrimmedLeft (60.0f).withTrimmedRight (10.0f);
+            const auto name = juce::String (blocks::info (block).name);
+
+            g.setColour (onBoard ? ui::fd::dim() : lit ? ui::fd::goldHi() : ui::fd::cream());
+            g.setFont (ui::fd::font (ui::fd::Face::SemiBold, 15.0f));
+            g.drawText (name, text.withHeight (r.getHeight() * 0.5f).translated (0.0f, 4.0f), juce::Justification::bottomLeft, false);
+
+            g.setColour (onBoard ? ui::fd::dim() : ui::fd::creamDim());
+            g.setFont (ui::fd::font (ui::fd::Face::Medium, 12.0f));
+            g.drawText (onBoard ? juce::String ("On the board") : blurb, text.withTrimmedTop (r.getHeight() * 0.5f + 5.0f), juce::Justification::topLeft, true);
+        }
+
+    private:
+        int block;
+        juce::String art, blurb;
+        bool onBoard;
+    };
+}
+
 void PedalBoard::showAddMenu (bool beforeAmp)
 {
+    struct Entry { int block; const char* art; const char* blurb; };
+    struct Group { const char* title; std::vector<Entry> items; };
+
+    const std::vector<Group> groups =
+    {
+        { "Dynamics",   { { blocks::Gate, "pedal_gate", "Noise gate that tightens the tail" },
+                          { blocks::Comp, "pedal_comp", "Evens out loud and soft playing" } } },
+        { "Drive",      { { blocks::Boost, "pedal_boost", "Clean boost, with a bass option" },
+                          { blocks::Drive, "pedal_drive", "Classic overdrive" },
+                          { blocks::Jade, "pedal_jade", "Green overdrive with a mid hump" },
+                          { blocks::Lemon, "pedal_lemon", "Plain op-amp overdrive" },
+                          { blocks::Gilt, "pedal_gilt", "Open, transparent overdrive" },
+                          { blocks::Gnaw, "pedal_gnaw", "Hard-clipping distortion" } } },
+        { "Modulation", { { blocks::Trem, "pedal_trem", "Tremolo, tempo-synced if you like" },
+                          { blocks::Chorus, "pedal_chorus", "Thickens the sound with a slow wobble" },
+                          { blocks::Flanger, "pedal_flanger", "Jet-plane sweep" },
+                          { blocks::Mod, "pedal_mod", "Phaser, a swirling sweep" } } },
+        { "Time",       { { blocks::Delay, "pedal_delay", "Stereo, analog or ping-pong echo" },
+                          { blocks::Reverb, "pedal_reverb", "Rooms, plates, springs and more" } } },
+    };
+
     juce::PopupMenu menu;
+    menu.setLookAndFeel (&getLookAndFeel());
     menu.addSectionHeader (beforeAmp ? "Add a pedal before the amp" : "Add a pedal after the cab");
 
-    for (int b : { (int) blocks::Gate, (int) blocks::Comp, (int) blocks::Boost, (int) blocks::Drive, (int) blocks::Jade, (int) blocks::Lemon, (int) blocks::Gilt, (int) blocks::Gnaw, (int) blocks::Trem, (int) blocks::Chorus, (int) blocks::Flanger, (int) blocks::Mod, (int) blocks::Delay, (int) blocks::Reverb })
-        if (cards[(size_t) b] != nullptr)
-            menu.addItem (100 + b, juce::String (blocks::info (b).name) + (isOnBoard (b) ? "   (on the board)" : ""), ! isOnBoard (b));
+    for (const auto& group : groups)
+    {
+        bool any = false;
+
+        for (const auto& e : group.items)
+            any = any || cards[(size_t) e.block] != nullptr;
+
+        if (! any)
+            continue;
+
+        menu.addSeparator();
+        menu.addSectionHeader (group.title);
+
+        for (const auto& e : group.items)
+            if (cards[(size_t) e.block] != nullptr)
+            {
+                const bool on = isOnBoard (e.block);
+                juce::PopupMenu::Item item (blocks::info (e.block).name);
+                item.itemID = 100 + e.block;
+                item.isEnabled = ! on;
+                item.customComponent = new PedalPickItem (e.block, e.art, e.blurb, on);
+                menu.addItem (std::move (item));
+            }
+    }
 
     menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this).withTargetScreenArea (plus[beforeAmp ? 0 : 1].translated (getScreenX(), getScreenY())),
                         [safe = juce::Component::SafePointer<PedalBoard> (this), beforeAmp] (int result)
@@ -1961,6 +2065,7 @@ void PedalBoard::showAddMenu (bool beforeAmp)
 void PedalBoard::showCardMenu (int block)
 {
     juce::PopupMenu menu;
+    menu.setLookAndFeel (&getLookAndFeel());
 
     if (isOnBoard (block))
         menu.addItem (500, isBeforeAmp (block) ? "Move to Post-Effects (after the cab)" : "Move to Pre-Effects (before the amp)");
@@ -1968,7 +2073,7 @@ void PedalBoard::showCardMenu (int block)
     menu.addItem (200 + block, "Take " + juce::String (blocks::info (block).name) + " off the board");
     menu.addItem (300, "Tidy up (every pedal to its own side of the amp)");
 
-    menu.showMenuAsync ({}, [safe = juce::Component::SafePointer<PedalBoard> (this), block] (int result)
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this).withMinimumWidth (250), [safe = juce::Component::SafePointer<PedalBoard> (this), block] (int result)
     {
         if (safe == nullptr || result == 0)
             return;
