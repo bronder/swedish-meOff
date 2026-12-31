@@ -26,6 +26,7 @@ PX = (1, 2, 2)[QUAL]        # pixels per design unit for the bodies
 random.seed(7)
 
 KEY2 = (0.27, 0.82, -0.42)  # the key light's way: from the top left and front, steep enough for short soft shadows
+BOX_D = 44.0                 # how deep the case is behind the face (the study renders a deeper one)
 KNOB_H = {0: 15.0, 1: 13.0, 2: 12.0, 3: 15.0, 4: 13.0}   # how tall each knob type stands (for its shadow)
 
 
@@ -454,7 +455,7 @@ def build_body(s):
     w, h, r = s['w'], s['h'], s['radius']
     body_m = mat_for(s['finish'], s['color'], s)
     ink = new_mat('printed', s['label_ink'], rough=0.5)
-    box = rbox('box', 0, 0, w, h, -0.0, 44, body_m, bevel=r, seg=10)
+    box = rbox('box', 0, 0, w, h, -0.0, BOX_D, body_m, bevel=r, seg=10)
     if s.get('lip'):
         lm = mat_for('enamel' if s['finish'] == 'enamel' else s['finish'], s['lipcolor'], s)
         rbox('lip', 1.0, h - s['lip'], w - 1.0, h, -7.0, 40, lm, bevel=min(r, 9), seg=8)
@@ -636,31 +637,38 @@ def want(name):
     return ONLY is None or name in ONLY
 
 
-os.makedirs(OUTDIR, exist_ok=True)
-for s in PEDALS:
-    if not want(s['block']):
-        continue
-    clear()
-    build_body(s)
-    studio(s['w'] / 2, -s['h'] / 2, s['w'], s['h'])
-    camera(s['w'] / 2, s['h'] / 2, max(s['w'], s['h']), s['w'] * PX, s['h'] * PX)
-    render_to(os.path.join(OUTDIR, s['art'] + '.png'), s['w'] * PX, s['h'] * PX)
+def render_all():
+    os.makedirs(OUTDIR, exist_ok=True)
+    for s in PEDALS:
+        if not want(s['block']):
+            continue
+        clear()
+        build_body(s)
+        studio(s['w'] / 2, -s['h'] / 2, s['w'], s['h'])
+        camera(s['w'] / 2, s['h'] / 2, max(s['w'], s['h']), s['w'] * PX, s['h'] * PX)
+        render_to(os.path.join(OUTDIR, s['art'] + '.png'), s['w'] * PX, s['h'] * PX)
 
-for kind in ('rubber', 'dome', 'ivory', 'chrome'):
-    if not want('knobs'):
-        break
-    clear(); knob_sprite(kind)
-    camera(0, 0, 76, 228, 228); scene.camera.location = (0, -4000, 0)
-    render_to(os.path.join(OUTDIR, 'pk_%s.png' % kind), 228, 228)
+    for kind in ('rubber', 'dome', 'ivory', 'chrome'):
+        if not want('knobs'):
+            break
+        clear(); knob_sprite(kind)
+        camera(0, 0, 76, 228, 228); scene.camera.location = (0, -4000, 0)
+        render_to(os.path.join(OUTDIR, 'pk_%s.png' % kind), 228, 228)
 
-for kind in ('hex', 'black', 'chrome'):
-    if not want('foot'):
-        break
-    clear(); foot_sprite(kind)
-    if kind == 'chrome':
-        camera(0, 0, 109.5, 356, 356); scene.camera.location = (0, -4000, 0)
-        render_to(os.path.join(OUTDIR, 'footswitch.png'), 356, 356)
-    else:
-        camera(0, 0, 80, 240, 240); scene.camera.location = (0, -4000, 0)
-        render_to(os.path.join(OUTDIR, 'foot_%s.png' % kind), 240, 240)
-print('pedals done')
+    for kind in ('hex', 'black', 'chrome'):
+        if not want('foot'):
+            break
+        clear(); foot_sprite(kind)
+        if kind == 'chrome':
+            camera(0, 0, 109.5, 356, 356); scene.camera.location = (0, -4000, 0)
+            render_to(os.path.join(OUTDIR, 'footswitch.png'), 356, 356)
+        else:
+            camera(0, 0, 80, 240, 240); scene.camera.location = (0, -4000, 0)
+            render_to(os.path.join(OUTDIR, 'foot_%s.png' % kind), 240, 240)
+    print('pedals done')
+
+
+if os.environ.get('PEDAL_STUDY'):
+    exec(open(os.path.join(here, 'pedal_study.py')).read())
+else:
+    render_all()
