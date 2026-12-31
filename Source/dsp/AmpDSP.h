@@ -8,6 +8,7 @@
 #pragma once
 
 #include <algorithm>
+#include <atomic>
 #include <array>
 #include <cmath>
 #include <cstdint>
@@ -790,9 +791,126 @@ inline std::vector<float> makeDefaultCabImpulse (double sampleRate)
     the start and lasts longer. The impulse is 1.2 s long, or 4/3 of the reverb
     time if that is longer (4 s at most).
 */
-inline std::vector<float> makeRoomImpulse (double sampleRate, unsigned seed,
-                                           float decay = 0.5f, float size = 0.5f, float tone = 0.5f)
+enum class RoomType : int { Room = 0, Plate = 1, Hall = 2, Cathedral = 3, Spring = 4 };
+inline constexpr int roomTypeCount = 5;
+inline constexpr const char* roomTypeNames[roomTypeCount] = { "Room", "Plate", "Hall", "Cathedral", "Spring" };
+
+/** How much longer (or shorter) than a room each type rings at the same Decay setting. */
+inline double roomTypeDecayScale (int type)
 {
+    static const double scale[roomTypeCount] = { 1.0, 1.5, 2.2, 3.6, 0.9 };
+    return scale[std::min (roomTypeCount - 1, std::max (0, type))];
+}
+
+/** The type the reverb is set to, for the knobs' readouts (written by the processor, read by the pages). */
+inline std::atomic<int> displayRoomType { 0 };
+
+/** A reverb of another type, as an impulse response, on the same three knobs as the room:
+        Plate      a sheet of metal: no gap before it starts, dense and bright from the first instant, the top dying faster than the lows
+        Hall       a concert hall: a longer reverb, a gap before it, a slow swell, the top rolled off as it fades
+        Cathedral  a huge stone space: very long, a long gap, a long swell, dark at the end
+        Spring     a spring tank: short, with the splashy chirps a spring makes repeating every few tens of ms
+    Unit energy, like the room, so the loudness stays about the same. */
+inline std::vector<float> makeTypedImpulse (double sampleRate, unsigned seed, int type, float decay, float size, float tone)
+{
+    auto spread = [] (float x) { return std::pow (4.0, 2.0 * ((double) std::min (1.0f, std::max (0.0f, x)) - 0.5)); };
+
+    struct Shape { double gapMs, swellMs, hfRatio, toneScale, highpass; };
+    static const Shape shapes[roomTypeCount] = { {}, { 0.6, 0.0, 0.55, 1.8, 220.0 }, { 22.0, 25.0, 0.5, 1.0, 120.0 }, { 40.0, 70.0, 0.32, 0.8, 90.0 }, { 0.0, 0.0, 0.5, 0.55, 180.0 } };
+    const auto& sh = shapes[std::min (roomTypeCount - 1, std::max (1, type))];
+
+    const double reverbSeconds = std::min (8.0, 0.9 * spread (decay) * roomTypeDecayScale (type));
+    const double lengthSeconds = std::min (8.0, std::max (1.2, reverbSeconds * 4.0 / 3.0));
+    const int gap = (int) (sh.gapMs * 0.001 * spread (size) * sampleRate);
+    const int length = gap + (int) (lengthSeconds * sampleRate);
+    const double swellSeconds = sh.swellMs * 0.001 * (0.5 + (double) size);
+    const float rolloffHz = std::min (0.45f * (float) sampleRate, 5000.0f * (float) (spread (tone) * sh.toneScale));
+
+    std::mt19937 rng (seed);
+    std::normal_distribution<float> noise (0.0f, 1.0f);
+    detail::SVF lowpass (detail::SVF::Lowpass, sampleRate, rolloffHz), lows (detail::SVF::Lowpass, sampleRate, 1200.0f), highpass (detail::SVF::Highpass, sampleRate, (float) sh.highpass);
+    std::vector<float> ir ((size_t) length, 0.0f);
+
+    for (int i = gap; i < length; ++i)
+    {
+        const double time = (double) (i - gap) / sampleRate;
+        const float x = lowpass.process (noise (rng));
+        const float low = lows.process (x), high = x - low;    // the top decays faster than the lows
+        float v = low * (float) std::exp (-6.9 * time / reverbSeconds) + high * (float) std::exp (-6.9 * time / (reverbSeconds * sh.hfRatio));
+
+        if (swellSeconds > 0.0)
+            v *= (float) (1.0 - std::exp (-time / (swellSeconds * 0.4)));
+
+        ir[(size_t) i] = highpass.process (v);
+    }
+
+    if (type == (int) RoomType::Spring)
+    {
+        // The drip of a spring: a chirp (a run of all-pass filters smears an impulse into a falling sweep) that comes back every ~35 ms, weaker each time.
+        const int chirpLength = (int) (0.040 * sampleRate);
+        std::vector<float> chirp ((size_t) chirpLength, 0.0f);
+        std::vector<float> state (80, 0.0f);
+        const float a = seed == 1 ? 0.62f : 0.66f;
+
+        for (int i = 0; i < chirpLength; ++i)
+        {
+            float v = i == 0 ? 1.0f : 0.0f;
+
+            for (auto& z : state)
+            {
+                const float y = a * v + z;
+                z = v - a * y;
+                v = y;
+            }
+
+            chirp[(size_t) i] = v * (float) std::exp (-(double) i / (0.012 * sampleRate));
+        }
+
+        const double period = (seed == 1 ? 0.034 : 0.039) * spread (size);
+        const double feedback = std::pow (10.0, -3.0 * period / reverbSeconds);   // each return is this much weaker: 60 dB down over the reverb time
+        std::vector<float> out (ir.size(), 0.0f);
+
+        for (int k = 0; ; ++k)
+        {
+            const int at = (int) (period * k * sampleRate);
+            const float g = (float) std::pow (feedback, k);
+
+            if (at >= length || g < 1.0e-3f)
+                break;
+
+            for (int i = 0; i < chirpLength && at + i < length; ++i)
+                out[(size_t) (at + i)] += g * chirp[(size_t) i];
+        }
+
+        double eIr = 0.0, eOut = 0.0;
+
+        for (size_t i = 0; i < ir.size(); ++i) { eIr += (double) ir[i] * ir[i]; eOut += (double) out[i] * out[i]; }
+
+        const float mixOut = eOut > 0.0 ? (float) std::sqrt (1.5 * eIr / eOut) : 0.0f;   // the drips lead, the wash sits under them
+
+        for (size_t i = 0; i < ir.size(); ++i)
+            ir[i] = 0.7f * ir[i] + out[i] * mixOut;
+    }
+
+    double energy = 0.0;
+
+    for (auto s : ir)
+        energy += (double) s * s;
+
+    const float scale = energy > 0.0 ? (float) (1.0 / std::sqrt (energy)) : 0.0f;
+
+    for (auto& s : ir)
+        s *= scale;
+
+    return ir;
+}
+
+inline std::vector<float> makeRoomImpulse (double sampleRate, unsigned seed,
+                                           float decay = 0.5f, float size = 0.5f, float tone = 0.5f, int type = 0)
+{
+    if (type > 0)
+        return makeTypedImpulse (sampleRate, seed, type, decay, size, tone);
+
     auto spread = [] (float x) { return std::pow (4.0, 2.0 * ((double) std::min (1.0f, std::max (0.0f, x)) - 0.5)); };
 
     const double reverbSeconds = 0.9 * spread (decay);

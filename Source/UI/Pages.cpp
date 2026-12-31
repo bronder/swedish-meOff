@@ -902,6 +902,18 @@ PedalPage::PedalPage (AmpProcessor& p, int blockId)
     if (blocks::isModulation (block))
         setUpModulationControls();
 
+    if (block == blocks::Reverb)
+    {
+        // The reverb's type: room, plate, hall, cathedral or spring.
+        for (int i = 0; i < amp::roomTypeCount; ++i)
+            divisionBox.addItem (amp::roomTypeNames[i], i + 1);
+
+        divisionAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (processor.apvts, "reverb.type", divisionBox);
+        divisionBox.setTitle ("Reverb type");
+        divisionBox.setTooltip ("Reverb type: Room is the small room, Plate a bright metal sheet, Hall a concert hall, Cathedral a huge stone space, Spring the drip of a spring tank. Decay, Size and Tone work on all of them.");
+        addAndMakeVisible (divisionBox);
+    }
+
     if (block == blocks::Gate)
     {
         gateIn.fill (-120.0f);
@@ -1191,7 +1203,7 @@ void PedalPage::paintSideText (juce::Graphics& g, juce::Rectangle<float> column,
             "Sits before the amp. Drag it on the pedalboard to move it in the chain.",
             "", "", "",
             "Echoes after the cabinet. Set the time by hand, by tapping, or by a note length at the tempo. Host follows your DAW.",
-            "The small room after the cabinet. Mix is how much room you hear (0 takes it out of the signal path), Decay how long it rings, Size how big the room is, Tone how dark or bright. The SHIMMER row feeds an octave up back into the room so the tail blooms: Amount is how much (0 is off), Delay waits before it starts, Swell is how slowly it builds, Tone how bright it is, Low how much octave-down joins it.",
+            "The small room after the cabinet. Mix is how much room you hear (0 takes it out of the signal path), Decay how long it rings, Size how big the room is, Tone how dark or bright. Type picks the kind of space: Room, Plate, Hall, Cathedral or Spring (the same Decay, Size and Tone work on each). The SHIMMER row feeds an octave up back into the room so the tail blooms: Amount is how much (0 is off), Delay waits before it starts, Swell is how slowly it builds, Tone how bright it is, Low how much octave-down joins it.",
             "Shuts the sound off between notes, so the hiss and hum in front of a high-gain amp are not turned up. Threshold is how loud a note must be to open it, Release how slowly it fades, Depth how far it closes. It opens fast enough to keep the pick.",
             "The level rising and falling, like the tremolo in an old amp. Rate is how fast, Depth how far the level falls (the top is always full level, so it never gets louder), Shape goes from a smooth sine through a triangle to a soft square chop. Tempo makes one cycle one note.",
             "Sweeps two notches through your sound. Rate is how fast they travel, Depth how far, Feedback how sharp and ringing they get (turn it up for a more vocal, stronger sweep), Mix how much of the effect is added.",
@@ -1745,7 +1757,7 @@ void PedalPage::paintDesigned (juce::Graphics& g)
         g.drawText ("ATTACK", attackLabel, juce::Justification::centred, false);
     }
 
-    if (! extraKnobs.empty() || block == blocks::Trem || block == blocks::Delay || block == blocks::Comp)
+    if (! extraKnobs.empty() || block == blocks::Trem || block == blocks::Delay || block == blocks::Comp || block == blocks::Reverb)
     {
         g.setColour (fd::creamDim());
         g.setFont (fd::font (fd::Face::Bold, 11.5f, 0.2f));
@@ -1832,6 +1844,9 @@ void PedalPage::layoutDesigned()
             break;
         case blocks::Trem:
             rowOf ({ &syncButton, &hostButton }, { 90.0f, 70.0f });
+            rowOf ({ &divisionBox }, { 170.0f });
+            break;
+        case blocks::Reverb:
             rowOf ({ &divisionBox }, { 170.0f });
             break;
         case blocks::Delay:
@@ -1976,7 +1991,7 @@ std::function<juce::String (double)> formatFor (const juce::String& id)
         return [] (double v) { return juce::String (0.5 + 0.3 * v, 1) + " ms"; };
 
     if (id == "reverb.decay")
-        return [spread] (double v) { return juce::String (0.9 * spread (v), 2) + " s"; };
+        return [spread] (double v) { return juce::String (std::min (8.0, 0.9 * spread (v) * amp::roomTypeDecayScale (amp::displayRoomType.load())), 2) + " s"; };
 
     if (id == "reverb.size")
         return [spread] (double v) { return juce::String (juce::roundToInt (12.0 * spread (v))) + " ms"; };

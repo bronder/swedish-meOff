@@ -290,15 +290,15 @@ private:
         AmpProcessor& owner;
     };
 
-    static std::unique_ptr<juce::AudioBuffer<float>> makeRoomBuffer (double sampleRate, float decay, float size, float tone);
-    void readRoomKnobs (float (&out)[3]) const;
+    static std::unique_ptr<juce::AudioBuffer<float>> makeRoomBuffer (double sampleRate, float decay, float size, float tone, int type = 0);
+    void readRoomKnobs (float (&out)[4]) const;   // decay, size, tone (0..1) and the type (0..4)
     void applyPendingRoom (double sampleRate);
 
     std::unique_ptr<RoomBuilder> roomBuilder;
     juce::SpinLock roomLock;
     std::unique_ptr<juce::AudioBuffer<float>> pendingRoom;
     std::atomic<double> roomRate { 0.0 };
-    std::atomic<float> roomApplied[3] { 0.5f, 0.5f, 0.5f };   // the knob values (0..1) the loaded impulse was built for
+    std::atomic<float> roomApplied[4] { 0.5f, 0.5f, 0.5f, 0.0f };   // the knob values (0..1) the loaded impulse was built for
 
     amp::fx::EqMeter eqMeter;
     amp::fx::Tuner tuner;

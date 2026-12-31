@@ -756,6 +756,63 @@ int main (int argc, char** argv)
                   << ", phaser feedback " << (phFbOk ? "ok" : "FAIL") << ", chorus mix " << (chorusOk ? "ok" : "FAIL") << '\n';
     }
 
+    {
+        // The reverb's types: the room is exactly what it was; each other type is finite, at unit energy, and sounds different from the room and from the others.
+        bool same = amp::makeRoomImpulse (48000.0, 1) == amp::makeRoomImpulse (48000.0, 1, 0.5f, 0.5f, 0.5f, 0), sane = true, apart = true;
+        std::vector<std::vector<float>> irs;
+
+        for (int t = 0; t < amp::roomTypeCount; ++t)
+        {
+            auto ir = amp::makeRoomImpulse (48000.0, 1, 0.5f, 0.5f, 0.5f, t);
+            double e = 0.0;
+
+            for (float v : ir) { sane = sane && std::isfinite (v); e += (double) v * v; }
+
+            sane = sane && std::abs (e - 1.0) < 0.01 && ir.size() > 1000;
+            irs.push_back (std::move (ir));
+        }
+
+        for (int a = 0; a < amp::roomTypeCount; ++a)
+            for (int b = a + 1; b < amp::roomTypeCount; ++b)
+            {
+                double diff = 0.0;
+
+                for (size_t i = 0; i < std::min (irs[(size_t) a].size(), irs[(size_t) b].size()); ++i)
+                    diff = std::max (diff, (double) std::abs (irs[(size_t) a][i] - irs[(size_t) b][i]));
+
+                apart = apart && diff > 0.01;
+            }
+
+        // Through the processor: the type changes the tail.
+        const auto tail = [&] (int type)
+        {
+            AmpProcessor p;
+            p.setPlayConfigDetails (1, 2, 48000.0, 64);
+            p.prepareToPlay (48000.0, 64);
+            auto* q = p.apvts.getParameter ("reverb.type");
+            q->setValueNotifyingHost (q->convertTo0to1 ((float) type));
+            juce::AudioBuffer<float> block (2, 64);
+            juce::MidiBuffer midi;
+            double sum = 0.0;
+
+            for (int b = 0; b < 1500; ++b)   // a second of sound, then the tail; the builder thread hands the new impulse over within a fraction of a second
+            {
+                block.clear();
+                if (b < 1000) for (int i = 0; i < 64; ++i) block.setSample (0, i, 0.3f * std::sin (6.2831853f * 440.0f * (float) (b * 64 + i) / 48000.0f));
+                p.processBlock (block, midi);
+                juce::Thread::sleep (1);
+
+                if (b >= 1250)   // a fifth of a second after the input stops
+                    for (int i = 0; i < 64; ++i) sum += (double) block.getSample (0, i) * block.getSample (0, i);
+            }
+
+            return sum;
+        };
+        const double room = tail (0), cathedral = tail (3);
+        std::cout << "reverb types: room unchanged " << (same ? "ok" : "FAIL") << ", all finite at unit energy " << (sane ? "ok" : "FAIL") << ", all different " << (apart ? "ok" : "FAIL")
+                  << ", cathedral rings longer than room in the processor " << (cathedral > room * 1.2 ? "ok" : "FAIL") << " (" << cathedral << " vs " << room << ")\n";
+    }
+
     std::cout << "board: " << (amp->getBoard().isOnBoard (blocks::Drive) ? "drive on board" : "drive missing") << '\n';
     editor.reset();
     processor.releaseResources();

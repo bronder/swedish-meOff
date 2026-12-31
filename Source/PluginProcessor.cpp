@@ -653,6 +653,16 @@ juce::AudioProcessorValueTreeState::ParameterLayout AmpProcessor::createParamete
         layout.add (std::make_unique<juce::AudioParameterChoice> (withVersionHint ("midi.channel", 2), "MIDI Channel", channels, 0));
     }
 
+    // The reverb's type: the room it always was, a plate, a hall, a cathedral or a spring. Rigs saved before it have the room.
+    {
+        juce::StringArray types;
+
+        for (const char* name : amp::roomTypeNames)
+            types.add (name);
+
+        layout.add (std::make_unique<juce::AudioParameterChoice> (withVersionHint ("reverb.type", 2), "Reverb Type", types, 0));
+    }
+
     // The old modulation block's mode (chorus, flanger or phaser). The three are pedals of their own now; this stays only so a saved rig that has it can be moved over.
     {
         juce::StringArray modes;
@@ -730,7 +740,7 @@ void AmpProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 
     // The room: one impulse per side, so a mono guitar comes out wide. Built for the knobs as they are now.
     {
-        float knobs[3];
+        float knobs[4];
         readRoomKnobs (knobs);
         roomRate.store (sampleRate);
 
@@ -740,11 +750,11 @@ void AmpProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
         }
 
         room.prepare (spec);
-        room.loadImpulseResponse (std::move (*makeRoomBuffer (sampleRate, knobs[0], knobs[1], knobs[2])), sampleRate,
+        room.loadImpulseResponse (std::move (*makeRoomBuffer (sampleRate, knobs[0], knobs[1], knobs[2], (int) (knobs[3] + 0.5f))), sampleRate,
                                   juce::dsp::Convolution::Stereo::yes, juce::dsp::Convolution::Trim::no, juce::dsp::Convolution::Normalise::no);
         room.prepare (spec);   // completes the load
 
-        for (int i = 0; i < 3; ++i)
+        for (int i = 0; i < 4; ++i)
             roomApplied[i].store (knobs[i]);
     }
 
@@ -850,15 +860,18 @@ void AmpProcessor::releaseResources()
     resetEffects();
 }
 
-void AmpProcessor::readRoomKnobs (float (&out)[3]) const
+void AmpProcessor::readRoomKnobs (float (&out)[4]) const
 {
     for (int i = 0; i < 3; ++i)
         out[i] = knobValue (blocks::Reverb, i + 1);
+
+    out[3] = apvts.getRawParameterValue ("reverb.type")->load();
+    amp::displayRoomType.store ((int) (out[3] + 0.5f));
 }
 
-std::unique_ptr<juce::AudioBuffer<float>> AmpProcessor::makeRoomBuffer (double sampleRate, float decay, float size, float tone)
+std::unique_ptr<juce::AudioBuffer<float>> AmpProcessor::makeRoomBuffer (double sampleRate, float decay, float size, float tone, int type)
 {
-    auto left = amp::makeRoomImpulse (sampleRate, 1, decay, size, tone), right = amp::makeRoomImpulse (sampleRate, 2, decay, size, tone);
+    auto left = amp::makeRoomImpulse (sampleRate, 1, decay, size, tone, type), right = amp::makeRoomImpulse (sampleRate, 2, decay, size, tone, type);
     auto ir = std::make_unique<juce::AudioBuffer<float>> (2, (int) left.size());
     ir->copyFrom (0, 0, left.data(), (int) left.size());
     ir->copyFrom (1, 0, right.data(), (int) right.size());
@@ -869,7 +882,7 @@ std::unique_ptr<juce::AudioBuffer<float>> AmpProcessor::makeRoomBuffer (double s
 // impulse here, off the audio thread, and leaves it for the audio thread to load.
 void AmpProcessor::RoomBuilder::run()
 {
-    float seen[3] = { -1.0f, -1.0f, -1.0f };
+    float seen[4] = { -1.0f, -1.0f, -1.0f, -1.0f };
 
     while (! threadShouldExit())
     {
@@ -880,27 +893,27 @@ void AmpProcessor::RoomBuilder::run()
         if (rate <= 0.0)
             continue;
 
-        float now[3];
+        float now[4];
         owner.readRoomKnobs (now);
 
         const bool changedFromLoaded = now[0] != owner.roomApplied[0].load() || now[1] != owner.roomApplied[1].load()
-                                       || now[2] != owner.roomApplied[2].load();
-        const bool held = now[0] == seen[0] && now[1] == seen[1] && now[2] == seen[2];
+                                       || now[2] != owner.roomApplied[2].load() || now[3] != owner.roomApplied[3].load();
+        const bool held = now[0] == seen[0] && now[1] == seen[1] && now[2] == seen[2] && now[3] == seen[3];
 
-        for (int i = 0; i < 3; ++i)
+        for (int i = 0; i < 4; ++i)
             seen[i] = now[i];
 
         if (! changedFromLoaded || ! held)
             continue;
 
-        auto ir = makeRoomBuffer (rate, now[0], now[1], now[2]);
+        auto ir = makeRoomBuffer (rate, now[0], now[1], now[2], (int) (now[3] + 0.5f));
 
         {
             const juce::SpinLock::ScopedLockType lock (owner.roomLock);
             owner.pendingRoom = std::move (ir);
         }
 
-        for (int i = 0; i < 3; ++i)
+        for (int i = 0; i < 4; ++i)
             owner.roomApplied[i].store (now[i]);
     }
 }
@@ -1979,6 +1992,9 @@ juce::StringArray AmpProcessor::blockParameterIds (int block)
 
     if (block == blocks::Delay)
         ids.addArray ({ "delay.pingpong", "delay.sync", "delay.host", "delay.tempo", "delay.division" });
+
+    if (block == blocks::Reverb)
+        ids.add ("reverb.type");
 
     if (block == blocks::Trem)
         ids.addArray ({ "trem.sync", "trem.host", "trem.division" });

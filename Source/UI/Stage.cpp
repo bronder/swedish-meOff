@@ -40,7 +40,7 @@ const char* blurbFor (int b)
         case blocks::Chorus: return "Chorus: a slightly detuned copy thickens the note. Rate is how fast, Depth how far, Mix how much.";
         case blocks::Flanger: return "Flanger: a jet-like sweep. Manual is where it starts, Feedback how hard it rings.";
         case blocks::Delay:  return "Delay: echoes. Time is how far apart, Repeats how many, Mix how loud.";
-        case blocks::Reverb: return "Reverb: the room round the sound. Mix is how much, Decay how long.";
+        case blocks::Reverb: return "Reverb: room, plate, hall, cathedral or spring (the Type button). Mix is how much, Decay how long.";
         default:             return "";
     }
 }
@@ -944,6 +944,12 @@ public:
             addAndMakeVisible (*more);
         }
 
+        if (spec != nullptr && block == blocks::Reverb)
+        {
+            typeButton = std::make_unique<TypeButton> (*this);
+            addAndMakeVisible (*typeButton);
+        }
+
         addMouseListener (this, true);
         setPaintingIsUnclipped (true);   // the cast shadow reaches past the card
         updateLook();
@@ -964,6 +970,9 @@ public:
 
         if (name != shownName || on != isOn (board.processor, block))
             updateLook();
+
+        if (typeButton != nullptr)
+            typeButton->refresh();
 
         if (spec != nullptr && (block == blocks::Delay || block == blocks::Mod))
         {
@@ -1018,6 +1027,9 @@ public:
 
             if (modeSwitch != nullptr)
                 modeSwitch->setBounds (juce::Rectangle<int> (juce::roundToInt (140.0f * sc), juce::roundToInt (62.0f * sc)).withCentre ({ juce::roundToInt (spec->selX * sc), juce::roundToInt ((spec->selY + 7.0f) * sc) }));
+
+            if (typeButton != nullptr)
+                typeButton->setBounds (juce::Rectangle<int> (juce::jmax (64, juce::roundToInt (112.0f * sc)), juce::jmax (15, juce::roundToInt (19.0f * sc))).withCentre ({ juce::roundToInt (180.0f * sc), juce::roundToInt (66.0f * sc) }));
 
             if (more != nullptr)
                 more->setBounds (juce::Rectangle<int> (juce::jmax (40, juce::roundToInt (50.0f * sc)), juce::jmax (14, juce::roundToInt (18.0f * sc))).withCentre ({ juce::roundToInt (spec->moreX * sc), juce::roundToInt (spec->moreY * sc) }));
@@ -1438,6 +1450,74 @@ private:
         Card& card;
     };
 
+    /** The reverb's type: a small window on the face with the name (ROOM, PLATE, HALL, CATHEDRAL, SPRING) and an arrow each side. Click the left half for the one before, the right for the next. */
+    class TypeButton : public juce::Button
+    {
+    public:
+        explicit TypeButton (Card& c) : juce::Button ({}), card (c)
+        {
+            setMouseCursor (juce::MouseCursor::PointingHandCursor);
+            setTitle ("Reverb type");
+            setTooltip ("Reverb type: room, plate, hall, cathedral or spring (click the left half for the previous, the right for the next)");
+            onClick = [this]
+            {
+                if (auto* p = card.board.processor.apvts.getParameter ("reverb.type"))
+                {
+                    const int n = amp::roomTypeCount, now = current();
+                    const int next = (now + (clickedLeft ? n - 1 : 1)) % n;
+                    p->beginChangeGesture();
+                    p->setValueNotifyingHost (p->convertTo0to1 ((float) next));
+                    p->endChangeGesture();
+                    card.board.say (juce::String ("Reverb: ") + amp::roomTypeNames[next]);
+                }
+            };
+        }
+
+        int current() const
+        {
+            if (auto* p = card.board.processor.apvts.getParameter ("reverb.type"))
+                return juce::jlimit (0, amp::roomTypeCount - 1, juce::roundToInt (p->convertFrom0to1 (p->getValue())));
+
+            return 0;
+        }
+
+        void refresh()
+        {
+            if (current() != shown)
+                repaint();
+        }
+
+        void mouseDown (const juce::MouseEvent& e) override
+        {
+            clickedLeft = e.x < getWidth() / 2;
+            juce::Button::mouseDown (e);
+        }
+
+        void paintButton (juce::Graphics& g, bool over, bool down) override
+        {
+            shown = current();
+            const auto r = getLocalBounds().toFloat().reduced (1.0f);
+            g.setColour (juce::Colours::black.withAlpha (down ? 0.85f : over ? 0.78f : 0.62f));
+            g.fillRoundedRectangle (r, r.getHeight() * 0.5f);
+            g.setColour (juce::Colours::white.withAlpha (over ? 0.75f : 0.4f));
+            g.drawRoundedRectangle (r, r.getHeight() * 0.5f, 1.0f);
+            g.setColour (juce::Colours::white.withAlpha (over ? 1.0f : 0.9f));
+            g.setFont (fd::font (fd::Face::Bold, juce::jmax (7.0f, r.getHeight() * 0.52f), 0.1f));
+            g.drawText (juce::String (amp::roomTypeNames[shown]).toUpperCase(), r, juce::Justification::centred, false);
+
+            const float cy = r.getCentreY(), s = r.getHeight() * 0.17f, inset = r.getHeight() * 0.55f;
+            juce::Path left, right;
+            left.addTriangle (r.getX() + inset, cy, r.getX() + inset + s * 1.5f, cy - s, r.getX() + inset + s * 1.5f, cy + s);
+            right.addTriangle (r.getRight() - inset, cy, r.getRight() - inset - s * 1.5f, cy - s, r.getRight() - inset - s * 1.5f, cy + s);
+            g.fillPath (left);
+            g.fillPath (right);
+        }
+
+        Card& card;
+        int shown = 0;
+        bool clickedLeft = false;
+    };
+
     /** The modulation pedal's three-way selector (chorus, flanger, phaser): three lamps in a slot, click one. */
     class ModeSwitch : public juce::Component, public juce::SettableTooltipClient
     {
@@ -1505,6 +1585,7 @@ private:
     std::unique_ptr<Foot> foot, foot2;
     std::unique_ptr<ModeSwitch> modeSwitch;
     std::unique_ptr<MoreButton> more;
+    std::unique_ptr<TypeButton> typeButton;
     juce::String shownKey;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> onAttachment, foot2Attachment;
     juce::Point<int> downPoint;
