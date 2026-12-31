@@ -894,7 +894,7 @@ public:
         for (int index : shownKnobs (block))
         {
             const auto& k = info.knobs[index];
-            knobs.push_back (std::make_unique<fd::Knob> (b.processor.apvts, k.id, k.label, knobFormatFor (k.id)));
+            knobs.push_back (std::make_unique<fd::Knob> (b.processor.apvts, k.id, faceLabel (block, index, k.label), knobFormatFor (k.id)));
             auto& knob = *knobs.back();
             if (spec != nullptr && spec->knobArt < 4)
             {
@@ -935,6 +935,13 @@ public:
         {
             modeSwitch = std::make_unique<ModeSwitch> (*this);
             addAndMakeVisible (*modeSwitch);
+        }
+
+        if (spec != nullptr && spec->moreX >= 0.0f)
+        {
+            // A pedal with controls that do not fit its face says so: a small MORE button that opens the large page.
+            more = std::make_unique<MoreButton> (*this);
+            addAndMakeVisible (*more);
         }
 
         addMouseListener (this, true);
@@ -1011,6 +1018,9 @@ public:
 
             if (modeSwitch != nullptr)
                 modeSwitch->setBounds (juce::Rectangle<int> (juce::roundToInt (140.0f * sc), juce::roundToInt (62.0f * sc)).withCentre ({ juce::roundToInt (spec->selX * sc), juce::roundToInt ((spec->selY + 7.0f) * sc) }));
+
+            if (more != nullptr)
+                more->setBounds (juce::Rectangle<int> (juce::jmax (40, juce::roundToInt (50.0f * sc)), juce::jmax (14, juce::roundToInt (18.0f * sc))).withCentre ({ juce::roundToInt (spec->moreX * sc), juce::roundToInt (spec->moreY * sc) }));
 
             return;
         }
@@ -1135,6 +1145,9 @@ public:
         g.drawFittedText (text, nameBox.toNearestInt(), juce::Justification::centred, 1, 0.7f);
 
         paintLamp (g, { spec->lampX * sc, spec->lampY * sc }, spec->lampR * sc, juce::Colour (spec->led), on);
+
+        if (spec->bandY >= 0.0f)
+            paintBand (g, spec, 0.0f, 0.0f, sc, ink.withAlpha (on ? 0.8f : 0.45f));
 
         if (foot2 != nullptr)
         {
@@ -1392,6 +1405,39 @@ private:
         int which;
     };
 
+    /** The small MORE button on a pedal whose controls do not all fit its face: it opens the large page. */
+    class MoreButton : public juce::Button
+    {
+    public:
+        explicit MoreButton (Card& c) : juce::Button ({}), card (c)
+        {
+            setMouseCursor (juce::MouseCursor::PointingHandCursor);
+            setTitle ("More controls");
+            setTooltip ("More controls: open the large page for this pedal");
+            onClick = [this] { if (card.board.onOpen) { card.board.selected = card.block; card.board.repaint(); card.board.onOpen (card.block); } };
+        }
+
+        void paintButton (juce::Graphics& g, bool over, bool down) override
+        {
+            const auto r = getLocalBounds().toFloat().reduced (1.0f);
+            g.setColour (juce::Colours::black.withAlpha (down ? 0.85f : over ? 0.78f : 0.62f));
+            g.fillRoundedRectangle (r, r.getHeight() * 0.5f);
+            g.setColour (juce::Colours::white.withAlpha (over ? 0.75f : 0.4f));
+            g.drawRoundedRectangle (r, r.getHeight() * 0.5f, 1.0f);
+            g.setColour (juce::Colours::white.withAlpha (over ? 1.0f : 0.88f));
+            g.setFont (fd::font (fd::Face::Bold, juce::jmax (7.0f, r.getHeight() * 0.5f), 0.08f));
+            g.drawText ("MORE", r.withTrimmedRight (r.getHeight() * 0.35f), juce::Justification::centred, false);
+
+            // A small arrow after the word.
+            juce::Path arrow;
+            const float cy = r.getCentreY(), ax = r.getRight() - r.getHeight() * 0.62f, s = r.getHeight() * 0.16f;
+            arrow.addTriangle (ax, cy - s, ax, cy + s, ax + s * 1.5f, cy);
+            g.fillPath (arrow);
+        }
+
+        Card& card;
+    };
+
     /** The modulation pedal's three-way selector (chorus, flanger, phaser): three lamps in a slot, click one. */
     class ModeSwitch : public juce::Component, public juce::SettableTooltipClient
     {
@@ -1458,6 +1504,7 @@ private:
     std::vector<std::unique_ptr<fd::Knob>> knobs;
     std::unique_ptr<Foot> foot, foot2;
     std::unique_ptr<ModeSwitch> modeSwitch;
+    std::unique_ptr<MoreButton> more;
     juce::String shownKey;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> onAttachment, foot2Attachment;
     juce::Point<int> downPoint;

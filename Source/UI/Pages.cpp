@@ -871,7 +871,7 @@ PedalPage::PedalPage (AmpProcessor& p, int blockId)
 
     for (int i = 0; i < info.numKnobs; ++i)
     {
-        knobs.push_back (std::make_unique<fd::Knob> (p.apvts, info.knobs[i].id, info.knobs[i].label, formatFor (info.knobs[i].id)));
+        knobs.push_back (std::make_unique<fd::Knob> (p.apvts, info.knobs[i].id, spec != nullptr && std::find (faceKnobs.begin(), faceKnobs.end(), i) != faceKnobs.end() ? pedallook::faceLabel (block, i, info.knobs[i].label) : info.knobs[i].label, formatFor (info.knobs[i].id)));
 
         if (spec != nullptr && spec->knobArt < 4)
         {
@@ -1198,7 +1198,7 @@ void PedalPage::paintSideText (juce::Graphics& g, juce::Rectangle<float> column,
             "Sits before the amp. Drag it on the pedalboard to move it in the chain.",
             "", "", "",
             "Echoes after the cabinet. Set the time by hand, by tapping, or by a note length at the tempo. Host follows your DAW.",
-            "The small room after the cabinet. Mix is how much room you hear (0 takes it out of the signal path), Decay how long it rings, Tone how dark or bright. Shimmer feeds an octave up back into the room so the tail blooms. Under More controls: Shim Delay waits before the shimmer starts, Shim Swell is how slowly it builds, Shim Tone how bright it is, Shim Low how much octave-down joins it.",
+            "The small room after the cabinet. Mix is how much room you hear (0 takes it out of the signal path), Decay how long it rings, Size how big the room is, Tone how dark or bright. The SHIMMER row feeds an octave up back into the room so the tail blooms: Amount is how much (0 is off), Delay waits before it starts, Swell is how slowly it builds, Tone how bright it is, Low how much octave-down joins it.",
             "Shuts the sound off between notes, so the hiss and hum in front of a high-gain amp are not turned up. Threshold is how loud a note must be to open it, Release how slowly it fades, Depth how far it closes. It opens fast enough to keep the pick.",
             "The level rising and falling, like the tremolo in an old amp. Rate is how fast, Depth how far the level falls (the top is always full level, so it never gets louder), Shape goes from a smooth sine through a triangle to a soft square chop. Tempo makes one cycle one note.",
             "Chorus, flanger and phaser, picked with the selector on the pedal. All three sweep a copy of your sound. Rate is how fast, Depth how far it sweeps, Mix how much is added. Chorus thickens the note, Flanger gives a jet-like whoosh, Phaser sweeps two notches through it." };
@@ -1671,6 +1671,9 @@ void PedalPage::paintDesigned (juce::Graphics& g)
     g.drawFittedText (text, nameBox, juce::Justification::centred, 1, 0.7f);
 
     pedallook::paintLamp (g, { pedal.getX() + spec->lampX * sc, pedal.getY() + spec->lampY * sc }, spec->lampR * sc, juce::Colour (spec->led), on);
+
+    if (spec->bandY >= 0.0f)
+        pedallook::paintBand (g, spec, pedal.getX(), pedal.getY(), sc, ink.withAlpha (on ? 0.8f : 0.45f));
 
     const auto footSprite = [&] (const juce::Component& c, float footSize)
     {
