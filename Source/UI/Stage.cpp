@@ -1785,7 +1785,7 @@ void PedalBoard::layoutCards()
         const auto& list = mode == Mode::Pre ? pre : post;
         const int n = (int) list.size();
         // One row, or two when that makes the pedals bigger (and so their words readable): every pedal at one scale.
-        const int stageH = juce::jmax (bigHeight, getHeight() - 36 - 120);
+        const int stageH = juce::jmax (bigHeight, getHeight() - 36 - 24);
         const int rowGap = 18;
         float tallest = 1.0f;
 

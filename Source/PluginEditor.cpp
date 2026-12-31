@@ -3,7 +3,8 @@
 namespace
 {
 constexpr int designWidth = ui::fd::gridWidth, designHeight = ui::fd::gridHeight;
-constexpr int minWidth = 900, maxWidth = 2400;
+constexpr int minWidth = 1100, maxWidth = 3000;
+constexpr int inset = ui::fd::gridInset;
 
 // Peak to a 0..1 position on a -60..0 dB scale.
 float meterPosition (float peak)
@@ -14,6 +15,12 @@ float meterPosition (float peak)
 // The window's width is remembered between runs in a small file of its own (not in the rig state, so presets never
 // change the window). The height follows from the fixed shape.
 juce::File sizeFile()
+{
+    return juce::File::getSpecialLocation (juce::File::userHomeDirectory).getChildFile ("AmpSim").getChildFile ("window_wide.txt");
+}
+
+// The window used to be a quarter narrower: a size saved by that version becomes the same height, wider.
+juce::File oldSizeFile()
 {
     return juce::File::getSpecialLocation (juce::File::userHomeDirectory).getChildFile ("AmpSim").getChildFile ("window.txt");
 }
@@ -35,7 +42,12 @@ int defaultWidth()
 int savedWidth()
 {
     const int w = sizeFile().loadFileAsString().trim().getIntValue();
-    return w >= minWidth && w <= maxWidth ? w : defaultWidth();
+
+    if (w >= minWidth && w <= maxWidth)
+        return w;
+
+    const int old = oldSizeFile().loadFileAsString().trim().getIntValue() * designWidth / 1200;
+    return old >= minWidth && old <= maxWidth ? old : defaultWidth();
 }
 
 void saveWidth (int width)
@@ -52,8 +64,8 @@ void AmpEditor::Content::paint (juce::Graphics& g)
 {
     // Two hairlines: under the controls, and above the tools.
     g.setColour (juce::Colour (0xff2a2a2d));
-    g.fillRect (24.0f, 156.0f, 1152.0f, 1.0f);
-    g.fillRect (24.0f, 814.0f, 1152.0f, 1.0f);
+    g.fillRect (24.0f, 156.0f, (float) designWidth - 48.0f, 1.0f);
+    g.fillRect (24.0f, 814.0f, (float) designWidth - 48.0f, 1.0f);
 }
 
 AmpEditor::Overlay::Overlay()
@@ -65,7 +77,7 @@ AmpEditor::Overlay::Overlay()
 
 void AmpEditor::Overlay::resized()
 {
-    close.setBounds (getWidth() - 28 - 92, 34, 92, 36);
+    close.setBounds (getWidth() - 28 - 92 - inset, 34, 92, 36);
 }
 
 void AmpEditor::Overlay::paint (juce::Graphics& g)
@@ -75,7 +87,7 @@ void AmpEditor::Overlay::paint (juce::Graphics& g)
     if (title.isNotEmpty())
     {
         g.setColour (ui::fd::goldHi());
-        ui::fd::drawGrenze (g, title, { 30.0f, 28.0f, 360.0f, 44.0f }, 32.0f);
+        ui::fd::drawGrenze (g, title, { 30.0f + (float) inset, 28.0f, 360.0f, 44.0f }, 32.0f);
     }
 }
 
@@ -313,7 +325,7 @@ void AmpEditor::showTab (int tab)
 
     const int block = tab == 1 ? (int) blocks::Amp : tab == 2 ? (int) blocks::Cab : tab == 3 ? (int) blocks::Eq : -1;
     tabPresets.setVisible (block >= 0);
-    tabPresets.setBounds (846, 780, 330, 32);   // a small menu at the bottom right of the Amp, Cab and EQ tabs
+    tabPresets.setBounds (846 + inset, 780, 330, 32);   // a small menu at the bottom right of the Amp, Cab and EQ tabs
 
     if (block >= 0)
         tabPresets.setBlock (block, blocks::info (block).shortName);
@@ -435,25 +447,25 @@ void AmpEditor::resized()
     tabs.setBounds (0, 0, designWidth, 68);
     topBar.setBounds (0, 68, designWidth, 84);
     rigPresets.setBounds (186, 89, 300, 42);
-    historyBar.setBounds (494, 79, 232, 62);
+    historyBar.setBounds (494, 79, 314, 62);
 
     // The tabs' content fills y 158 to 812.
-    sourceBar.setBounds (24, 164, 1152, 46);
-    ampBackdrop.setBounds (0, 214, ui::AmpBackdrop::width, ui::AmpBackdrop::height);
-    ampHead.setBounds (ui::AmpBackdrop::facePlate.translated (0, 214));
-    namFace.setBounds (ui::AmpBackdrop::display.translated (0, 214));
+    sourceBar.setBounds (24 + inset, 164, 1152, 46);
+    ampBackdrop.setBounds (inset, 214, ui::AmpBackdrop::width, ui::AmpBackdrop::height);
+    ampHead.setBounds (ui::AmpBackdrop::facePlate.translated (inset, 214));
+    namFace.setBounds (ui::AmpBackdrop::display.translated (inset, 214));
     boardPre.setBounds (0, 158, designWidth, 654);
     boardPost.setBounds (0, 158, designWidth, 654);
-    statusLine.setBounds (30, 816, 1140, 18);
-    toolBar.setBounds (24, 838, 1152, 36);
-    historyBar.copyButton.setBounds (1176 - 6 - 104, 840, 104, 32);
+    statusLine.setBounds (30, 816, designWidth - 60, 18);
+    toolBar.setBounds (24, 838, designWidth - 48, 36);
+    historyBar.copyButton.setBounds (designWidth - 24 - 6 - 104, 840, 104, 32);
 
     overlay.setBounds (0, 68, designWidth, 768);
-    overlayPresets.setBounds (400, 30, 560, 44);
+    overlayPresets.setBounds (400 + inset, 30, 560, 44);
 
     for (int b = 0; b < blocks::Count; ++b)
         if (pages[(size_t) b] != nullptr)
-            pages[(size_t) b]->setBounds (b == blocks::Cab || b == blocks::Eq ? juce::Rectangle<int> (0, 160, 1200, 620) : Overlay::panel);
+            pages[(size_t) b]->setBounds (b == blocks::Cab || b == blocks::Eq ? juce::Rectangle<int> (inset, 160, 1200, 620) : Overlay::panel);
 
     tunerPanel.setBounds (Overlay::panel);
     metronomePanel.setBounds (Overlay::panel);

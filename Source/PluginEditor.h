@@ -64,7 +64,7 @@ private:
         std::function<void()> onClose;
         juce::TextButton close { "Close" };
         juce::String title;
-        static inline const juce::Rectangle<int> panel { 28, 84, 1144, 588 };   // in the overlay's own coordinates
+        static inline const juce::Rectangle<int> panel { 28 + ui::fd::gridInset, 84, 1144, 588 };   // in the overlay's own coordinates
 
         void paint (juce::Graphics&) override;
         void resized() override;

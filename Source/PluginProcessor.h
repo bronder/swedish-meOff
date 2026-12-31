@@ -121,6 +121,10 @@ public:
     // Blocks the user has taken off the strip (a saved list of block keys; none by default). Hiding a block switches it off; a hidden block
     // that is on (a loaded preset, MIDI) is drawn anyway, so nothing audible is ever out of sight.
     int getHiddenMask() const;
+
+    // Reset the chain: every pedal off and taken off the board, the amp's dials (both channels) at 12 o'clock, the EQ flat. The cab, loaded
+    // profiles, input and output levels and saved presets are left alone. It is one step for Undo.
+    void resetChain();
     void setBlockHidden (int block, bool hidden);
     static const juce::Identifier hiddenBlocksProperty;
 

@@ -869,6 +869,35 @@ int main (int argc, char** argv)
                   << ", analog differs and repeats " << (analogOk ? "ok" : "FAIL") << " (peak " << analogLoud << ")\n";
     }
 
+    // Reset the chain: pedals off and off the board, amp dials at noon, EQ flat, cab and levels alone, and one Undo brings it all back.
+    {
+        const auto get = [&] (const char* id) { return processor.apvts.getRawParameterValue (id)->load(); };
+        const auto set = [&] (const char* id, float v) { if (auto* p = processor.apvts.getParameter (id)) p->setValueNotifyingHost (p->convertTo0to1 (v)); };
+        set ("gain1", 8.0f); set ("volume2", 2.0f); set ("treble", 7.0f); set ("eq.b3", 8.0f); set ("input.level", 3.0f); set ("channel", 1.0f);
+        for (int b : { (int) blocks::Drive, (int) blocks::Delay, (int) blocks::Reverb })
+            if (auto* p = processor.apvts.getParameter (blocks::info (b).onId)) p->setValueNotifyingHost (1.0f);
+        processor.flushRigHistory (true);
+        const auto cabBefore = processor.apvts.getRawParameterValue ("cab")->load();
+        processor.resetChain();
+        settle();
+        bool pedalsGone = true;
+        for (int b = 0; b < blocks::Count; ++b)
+            if (blocks::info (b).movable && blocks::info (b).onId != nullptr && (get (blocks::info (b).onId) > 0.5f || amp->getBoard().isOnBoard (b)))
+                pedalsGone = false;
+        const bool noon = get ("gain1") == 5.0f && get ("volume2") == 5.0f && get ("treble") == 5.0f && get ("gain2") == 5.0f && get ("volume1") == 5.0f;
+        const bool flat = get ("eq.b3") == 5.0f && get ("eq.b9") == 5.0f;
+        const bool kept = get ("input.level") == 3.0f && get ("channel") > 0.5f && get ("cab") == cabBefore;
+        amp->showTab (0);
+        settle();
+        save (*editor, folder.getChildFile ("after_reset.png"), scale);
+        processor.undoRig();
+        settle();
+        const bool back = get ("gain1") == 8.0f && get ("volume2") == 2.0f && get ("eq.b3") == 8.0f && get ("drive.on") > 0.5f && amp->getBoard().isOnBoard (blocks::Drive);
+        std::cout << "reset chain: pedals off the board " << (pedalsGone ? "ok" : "FAIL") << ", dials at noon " << (noon ? "ok" : "FAIL") << ", EQ flat " << (flat ? "ok" : "FAIL")
+                  << ", cab/levels/channel kept " << (kept ? "ok" : "FAIL") << ", one Undo restores " << (back ? "ok" : "FAIL") << '\n';
+        save (*editor, folder.getChildFile ("after_undo_reset.png"), scale);
+    }
+
     std::cout << "board: " << (amp->getBoard().isOnBoard (blocks::Drive) ? "drive on board" : "drive missing") << '\n';
     editor.reset();
     processor.releaseResources();

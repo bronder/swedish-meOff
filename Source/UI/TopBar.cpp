@@ -70,10 +70,12 @@ void TopBar::setLevels (float input, float output)
 
 void TopBar::resized()
 {
-    inKnob.setBox ({ 742.0f, 17.0f, 40.0f, 40.0f });
-    outKnob.setBox ({ 886.0f, 17.0f, 40.0f, 40.0f });
-    doubleButton.setBounds (1030, 22, 98, 36);
-    doubleKnob.setBox ({ 1144.0f, 17.0f, 40.0f, 40.0f });
+    // The right-hand group sits against the right edge of whatever width the bar has.
+    const float dx = (float) (getWidth() - 1200);
+    inKnob.setBox ({ 742.0f + dx, 17.0f, 40.0f, 40.0f });
+    outKnob.setBox ({ 886.0f + dx, 17.0f, 40.0f, 40.0f });
+    doubleButton.setBounds (1030 + (int) dx, 22, 98, 36);
+    doubleKnob.setBox ({ 1144.0f + dx, 17.0f, 40.0f, 40.0f });
 }
 
 void TopBar::paint (juce::Graphics& g)
@@ -84,11 +86,12 @@ void TopBar::paint (juce::Graphics& g)
     // Names over the knobs, and the level ladders beside them (the readouts sit under the knobs).
     g.setFont (fd::font (fd::Face::Bold, 11.5f, 0.1f));
     g.setColour (fd::creamDim());
-    g.drawText ("INPUT", juce::Rectangle<float> (728.0f, 1.0f, 68.0f, 16.0f), juce::Justification::centred, false);
-    g.drawText ("OUTPUT", juce::Rectangle<float> (872.0f, 1.0f, 68.0f, 16.0f), juce::Justification::centred, false);
-    g.drawText ("TIME", juce::Rectangle<float> (1130.0f, 1.0f, 68.0f, 16.0f), juce::Justification::centred, false);
-    drawLadder (g, 792.0f, 28.0f, inLevel);
-    drawLadder (g, 936.0f, 28.0f, outLevel);
+    const float dx = (float) (getWidth() - 1200);
+    g.drawText ("INPUT", juce::Rectangle<float> (728.0f + dx, 1.0f, 68.0f, 16.0f), juce::Justification::centred, false);
+    g.drawText ("OUTPUT", juce::Rectangle<float> (872.0f + dx, 1.0f, 68.0f, 16.0f), juce::Justification::centred, false);
+    g.drawText ("TIME", juce::Rectangle<float> (1130.0f + dx, 1.0f, 68.0f, 16.0f), juce::Justification::centred, false);
+    drawLadder (g, 792.0f + dx, 28.0f, inLevel);
+    drawLadder (g, 936.0f + dx, 28.0f, outLevel);
 }
 
 ToolBar::ToolBar()

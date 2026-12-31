@@ -2327,6 +2327,28 @@ int AmpProcessor::getHiddenMask() const
     return mask;
 }
 
+void AmpProcessor::resetChain()
+{
+    flushRigHistory (true);
+
+    const auto setKnob = [this] (const char* id, float knobValue)
+    {
+        if (auto* p = apvts.getParameter (id))
+            p->setValueNotifyingHost (p->convertTo0to1 (knobValue));
+    };
+
+    for (const char* id : { "gain1", "volume1", "gain2", "volume2", "bass", "mid", "treble", "presence",
+                            "eq.b0", "eq.b1", "eq.b2", "eq.b3", "eq.b4", "eq.b5", "eq.b6", "eq.b7", "eq.b8", "eq.b9" })
+        setKnob (id, 5.0f);
+
+    for (int b = 0; b < blocks::Count; ++b)
+        if (blocks::info (b).movable && blocks::info (b).onId != nullptr)
+            setBlockHidden (b, true);   // switches it off and takes it off the board
+
+    setChainOrder (blocks::defaultOrder());
+    flushRigHistory (true);
+}
+
 void AmpProcessor::setBlockHidden (int block, bool hidden)
 {
     if (! blocks::info (block).movable)

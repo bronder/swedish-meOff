@@ -31,13 +31,15 @@ public:
             b->setRadioGroupId (4711);
         }
 
+        resetButton.setTooltip ("Reset the chain: takes every pedal off both boards and puts the amp dials of both channels at 12 o'clock with the EQ flat. The cab, profiles and levels stay. Undo brings it all back.");
+        resetButton.onClick = [this] { processor.resetChain(); refresh(); };
         undoButton.onClick = [this] { processor.undoRig(); refresh(); };
         redoButton.onClick = [this] { processor.redoRig(); refresh(); };
         aButton.onClick = [this] { processor.switchRigSlot (0); refresh(); };
         bButton.onClick = [this] { processor.switchRigSlot (1); refresh(); };
         copyButton.onClick = [this] { processor.copyRigToOtherSlot(); refresh(); };
 
-        for (auto* b : { &undoButton, &redoButton, &aButton, &bButton, &copyButton })
+        for (auto* b : { &undoButton, &redoButton, &resetButton, &aButton, &bButton, &copyButton })
             addAndMakeVisible (*b);
 
         processor.historyBroadcaster.addChangeListener (this);
@@ -75,12 +77,14 @@ public:
         undoButton.setBounds (r.removeFromLeft (62));
         r.removeFromLeft (4);
         redoButton.setBounds (r.removeFromLeft (62));
+        r.removeFromLeft (16);
+        resetButton.setBounds (r.removeFromLeft (66));
 
         if (copyButton.getParentComponent() == this)
             copyButton.setBounds (r.removeFromLeft (4).withWidth (0));
     }
 
-    juce::TextButton undoButton { "Undo" }, redoButton { "Redo" }, aButton { "A" }, bButton { "B" }, copyButton { "Copy to B" };
+    juce::TextButton undoButton { "Undo" }, redoButton { "Redo" }, resetButton { "Reset" }, aButton { "A" }, bButton { "B" }, copyButton { "Copy to B" };
 
 private:
     void changeListenerCallback (juce::ChangeBroadcaster*) override { refresh(); }
