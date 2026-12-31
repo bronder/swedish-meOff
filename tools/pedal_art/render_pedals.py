@@ -609,7 +609,7 @@ def thread_rings(r0, r1, n, z, mat):
 def foot_sprite(kind):
     """The stomp switches: a hex nut on a threaded bushing, and a smooth domed cap in chrome, brushed aluminium or black."""
     init_pedal_mats()
-    studio(0, 0, 90, 90, reflector=False, sun_e=2.6, fill_e=0.0, world_e=1.1)
+    studio(0, 0, 90, 90, reflector=(kind == 'steel'), sun_e=2.6, fill_e=0.0, world_e=1.1)
     black = paint('stompblack', (0.012, 0.012, 0.014), rough=0.26, coat=0.7, coat_rough=0.06, peel=0.0, smudge=0.03, ao=False)
     if kind == 'hex':
         hexm = brushed_metal('hexnut', (0.8, 0.8, 0.82), rough=0.28, aniso=0.7, streak=0.3, direction='h', ao=False)
@@ -623,13 +623,17 @@ def foot_sprite(kind):
         ring('capgroove', 0, 0, 14.5, 0.5, MAT['dark'], -31.6)
         cylinder('plungerneck', Vector((0, -20, 0)), 15.5, 2.0, 'y', MAT['dark'], seg=64)
     elif kind == 'steel':
-        # a thin chrome hex nut round a smooth, slightly domed steel cap: nothing else
-        hexm = paint('hexsteel', (0.84, 0.85, 0.87), rough=0.16, metal=1.0, coat=0.0, peel=0.0, smudge=0.02, ao=False)
-        cylinder('hex', Vector((0, -4, 0)), 31, 5, 'y', hexm, seg=6, bevel=2.2)
-        ring('hexinner', 0, 0, 24.5, 0.6, MAT['dark'], -8.0)
-        st = paint('steelcap', (0.80, 0.81, 0.83), rough=0.12, metal=1.0, coat=0.0, peel=0.0, smudge=0.02, ao=False)
-        cylinder('cap', Vector((0, -10, 0)), 22.5, 7, 'y', st, seg=96, bevel=3.4)
-        sphere('capdome', Vector((0, -13.4, 0)), 21.0, st, scale=(1, 0.14, 1))
+        # a polished chrome hex nut and ring round a dark well, with a narrower smooth steel cap standing in it (bright and dark reflections)
+        chm = paint('steelnut', (0.9, 0.91, 0.93), rough=0.06, metal=1.0, coat=0.0, peel=0.0, smudge=0.0, ao=False)
+        cylinder('hex', Vector((0, -4, 0)), 33, 6, 'y', chm, seg=6, bevel=2.6)
+        cylinder('ringbase', Vector((0, -8.5, 0)), 27.5, 3.0, 'y', chm, seg=96, bevel=1.4)
+        cylinder('well', Vector((0, -9.7, 0)), 25.0, 1.0, 'y', MAT['dark'], seg=96)
+        ring('lip', 0, 0, 25.0, 1.1, chm, -10.4)
+        st = paint('steelcap', (0.88, 0.89, 0.91), rough=0.05, metal=1.0, coat=0.0, peel=0.0, smudge=0.0, ao=False)
+        cylinder('cap', Vector((0, -13.5, 0)), 21.5, 8.0, 'y', st, seg=96, bevel=2.4)
+        sphere('capdome', Vector((0, -17.8, 0)), 20.4, st, scale=(1, 0.26, 1))
+        ring('capdish', 0, 0, 13.0, 0.55, MAT['dark'], -21.6)
+        ring('capdish2', 0, 0, 7.5, 0.4, MAT['dark'], -22.2)
     elif kind == 'black':
         cylinder('collar', Vector((0, -4, 0)), 33.5, 7, 'y', MAT['chrome'], seg=96, bevel=1.4)
         thread_rings(30.0, 31.6, 2, -8.0, MAT['dark'])

@@ -1034,7 +1034,7 @@ public:
             const float sc = scale();
 
             for (int i = 0; i < n && i < spec->nKnobs; ++i)
-                knobs[(size_t) i]->setLabelScale (juce::jlimit (0.62f, 1.0f, sc / 0.8f));
+                knobs[(size_t) i]->setLabelScale (juce::jlimit (0.62f, 1.0f, sc / 0.8f) * (spec->footArt == 3 ? 0.88f : 1.0f));
 
             for (int i = 0; i < n && i < spec->nKnobs; ++i)
                 knobs[(size_t) i]->setBox ({ (spec->kx[i] - spec->kd[i] * 0.5f) * sc, (spec->ky[i] - spec->kd[i] * 0.5f) * sc, spec->kd[i] * sc, spec->kd[i] * sc });
@@ -1183,11 +1183,24 @@ public:
 
         if (foot2 != nullptr)
         {
-            paintLamp (g, { spec->foot2X * sc, spec->lampY * sc }, spec->lampR * sc, juce::Colour (spec->led2), delaySync());
-            g.setColour (ink.withAlpha (0.75f));
-            g.setFont (fd::font (fd::Face::Bold, juce::jmax (8.0f, 9.5f * sc), 0.12f));
-            g.drawText ("EFFECT", juce::Rectangle<float> (spec->footX * sc - 40.0f, (spec->lampY - 18.0f) * sc, 80.0f, 12.0f), juce::Justification::centred, false);
-            g.drawText ("TEMPO", juce::Rectangle<float> (spec->foot2X * sc - 40.0f, (spec->lampY - 18.0f) * sc, 80.0f, 12.0f), juce::Justification::centred, false);
+            if (spec->footArt == 3)
+            {
+                // the lamp sits beside its switch, the name on the other side of it
+                paintLamp (g, { (spec->foot2X + spec->lampX - spec->footX) * sc, spec->lampY * sc }, spec->lampR * sc, juce::Colour (spec->led2), delaySync());
+                g.setColour (ink.withAlpha (0.85f));
+                g.setFont (fd::font (fd::Face::Bold, juce::jmax (8.0f, 12.0f * sc), 0.16f));
+                const float ty = (spec->footY - 8.0f) * sc;
+                g.drawText ("EFFECT", juce::Rectangle<float> ((spec->footX + 36.0f) * sc, ty, 70.0f * sc, 16.0f * sc), juce::Justification::centredLeft, false);
+                g.drawText ("TEMPO", juce::Rectangle<float> ((spec->foot2X + 36.0f) * sc, ty, 70.0f * sc, 16.0f * sc), juce::Justification::centredLeft, false);
+            }
+            else
+            {
+                paintLamp (g, { spec->foot2X * sc, spec->lampY * sc }, spec->lampR * sc, juce::Colour (spec->led2), delaySync());
+                g.setColour (ink.withAlpha (0.75f));
+                g.setFont (fd::font (fd::Face::Bold, juce::jmax (8.0f, 9.5f * sc), 0.12f));
+                g.drawText ("EFFECT", juce::Rectangle<float> (spec->footX * sc - 40.0f, (spec->lampY - 18.0f) * sc, 80.0f, 12.0f), juce::Justification::centred, false);
+                g.drawText ("TEMPO", juce::Rectangle<float> (spec->foot2X * sc - 40.0f, (spec->lampY - 18.0f) * sc, 80.0f, 12.0f), juce::Justification::centred, false);
+            }
         }
 
         if (spec->disp[2] > 0.0f)

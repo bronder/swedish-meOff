@@ -1714,11 +1714,23 @@ void PedalPage::paintDesigned (juce::Graphics& g)
     if (foot2 != nullptr)
     {
         footSprite (*foot2, spec->foot2Size);
-        pedallook::paintLamp (g, { pedal.getX() + spec->foot2X * sc, pedal.getY() + spec->lampY * sc }, spec->lampR * sc, juce::Colour (spec->led2), foot2->getToggleState());
-        g.setColour (ink.withAlpha (0.75f));
-        g.setFont (fd::font (fd::Face::Bold, juce::jmax (8.0f, 9.5f * sc), 0.12f));
-        g.drawText ("EFFECT", juce::Rectangle<float> (pedal.getX() + spec->footX * sc - 40.0f, pedal.getY() + (spec->lampY - 26.0f) * sc, 80.0f, 12.0f * sc), juce::Justification::centred, false);
-        g.drawText ("TEMPO", juce::Rectangle<float> (pedal.getX() + spec->foot2X * sc - 40.0f, pedal.getY() + (spec->lampY - 26.0f) * sc, 80.0f, 12.0f * sc), juce::Justification::centred, false);
+        if (spec->footArt == 3)
+        {
+            pedallook::paintLamp (g, { pedal.getX() + (spec->foot2X + spec->lampX - spec->footX) * sc, pedal.getY() + spec->lampY * sc }, spec->lampR * sc, juce::Colour (spec->led2), foot2->getToggleState());
+            g.setColour (ink.withAlpha (0.85f));
+            g.setFont (fd::font (fd::Face::Bold, juce::jmax (8.0f, 12.0f * sc), 0.16f));
+            const float ty = pedal.getY() + (spec->footY - 8.0f) * sc;
+            g.drawText ("EFFECT", juce::Rectangle<float> (pedal.getX() + (spec->footX + 36.0f) * sc, ty, 70.0f * sc, 16.0f * sc), juce::Justification::centredLeft, false);
+            g.drawText ("TEMPO", juce::Rectangle<float> (pedal.getX() + (spec->foot2X + 36.0f) * sc, ty, 70.0f * sc, 16.0f * sc), juce::Justification::centredLeft, false);
+        }
+        else
+        {
+            pedallook::paintLamp (g, { pedal.getX() + spec->foot2X * sc, pedal.getY() + spec->lampY * sc }, spec->lampR * sc, juce::Colour (spec->led2), foot2->getToggleState());
+            g.setColour (ink.withAlpha (0.75f));
+            g.setFont (fd::font (fd::Face::Bold, juce::jmax (8.0f, 9.5f * sc), 0.12f));
+            g.drawText ("EFFECT", juce::Rectangle<float> (pedal.getX() + spec->footX * sc - 40.0f, pedal.getY() + (spec->lampY - 26.0f) * sc, 80.0f, 12.0f * sc), juce::Justification::centred, false);
+            g.drawText ("TEMPO", juce::Rectangle<float> (pedal.getX() + spec->foot2X * sc - 40.0f, pedal.getY() + (spec->lampY - 26.0f) * sc, 80.0f, 12.0f * sc), juce::Justification::centred, false);
+        }
     }
 
     if (spec->disp[2] > 0.0f)

@@ -28,6 +28,10 @@ def build_modern(s):
         cylinder('washer', P(kx, ky, zface - 0.4), kd / 2 + 4.2, 1.4, 'y', MAT['dark'], seg=64)
         ring('bushing', kx, ky, kd / 2 + 3.4, 0.5, MAT['alu'], zface - 1.2)
         caster(kx, ky, kd / 2 * 0.97, kh)
+        if s.get('ticks'):
+            tm = new_mat('ticks', s['ticks'], rough=0.5)
+            for i in range(11):
+                tick(kx, ky, kd / 2 + 8.5, -math.radians(135) + math.radians(270) * i / 10, tm, zface, length=5.2 if i % 5 == 0 else 3.4, thick=1.5)
     lx, ly, lr = s['lamp']
     for (qx, qy, qr) in [(lx, ly, lr)] + ([s['lamp2']] if s.get('lamp2') else []):
         cylinder('lampwell', P(qx, qy, zface - 0.8), qr + 4.6, 2.0, 'y', MAT['dark'], seg=48)
