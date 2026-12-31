@@ -246,16 +246,16 @@ def init_pedal_mats():
 
 # ----------------------------------------------------------------------------------------------------------------------------
 # the studio
-def studio(cx, cz, w, h):
+def studio(cx, cz, w, h, reflector=True, sun_e=3.6, fill_e=2.2e6, world_e=1.4):
     """Key light from the top left, a world that is bright above and dark below, and a big gradient reflector behind the camera that only shows in reflections."""
     sun = bpy.data.lights.new('key', 'SUN')
-    sun.energy = 3.6
+    sun.energy = sun_e
     sun.angle = math.radians(11)
     o = bpy.data.objects.new('key', sun)
     bpy.context.scene.collection.objects.link(o)
     o.rotation_euler = Vector(KEY2).to_track_quat('-Z', 'Y').to_euler()
     fill = bpy.data.lights.new('fill', 'AREA')
-    fill.energy = 2.2e6
+    fill.energy = fill_e
     fill.size = 1800
     fo = bpy.data.objects.new('fill', fill)
     bpy.context.scene.collection.objects.link(fo)
@@ -278,8 +278,10 @@ def studio(cx, cz, w, h):
     ramp.color_ramp.elements[1].position = 0.95; ramp.color_ramp.elements[1].color = (1.0, 0.97, 0.92, 1)
     nt.links.new(t2.outputs['Value'], ramp.inputs['Fac'])
     nt.links.new(ramp.outputs['Color'], bg.inputs['Color'])
-    bg.inputs['Strength'].default_value = 1.4
+    bg.inputs['Strength'].default_value = world_e
     scene.world = wd
+    if not reflector:
+        return
 
     # the reflector: positions are world coordinates (x right, z up), u runs from the top left (0) to the bottom right (1)
     me = bpy.data.meshes.new('refl')
@@ -502,69 +504,80 @@ def build_body(s):
 
 
 # ----------------------------------------------------------------------------------------------------------------------------
+def toothed(name, r_out, r_in, teeth, z0, z1, mat, shrink=1.0):
+    """A knurled cylinder: a ring of fine teeth, from depth z0 (back) to z1 (front, towards the viewer)."""
+    me = bpy.data.meshes.new(name); bm = bmesh.new(); ringp = []
+    for i in range(teeth * 2):
+        a = 2 * math.pi * i / (teeth * 2); rr = r_out if i % 2 == 0 else r_in
+        ringp.append((rr * math.cos(a), rr * math.sin(a)))
+    b0 = [bm.verts.new((x, y, 0)) for x, y in ringp]; b1 = [bm.verts.new((x * shrink, y * shrink, z1 - z0)) for x, y in ringp]
+    for i in range(len(ringp)):
+        j = (i + 1) % len(ringp); bm.faces.new([b0[i], b0[j], b1[j], b1[i]])
+    bm.faces.new(b1); bm.faces.new(list(reversed(b0))); bm.to_mesh(me); bm.free()
+    o = link(bpy.data.objects.new(name, me), mat); o.rotation_euler = (math.radians(90), 0, 0)
+    o.location = (0, -z0, 0)
+    bv = o.modifiers.new('bev', 'BEVEL'); bv.width = 0.5; bv.segments = 2; bv.limit_method = 'ANGLE'
+    for f in me.polygons: f.use_smooth = True
+    return o
+
+
+def spun_metal(name, col, rough=0.32, aniso=0.85):
+    """Lathe-turned metal: the highlight is a bow-tie across the face, as on a real spun knob."""
+    m = new_mat(name, col, rough=rough, metal=1.0, Anisotropic=aniso)
+    nt = m.node_tree
+    bsdf = nt.nodes['Principled BSDF']
+    tg = _n(nt, 'ShaderNodeTangent'); tg.direction_type = 'RADIAL'; tg.axis = 'Y'
+    nt.links.new(tg.outputs['Tangent'], bsdf.inputs['Tangent'])
+    tc = _n(nt, 'ShaderNodeTexCoord')
+    wv = _n(nt, 'ShaderNodeTexWave'); wv.wave_type = 'RINGS'; wv.rings_direction = 'Y'
+    wv.inputs['Scale'].default_value = 9.0; wv.inputs['Distortion'].default_value = 0.8; wv.inputs['Detail'].default_value = 2.0
+    nt.links.new(tc.outputs['Object'], wv.inputs['Vector'])
+    bp = _n(nt, 'ShaderNodeBump'); bp.inputs['Strength'].default_value = 0.08; bp.inputs['Distance'].default_value = 0.1
+    nt.links.new(wv.outputs['Fac'], bp.inputs['Height']); nt.links.new(bp.outputs['Normal'], bsdf.inputs['Normal'])
+    return m
+
+
 def knob_sprite(kind):
     init_pedal_mats()
-    studio(0, 0, 80, 80)
+    studio(0, 0, 80, 80, reflector=False, sun_e=2.4, fill_e=0.0, world_e=1.0)
+    black = paint('knobblack', (0.014, 0.014, 0.016), rough=0.4, coat=0.25, coat_rough=0.2, peel=0.0, smudge=0.05, ao=False)
     if kind == 'rubber':
-        # a fluted rubber skirt with a rolled top edge, a chrome ring and a soft-touch cap with fine rings
-        me = bpy.data.meshes.new('flute'); bm = bmesh.new(); n = 48; ringp = []
-        for i in range(n * 2):
-            a = 2 * math.pi * i / (n * 2); rr = 29.0 if i % 2 == 0 else 27.3
-            ringp.append((rr * math.cos(a), rr * math.sin(a)))
-        b0 = [bm.verts.new((x, y, 0)) for x, y in ringp]; b1 = [bm.verts.new((x * 0.95, y * 0.95, 13)) for x, y in ringp]
-        for i in range(len(ringp)):
-            j = (i + 1) % len(ringp); bm.faces.new([b0[i], b0[j], b1[j], b1[i]])
-        bm.faces.new(b1); bm.faces.new(list(reversed(b0))); bm.to_mesh(me); bm.free()
-        o = link(bpy.data.objects.new('flute', me), MAT['rubber']); o.rotation_euler = (math.radians(90), 0, 0)
-        o.location = (0, -0.5, 0)
-        bv = o.modifiers.new('bev', 'BEVEL'); bv.width = 1.3; bv.segments = 3; bv.limit_method = 'ANGLE'
-        for f in me.polygons: f.use_smooth = True
-        cylinder('shoulder', Vector((0, -13.5, 0)), 25.8, 3.4, 'y', MAT['plastic'], seg=96, bevel=1.3)
-        ring('chromering', 0, 0, 22.2, 0.9, MAT['chrome'], -15.8)
-        cylinder('cap', Vector((0, -15.6, 0)), 21.2, 2.2, 'y', MAT['rubber'], seg=96, bevel=0.9)
-        for rr in (6.5, 11.0, 15.5, 19.0):
-            ring('groove', 0, 0, rr, 0.22, MAT['dark'], -16.9)
+        # a black knurled knob with a rolled shoulder and a turned aluminium insert, a dark groove round it
+        toothed('skirt', 29.0, 28.0, 60, 0, 12, black, shrink=0.97)
+        cylinder('shoulder', Vector((0, -12.5, 0)), 26.2, 3.0, 'y', black, seg=96, bevel=1.5)
+        cylinder('groove', Vector((0, -14.0, 0)), 19.4, 0.7, 'y', MAT['dark'], seg=96)
+        cyl = cylinder('insert', Vector((0, -14.6, 0)), 18.0, 1.4, 'y', spun_metal('insertalu', (0.34, 0.35, 0.37), 0.36, 0.85), seg=96, bevel=0.5)
+        sphere('insertdome', Vector((0, -15.2, 0)), 17.4, spun_metal('insertdome', (0.38, 0.39, 0.41), 0.34, 0.85), scale=(1, 0.06, 1))
     elif kind == 'dome':
-        # a spun-aluminium dome on a knurled skirt: concentric lathe lines, a bright chamfer
-        n = 72; ringp = []
-        for i in range(n * 2):
-            a = 2 * math.pi * i / (n * 2); rr = 29.0 if i % 2 == 0 else 28.0
-            ringp.append((rr * math.cos(a), rr * math.sin(a)))
-        me = bpy.data.meshes.new('flute'); bm = bmesh.new()
-        b0 = [bm.verts.new((x, y, 0)) for x, y in ringp]; b1 = [bm.verts.new((x, y, 11)) for x, y in ringp]
-        for i in range(len(ringp)):
-            j = (i + 1) % len(ringp); bm.faces.new([b0[i], b0[j], b1[j], b1[i]])
-        bm.faces.new(b1); bm.faces.new(list(reversed(b0))); bm.to_mesh(me); bm.free()
-        o = link(bpy.data.objects.new('flute', me), MAT['alu']); o.rotation_euler = (math.radians(90), 0, 0)
-        for f in me.polygons: f.use_smooth = True
-        spun_alu = new_mat('spun', (0.8, 0.8, 0.82), rough=0.3, metal=1.0, Anisotropic=0.6)
-        def rings(nt, sock):
-            mp = texcoord_mapping(nt, (1, 1, 1))
-            wv = nt.nodes.new('ShaderNodeTexWave'); wv.wave_type = 'RINGS'; wv.rings_direction = 'Y'
-            wv.inputs['Scale'].default_value = 5.5; wv.inputs['Distortion'].default_value = 1.2; wv.inputs['Detail'].default_value = 2.0
-            nt.links.new(mp.outputs['Vector'], wv.inputs['Vector']); nt.links.new(wv.outputs['Fac'], sock)
-        bump_from(spun_alu, rings, 0.22, 0.25)
-        sphere('dome', Vector((0, -10.5, 0)), 26.6, spun_alu, scale=(1, 0.29, 1))
-        ring('chamfer', 0, 0, 27.2, 0.9, MAT['chrome'], -8.6)
+        # a spun-aluminium knob: knurled skirt, a shallow dome with turned rings
+        am = spun_metal('spunalu', (0.66, 0.67, 0.69), 0.34, 0.85)
+        toothed('skirt', 29.0, 28.2, 66, 0, 9, am, shrink=0.98)
+        sphere('dome', Vector((0, -9.0, 0)), 26.8, am, scale=(1, 0.26, 1))
+        for rr, dd in ((9.0, 0.5), (18.0, 0.5)):
+            ring('turned', 0, 0, rr, 0.2, MAT['dark'], -9.0 - 7.0 * (1 - (rr / 26.8) ** 2) ** 0.5 - 0.1)
+        ring('chamfer', 0, 0, 27.6, 0.5, MAT['chrome'], -8.0)
     elif kind == 'ivory':
-        iv = paint('ivory', (0.84, 0.77, 0.58), rough=0.28, coat=0.5, coat_rough=0.08, peel=0.0, smudge=0.04, ao=False)
+        # a cream bakelite knob: fine flutes, a dished top with a brass cap in a dark ring
+        iv = paint('ivory', (0.62, 0.54, 0.38), rough=0.36, coat=0.35, coat_rough=0.12, peel=0.0, smudge=0.05, ao=False)
         nt = iv.node_tree
         bsdf = nt.nodes['Principled BSDF']
         tcn = _n(nt, 'ShaderNodeTexCoord'); mpn = _n(nt, 'ShaderNodeMapping'); mpn.inputs['Scale'].default_value = (1, 1, 1)
         nt.links.new(tcn.outputs['Object'], mpn.inputs['Vector'])
-        vn = _n(nt, 'ShaderNodeTexVoronoi'); vn.inputs['Scale'].default_value = 1.6; vn.feature = 'F1'
+        vn = _n(nt, 'ShaderNodeTexVoronoi'); vn.inputs['Scale'].default_value = 1.2; vn.feature = 'F1'
         nt.links.new(mpn.outputs['Vector'], vn.inputs['Vector'])
         bp = _n(nt, 'ShaderNodeBump'); bp.inputs['Strength'].default_value = 0.05; bp.inputs['Distance'].default_value = 0.1
         nt.links.new(vn.outputs['Distance'], bp.inputs['Height']); nt.links.new(bp.outputs['Normal'], bsdf.inputs['Normal'])
-        cylinder('base', Vector((0, -6, 0)), 29, 12, 'y', iv, seg=96, bevel=3.0)
-        sphere('top', Vector((0, -10, 0)), 25.5, iv, scale=(1, 0.22, 1))
-        ring('collar', 0, 0, 27.4, 0.5, MAT['brass'], -6.4)
-        cylinder('knurl', Vector((0, -2.5, 0)), 29.4, 5, 'y', MAT['dark'], seg=96)
+        toothed('skirt', 29.0, 28.0, 24, 0, 13, iv, shrink=0.9)
+        cylinder('shoulder', Vector((0, -12.0, 0)), 25.4, 2.4, 'y', iv, seg=96, bevel=1.1)
+        sphere('dish', Vector((0, -14.2, 0)), 22.5, iv, scale=(1, 0.08, 1))
+        ring('inring', 0, 0, 17.5, 0.55, MAT['dark'], -14.8)
+        cylinder('cap', Vector((0, -16.2, 0)), 9.5, 1.8, 'y', MAT['brass'], seg=64, bevel=0.7)
     elif kind == 'chrome':
-        cylinder('foot', Vector((0, -3, 0)), 29, 6, 'y', MAT['dark'], seg=96, bevel=1.0)
+        # a polished chrome dome on a black collar
+        cylinder('foot', Vector((0, -3, 0)), 29, 6, 'y', black, seg=96, bevel=1.0)
         cylinder('collar', Vector((0, -7.5, 0)), 28.2, 3.0, 'y', MAT['chrome'], seg=96, bevel=0.9)
-        sphere('dome', Vector((0, -8.5, 0)), 27.6, MAT['chrome'], scale=(1, 0.55, 1))
-        ring('inlay', 0, 0, 23.0, 0.35, MAT['dark'], -9.5)
+        ch = paint('knobchrome', (0.74, 0.75, 0.78), rough=0.16, metal=1.0, coat=0.0, peel=0.0, smudge=0.02, ao=False)
+        sphere('dome', Vector((0, -8.5, 0)), 27.4, ch, scale=(1, 0.55, 1))
 
 
 def foot_sprite(kind):
