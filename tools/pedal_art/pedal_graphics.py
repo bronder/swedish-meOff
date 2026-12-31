@@ -234,7 +234,76 @@ def reverb(w, h):
     return im
 
 
-MAKERS = {'drive': drive, 'gate': gate, 'comp': comp, 'boost': boost, 'trem': trem, 'chorus': chorus, 'flanger': flanger, 'mod': phaser, 'delay': delay, 'reverb': reverb}
+def jade(w, h):
+    im = canvas(w, h); d = ImageDraw.Draw(im)
+    cx = w / 2
+    # a carved disc (a ring with a round hole) behind the lower half, with fine cut lines, and two leaves growing up the sides
+    ringcol = C(0.62, 0.90, 0.62, 0.55)
+    ringline(d, cx, 205, 58, 5, ringcol)
+    ringline(d, cx, 205, 40, 2, ringcol)
+    for a in range(0, 360, 15):
+        r0, r1 = 44, 54
+        x0, y0 = cx + r0 * math.cos(math.radians(a)), 205 + r0 * math.sin(math.radians(a))
+        x1, y1 = cx + r1 * math.cos(math.radians(a)), 205 + r1 * math.sin(math.radians(a))
+        thick(d, [(x0, y0), (x1, y1)], 1.4, ringcol)
+    for side in (0, 1):
+        sx = 1 if side == 0 else -1
+        ox = 12 if side == 0 else w - 12
+        for k, (by, ln) in enumerate(((300, 70), (250, 56))):
+            tipx, tipy = ox + sx * ln * 0.5, by - ln
+            left = [(ox, by), (ox + sx * ln * 0.55, by - ln * 0.35), (tipx, tipy)]
+            right = [(ox, by), (ox + sx * ln * 0.12, by - ln * 0.6), (tipx, tipy)]
+            poly(d, left + right[::-1][1:], C(0.58, 0.88, 0.60, 0.50))
+    return im
+
+
+def lemon(w, h):
+    im = canvas(w, h); d = ImageDraw.Draw(im)
+    ink = C(0.10, 0.08, 0.02, 0.88); pale = C(1.0, 0.96, 0.66, 0.92)
+    # a citrus slice cut off by the case, lower left, and a smaller one upper right behind the knobs' corner
+    for cx, cy, r in ((6, 238, 50), (w - 14, 186, 34)):
+        disc(d, cx, cy, r, ink)
+        disc(d, cx, cy, r - 5, pale)
+        for a in range(0, 360, 40):
+            x1, y1 = cx + (r - 8) * math.cos(math.radians(a)), cy + (r - 8) * math.sin(math.radians(a))
+            thick(d, [(cx, cy), (x1, y1)], 2.4, ink)
+        disc(d, cx, cy, 7, ink)
+    return im
+
+
+def gilt(w, h):
+    im = canvas(w, h); d = ImageDraw.Draw(im)
+    gold = C(0.98, 0.84, 0.48, 0.85); dark = C(0.20, 0.11, 0.03, 0.8)
+    # an art-deco fan of rays rising from the footswitch, with stepped arcs across them
+    cx, cy = w / 2, 300
+    for a in range(200, 341, 10):
+        x1, y1 = cx + 150 * math.cos(math.radians(a)), cy + 150 * math.sin(math.radians(a))
+        x0, y0 = cx + 34 * math.cos(math.radians(a)), cy + 34 * math.sin(math.radians(a))
+        thick(d, [(x0, y0), (x1, y1)], 1.6 if a % 20 else 2.6, gold)
+    for r in (60, 86, 112):
+        d.arc(((cx - r) * K, (cy - r) * K, (cx + r) * K, (cy + r) * K), 200, 340, fill=dark, width=int(2.2 * K))
+    return im
+
+
+def gnaw(w, h):
+    im = canvas(w, h); d = ImageDraw.Draw(im)
+    white = C(0.92, 0.92, 0.94, 0.92); red = C(0.85, 0.10, 0.08, 0.95)
+    # a band of teeth across the face, and three claw scratches slanting down through it
+    top, bot = 166, 216
+    n = 6
+    for i in range(n):
+        x0 = 14 + i * (w - 28) / n
+        poly(d, [(x0, top), (x0 + (w - 28) / n, top), (x0 + (w - 28) / (2 * n), top + 38)], white)
+    for i in range(n):
+        x0 = 14 + i * (w - 28) / n
+        poly(d, [(x0, bot + 14), (x0 + (w - 28) / n, bot + 14), (x0 + (w - 28) / (2 * n), bot - 24)], white)
+    for k in range(3):
+        x = 18 + k * 13
+        thick(d, [(x, 150), (x + 36, 240)], 4.2 - k * 0.6, red)
+    return im
+
+
+MAKERS = {'jade': jade, 'lemon': lemon, 'gilt': gilt, 'gnaw': gnaw, 'drive': drive, 'gate': gate, 'comp': comp, 'boost': boost, 'trem': trem, 'chorus': chorus, 'flanger': flanger, 'mod': phaser, 'delay': delay, 'reverb': reverb}
 
 
 def make(kind, w, h, outdir, margin=9.0, radius=16.0):

@@ -17,6 +17,10 @@ juce::Colour pedalColour (int b)
         case blocks::Comp:   return juce::Colour (0xff2d7aa6);
         case blocks::Boost:  return juce::Colour (0xffc2402a);
         case blocks::Drive:  return juce::Colour (0xffffdf00);
+        case blocks::Jade:   return juce::Colour (0xff3f9a4a);
+        case blocks::Lemon:  return juce::Colour (0xffe8d24a);
+        case blocks::Gilt:   return juce::Colour (0xffc7a867);
+        case blocks::Gnaw:   return juce::Colour (0xff6a6a70);
         case blocks::Trem:   return juce::Colour (0xffa84a6a);
         case blocks::Mod:    return juce::Colour (0xff33a7a0);
         case blocks::Chorus: return juce::Colour (0xffd8580c);
@@ -35,6 +39,10 @@ const char* blurbFor (int b)
         case blocks::Comp:   return "Compressor: evens out the level before the amp, for a longer sustain.";
         case blocks::Boost:  return "Boost: clean level in front of the amp. Gain sets how much, Treble and Level shape what comes out.";
         case blocks::Drive:  return "Drive: an overdrive in front of the amp. Drive is how hard, Tone how bright, Level how loud.";
+        case blocks::Jade:   return "Jade: a mid-hump overdrive. Drive is how hard, Tone how bright, Level how loud (5 is matched to the pedal off).";
+        case blocks::Lemon:  return "Lemon: a plain two-knob overdrive. Gain is how hard, Level how loud.";
+        case blocks::Gilt:   return "Gilt: a transparent overdrive that keeps your clean sound in the mix. Gain adds the drive, Treble the top, Level how loud.";
+        case blocks::Gnaw:   return "Gnaw: a hard-clipping distortion. Distortion is how much, Filter closes the highs, Volume how loud.";
         case blocks::Trem:   return "Tremolo: the level rising and falling. Rate is how fast, Depth how far.";
         case blocks::Mod:    return "Phaser: two moving notches sweep through the sound. Rate is how fast, Depth how far, Feedback how sharp.";
         case blocks::Chorus: return "Chorus: a slightly detuned copy thickens the note. Rate is how fast, Depth how far, Mix how much.";
@@ -1938,7 +1946,7 @@ void PedalBoard::showAddMenu (bool beforeAmp)
     juce::PopupMenu menu;
     menu.addSectionHeader (beforeAmp ? "Add a pedal before the amp" : "Add a pedal after the cab");
 
-    for (int b : { (int) blocks::Gate, (int) blocks::Comp, (int) blocks::Boost, (int) blocks::Drive, (int) blocks::Trem, (int) blocks::Chorus, (int) blocks::Flanger, (int) blocks::Mod, (int) blocks::Delay, (int) blocks::Reverb })
+    for (int b : { (int) blocks::Gate, (int) blocks::Comp, (int) blocks::Boost, (int) blocks::Drive, (int) blocks::Jade, (int) blocks::Lemon, (int) blocks::Gilt, (int) blocks::Gnaw, (int) blocks::Trem, (int) blocks::Chorus, (int) blocks::Flanger, (int) blocks::Mod, (int) blocks::Delay, (int) blocks::Reverb })
         if (cards[(size_t) b] != nullptr)
             menu.addItem (100 + b, juce::String (blocks::info (b).name) + (isOnBoard (b) ? "   (on the board)" : ""), ! isOnBoard (b));
 

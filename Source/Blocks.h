@@ -24,7 +24,9 @@ namespace blocks
 {
 // Gate, Trem and Mod are last in this list (the ids index the table, and a block's id never changes) but sit elsewhere in the default chain order.
 // Mod is the Phaser (it was one Modulation block with a chorus, flanger and phaser mode; the chorus and the flanger are now pedals of their own).
-enum Id : int { Comp, Boost, Drive, Amp, Cab, Eq, Delay, Reverb, Gate, Trem, Mod, Chorus, Flanger, Count };
+// Jade, Lemon, Gilt and Gnaw are the four extra drive pedals (a green mid-hump overdrive, a plain op-amp overdrive, a transparent overdrive and a
+// hard-clipping distortion); they start off the board and sit after Drive in the default order.
+enum Id : int { Comp, Boost, Drive, Amp, Cab, Eq, Delay, Reverb, Gate, Trem, Mod, Chorus, Flanger, Jade, Lemon, Gilt, Gnaw, Count };
 constexpr Id Phaser = Mod;
 
 constexpr int maxKnobs = 11;
@@ -82,13 +84,21 @@ inline constexpr Info table[Count] =
     { "flanger", "Flanger",   "Flanger", "flanger.on", true, false, true, 5,
       { { "flanger.rate", "Rate", 3.0f }, { "flanger.depth", "Depth", 6.0f }, { "flanger.mix", "Mix", 6.0f }, { "flanger.manual", "Manual", 3.0f },
         { "flanger.feedback", "Feedback", 5.0f } } },
+    { "jade",   "Jade Overdrive", "Jade", "jade.on", true, false, true, 3,
+      { { "jade.drive", "Drive", 4.0f }, { "jade.tone", "Tone", 5.0f }, { "jade.level", "Level", 5.0f } } },
+    { "lemon",  "Lemon Overdrive", "Lemon", "lemon.on", true, false, true, 2,
+      { { "lemon.gain", "Gain", 6.0f }, { "lemon.level", "Level", 5.0f } } },
+    { "gilt",   "Gilt Overdrive", "Gilt", "gilt.on", true, false, true, 3,
+      { { "gilt.gain", "Gain", 4.0f }, { "gilt.treble", "Treble", 5.0f }, { "gilt.level", "Level", 5.0f } } },
+    { "gnaw",   "Gnaw Distortion", "Gnaw", "gnaw.on", true, false, true, 3,
+      { { "gnaw.distortion", "Distortion", 5.0f }, { "gnaw.filter", "Filter", 3.0f }, { "gnaw.volume", "Volume", 5.0f } } },
 };
 
 inline const Info& info (int id) { return table[id]; }
 
 using Order = std::array<int, Count>;
 
-inline Order defaultOrder() { return { Gate, Comp, Boost, Drive, Amp, Cab, Eq, Trem, Chorus, Flanger, Mod, Delay, Reverb }; }
+inline Order defaultOrder() { return { Gate, Comp, Boost, Drive, Jade, Lemon, Gilt, Gnaw, Amp, Cab, Eq, Trem, Chorus, Flanger, Mod, Delay, Reverb }; }
 
 inline int indexOf (const Order& order, int block)
 {
@@ -115,23 +125,50 @@ inline bool isValid (const Order& order)
     return indexOf (order, Amp) < indexOf (order, Cab);
 }
 
-/** Four bits a block, so the whole order fits an atomic the audio thread can read (sixteen blocks at most). */
+/** The order as one number the audio thread can read atomically: its rank among all permutations (Lehmer code), which fits 64 bits up to 20 blocks. */
 inline std::uint64_t pack (const Order& order)
 {
     std::uint64_t value = 0;
 
     for (int i = 0; i < Count; ++i)
-        value |= (std::uint64_t) order[(size_t) i] << (4 * i);
+    {
+        int smaller = 0;
+
+        for (int j = i + 1; j < Count; ++j)
+            if (order[(size_t) j] < order[(size_t) i])
+                ++smaller;
+
+        value = value * (std::uint64_t) (Count - i) + (std::uint64_t) smaller;
+    }
 
     return value;
 }
 
 inline Order unpack (std::uint64_t value)
 {
+    int digit[Count] {};
+
+    for (int i = Count - 1; i >= 0; --i)
+    {
+        digit[i] = (int) (value % (std::uint64_t) (Count - i));
+        value /= (std::uint64_t) (Count - i);
+    }
+
+    std::array<bool, Count> used {};
     Order order {};
 
     for (int i = 0; i < Count; ++i)
-        order[(size_t) i] = (int) ((value >> (4 * i)) & 0xf);
+    {
+        int skip = digit[i];
+
+        for (int b = 0; b < Count; ++b)
+            if (! used[(size_t) b] && skip-- == 0)
+            {
+                order[(size_t) i] = b;
+                used[(size_t) b] = true;
+                break;
+            }
+    }
 
     return order;
 }
@@ -248,8 +285,11 @@ inline Order moved (const Order& order, int block, int beforeBlock)
 /** The chorus, the flanger and the phaser: one sweeping effect in three pedals. */
 inline bool isModulation (int b) { return b == Chorus || b == Flanger || b == Mod; }
 
+/** The drive pedals other than Drive itself. */
+inline bool isDrivePedal (int b) { return b == Jade || b == Lemon || b == Gilt || b == Gnaw; }
+
 /** Is this kind of block usually found before the amp (gate, compressor, boost, drive)? */
-inline bool isBeforeKind (int b) { return b == Gate || b == Comp || b == Boost || b == Drive; }
+inline bool isBeforeKind (int b) { return b == Gate || b == Comp || b == Boost || b == Drive || isDrivePedal (b); }
 
 /** Tidy up: before-the-amp kinds go in front of the amp, everything else goes after the cabinet, each group keeping its own order. */
 inline Order tidied (const Order& order)

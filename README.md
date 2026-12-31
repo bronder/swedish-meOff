@@ -64,6 +64,13 @@ rig, as files in `AmpSim/Presets`.
   DAW's tempo with **Host** (plugin only; with no host tempo it uses the Metronome's); the Rate knob steps aside while Tempo is on. It starts at the top of
   the wave when you switch it on, runs free (it does not lock to the DAW's bar position), adds no latency and starts off. The page draws two cycles of the wave
   as you have set it, with a dot where it is now.
+- **Jade, Lemon, Gilt, Gnaw** are four more drive pedals next to Drive (which is unchanged). Each is modelled on how a well-known kind of circuit works, and each starts
+  off the board: add one with the + button on the Pre-Effects tab. **Jade** is a mid-hump overdrive (a 720 Hz highpass in the gain leg, diodes in the feedback, a 723 Hz lowpass, then a
+  tone shelf); **Lemon** is a bare two-knob op-amp overdrive (gain 2x to 100x, silicon diodes to ground); **Gilt** keeps the clean signal in the mix while a germanium-style gain
+  path is added (4.6x to 25.8x), with a treble control; **Gnaw** is a hard-clipping distortion with a slow op-amp (up to 67 dB of gain, a gain-bandwidth limit and a slew limit,
+  a filter control from 32 kHz down to 475 Hz). The top of each class in `Source/dsp/fx/Pedals.h` says which numbers come from published analyses and which were set by ear.
+  Level 5 is matched (a guitar-level signal comes out about as loud at every setting of the main knob); MIDI control changes 34 to 37 switch them. `tests/pedal_match.cpp` measures the
+  level tables and `tools/pedal_clips` renders level-matched listening clips from a dry recording.
 - **Mod** (chorus, flanger, phaser: one block, picked with the **Mode** box) sits after the tremolo and before the delay (drag it anywhere). One slow sine sweep moves a copy of the sound
   (the right channel's sweep runs a quarter of a cycle behind the left's, so a stereo signal gets width). **Chorus** is the copy delayed 8 to 20 ms, which thickens the note; **Flanger** delays it 0.5 to 5 ms and feeds it back on
   itself (a fixed 50 percent), the jet-like comb; **Phaser** is four all-pass stages sweeping up from 300 Hz (up to 4.5 octaves) with a fixed 40 percent fed back, two moving notches. **Rate** runs 0.1 to 8 Hz, **Depth** is how far it

@@ -20,6 +20,10 @@ juce::Colour tint (int b)
         case blocks::Comp:   return juce::Colour (0xff2a739d);
         case blocks::Boost:  return juce::Colour (0xffb73c27);
         case blocks::Drive:  return juce::Colour (0xfff1d300);
+        case blocks::Jade:   return juce::Colour (0xff3f9a4a);
+        case blocks::Lemon:  return juce::Colour (0xffe8d24a);
+        case blocks::Gilt:   return juce::Colour (0xffc7a867);
+        case blocks::Gnaw:   return juce::Colour (0xff6a6a70);
         case blocks::Trem:   return juce::Colour (0xff9d2a50);
         case blocks::Mod:    return juce::Colour (0xff2a9d99);
         case blocks::Chorus: return juce::Colour (0xff2a7fa8);

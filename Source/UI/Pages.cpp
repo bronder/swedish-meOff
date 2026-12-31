@@ -1219,7 +1219,11 @@ void PedalPage::paintSideText (juce::Graphics& g, juce::Rectangle<float> column,
             "The level rising and falling, like the tremolo in an old amp. Rate is how fast, Depth how far the level falls (the top is always full level, so it never gets louder), Shape goes from a smooth sine through a triangle to a soft square chop. Tempo makes one cycle one note.",
             "Sweeps two notches through your sound. Rate is how fast they travel, Depth how far, Feedback how sharp and ringing they get (turn it up for a more vocal, stronger sweep), Mix how much of the effect is added.",
             "Thickens the note by mixing in a copy that is a little late and a little detuned, drifting slowly. Rate is how fast it drifts, Depth how far, Mix how much of the copy you hear. No feedback, so it stays smooth and never rings.",
-            "A very short echo that sweeps, so the sound whooshes like a jet. Manual is where the sweep starts (low is metallic and bright, high is hollow), Rate how fast, Depth how far, Feedback how hard it rings (past 7 it gets very vocal), Mix how much is added." };
+            "A very short echo that sweeps, so the sound whooshes like a jet. Manual is where the sweep starts (low is metallic and bright, high is hollow), Rate how fast, Depth how far, Feedback how hard it rings (past 7 it gets very vocal), Mix how much is added.",
+            "A mid-hump overdrive in the green-pedal style: it rounds off the lows and the fizz and pushes the middle, which lets a lead sing and keeps chords clear. Drive is how hard, Tone how bright, Level how loud (matched, so 5 is as loud as with it off).",
+            "A plain two-knob overdrive built round an old op-amp: bare, a little rough, and it gets thicker and louder at the top. Gain is how hard, Level how loud (matched at 5). No tone control, as on the pedals it follows.",
+            "A transparent overdrive: your clean signal stays in the mix while a smoother, germanium-style gain path is added, so the attack and the dynamics stay. Gain is how much is added (and the clean part comes down as it goes up), Treble lifts or cuts the top, Level how loud.",
+            "A hard-clipping distortion in the style of the classic black-box pedal: a lot of gain, a fast hard clip and a slow op-amp, so the top end falls as Distortion goes up. Filter closes the highs (all the way left is open, right is dark), Volume is the level (matched at 5)." };
 
         float y = column.getY() + 6.0f;
         g.setColour (juce::Colour (0xfff6dc8d));
@@ -1242,11 +1246,46 @@ void PedalPage::paintSideText (juce::Graphics& g, juce::Rectangle<float> column,
             "The level over two cycles, from full at the top down to where Depth takes it. The gold dots show where it is now.",
             "How the sound is changed across the pitches, low on the left to high on the right, with the sweep where it is now. The dips are the notches the effect sweeps.",
             "How the sound is changed across the pitches, low on the left to high on the right, with the sweep where it is now. The ripples are the comb the copy makes.",
-            "How the sound is changed across the pitches, low on the left to high on the right, with the sweep where it is now. The sharp teeth are the comb the flanger sweeps." };
+            "How the sound is changed across the pitches, low on the left to high on the right, with the sweep where it is now. The sharp teeth are the comb the flanger sweeps.",
+            "White is what you play. Orange is what comes out of the real model, at these knob settings.",
+            "White is what you play. Orange is what comes out of the real model, at these knob settings.",
+            "White is what you play. Orange is what comes out of the real model, at these knob settings.",
+            "White is what you play. Orange is what comes out of the real model, at these knob settings." };
 
         g.setColour (body);
         drawWrapped (g, note[block], x, glass.getBottom() + 14.0f - 3.0f, maxW, bodyFont, lineH);
     }
+}
+
+namespace
+{
+/** Two cycles of a 0.1 peak sine through the real model of a drive pedal at the page's knob settings (knob values 0..10), sampled at `steps`+1 points,
+    drawn at 5.5 times the input (a 0.1 peak input is drawn at 0.55 of the half height). */
+std::vector<float> drivePedalWave (int block, const std::function<double (int)>& knob, int steps)
+{
+    constexpr double rate = 48000.0;
+    const int cycle = 480, warm = 12, total = (warm + 2) * cycle;
+    std::vector<float> wave ((size_t) total);
+
+    for (int i = 0; i < total; ++i)
+        wave[(size_t) i] = 0.1f * (float) std::sin (2.0 * juce::MathConstants<double>::pi * 100.0 * i / rate);
+
+    float* channel = wave.data();
+    const auto k = [&] (int i) { return (float) (knob (i) * 0.1); };
+
+
+    if (block == blocks::Jade)       { amp::fx::Jade p;  p.prepare (rate, 512, 1); p.setParams ({ k (0), k (1), k (2) });  for (int i = 0; i < total; i += 64) { float* c = channel + i; p.process (&c, 1, std::min (64, total - i)); } }
+    else if (block == blocks::Lemon) { amp::fx::Lemon p; p.prepare (rate, 512, 1); p.setParams ({ k (0), k (1) });        for (int i = 0; i < total; i += 64) { float* c = channel + i; p.process (&c, 1, std::min (64, total - i)); } }
+    else if (block == blocks::Gilt)  { amp::fx::Gilt p;  p.prepare (rate, 512, 1); p.setParams ({ k (0), k (1), k (2) });  for (int i = 0; i < total; i += 64) { float* c = channel + i; p.process (&c, 1, std::min (64, total - i)); } }
+    else                             { amp::fx::Gnaw p;  p.prepare (rate, 512, 1); p.setParams ({ k (0), k (1), k (2) });  for (int i = 0; i < total; i += 64) { float* c = channel + i; p.process (&c, 1, std::min (64, total - i)); } }
+
+    std::vector<float> out ((size_t) steps + 1);
+
+    for (int i = 0; i <= steps; ++i)
+        out[(size_t) i] = juce::jlimit (-1.0f, 1.0f, wave[(size_t) (warm * cycle + i * 2 * cycle / steps)] * 5.5f);
+
+    return out;
+}
 }
 
 void PedalPage::paintPicture (juce::Graphics& g, juce::Rectangle<float> area)
@@ -1256,7 +1295,7 @@ void PedalPage::paintPicture (juce::Graphics& g, juce::Rectangle<float> area)
     g.reduceClipRegion (area.reduced (3.0f).toNearestInt());
     g.setOrigin (area.getPosition().toInt());
 
-    static const char* caption[blocks::Count] = { "Input and output", "Input and output", "Input and output", "", "", "", "Repeats", "Decay", "Level, last 5 seconds", "Level over two cycles", "Gain by pitch, now", "Gain by pitch, now", "Gain by pitch, now" };
+    static const char* caption[blocks::Count] = { "Input and output", "Input and output", "Input and output", "", "", "", "Repeats", "Decay", "Level, last 5 seconds", "Level over two cycles", "Gain by pitch, now", "Gain by pitch, now", "Gain by pitch, now", "Input and output", "Input and output", "Input and output", "Input and output" };
     g.setColour (fd::creamDim());
     g.setFont (fd::font (fd::Face::SemiBold, 12.5f));
     g.drawText (caption[block], juce::Rectangle<float> (16.0f, 8.0f, 200.0f, 20.0f), juce::Justification::centredLeft, false);
@@ -1508,13 +1547,19 @@ void PedalPage::paintPicture (juce::Graphics& g, juce::Rectangle<float> area)
     juce::ignoreUnused (tone);
     juce::Path in, out;
     const int steps = 160;
+    std::vector<float> real;
+
+    if (blocks::isDrivePedal (block))   // what the real model does to the same sine, level-matched like the pedal
+        real = drivePedalWave (block, [this] (int i) { return knobValue (i); }, steps);
 
     for (int i = 0; i <= steps; ++i)
     {
         const double t = (double) i / steps, x = px + t * pw;
         double s = std::sin (t * juce::MathConstants<double>::pi * 4.0) * 0.55, o;
 
-        if (block == blocks::Drive)
+        if (! real.empty())
+            o = real[(size_t) i];
+        else if (block == blocks::Drive)
             o = std::tanh ((1.0 + sustain * 1.7) * s * 1.5) * (level / 6.5 * 0.9);
         else if (block == blocks::Boost)
         {
@@ -1555,7 +1600,7 @@ void PedalPage::paint (juce::Graphics& g)
     paintSideText (g, glass.withHeight (0.0f), true);
 
     // The enclosure, its jacks and its etched title.
-    static const char* art[blocks::Count] = { "pedal_comp", "pedal_boost", "pedal_drive", "", "", "", "pedal_delay", "pedal_reverb", "pedal_gate", "pedal_trem", "pedal_mod", "pedal_chorus", "pedal_flanger" };
+    static const char* art[blocks::Count] = { "pedal_comp", "pedal_boost", "pedal_drive", "", "", "", "pedal_delay", "pedal_reverb", "pedal_gate", "pedal_trem", "pedal_mod", "pedal_chorus", "pedal_flanger", "pedal_jade", "pedal_lemon", "pedal_gilt", "pedal_gnaw" };
     fd::drawArt (g, art[block], pedal);
 
     {
@@ -4662,7 +4707,7 @@ void MidiPanel::paint (juce::Graphics& g)
     };
 
     float y = mapArea.getY() + 16.0f;
-    heading ("Control change 20 to 30, 32 and 33: press to switch a block on or off", y);
+    heading ("Control change 20 to 30 and 32 to 37: press to switch a block on or off", y);
     y += 28.0f;
     juce::String row;
 
@@ -4683,7 +4728,7 @@ void MidiPanel::paint (juce::Graphics& g)
         }
     }
 
-    row << "      32  Chorus      33  Flanger";
+    row << "32  Chorus      33  Flanger      34  Jade      35  Lemon      36  Gilt      37  Gnaw";
     line (row, y);
     y += 24.0f;
     row.clear();

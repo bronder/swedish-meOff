@@ -88,6 +88,7 @@ inline std::vector<int> shownKnobs (int b)
         case blocks::Delay:  return { 0, 1, 2, 3 };
         case blocks::Mod:    return { 0, 1, 3, 2 };         // the phaser: Rate, Depth, Feedback, Mix
         case blocks::Flanger: return { 0, 1, 3, 4, 2 };   // Rate, Depth, Manual, Feedback, Mix
+        case blocks::Lemon:  return { 0, 1 };
         default:             return { 0, 1, 2 };
     }
 }
@@ -119,6 +120,9 @@ inline const char* faceLabel (int b, int index, const char* label)
 
     if (b == blocks::Trem && index == 2 && juce::String (label).equalsIgnoreCase ("Shape"))
         return "Wave";   // three knobs close together: the short word fits
+
+    if (b == blocks::Gnaw && index == 0)
+        return "Dist";   // the long word runs past the knob's edge
 
     if (b == blocks::Gate && index == 0)
         return "Thresh";   // the side knob has less room than the long word

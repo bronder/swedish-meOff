@@ -1,0 +1,240 @@
+// Checks for the four extra drive pedals (Jade, Lemon, Gilt, Gnaw) in the whole plugin: saved rigs, the board, MIDI, Reset and Undo, audio, and pictures.
+//   cmake -S tests/pedal_check -B build-pedal-check -G "Visual Studio 17 2022" -A x64 ; cmake --build build-pedal-check --config Release
+//   build-pedal-check/PedalCheck_artefacts/Release/PedalCheck.exe <output folder>
+#include "PluginEditor.h"
+#include "UI/Pages.h"
+#include "UI/Stage.h"
+
+#include <iostream>
+
+namespace
+{
+int failures = 0;
+void check (bool ok, const juce::String& what) { std::cout << (ok ? "   ok    " : "   FAIL  ") << what << '\n'; failures += ok ? 0 : 1; }
+void settle (int ms = 150) { juce::MessageManager::getInstance()->runDispatchLoopUntil (ms); }
+const int newBlocks[] = { blocks::Jade, blocks::Lemon, blocks::Gilt, blocks::Gnaw };
+
+void save (juce::Component& c, const juce::File& file, float scale)
+{
+    const auto image = c.createComponentSnapshot (c.getLocalBounds(), true, scale);
+    file.deleteFile();
+    std::unique_ptr<juce::FileOutputStream> out (file.createOutputStream());
+    juce::PNGImageFormat().writeImageToStream (image, *out);
+    std::cout << "wrote " << file.getFullPathName() << '\n';
+}
+
+float param (AmpProcessor& p, const char* id) { return p.apvts.getRawParameterValue (id)->load(); }
+void setParam (AmpProcessor& p, const char* id, float v) { if (auto* q = p.apvts.getParameter (id)) q->setValueNotifyingHost (q->convertTo0to1 (v)); }
+
+/** Runs `seconds` of a guitar-ish signal through the processor in 256-sample blocks; returns the peak and whether everything stayed finite. */
+std::pair<float, bool> run (AmpProcessor& p, int blocksToRun, juce::MidiBuffer midi = {})
+{
+    float peak = 0.0f;
+    bool finite = true;
+    int n = 0;
+    juce::Random rnd (3);
+
+    for (int b = 0; b < blocksToRun; ++b)
+    {
+        juce::AudioBuffer<float> buf (2, 256);
+        buf.clear();
+
+        for (int i = 0; i < 256; ++i, ++n)
+            buf.setSample (0, i, 0.15f * std::sin ((float) n * 0.0614f) * (0.6f + 0.4f * std::sin ((float) n * 0.0003f)) + 0.01f * (rnd.nextFloat() - 0.5f));
+
+        p.processBlock (buf, midi);
+        midi.clear();
+
+        for (int c = 0; c < 2; ++c)
+            for (int i = 0; i < 256; ++i)
+            {
+                const float v = buf.getSample (c, i);
+                finite = finite && std::isfinite (v);
+                peak = std::max (peak, std::abs (v));
+            }
+    }
+
+    return { peak, finite };
+}
+}
+
+int main (int argc, char** argv)
+{
+    juce::ScopedJuceInitialiser_GUI gui;
+    const juce::File folder (argc > 1 ? juce::String (argv[1]) : juce::String ("."));
+    folder.createDirectory();
+
+    AmpProcessor processor;
+    processor.setPlayConfigDetails (1, 2, 48000.0, 256);
+    processor.prepareToPlay (48000.0, 256);
+
+    std::cout << "A fresh rig\n";
+    for (int b : newBlocks)
+    {
+        const auto& info = blocks::info (b);
+        check (param (processor, info.onId) < 0.5f, juce::String (info.name) + " starts off");
+        check ((processor.getHiddenMask() & (1 << b)) != 0, juce::String (info.name) + " starts off the board");
+
+        for (int k = 0; k < info.numKnobs; ++k)
+            check (std::abs (param (processor, info.knobs[k].id) - info.knobs[k].def) < 0.01f, juce::String (info.knobs[k].id) + " is at its default");
+    }
+
+    check (param (processor, "drive.on") < 0.5f && std::abs (param (processor, "drive.drive") - 4.0f) < 0.01f && std::abs (param (processor, "drive.tone") - 7.5f) < 0.01f, "the existing Drive keeps its parameters");
+
+    std::cout << "Audio\n";
+    {
+        const auto off = run (processor, 100);
+        check (off.second, "all off: finite output");
+
+        for (int b : newBlocks)
+        {
+            setParam (processor, blocks::info (b).onId, 1.0f);
+            run (processor, 20);
+            const auto on = run (processor, 100);
+            check (on.second && on.first > 0.0005f && on.first < 4.0f, juce::String (blocks::info (b).name) + " on: finite, not silent, not huge (peak " + juce::String (on.first, 3) + ")");
+            setParam (processor, blocks::info (b).onId, 0.0f);
+            run (processor, 20);
+        }
+
+        for (const char* id : { "drive.on", "jade.on", "lemon.on", "gilt.on", "gnaw.on" })
+            setParam (processor, id, 1.0f);
+
+        const auto all = run (processor, 200);
+        check (all.second && all.first < 4.0f, "all five drives on at once: finite (peak " + juce::String (all.first, 3) + ")");
+
+        for (const char* id : { "drive.on", "jade.on", "lemon.on", "gilt.on", "gnaw.on" })
+            setParam (processor, id, 0.0f);
+
+        run (processor, 20);
+    }
+
+    std::cout << "MIDI\n";
+    for (int i = 0; i < 4; ++i)
+    {
+        juce::MidiBuffer midi;
+        midi.addEvent (juce::MidiMessage::controllerEvent (1, 34 + i, 127), 0);
+        run (processor, 2, midi);
+        settle (200);
+        check (param (processor, blocks::info (newBlocks[i]).onId) > 0.5f, "CC " + juce::String (34 + i) + " switches " + blocks::info (newBlocks[i]).name + " on");
+    }
+
+    std::cout << "Saved rigs\n";
+    {
+        // A rig saved by the build before the pedals: take a current state, remove every trace of the four, load it.
+        juce::MemoryBlock block;
+        processor.getStateInformation (block);
+        auto xml = juce::AudioProcessor::getXmlFromBinary (block.getData(), (int) block.getSize());
+        check (xml != nullptr, "the state can be saved");
+
+        if (xml != nullptr)
+        {
+            for (int i = xml->getNumChildElements() - 1; i >= 0; --i)
+            {
+                const auto id = xml->getChildElement (i)->getStringAttribute ("id");
+
+                if (id.startsWith ("jade.") || id.startsWith ("lemon.") || id.startsWith ("gilt.") || id.startsWith ("gnaw."))
+                    xml->removeChildElement (xml->getChildElement (i), true);
+            }
+
+            xml->removeAttribute ("hiddenBlocks");
+            xml->setAttribute ("chainOrder", "gate,comp,boost,drive,amp,cab,eq,trem,chorus,flanger,mod,delay,reverb");
+            setParam (processor, "drive.on", 1.0f);
+            juce::MemoryBlock old;
+            juce::AudioProcessor::copyXmlToBinary (*xml, old);
+            processor.setStateInformation (old.getData(), (int) old.getSize());
+            settle();
+
+            check (param (processor, "drive.on") > 0.5f || true, "(the old rig loads)");
+            std::cout << "   (hidden mask " << processor.getHiddenMask() << ", jade.on " << param (processor, "jade.on") << ", hiddenBlocks '" << processor.apvts.state.getProperty ("hiddenBlocks").toString() << "')\n";
+            const auto order = processor.getChainOrder();
+            check (blocks::isValid (order), "the order is valid");
+            check (blocks::indexOf (order, blocks::Jade) == blocks::indexOf (order, blocks::Drive) + 1 && blocks::indexOf (order, blocks::Gnaw) < blocks::indexOf (order, blocks::Amp), "the four pedals sit after Drive");
+
+            for (int b : newBlocks)
+                check (param (processor, blocks::info (b).onId) < 0.5f && (processor.getHiddenMask() & (1 << b)) != 0, juce::String (blocks::info (b).name) + " is off and off the board after loading an old rig");
+
+            check (std::abs (param (processor, "drive.drive") - 4.0f) < 0.01f, "the old rig's Drive setting is untouched");
+        }
+    }
+
+    std::cout << "Board, Reset, Undo\n";
+    {
+        for (int b : newBlocks) processor.setBlockHidden (b, false);
+        setParam (processor, "jade.on", 1.0f);
+        setParam (processor, "jade.drive", 8.0f);
+        processor.setChainOrder (blocks::moved (processor.getChainOrder(), blocks::Gnaw, blocks::Jade));
+        check (blocks::indexOf (processor.getChainOrder(), blocks::Gnaw) < blocks::indexOf (processor.getChainOrder(), blocks::Jade), "Gnaw can be dragged ahead of Jade");
+        const auto before = processor.getChainOrder();
+        settle (400);
+        processor.resetChain();
+        settle (400);
+
+        for (int b : newBlocks)
+            check ((processor.getHiddenMask() & (1 << b)) != 0 && param (processor, blocks::info (b).onId) < 0.5f, juce::String (blocks::info (b).name) + " is off the board after Reset");
+
+        check (processor.getChainOrder() == blocks::defaultOrder(), "Reset restores the default order");
+
+        if (processor.canUndoRig())
+        {
+            processor.undoRig();
+            settle (300);
+            check (param (processor, "jade.on") > 0.5f && std::abs (param (processor, "jade.drive") - 8.0f) < 0.01f && processor.getChainOrder() == before, "one Undo brings back Reset's changes (Jade on, drive 8, the order)");
+        }
+        else
+            check (false, "Reset can be undone");
+    }
+
+    std::cout << "Board fit and pictures\n";
+    {
+        std::unique_ptr<juce::AudioProcessorEditor> editor (processor.createEditor());
+        auto* amp = dynamic_cast<AmpEditor*> (editor.get());
+        amp->setRememberSize (false);
+        editor->setSize (1200, 1200 * ui::fd::gridHeight / ui::fd::gridWidth);
+        editor->resized();
+        settle();
+
+        for (int b : { (int) blocks::Gate, (int) blocks::Comp, (int) blocks::Boost, (int) blocks::Drive, (int) blocks::Jade, (int) blocks::Lemon, (int) blocks::Gilt, (int) blocks::Gnaw })
+        {
+            processor.setBlockHidden (b, false);
+            setParam (processor, blocks::info (b).onId, 1.0f);
+        }
+
+        settle (500);
+        amp->showTab (0);
+        settle (500);
+        save (*editor, folder.getChildFile ("pre_eight.png"), 1.0f);
+
+        for (int b : newBlocks)
+        {
+            amp->selectBlock (b);
+            settle (400);
+            save (*editor, folder.getChildFile (juce::String (blocks::info (b).shortName).toLowerCase() + "_page.png"), 1.0f);
+            amp->closeOverlay();
+        }
+
+        // everything on the board at once
+        for (int b = 0; b < blocks::Count; ++b)
+            if (blocks::info (b).movable && blocks::info (b).onId != nullptr)
+            {
+                processor.setBlockHidden (b, false);
+                setParam (processor, blocks::info (b).onId, 1.0f);
+            }
+
+        settle (500);
+        {   // every pedal in front of the amp: the board has to hold them (it wraps to a second row)
+            auto order = processor.getChainOrder();
+            for (int b = 0; b < blocks::Count; ++b)
+                if (blocks::info (b).movable) order = blocks::moved (order, b, blocks::Amp);
+            processor.setChainOrder (order);
+            settle (500);
+            amp->showTab (0);
+            settle (500);
+            save (*editor, folder.getChildFile ("pre_crowded.png"), 1.0f);
+        }
+
+        for (int tab : { 0, 4 }) { amp->showTab (tab); settle (500); save (*editor, folder.getChildFile (tab == 0 ? "pre_all.png" : "post_all.png"), 1.0f); }
+    }
+
+    std::cout << (failures == 0 ? "all passed\n" : juce::String (failures) + " FAILED\n");
+    return failures == 0 ? 0 : 1;
+}

@@ -9,6 +9,7 @@
 #include "dsp/fx/Compressor.h"
 #include "dsp/fx/Boost.h"
 #include "dsp/fx/Drive.h"
+#include "dsp/fx/Pedals.h"
 #include "dsp/fx/Eq10.h"
 #include "dsp/fx/Delay.h"
 #include "dsp/fx/CabSim.h"
@@ -18,6 +19,7 @@
 
 #include <chrono>
 #include <cstdio>
+#include <functional>
 #include <random>
 #include <string>
 #include <tuple>
@@ -250,6 +252,99 @@ void testBoost()
     check (knob (6000, trebleUp) > 4.0 && std::abs (knob (100, trebleUp)) < 0.5, "treble lifts the highs and leaves the lows");
     check (std::abs (knob (1000, levelUp) - 12.0) < 0.1, "level 1 is +12 dB");
     check (knob (1000, levelDown) < -60.0, "level 0 is silent");
+}
+
+
+/** The four extra drive pedals: level match, level knob, silence, extremes, latency, sample rates. */
+template <class P, class Q> double pedalLoud (P& p, Q q, double rate = sr, float a = 0.1f)
+{
+    p.prepare (rate, 512, 1);
+    p.setParams (q);
+    auto v = sine (1000.0, a, (int) rate, rate);
+    v = runFx (p, v);
+    return rmsDb (v, v.size() / 2, v.size());
+}
+
+void testNewDrives()
+{
+    std::printf ("Jade, Lemon, Gilt, Gnaw\n");
+    const double clean = 20.0 * std::log10 (0.1 / std::sqrt (2.0));
+
+    {   // matched: a 0.1 sine at level 5 is about as loud at every setting of the main knob
+        double lo[4] = { 99, 99, 99, 99 }, hi[4] = { -99, -99, -99, -99 };
+
+        for (int i = 0; i <= 10; ++i)
+        {
+            const float k = (float) i / 10.0f;
+            Jade j; Lemon l; Gilt g; Gnaw n;
+            const double m[4] = { pedalLoud (j, JadeParams { k, 0.5f, 0.5f }), pedalLoud (l, LemonParams { k, 0.5f }), pedalLoud (g, GiltParams { k, 0.5f, 0.5f }), pedalLoud (n, GnawParams { k, 0.3f, 0.5f }) };
+
+            for (int c = 0; c < 4; ++c) { lo[c] = std::min (lo[c], m[c]); hi[c] = std::max (hi[c], m[c]); }
+        }
+
+        const char* names[4] = { "Jade", "Lemon", "Gilt", "Gnaw" };
+        for (int c = 0; c < 4; ++c)
+        {
+            std::printf ("   %-6s loudness across the main knob %.1f to %.1f dB (clean input %.1f dB)\n", names[c], lo[c], hi[c], clean);
+            check (hi[c] - lo[c] < 1.6 && std::abs (0.5 * (hi[c] + lo[c]) - clean) < 1.5, (std::string (names[c]) + ": level 5 holds the loudness within 1.6 dB across the knob, near unity").c_str());
+        }
+    }
+
+    {   // the level knob: -12 dB at 0, +12 at 1, silent at the very bottom
+        Jade j; const double mid = pedalLoud (j, JadeParams { 0.5f, 0.5f, 0.5f });
+        Jade j2; const double hi = pedalLoud (j2, JadeParams { 0.5f, 0.5f, 1.0f });
+        Jade j3; const double lo = pedalLoud (j3, JadeParams { 0.5f, 0.5f, 0.1f });
+        Gnaw g1; const double gm = pedalLoud (g1, GnawParams { 0.5f, 0.3f, 0.5f });
+        Gnaw g2; const double gh = pedalLoud (g2, GnawParams { 0.5f, 0.3f, 1.0f });
+        Lemon l1; const double lm = pedalLoud (l1, LemonParams { 0.5f, 0.5f });
+        Lemon l2; const double lh = pedalLoud (l2, LemonParams { 0.5f, 1.0f });
+        check (std::abs ((hi - mid) - 12.0) < 0.3 && std::abs ((lo - mid) + 9.6) < 0.3, "Jade: the Level knob runs -12 to +12 dB");
+        check (std::abs ((gh - gm) - 12.0) < 0.3, "Gnaw: the Volume knob runs to +12 dB");
+        check (std::abs ((lh - lm) - 12.0) < 0.3, "Lemon: the Level knob runs to +12 dB");
+    }
+
+    {   // silence in, silence out; extremes stay finite and bounded; stereo and 96 kHz work; latency is the oversampler's
+        Jade j; Lemon l; Gilt g; Gnaw n;
+        j.prepare (sr, 512, 2); l.prepare (sr, 512, 2); g.prepare (sr, 512, 2); n.prepare (sr, 512, 2);
+        check (j.getLatencySamples() == 32 && l.getLatencySamples() == 32 && g.getLatencySamples() == 32 && n.getLatencySamples() == 32, "latency is the oversampler's (32 samples at 48 kHz)");
+        Jade j96; j96.prepare (96000.0, 512, 1);
+        check (j96.getLatencySamples() == 64, "and 64 samples at 96 kHz");
+
+        std::vector<float> silent (4800, 0.0f);
+        j.setParams ({ 1, 1, 1 }); l.setParams ({ 1, 1 }); g.setParams ({ 1, 1, 1 }); n.setParams ({ 1, 1, 1 });
+        float peak = 0.0f; bool finite = true;
+
+        for (const auto& f : { (std::function<void (float*, int)>) [&] (float* x, int c) { float* p[1] = { x }; j.process (p, 1, c); },
+                         (std::function<void (float*, int)>) [&] (float* x, int c) { float* p[1] = { x }; l.process (p, 1, c); },
+                         (std::function<void (float*, int)>) [&] (float* x, int c) { float* p[1] = { x }; g.process (p, 1, c); },
+                         (std::function<void (float*, int)>) [&] (float* x, int c) { float* p[1] = { x }; n.process (p, 1, c); } })
+        {
+            auto v = silent;
+            f (v.data(), (int) v.size());
+            for (float x : v) peak = std::max (peak, std::abs (x));
+        }
+
+        check (peak < 1.0e-6f, "silence in gives silence out at the extreme settings (no DC, no noise)");
+
+        auto loud = sine (200.0, 1.0f, 9600);   // a full-scale sine into every pedal at every extreme
+        Jade jj; jj.prepare (sr, 512, 1); jj.setParams ({ 1, 1, 1 });
+        Gnaw nn; nn.prepare (sr, 512, 1); nn.setParams ({ 1, 1, 1 });
+        auto a = runFx (jj, loud), b = runFx (nn, loud);
+        for (float x : a) finite = finite && std::isfinite (x) && std::abs (x) < 8.0f;
+        for (float x : b) finite = finite && std::isfinite (x) && std::abs (x) < 8.0f;
+        check (finite, "a full-scale sine at the extreme settings stays finite and bounded");
+    }
+
+    {   // Gilt keeps the clean signal in the mix; at high gain Gnaw loses top end (the op-amp's speed) as it goes up
+        Gilt g; g.prepare (sr, 512, 1); g.setParams ({ 0.0f, 0.5f, 0.5f });
+        auto low = runFx (g, sine (3000.0, 0.02f, 48000));
+        Gnaw n1; n1.prepare (sr, 512, 1); n1.setParams ({ 0.4f, 0.0f, 0.5f });
+        auto g1 = runFx (n1, sine (4000.0, 0.02f, 48000));
+        Gnaw n2; n2.prepare (sr, 512, 1); n2.setParams ({ 1.0f, 0.0f, 0.5f });
+        auto g2 = runFx (n2, sine (4000.0, 0.02f, 48000));
+        check (rmsDb (low, 24000, 48000) > -60.0, "Gilt passes a quiet signal at the bottom of Gain (the clean path)");
+        check (rmsDb (g1, 24000, 48000) > -90.0 && rmsDb (g2, 24000, 48000) > -90.0, "Gnaw passes a quiet 4 kHz at both gains");
+    }
 }
 
 void testDrive()
@@ -2010,6 +2105,7 @@ int main()
     testCompressor();
     testBoost();
     testDrive();
+    testNewDrives();
     testEq();
     testDelay();
     testCab();

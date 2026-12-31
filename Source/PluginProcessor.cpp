@@ -510,6 +510,10 @@ AmpProcessor::AmpProcessor()
             fxPtrs[b].knob[k] = apvts.getRawParameterValue (info.knobs[k].id);
     }
 
+    // The four extra drive pedals start off the board (a rig saved without them gets the same on load).
+    for (int b : { (int) blocks::Jade, (int) blocks::Lemon, (int) blocks::Gilt, (int) blocks::Gnaw })
+        setBlockHidden (b, true);
+
     modMode = apvts.getRawParameterValue ("mod.mode");
     midiChannel = apvts.getRawParameterValue ("midi.channel");
     tremSync = apvts.getRawParameterValue ("trem.sync");
@@ -816,6 +820,10 @@ void AmpProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     compressor.prepare (sampleRate, maxBlock, 2);
     boost.prepare (sampleRate, maxBlock, 2);
     drive.prepare (sampleRate, maxBlock, 2);
+    jade.prepare (sampleRate, maxBlock, 2);
+    lemon.prepare (sampleRate, maxBlock, 2);
+    gilt.prepare (sampleRate, maxBlock, 2);
+    gnaw.prepare (sampleRate, maxBlock, 2);
     eq.prepare (sampleRate, maxBlock, 2);
     delay.prepare (sampleRate, maxBlock, 2);
 
@@ -839,6 +847,10 @@ void AmpProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     slots[blocks::Comp].latency  = compressor.getLatencySamples();
     slots[blocks::Boost].latency = boost.getLatencySamples();
     slots[blocks::Drive].latency = drive.getLatencySamples();
+    slots[blocks::Jade].latency  = jade.getLatencySamples();
+    slots[blocks::Lemon].latency = lemon.getLatencySamples();
+    slots[blocks::Gilt].latency  = gilt.getLatencySamples();
+    slots[blocks::Gnaw].latency  = gnaw.getLatencySamples();
     slots[blocks::Eq].latency    = eq.getLatencySamples();
     slots[blocks::Delay].latency = delay.getLatencySamples();
 
@@ -850,7 +862,7 @@ void AmpProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 
     // The oversampling filters delay the audio; tell the host so it can line it back up. The room adds none.
     setLatencySamples (engine.getLatencySamples() + cabSim.getLatencySamples() + gate.getLatencySamples() + tremolo.getLatencySamples() + modulation.getLatencySamples() + chorus.getLatencySamples() + flanger.getLatencySamples() + compressor.getLatencySamples()
-                       + boost.getLatencySamples() + drive.getLatencySamples() + eq.getLatencySamples() + delay.getLatencySamples());
+                       + boost.getLatencySamples() + drive.getLatencySamples() + jade.getLatencySamples() + lemon.getLatencySamples() + gilt.getLatencySamples() + gnaw.getLatencySamples() + eq.getLatencySamples() + delay.getLatencySamples());
 }
 
 void AmpProcessor::releaseResources()
@@ -947,6 +959,10 @@ void AmpProcessor::resetEffects()
     compressor.reset();
     boost.reset();
     drive.reset();
+    jade.reset();
+    lemon.reset();
+    gilt.reset();
+    gnaw.reset();
     eq.reset();
     delay.reset();
     doubler.reset();
@@ -1160,6 +1176,26 @@ void AmpProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuf
             case blocks::Drive:
                 drive.setParams ({ knobValue (blocks::Drive, 0), knobValue (blocks::Drive, 1), knobValue (blocks::Drive, 2) });
                 runEffect (slots[b], drive, blockOn (blocks::Drive), channels, active, numSamples);
+                break;
+
+            case blocks::Jade:   // drive, tone, level
+                jade.setParams ({ knobValue (blocks::Jade, 0), knobValue (blocks::Jade, 1), knobValue (blocks::Jade, 2) });
+                runEffect (slots[b], jade, blockOn (blocks::Jade), channels, active, numSamples);
+                break;
+
+            case blocks::Lemon:   // gain, level
+                lemon.setParams ({ knobValue (blocks::Lemon, 0), knobValue (blocks::Lemon, 1) });
+                runEffect (slots[b], lemon, blockOn (blocks::Lemon), channels, active, numSamples);
+                break;
+
+            case blocks::Gilt:   // gain, treble, level
+                gilt.setParams ({ knobValue (blocks::Gilt, 0), knobValue (blocks::Gilt, 1), knobValue (blocks::Gilt, 2) });
+                runEffect (slots[b], gilt, blockOn (blocks::Gilt), channels, active, numSamples);
+                break;
+
+            case blocks::Gnaw:   // distortion, filter, volume
+                gnaw.setParams ({ knobValue (blocks::Gnaw, 0), knobValue (blocks::Gnaw, 1), knobValue (blocks::Gnaw, 2) });
+                runEffect (slots[b], gnaw, blockOn (blocks::Gnaw), channels, active, numSamples);
                 break;
 
             case blocks::Amp:
@@ -1747,6 +1783,11 @@ void AmpProcessor::applyState (const juce::ValueTree& loaded)
         if (auto* withId = dynamic_cast<juce::RangedAudioParameter*> (parameter))
             if (! saved.contains (withId->getParameterID()))
                 withId->setValueNotifyingHost (withId->getDefaultValue());
+
+    // A rig saved before the four extra drive pedals existed keeps them off the board.
+    for (int b : { (int) blocks::Jade, (int) blocks::Lemon, (int) blocks::Gilt, (int) blocks::Gnaw })
+        if (! saved.contains (blocks::info (b).onId))
+            setBlockHidden (b, true);
 
     // A boost saved before it had Bass and Level used one Tone knob as a tilt. Treble is that knob, bass is its mirror
     // and level is unity, which sounds exactly as it did.

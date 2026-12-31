@@ -17,6 +17,7 @@
 #include "dsp/fx/Modulation.h"
 #include "dsp/fx/Delay.h"
 #include "dsp/fx/Drive.h"
+#include "dsp/fx/Pedals.h"
 #include "dsp/fx/Eq10.h"
 #include "dsp/fx/EqMeter.h"
 #include "dsp/fx/Doubler.h"
@@ -344,6 +345,10 @@ private:
     amp::fx::Compressor compressor;
     amp::fx::Boost boost;
     amp::fx::Drive drive;
+    amp::fx::Jade jade;
+    amp::fx::Lemon lemon;
+    amp::fx::Gilt gilt;
+    amp::fx::Gnaw gnaw;
     amp::fx::Eq10 eq;
     amp::fx::Delay delay;
     FxSlot slots[blocks::Count];
