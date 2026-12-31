@@ -512,7 +512,7 @@ int main (int argc, char** argv)
                       << (std::isfinite (pk) && pk < 1.5 && l1 < e1 ? "  ok" : "  FAIL (does not die away)") << '\n';
         }
 
-        processor.setShimmerVoicing (1);
+        processor.setShimmerVoicing (3);
         const juce::String dryPath = juce::SystemStats::getEnvironmentVariable ("SHRED_DRY_WAV", {});
         const juce::String clipFolder = juce::SystemStats::getEnvironmentVariable ("SHIMMER_CLIPS", {});
 
@@ -588,7 +588,7 @@ int main (int argc, char** argv)
                     }
                 }
 
-                processor.setShimmerVoicing (1);
+                processor.setShimmerVoicing (3);
             }
         }
 

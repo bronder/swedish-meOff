@@ -364,7 +364,7 @@ private:
     juce::SmoothedValue<float> roomLevel;         // wet gain; 0 means the room is bypassed
     bool roomRunning = false;
     amp::fx::ShimmerVoice shimmerVoiceFx[2];      // the redesigned shimmer (voicings 1 to 3)
-    std::atomic<int> shimmerVoicing { 1 };        // 0 is the first Shimmer, kept for comparison; 1 Glass, 2 Pad, 3 Dream
+    std::atomic<int> shimmerVoicing { 3 };        // 0 is the first Shimmer, kept for comparison; 1 Glass, 2 Pad, 3 Dream
     float shimmerRing[2][128] {};
     unsigned shimmerTime = 0;
     juce::AudioBuffer<float> shimmerHeard;
