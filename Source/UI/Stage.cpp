@@ -1049,7 +1049,7 @@ public:
                 modeSwitch->setBounds (juce::Rectangle<int> (juce::roundToInt (140.0f * sc), juce::roundToInt (62.0f * sc)).withCentre ({ juce::roundToInt (spec->selX * sc), juce::roundToInt ((spec->selY + 7.0f) * sc) }));
 
             if (typeButton != nullptr)
-                typeButton->setBounds (juce::Rectangle<int> (juce::jmax (64, juce::roundToInt (112.0f * sc)), juce::jmax (15, juce::roundToInt (19.0f * sc))).withCentre ({ juce::roundToInt ((block == blocks::Delay ? 160.0f : 180.0f) * sc), juce::roundToInt ((block == blocks::Delay ? 158.0f : 66.0f) * sc) }));
+                typeButton->setBounds (juce::Rectangle<int> (juce::jmax (64, juce::roundToInt (112.0f * sc)), juce::jmax (15, juce::roundToInt (19.0f * sc))).withCentre ({ juce::roundToInt ((block == blocks::Delay ? (spec->disp[0] + spec->disp[2]) * 0.5f : 180.0f) * sc), juce::roundToInt ((block == blocks::Delay ? spec->disp[3] + 19.0f : 66.0f) * sc) }));
 
             if (more != nullptr)
                 more->setBounds (juce::Rectangle<int> (juce::jmax (40, juce::roundToInt (50.0f * sc)), juce::jmax (14, juce::roundToInt (18.0f * sc))).withCentre ({ juce::roundToInt (spec->moreX * sc), juce::roundToInt (spec->moreY * sc) }));
@@ -1423,8 +1423,11 @@ private:
                 // The pedal's own switch: the cap sprite a little bigger than the well that is printed into the pedal under it.
                 const float fs = which == 0 ? card.spec->footSize : card.spec->foot2Size;
                 const int art = card.spec->footArt;
-                const float object = (art == 1 ? (fs + 8.0f) * 80.0f / 72.0f : art == 2 ? (fs + 10.0f) * 80.0f / 67.0f : fs * 70.0f / 60.0f) * card.scale();
-                fd::drawArt (g, art == 1 ? "foot_hex" : art == 2 ? "foot_black" : "footswitch",
+                const float object = (art == 1 ? (fs + 8.0f) * 80.0f / 72.0f : art == 2 ? (fs + 10.0f) * 80.0f / 67.0f : art == 3 ? (fs + 12.0f) * 80.0f / 62.0f : fs * 70.0f / 60.0f) * card.scale();
+                if (! down)
+                    pedallook::paintCapShadow (g, getLocalBounds().toFloat().getCentre(), object * 0.30f);
+
+                fd::drawArt (g, art == 1 ? "foot_hex" : art == 2 ? "foot_black" : art == 3 ? "foot_steel" : "footswitch",
                              juce::Rectangle<float> (object, object).withCentre (getLocalBounds().toFloat().getCentre()).translated (0.0f, down ? 1.5f : 0.0f));
                 return;
             }
@@ -1748,41 +1751,82 @@ void PedalBoard::layoutCards()
         // One side of the amp, large: the pedals in a row, centred, with a plus after the last.
         const auto& list = mode == Mode::Pre ? pre : post;
         const int n = (int) list.size();
-        const int room = getWidth() - 2 * 24 - bigPlus - bigGap - juce::jmax (0, n - 1) * bigGap;
-        float sum = 0.0f, tallest = 1.0f;
+        // One row, or two when that makes the pedals bigger (and so their words readable): every pedal at one scale.
+        const int stageH = juce::jmax (bigHeight, getHeight() - 36 - 120);
+        const int rowGap = 18;
+        float tallest = 1.0f;
 
         for (int b : list)
-        {
-            sum += cards[(size_t) b]->specWidth();
             tallest = juce::jmax (tallest, cards[(size_t) b]->specHeight());
-        }
 
-        // Every pedal at its own size, all at one scale: as big as fits (a little over 1 when there are few), never taller than the page.
-        const float scale = n == 0 ? 1.0f : juce::jlimit (0.3f, 1.3f, juce::jmin ((float) room / sum, (float) bigHeight / tallest));
-        const int top = juce::jmax (8, (getHeight() - bigHeight) / 2 - 10);
-        int widths = 0;
-
-        for (int b : list)
-            widths += juce::roundToInt (cards[(size_t) b]->specWidth() * scale);
-
-        const int total = (n == 0 ? 220 : widths) + juce::jmax (0, n - 1) * bigGap + bigGap + bigPlus;
-        int x = (getWidth() - total) / 2;
-        int number = mode == Mode::Pre ? 1 : (int) pre.size() + 1;
-
-        for (int b : list)
+        const auto widthOf = [&] (int from, int to)
         {
-            auto& card = *cards[(size_t) b];
-            const int pw = juce::roundToInt (card.specWidth() * scale);
-            const int ph = juce::roundToInt (card.specHeight() * (float) pw / card.specWidth());
-            card.number = number++;
-            card.setBounds (x, top + (bigHeight - ph) / 2, pw, ph);   // centred on the stage
-            card.setVisible (true);
-            card.repaint();
-            x += pw + bigGap;
+            float sum = 0.0f;
+
+            for (int k = from; k < to; ++k)
+                sum += cards[(size_t) list[(size_t) k]]->specWidth();
+
+            return sum;
+        };
+
+        int split = n;   // the first row holds list[0..split)
+        float scale = 1.0f;
+
+        if (n > 0)
+        {
+            const int room1 = getWidth() - 2 * 24 - bigPlus - bigGap - juce::jmax (0, n - 1) * bigGap;
+            scale = juce::jlimit (0.3f, 1.3f, juce::jmin ((float) room1 / widthOf (0, n), (float) bigHeight / tallest));
+
+            for (int cut = 1; cut < n && n >= 4; ++cut)
+            {
+                const int roomA = getWidth() - 2 * 24 - (cut - 1) * bigGap, roomB = getWidth() - 2 * 24 - bigPlus - bigGap - (n - cut - 1) * bigGap;
+                const float s2 = juce::jlimit (0.3f, 1.3f, juce::jmin ((float) roomA / widthOf (0, cut), juce::jmin ((float) roomB / widthOf (cut, n), (float) (stageH - rowGap) / (2.0f * tallest))));
+
+                if (s2 > scale * 1.12f && s2 > (split == n ? 0.0f : 0.0f))
+                {
+                    scale = s2;
+                    split = cut;
+                }
+            }
         }
 
-        plus[mode == Mode::Pre ? 0 : 1] = juce::Rectangle<int> (bigPlus, 110).withCentre ({ x + bigPlus / 2, top + bigHeight / 2 });
-        gap = { 0, top, 0, bigHeight };
+        const bool twoRows = split < n;
+        const int rowH = twoRows ? (stageH - rowGap) / 2 : bigHeight;
+        const int top = twoRows ? 36 : juce::jmax (8, (getHeight() - bigHeight) / 2 - 10);
+        int number = mode == Mode::Pre ? 1 : (int) pre.size() + 1;
+        int lastRight = 0, lastRowTop = top;
+
+        for (int row = 0; row < (twoRows ? 2 : 1); ++row)
+        {
+            const int from = row == 0 ? 0 : split, to = row == 0 ? split : n;
+            int widths = 0;
+
+            for (int k = from; k < to; ++k)
+                widths += juce::roundToInt (cards[(size_t) list[(size_t) k]]->specWidth() * scale);
+
+            const bool hasPlus = row == (twoRows ? 1 : 0);
+            const int total = (n == 0 ? 220 : widths) + juce::jmax (0, to - from - 1) * bigGap + (hasPlus ? bigGap + bigPlus : 0);
+            int x = (getWidth() - total) / 2;
+            const int rowTop = top + row * (rowH + rowGap);
+
+            for (int k = from; k < to; ++k)
+            {
+                auto& card = *cards[(size_t) list[(size_t) k]];
+                const int pw = juce::roundToInt (card.specWidth() * scale);
+                const int ph = juce::roundToInt (card.specHeight() * (float) pw / card.specWidth());
+                card.number = number++;
+                card.setBounds (x, rowTop + (rowH - ph) / 2, pw, ph);   // centred in its row
+                card.setVisible (true);
+                card.repaint();
+                x += pw + bigGap;
+            }
+
+            lastRight = x;
+            lastRowTop = rowTop;
+        }
+
+        plus[mode == Mode::Pre ? 0 : 1] = juce::Rectangle<int> (bigPlus, 110).withCentre ({ lastRight + bigPlus / 2, lastRowTop + rowH / 2 });
+        gap = { 0, top, 0, twoRows ? stageH : bigHeight };
         repaint();
         return;
     }

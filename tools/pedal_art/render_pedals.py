@@ -451,7 +451,13 @@ def decorate(s, body_m, ink, w, h, zface):
 
 
 # ----------------------------------------------------------------------------------------------------------------------------
+exec(open(os.path.join(here, 'pedal_modern.py')).read())
+
+
 def build_body(s):
+    if s.get('modern'):
+        build_modern(s)
+        return
     init_pedal_mats()
     w, h, r = s['w'], s['h'], s['radius']
     body_m = mat_for(s['finish'], s['color'], s)
@@ -616,6 +622,14 @@ def foot_sprite(kind):
         sphere('capdome', Vector((0, -29.0, 0)), 20.6, sat, scale=(1, 0.2, 1))
         ring('capgroove', 0, 0, 14.5, 0.5, MAT['dark'], -31.6)
         cylinder('plungerneck', Vector((0, -20, 0)), 15.5, 2.0, 'y', MAT['dark'], seg=64)
+    elif kind == 'steel':
+        # a thin chrome hex nut round a smooth, slightly domed steel cap: nothing else
+        hexm = paint('hexsteel', (0.84, 0.85, 0.87), rough=0.16, metal=1.0, coat=0.0, peel=0.0, smudge=0.02, ao=False)
+        cylinder('hex', Vector((0, -4, 0)), 31, 5, 'y', hexm, seg=6, bevel=2.2)
+        ring('hexinner', 0, 0, 24.5, 0.6, MAT['dark'], -8.0)
+        st = paint('steelcap', (0.80, 0.81, 0.83), rough=0.12, metal=1.0, coat=0.0, peel=0.0, smudge=0.02, ao=False)
+        cylinder('cap', Vector((0, -10, 0)), 22.5, 7, 'y', st, seg=96, bevel=3.4)
+        sphere('capdome', Vector((0, -13.4, 0)), 21.0, st, scale=(1, 0.14, 1))
     elif kind == 'black':
         cylinder('collar', Vector((0, -4, 0)), 33.5, 7, 'y', MAT['chrome'], seg=96, bevel=1.4)
         thread_rings(30.0, 31.6, 2, -8.0, MAT['dark'])
@@ -665,7 +679,7 @@ def render_all():
         camera(0, 0, 76, 228, 228); scene.camera.location = (0, -4000, 0)
         render_to(os.path.join(OUTDIR, 'pk_%s.png' % kind), 228, 228)
 
-    for kind in ('hex', 'black', 'chrome'):
+    for kind in ('hex', 'black', 'chrome', 'steel'):
         if not want('foot'):
             break
         clear(); foot_sprite(kind)

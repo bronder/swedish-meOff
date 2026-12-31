@@ -92,15 +92,31 @@ inline std::vector<int> shownKnobs (int b)
 
 
 /** The name printed under a knob on the face: the Reverb's shimmer row says what each does inside the SHIMMER band. */
+/** The shadow a stomp cap casts on the pedal below and to the right of it (the key light is top left), so it stands up off the face. */
+inline void paintCapShadow (juce::Graphics& g, juce::Point<float> centre, float radius)
+{
+    for (int i = 6; i >= 1; --i)
+    {
+        g.setColour (juce::Colours::black.withAlpha (0.07f));
+        const float grow = (float) i * radius * 0.05f;
+        g.fillEllipse (juce::Rectangle<float> (radius * 2.0f + grow, radius * 2.0f + grow).withCentre (centre + juce::Point<float> (radius * 0.16f, radius * 0.26f)));
+    }
+
+    g.setColour (juce::Colours::white);   // the art that follows is drawn with the current colour's opacity
+}
+
 inline const char* faceLabel (int b, int index, const char* label)
 {
     if (b == blocks::Reverb)
     {
-        static const char* shimmer[] = { "Amount", "Delay", "Swell", "Tone", "Low" };
+        static const char* shimmer[] = { "Amt", "Delay", "Swell", "Tone", "Low" };
 
         if (index >= 4 && index <= 8)
             return shimmer[index - 4];
     }
+
+    if (b == blocks::Trem && index == 2 && juce::String (label).equalsIgnoreCase ("Shape"))
+        return "Wave";   // three knobs close together: the short word fits
 
     if (b == blocks::Boost && index == 1)
         return "Treb";   // three small knobs side by side: the short word fits
