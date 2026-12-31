@@ -240,11 +240,20 @@ NamFace::NamFace (AmpProcessor& p, std::function<void (int, const juce::File&)> 
     match.setClickingTogglesState (true);
     match.setTooltip ("Brings every profile to the same loudness, so switching between them or to the built-in amp does not jump");
     matchAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (p.apvts, "amp.match", match);
+    gateOn.setClickingTogglesState (true);
+    gateOn.setTooltip ("The noise gate (the same one as the Gate pedal in Pre-Effects): switch it on or off");
+    gateAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (p.apvts, "gate.on", gateOn);
+    gateThreshold.setSliderStyle (juce::Slider::LinearHorizontal);
+    gateThreshold.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
+    gateThreshold.setTooltip ("Gate threshold: how quiet the playing has to get before the gate closes (the Gate pedal's Threshold)");
+    gateThresholdAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (p.apvts, "gate.threshold", gateThreshold);
+    clearButton.setTooltip ("Take this profile out of the channel (it stays in your library)");
+    clearButton.onClick = [this] { processor.clearNamProfile (channel); };
     cab.addItemList (juce::StringArray { "Auto: off when the profile has a cab", "Always use the Cab tab", "Never use the Cab tab" }, 1);
     cab.setTooltip ("Whether this channel's sound also goes through the Cab tab's speaker. Many profiles already include a speaker, and a second one would double it.\n"
                     "Auto: the Cab is skipped when the profile says it already has a speaker. Always: the Cab is always on. Never: the Cab is always skipped.");
 
-    for (auto* c : { (juce::Component*) &prev, (juce::Component*) &next, (juce::Component*) &library, (juce::Component*) &browse, (juce::Component*) &match, (juce::Component*) &cab })
+    for (auto* c : { (juce::Component*) &prev, (juce::Component*) &next, (juce::Component*) &library, (juce::Component*) &browse, (juce::Component*) &match, (juce::Component*) &cab, (juce::Component*) &gateOn, (juce::Component*) &gateThreshold, (juce::Component*) &clearButton })
         addAndMakeVisible (*c);
 
     setChannel (0);
@@ -334,6 +343,9 @@ void NamFace::layoutFor (bool has)
         next.setVisible (false);
         match.setVisible (false);
         cab.setVisible (false);
+        gateOn.setVisible (false);
+        gateThreshold.setVisible (false);
+        clearButton.setVisible (false);
         library.setButtonText ("Choose a profile...");
         library.setBounds (18, 98, 270, 54);
         browse.setButtonText (browsing ? "Cancel" : "Browse TONE3000");
@@ -345,6 +357,12 @@ void NamFace::layoutFor (bool has)
     next.setVisible (true);
     match.setVisible (true);
     cab.setVisible (true);
+    gateOn.setVisible (true);
+    gateThreshold.setVisible (true);
+    clearButton.setVisible (true);
+    clearButton.setBounds (w - 18 - 30, 8, 30, 26);
+    gateOn.setBounds (w - 18 - 30 - 10 - 96, 8, 96, 26);
+    gateThreshold.setBounds (w - 18 - 30 - 10 - 96 - 8 - 130, 8, 130, 26);
     library.setButtonText ("My profiles...");
     prev.setBounds (18, 112, 44, 36);
     next.setBounds (68, 112, 44, 36);

@@ -93,6 +93,10 @@ private:
     bool browsing = false;
     juce::TextButton prev { "<" }, next { ">" }, library { "My profiles..." }, browse { "TONE3000" };
     juce::TextButton match { "Match levels" };
+    juce::TextButton gateOn { "Noise gate" }, clearButton { "X" };
+    juce::Slider gateThreshold;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> gateAttachment;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> gateThresholdAttachment;
     juce::ComboBox cab;
     std::unique_ptr<juce::ComboBoxParameterAttachment> cabAttachment;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> matchAttachment;
