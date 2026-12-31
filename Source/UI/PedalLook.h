@@ -118,6 +118,9 @@ inline const char* faceLabel (int b, int index, const char* label)
     if (b == blocks::Trem && index == 2 && juce::String (label).equalsIgnoreCase ("Shape"))
         return "Wave";   // three knobs close together: the short word fits
 
+    if (b == blocks::Gate && index == 0)
+        return "Thresh";   // the side knob has less room than the long word
+
     if (b == blocks::Boost && index == 1)
         return "Treb";   // three small knobs side by side: the short word fits
 

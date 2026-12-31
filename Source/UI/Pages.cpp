@@ -1720,8 +1720,8 @@ void PedalPage::paintDesigned (juce::Graphics& g)
             g.setColour (ink.withAlpha (0.85f));
             g.setFont (fd::font (fd::Face::Bold, juce::jmax (8.0f, 12.0f * sc), 0.16f));
             const float ty = pedal.getY() + (spec->footY - 8.0f) * sc;
-            g.drawText ("EFFECT", juce::Rectangle<float> (pedal.getX() + (spec->footX + 36.0f) * sc, ty, 70.0f * sc, 16.0f * sc), juce::Justification::centredLeft, false);
-            g.drawText ("TEMPO", juce::Rectangle<float> (pedal.getX() + (spec->foot2X + 36.0f) * sc, ty, 70.0f * sc, 16.0f * sc), juce::Justification::centredLeft, false);
+            g.drawText ("EFFECT", juce::Rectangle<float> (pedal.getX() + (spec->footX + 36.0f) * sc, ty, 96.0f * sc, 16.0f * sc), juce::Justification::centredLeft, false);
+            g.drawText ("TEMPO", juce::Rectangle<float> (pedal.getX() + (spec->foot2X + 36.0f) * sc, ty, 96.0f * sc, 16.0f * sc), juce::Justification::centredLeft, false);
         }
         else
         {
