@@ -166,6 +166,7 @@ RecorderPanel::RecorderPanel (AmpProcessor& p) : processor (p), rec (p.recorder(
         s.tempo = rec.getTempo();
         s.bars = rec.getBars();
         for (int t = 0; t < numTracks; ++t) { s.levels[t] = rec.getLevel (t); s.mutes[t] = rec.getMute (t); }
+        fillDrumSettings (s);
         const auto folder = AmpProcessor::recordingFolder();
         folder.createDirectory();
         const auto file = folder.getNonexistentChildFile (juce::Time::getCurrentTime().formatted ("shred-meOff mix %Y-%m-%d %H-%M-%S"), ".wav");
@@ -212,6 +213,60 @@ RecorderPanel::RecorderPanel (AmpProcessor& p) : processor (p), rec (p.recorder(
 
         addAndMakeVisible (*level[t]);
     }
+
+    // The backing strip: drums that play themselves from the song position (never recorded on a track).
+    drumsButton.setClickingTogglesState (true);
+    drumsButton.getProperties().set ("chip", true);
+    drumsButton.setTooltip ("A drummer that plays along with the song, in time with the tempo. It is heard but never recorded on a track");
+    drumsButton.onClick = [this] { rec.drums().setOn (drumsButton.getToggleState()); markDirty(); };
+
+    for (int i = 0; i < amp::fx::Drums::patternCount; ++i)
+        drumPatternBox.addItem (amp::fx::Drums::pattern (i).name, i + 1);
+
+    drumPatternBox.setSelectedId (1, juce::dontSendNotification);
+    drumPatternBox.setTooltip ("The drum beat");
+    drumPatternBox.onChange = [this]
+    {
+        const int p = juce::jmax (0, drumPatternBox.getSelectedId() - 1);
+        rec.drums().setPattern (p);
+        const float feel = amp::fx::Drums::pattern (p).swing;        // a pattern brings the swing it was made for; change it after if you like
+        rec.drums().setSwing (feel);
+        int best = 1;
+        const float feels[] = { 0.0f, 0.10f, 0.20f, 0.33f };
+        for (int k = 0; k < 4; ++k) if (std::abs (feels[k] - feel) < std::abs (feels[best - 1] - feel)) best = k + 1;
+        drumSwingBox.setSelectedId (best, juce::dontSendNotification);
+        markDirty();
+    };
+
+    const char* fills[] = { "Fill: none", "Fill: 2 bars", "Fill: 4 bars", "Fill: 8 bars" };
+    for (int i = 0; i < 4; ++i) drumFillBox.addItem (fills[i], i + 1);
+    drumFillBox.setSelectedId (1, juce::dontSendNotification);
+    drumFillBox.setTooltip ("A drum fill at the end of every few bars, then a crash");
+    drumFillBox.onChange = [this]
+    {
+        const int every[] = { 0, 2, 4, 8 };
+        rec.drums().setFillEvery (every[juce::jlimit (0, 3, drumFillBox.getSelectedId() - 1)]);
+        markDirty();
+    };
+
+    const char* swings[] = { "Swing: straight", "Swing: light", "Swing: medium", "Swing: shuffle" };
+    for (int i = 0; i < 4; ++i) drumSwingBox.addItem (swings[i], i + 1);
+    drumSwingBox.setSelectedId (1, juce::dontSendNotification);
+    drumSwingBox.setTooltip ("How far the off-beats are pushed late");
+    drumSwingBox.onChange = [this]
+    {
+        const float feels[] = { 0.0f, 0.10f, 0.20f, 0.33f };
+        rec.drums().setSwing (feels[juce::jlimit (0, 3, drumSwingBox.getSelectedId() - 1)]);
+        markDirty();
+    };
+
+    drumLevelBar = std::make_unique<LevelBar>();
+    drumLevelBar->value = 6.0f;
+    drumLevelBar->onChange = [this] (float v) { rec.drums().setLevel (v); markDirty(); };
+    drumLevelBar->setTooltip ("How loud the drums are (double-click for the middle)");
+
+    for (auto* c : std::initializer_list<juce::Component*> { &drumsButton, &drumPatternBox, &drumFillBox, &drumSwingBox, drumLevelBar.get() })
+        addAndMakeVisible (*c);
 
     tempoStep = std::make_unique<Stepper> (p.apvts, "metro.bpm", "Tempo", [] (int v) { return juce::String (v) + " BPM"; });
     tempoStep->setTooltip ("The tempo of the song. Takes are kept at the tempo they were made at, so change it before recording");
@@ -316,6 +371,7 @@ void RecorderPanel::ensureOpen()
         nudgeMs = s.nudgeMs;
         rec.setClickVolume (s.clickVolume);
         clickBar->value = s.clickVolume;
+        showDrumSettings (s);
 
         for (int t = 0; t < numTracks; ++t)
         {
@@ -353,9 +409,38 @@ void RecorderPanel::markDirty()
     dirtyTicks = 0;
 }
 
+void RecorderPanel::fillDrumSettings (recorder::Settings& s) const
+{
+    s.drumsOn = rec.drums().getOn();
+    s.drumPattern = rec.drums().getPattern();
+    s.drumFill = rec.drums().getFillEvery();
+    s.drumSwing = rec.drums().getSwing();
+    s.drumLevel = rec.drums().getLevel();
+}
+
+void RecorderPanel::showDrumSettings (const recorder::Settings& s)
+{
+    auto& d = rec.drums();
+    d.setOn (s.drumsOn);
+    d.setPattern (s.drumPattern);
+    d.setFillEvery (s.drumFill);
+    d.setSwing (s.drumSwing);
+    d.setLevel (s.drumLevel);
+    drumsButton.setToggleState (s.drumsOn, juce::dontSendNotification);
+    drumPatternBox.setSelectedId (s.drumPattern + 1, juce::dontSendNotification);
+    const int fillItem = s.drumFill <= 0 ? 1 : s.drumFill <= 2 ? 2 : s.drumFill <= 4 ? 3 : 4;
+    drumFillBox.setSelectedId (fillItem, juce::dontSendNotification);
+    const float feels[] = { 0.0f, 0.10f, 0.20f, 0.33f };
+    int best = 1;
+    for (int k = 0; k < 4; ++k) if (std::abs (feels[k] - s.drumSwing) < std::abs (feels[best - 1] - s.drumSwing)) best = k + 1;
+    drumSwingBox.setSelectedId (best, juce::dontSendNotification);
+    drumLevelBar->value = s.drumLevel;
+}
+
 void RecorderPanel::saveNow()
 {
     recorder::Settings s;
+    fillDrumSettings (s);
     s.tempo = rec.getTempo();
     s.bars = rec.getBars();
     s.loop = loopButton.getToggleState();
@@ -581,17 +666,27 @@ void RecorderPanel::resized()
     step (*nudgeStep, 758);
 
     rulerArea = { laneLeft, 132.0f, laneRight - laneLeft, 20.0f };
-    firstTrackTop = 156.0f;
+    // The backing strip (the drums) sits between the ruler and the four tracks.
+    const float backingTop = 156.0f, backingHeight = 84.0f;
+    backingHead = { 0.0f, backingTop, laneLeft - 6.0f, backingHeight };
+    backingLane = { laneLeft, backingTop, laneRight - laneLeft, backingHeight };
+    drumsButton.setBounds (12, (int) backingTop + 5, 66, 26);
+    drumPatternBox.setBounds (84, (int) backingTop + 5, 144, 26);
+    drumFillBox.setBounds (12, (int) backingTop + 34, 92, 24);
+    drumSwingBox.setBounds (108, (int) backingTop + 34, 120, 24);
+    drumLevelBar->setBounds (52, (int) backingTop + 60, 176, 22);
+
+    firstTrackTop = backingTop + backingHeight + 6.0f;
     trackHeight = ((float) getHeight() - firstTrackTop - 3.0f * 6.0f) / 4.0f;
 
     for (int t = 0; t < numTracks; ++t)
     {
         const float top = firstTrackTop + (float) t * (trackHeight + 6.0f);
-        armButton[t].setBounds (46, (int) top + 10, 62, 30);
-        muteButton[t].setBounds (118, (int) top + 10, 36, 30);
-        soloButton[t].setBounds (158, (int) top + 10, 36, 30);
-        clearButton[t].setBounds (172, (int) (top + trackHeight) - 34, 54, 26);
-        level[t]->setBounds (12, (int) (top + trackHeight) - 38, 152, 32);
+        armButton[t].setBounds (46, (int) top + 5, 62, 30);
+        muteButton[t].setBounds (118, (int) top + 5, 36, 30);
+        soloButton[t].setBounds (158, (int) top + 5, 36, 30);
+        clearButton[t].setBounds (172, (int) (top + trackHeight) - 32, 54, 26);
+        level[t]->setBounds (12, (int) (top + trackHeight) - 34, 152, 30);
     }
 }
 
@@ -668,6 +763,8 @@ void RecorderPanel::paint (juce::Graphics& g)
     const double span = (double) std::max<int64_t> (1, rec.songSamples());
     const float playX = laneLeft + songW * (float) ((double) rec.getPosition() / span);
 
+    drawBacking (g, barW);
+
     // The tracks.
     for (int t = 0; t < numTracks; ++t)
     {
@@ -692,14 +789,18 @@ void RecorderPanel::paint (juce::Graphics& g)
 
         g.setColour (fd::gold());
         g.setFont (fd::font (fd::Face::Bold, 22.0f));
-        g.drawText (juce::String (t + 1), juce::Rectangle<float> (12.0f, top + 8.0f, 24.0f, 30.0f), juce::Justification::centredLeft, false);
-        g.setColour (fd::creamDim());
-        g.setFont (fd::font (fd::Face::Medium, 12.0f));
-        g.drawText (rec.hasAudio (t) ? "Guitar" : "Empty", juce::Rectangle<float> (10.0f, top + 34.0f, 90.0f, 16.0f), juce::Justification::centredLeft, false);
+        g.drawText (juce::String (t + 1), juce::Rectangle<float> (12.0f, top + 5.0f, 24.0f, 30.0f), juce::Justification::centredLeft, false);
+
+        if (! rec.hasAudio (t) && ! recordingThis)
+        {
+            g.setColour (fd::creamDim().withAlpha (0.55f));
+            g.setFont (fd::font (fd::Face::Medium, 13.0f));
+            g.drawText (armed ? "Armed: press Record to play in" : "Empty", lane.reduced (14.0f, 0.0f), juce::Justification::centredLeft, false);
+        }
 
         // A meter under the level.
         const float m = juce::jlimit (0.0f, 1.0f, (juce::Decibels::gainToDecibels (meterShown[t], -60.0f) + 60.0f) / 60.0f);
-        const juce::Rectangle<float> meter (16.0f, top + trackHeight * 0.5f - 4.0f, 200.0f, 7.0f);
+        const juce::Rectangle<float> meter (16.0f, top + 40.0f, 200.0f, 6.0f);
         g.setColour (juce::Colour (0xff1d170c));
         g.fillRoundedRectangle (meter, 3.0f);
         g.setColour (m > 0.95f ? recRed : juce::Colour (0xff3ee67a));
@@ -737,6 +838,88 @@ void RecorderPanel::paint (juce::Graphics& g)
     g.fillPath (head);
 }
 
+void RecorderPanel::drawBacking (juce::Graphics& g, float barW)
+{
+    const bool on = rec.drums().getOn();
+    const float fade = on ? 1.0f : 0.4f;
+
+    g.setColour (juce::Colour (0xff0b0907));
+    g.fillRoundedRectangle (backingHead, 8.0f);
+    g.fillRoundedRectangle (backingLane, 8.0f);
+    g.setColour (fd::gold().withAlpha (0.35f));
+    g.drawRoundedRectangle (backingHead.reduced (0.5f), 8.0f, 1.0f);
+    g.drawRoundedRectangle (backingLane.reduced (0.5f), 8.0f, 1.0f);
+
+    g.setColour (fd::creamDim());
+    g.setFont (fd::font (fd::Face::SemiBold, 11.5f));
+    g.drawText ("Level", juce::Rectangle<float> (12.0f, backingHead.getBottom() - 24.0f, 40.0f, 22.0f), juce::Justification::centredLeft, false);
+
+    // What the drummer will play, bar by bar: hats at the top, snare, kick at the bottom; fill bars and the crash after them marked.
+    g.saveState();
+    g.reduceClipRegion (backingLane.toNearestInt().reduced (2));
+    const int bars = rec.getBars();
+    const int p = rec.drums().getPattern();
+    const int every = rec.drums().getFillEvery();
+    const float rowTop = backingLane.getY() + 12.0f, rowH = (backingLane.getHeight() - 24.0f) / 3.0f;
+
+    for (int b = 0; b < bars; ++b)
+    {
+        const float bx = backingLane.getX() + barW * (float) b;
+        const bool fillBar = every > 0 && (b % every) == every - 1;
+        const bool crashBar = every > 0 && b >= 1 && (b % every) == 0;
+
+        if (fillBar)
+        {
+            g.setColour (fd::gold().withAlpha (0.10f * fade));
+            g.fillRect (bx + barW * 0.75f, backingLane.getY() + 3.0f, barW * 0.25f, backingLane.getHeight() - 6.0f);
+        }
+
+        if (barW >= 22.0f)
+        {
+            for (int s = 0; s < 16; ++s)
+            {
+                const float sx = bx + barW * ((float) s + 0.5f) / 16.0f;
+                const float w = juce::jlimit (1.0f, 4.0f, barW / 24.0f);
+                float hat = 0.0f;
+                for (int v : { (int) amp::fx::Drums::HatClosed, (int) amp::fx::Drums::HatOpen, (int) amp::fx::Drums::Ride }) hat = std::max (hat, amp::fx::Drums::cell (p, v, s));
+                const float snare = fillBar && s >= 12 ? (s == 12 || s == 15 ? 0.95f : 0.7f) : amp::fx::Drums::cell (p, amp::fx::Drums::Snare, s);
+                const float kick = fillBar && s >= 12 ? (s == 12 ? 1.0f : 0.0f) : amp::fx::Drums::cell (p, amp::fx::Drums::Kick, s);
+
+                if (fillBar && s >= 12) hat = 0.0f;
+                if (hat > 0.0f)   { g.setColour (fd::creamDim().withAlpha (0.35f + 0.5f * hat)); g.fillRect (sx - w * 0.5f, rowTop + 2.0f, w, rowH - 6.0f); }
+                if (snare > 0.0f) { g.setColour (fd::cream().withAlpha (0.35f + 0.6f * snare)); g.fillRect (sx - w * 0.5f, rowTop + rowH + 2.0f, w, rowH - 6.0f); }
+                if (kick > 0.0f || (crashBar && s == 0)) { g.setColour (fd::gold().withAlpha ((0.35f + 0.6f * std::max (kick, 0.5f)) * fade)); g.fillRect (sx - w * 0.5f, rowTop + 2.0f * rowH + 2.0f, w, rowH - 6.0f); }
+            }
+        }
+        else
+        {
+            g.setColour (fd::gold().withAlpha (0.22f * fade));
+            g.fillRect (bx + 1.0f, rowTop, juce::jmax (1.0f, barW - 2.0f), rowH * 3.0f - 4.0f);
+        }
+
+        if (crashBar && barW >= 22.0f)
+        {
+            g.setColour (fd::cream().withAlpha (0.8f * fade));
+            g.fillEllipse (bx + 2.0f, backingLane.getY() + 3.0f, 5.0f, 5.0f);
+        }
+    }
+
+    if (! on)
+    {
+        g.setColour (fd::creamDim().withAlpha (0.9f));
+        g.setFont (fd::font (fd::Face::Medium, 13.0f));
+        g.drawText ("Drums are off. Turn them on to hear the beat below play along with the song.", backingLane.reduced (14.0f, 0.0f), juce::Justification::centredLeft, false);
+    }
+
+    if (rec.getLoopOn())
+    {
+        g.setColour (fd::gold().withAlpha (0.10f));
+        g.fillRect (backingLane.getX() + barW * (float) loopFrom, backingLane.getY(), barW * (float) (loopTo - loopFrom), backingLane.getHeight());
+    }
+
+    g.restoreState();
+}
+
 void RecorderPanel::fillForPicture (bool recordingOnTrackTwo)
 {
     ensureOpen();
@@ -772,6 +955,13 @@ void RecorderPanel::fillForPicture (bool recordingOnTrackTwo)
 
         rec.noteLoaded (t, to);
     }
+
+    recorder::Settings demoDrums;
+    demoDrums.drumsOn = true;
+    demoDrums.drumPattern = 1;
+    demoDrums.drumFill = 4;
+    demoDrums.drumSwing = 0.0f;
+    showDrumSettings (demoDrums);
 
     rec.arm (1);
     refreshPeaks (true);
