@@ -63,6 +63,7 @@ target_link_libraries (AmpSimJuceCheck PRIVATE
     juce::juce_video
     juce::juce_dsp
     ShredNam
+    ShredSpring
     juce::juce_recommended_config_flags)
 
 # One long main() with many checks: give it a bigger stack than the 1 MB default.

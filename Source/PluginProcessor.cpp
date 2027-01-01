@@ -2,6 +2,7 @@
 #include "RecorderSounds.h"
 #include "NamLibrary.h"
 #include "dsp/fx/InputCalibration.h"
+#include "dsp/fx/SpringReverb.h"
 
 #include <cstring>
 #include <map>
@@ -1028,6 +1029,8 @@ void AmpProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 
     roomWet.setSize (2, maxBlock);
     roomWet.clear();
+    springReverb.prepare (sampleRate);
+    springActive = false;
     for (auto& pd : roomPreDelay) pd.prepare (sampleRate);
     for (auto& lc : roomLowCut) lc.prepare (sampleRate);
     roomLevel.reset (sampleRate, 0.02);
@@ -1241,6 +1244,8 @@ void AmpProcessor::applyPendingRoom (double sampleRate)
 
 void AmpProcessor::resetEffects()
 {
+    springReverb.reset();
+    springActive = false;
     gate.reset();
     tremolo.reset();
     modulation.reset();
@@ -1998,6 +2003,35 @@ void AmpProcessor::processCabinet (float* const* channels, int numChannels, int 
     }
 }
 
+// The reverb's wet signal, in place: the spring tank for the Spring type, the convolution for the others (switching between them clears the one that was not running).
+void AmpProcessor::runRoom (juce::dsp::AudioBlock<float> block, int numChannels)
+{
+    const bool spring = (int) (apvts.getRawParameterValue ("reverb.type")->load() + 0.5f) == (int) amp::RoomType::Spring;
+
+    if (spring)
+    {
+        if (! springActive)
+        {
+            springReverb.reset();
+            springActive = true;
+        }
+
+        springReverb.setControls (knobValue (blocks::Reverb, 1), knobValue (blocks::Reverb, 2), knobValue (blocks::Reverb, 3));
+        auto* left = block.getChannelPointer (0);
+        springReverb.process (left, numChannels > 1 ? block.getChannelPointer (1) : left, (int) block.getNumSamples());
+        return;
+    }
+
+    if (springActive)
+    {
+        room.reset();
+        springActive = false;
+    }
+
+    juce::dsp::ProcessContextReplacing<float> context (block);
+    room.process (context);
+}
+
 // The room reverb, added to the sound. At 0 (or switched off) it is bypassed outright, and its memory cleared so it
 // doesn't replay an old tail when it is turned up.
 void AmpProcessor::processReverb (float* const* channels, int numChannels, int numSamples)
@@ -2010,6 +2044,7 @@ void AmpProcessor::processReverb (float* const* channels, int numChannels, int n
         if (! roomRunning)
         {
             room.reset();
+            springReverb.reset();
             for (auto& pd : roomPreDelay) pd.reset();
             for (auto& lc : roomLowCut) lc.reset();
             roomRunning = true;
@@ -2128,8 +2163,7 @@ void AmpProcessor::processReverb (float* const* channels, int numChannels, int n
                 }
 
                 juce::dsp::AudioBlock<float> slice (roomWet.getArrayOfWritePointers(), (size_t) numChannels, (size_t) start, (size_t) len);
-                juce::dsp::ProcessContextReplacing<float> sliceContext (slice);
-                room.process (sliceContext);
+                runRoom (slice, numChannels);
 
                 for (int channel = 0; channel < numChannels; ++channel)
                 {
@@ -2190,8 +2224,7 @@ void AmpProcessor::processReverb (float* const* channels, int numChannels, int n
             }
 
             juce::dsp::AudioBlock<float> roomBlock (roomWet.getArrayOfWritePointers(), (size_t) numChannels, 0, (size_t) numSamples);
-            juce::dsp::ProcessContextReplacing<float> roomContext (roomBlock);
-            room.process (roomContext);
+            runRoom (roomBlock, numChannels);
 
             if (shimmer)
             {

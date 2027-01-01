@@ -2,6 +2,7 @@
 //   cmake -S tests/pedal_check -B build-pedal-check -G "Visual Studio 17 2022" -A x64 ; cmake --build build-pedal-check --config Release
 //   build-pedal-check/PedalCheck_artefacts/Release/PedalCheck.exe <output folder>
 #include "PluginEditor.h"
+#include "dsp/fx/SpringReverb.h"
 #include "UI/Pages.h"
 #include "UI/Stage.h"
 
@@ -389,10 +390,77 @@ int main (int argc, char** argv)
         dir.deleteRecursively();
     }
 
+    std::cout << "Spring reverb: as loud as the convolution Spring it replaced\n";
+    {
+        constexpr double fs = 48000.0;
+        const int total = (int) (8.0 * fs);
+        std::vector<float> guitar ((size_t) total, 0.0f);
+
+        for (int note = 0; note < 12; ++note)   // plucks, 0.6 s apart, each a few decaying harmonics
+            for (int i = 0; i < (int) (0.6 * fs) && note * (int) (0.6 * fs) + i < total; ++i)
+            {
+                const double t = i / fs, f0 = 110.0 * (1.0 + 0.12 * note);
+
+                for (int h = 1; h <= 6; ++h)
+                    guitar[(size_t) (note * (int) (0.6 * fs) + i)] += (float) (0.08 / h * std::exp (-t * (4.0 + h)) * std::sin (6.283185307 * f0 * h * t + h));
+            }
+
+        // The old Spring: the synthesised impulse, one per side, through a convolution, as the reverb block ran it (decay, size, tone at their middles).
+        juce::dsp::Convolution old { juce::dsp::Convolution::Latency { 0 } };
+        old.prepare ({ fs, 512, 2 });
+        {
+            const auto left = amp::makeRoomImpulse (fs, 1, 0.5f, 0.5f, 0.5f, 4), right = amp::makeRoomImpulse (fs, 2, 0.5f, 0.5f, 0.5f, 4);
+            juce::AudioBuffer<float> ir (2, (int) left.size());
+            ir.copyFrom (0, 0, left.data(), (int) left.size());
+            ir.copyFrom (1, 0, right.data(), (int) right.size());
+            old.loadImpulseResponse (std::move (ir), fs, juce::dsp::Convolution::Stereo::yes, juce::dsp::Convolution::Trim::no, juce::dsp::Convolution::Normalise::no);
+            old.prepare ({ fs, 512, 2 });
+        }
+
+        amp::fx::SpringReverb spring;
+        spring.prepare (fs);
+        spring.setControls (0.5f, 0.5f, 0.5f);
+        check (std::abs (amp::fx::SpringReverb::decaySeconds (0.5f) - 0.81f) < 0.01f, "Decay at the middle is 0.81 s, as the old Spring's");
+
+        double eOld = 0.0, eNew = 0.0, peakNew = 0.0;
+        bool finite = true;
+
+        for (int start = 0; start < total; start += 512)
+        {
+            const int n = std::min (512, total - start);
+            juce::AudioBuffer<float> a (2, n), b (2, n);
+
+            for (int c = 0; c < 2; ++c)
+            {
+                a.copyFrom (c, 0, guitar.data() + start, n);
+                b.copyFrom (c, 0, guitar.data() + start, n);
+            }
+
+            juce::dsp::AudioBlock<float> block (a);
+            juce::dsp::ProcessContextReplacing<float> context (block);
+            old.process (context);
+            spring.process (b.getWritePointer (0), b.getWritePointer (1), n);
+
+            for (int c = 0; c < 2; ++c)
+                for (int i = 0; i < n; ++i)
+                {
+                    eOld += (double) a.getSample (c, i) * a.getSample (c, i);
+                    eNew += (double) b.getSample (c, i) * b.getSample (c, i);
+                    peakNew = std::max (peakNew, (double) std::abs (b.getSample (c, i)));
+                    finite = finite && std::isfinite (b.getSample (c, i));
+                }
+        }
+
+        const double ratioDb = 10.0 * std::log10 (eNew / std::max (eOld, 1.0e-30));
+        std::cout << "      the new spring's wet is " << juce::String (ratioDb, 2) << " dB against the old one's (peak " << juce::String (peakNew, 4) << ")\n";
+        check (finite && peakNew > 1.0e-4 && peakNew < 1.0, "the spring's wet is finite, audible and not huge");
+        check (std::abs (ratioDb) < 1.0, "and within 1 dB of the old Spring's loudness");
+    }
+
     std::cout << "Board CPU (one core, 48 kHz, 64-sample blocks, stereo out)\n";
     {
         // Seconds of work per second of audio, as a percent of one core, through the real processor with a guitar-like signal in.
-        const auto cost = [] (const std::vector<int>& on, bool nam, bool shimmer, int* outBlocks = nullptr)
+        const auto cost = [] (const std::vector<int>& on, bool nam, bool shimmer, int* outBlocks = nullptr, bool springAndDoubler = false)
         {
             AmpProcessor p;
             p.setPlayConfigDetails (1, 2, 48000.0, 64);
@@ -407,6 +475,13 @@ int main (int argc, char** argv)
 
             if (shimmer)
                 setParam (p, "reverb.shimmer", 6.0f);
+
+            if (springAndDoubler)
+            {
+                setParam (p, "reverb.type", 4.0f);   // the Spring type (its own tank, not the convolution) and the Doubler
+                setParam (p, "double.on", 1.0f);
+                setParam (p, "double.ms", 15.0f);
+            }
 
             setParam (p, "channel", 1.0f);
             setParam (p, "gain2", 6.0f);
@@ -450,7 +525,7 @@ int main (int argc, char** argv)
             return 100.0 * juce::Time::highResolutionTicksToSeconds ((juce::int64) ticks) / ((double) (total - warm) * 64.0 / 48000.0);
         };
 
-        const auto best = [&] (const std::vector<int>& on, bool nam, bool shimmer) { return std::min (cost (on, nam, shimmer), cost (on, nam, shimmer)); };   // the quieter of two runs: other programs only ever add
+        const auto best = [&] (const std::vector<int>& on, bool nam, bool shimmer, bool springAndDoubler = false) { return std::min (cost (on, nam, shimmer, nullptr, springAndDoubler), cost (on, nam, shimmer, nullptr, springAndDoubler)); };   // the quieter of two runs: other programs only ever add
         const double base = best ({}, false, false);
         std::cout << "      amp channel 2 and the built-in cabinet alone: " << juce::String (base, 2) << "%\n";
         std::vector<std::pair<double, juce::String>> each;
@@ -476,6 +551,9 @@ int main (int argc, char** argv)
         const double full = best (all, false, false), fullShimmer = best (all, false, true);
         std::cout << "      every block on: " << juce::String (full, 2) << "%; with the reverb's shimmer up: " << juce::String (fullShimmer, 2) << "%\n";
         const double withNam = best (all, true, true);
+        const double withSpring = best (all, true, true, true);
+        std::cout << "      the same, with the Spring reverb type and the Doubler on: " << juce::String (withSpring, 2) << "%\n";
+        check (withSpring < 55.0, "and with the Spring and the Doubler (" + juce::String (withSpring, 1) + "%) it still fits one core");
         std::cout << "      every block on, the reverb's shimmer up, and a NAM profile (A2) in place of the preamp: " << juce::String (withNam, 2) << "%\n";
         const double namOctave = best ({ blocks::Octave }, true, false);
         std::cout << "      a NAM profile (A2) with the Octave on: " << juce::String (namOctave, 2) << "%\n";

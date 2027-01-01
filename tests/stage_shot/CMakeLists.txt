@@ -30,4 +30,4 @@ target_include_directories (StageShots PRIVATE ${SRC})
 target_compile_definitions (StageShots PUBLIC JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_USE_CAMERA=1 JUCE_MODAL_LOOPS_PERMITTED=1)
 target_compile_definitions (StageShots PRIVATE NAM_EXAMPLES="${SHRED_NAM_CORE_DIR}/example_models")
 target_link_libraries (StageShots PRIVATE
-    juce::juce_audio_utils juce::juce_cryptography juce::juce_audio_formats juce::juce_video juce::juce_dsp ShredNam juce::juce_recommended_config_flags)
+    juce::juce_audio_utils juce::juce_cryptography juce::juce_audio_formats juce::juce_video juce::juce_dsp ShredNam ShredSpring juce::juce_recommended_config_flags)

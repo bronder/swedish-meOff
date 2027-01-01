@@ -29,6 +29,7 @@
 #include "dsp/fx/LowCut.h"
 #include "dsp/fx/EqMeter.h"
 #include "dsp/fx/Doubler.h"
+#include "dsp/fx/SpringReverb.h"
 #include "dsp/fx/Limiter.h"
 #include "dsp/fx/InputLevel.h"
 #include "dsp/fx/Shimmer.h"
@@ -476,6 +477,9 @@ private:
     juce::dsp::Convolution room { juce::dsp::Convolution::Latency { amp::roomConvolutionLatency } };   // the reverb: a synthesised room, mixed in after the cabinet (a head block of 256 samples: cheaper, and the impulse is trimmed to match)
 
     juce::AudioBuffer<float> dryCopy;              // the amp's output, kept for the cabinet's on/off crossfade
+    amp::fx::SpringReverb springReverb;   // the Spring type of the reverb (the other types are the convolution above)
+    bool springActive = false;
+    void runRoom (juce::dsp::AudioBlock<float> block, int numChannels);
     juce::AudioBuffer<float> roomWet;
     juce::SmoothedValue<float> roomLevel;         // wet gain; 0 means the room is bypassed
     bool roomRunning = false;

@@ -31,3 +31,5 @@ if (NOT TARGET ShredNam)
     endif ()
     set (SHRED_NAM_CORE_DIR "${namcore_SOURCE_DIR}" CACHE INTERNAL "NeuralAmpModelerCore source folder")
 endif ()
+
+include (${CMAKE_CURRENT_LIST_DIR}/Spring.cmake)

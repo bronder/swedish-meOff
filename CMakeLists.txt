@@ -107,6 +107,7 @@ target_link_libraries (AmpSim PRIVATE
     juce::juce_video            # the webcam (Windows DirectShow, nothing extra to ship)
     juce::juce_dsp
     ShredNam
+    ShredSpring
     juce::juce_recommended_config_flags
     juce::juce_recommended_warning_flags)
 
