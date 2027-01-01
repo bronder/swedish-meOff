@@ -1044,6 +1044,82 @@ int main()
     }
 
     //----------------------------------------------------------------------------------------------------
+    std::cout << "\nModulation tempo mode (chorus, flanger, phaser)\n";
+    {
+        const struct { const char* key; int block; } sweeps[] = { { "chorus", blocks::Chorus }, { "flanger", blocks::Flanger }, { "mod", blocks::Mod } };
+        const auto value = [] (AmpProcessor& p, const char* id) { auto* q = p.apvts.getParameter (id); return q->convertFrom0to1 (q->getValue()); };
+        const auto set = [] (AmpProcessor& p, const juce::String& id, float v) { auto* q = p.apvts.getParameter (id); q->setValueNotifyingHost (q->convertTo0to1 (v)); };
+
+        for (const auto& sweep : sweeps)
+        {
+            const juce::String key (sweep.key);
+            AmpProcessor src;
+            src.setPlayConfigDetails (1, 2, 48000.0, 64);
+            src.prepareToPlay (48000.0, 64);
+            check (value (src, (key + ".sync").toRawUTF8()) < 0.5f && value (src, (key + ".host").toRawUTF8()) < 0.5f && (int) value (src, (key + ".division").toRawUTF8()) == 1,
+                   key.toStdString() + ": starts in rate mode, Host off, one sweep a bar");
+
+            set (src, key + ".on", 1.0f);
+            set (src, "metro.bpm", 90.0f);
+            set (src, key + ".sync", 1.0f);
+            set (src, key + ".division", 2.0f);   // 1/2
+            juce::AudioBuffer<float> buffer (2, 64);
+            juce::MidiBuffer midi;
+
+            for (int b = 0; b < 40; ++b)
+            {
+                for (int c = 0; c < 2; ++c)
+                    for (int i = 0; i < 64; ++i)
+                        buffer.setSample (c, i, 0.1f * (float) std::sin (0.05 * (b * 64 + i)));
+
+                src.processBlock (buffer, midi);
+            }
+
+            const float hz = src.getModulationHz (sweep.block);
+            check (std::abs (hz - 0.75f) < 0.001f, key.toStdString() + ": 1/2 at 90 BPM sweeps at 0.75 Hz (" + std::to_string (hz) + ")");
+
+            set (src, key + ".sync", 0.0f);
+
+            for (int b = 0; b < 10; ++b)
+                src.processBlock (buffer, midi);
+
+            check (std::abs (src.getModulationHz (sweep.block) - amp::fx::modulationRateHz (value (src, (key + ".rate").toRawUTF8()) * 0.1f)) < 0.001f, key.toStdString() + ": back in rate mode the Rate knob's speed is used again");
+            set (src, key + ".sync", 1.0f);
+            set (src, key + ".host", 1.0f);
+            set (src, key + ".division", 4.0f);
+
+            juce::MemoryBlock state;
+            src.getStateInformation (state);
+            AmpProcessor dst;
+            dst.setStateInformation (state.getData(), (int) state.getSize());
+            check (value (dst, (key + ".sync").toRawUTF8()) > 0.5f && value (dst, (key + ".host").toRawUTF8()) > 0.5f && (int) value (dst, (key + ".division").toRawUTF8()) == 4,
+                   key.toStdString() + ": tempo mode, Host and the sweep length come back from saved state");
+
+            auto xml = AmpProcessor::getXmlFromBinary (state.getData(), (int) state.getSize());
+            auto tree = juce::ValueTree::fromXml (*xml);
+
+            for (int i = tree.getNumChildren() - 1; i >= 0; --i)
+                if (tree.getChild (i).getProperty ("id").toString().startsWith (key + ".sync") || tree.getChild (i).getProperty ("id").toString().startsWith (key + ".host")
+                    || tree.getChild (i).getProperty ("id").toString().startsWith (key + ".division"))
+                    tree.removeChild (i, nullptr);
+
+            auto oldXml = tree.createXml();
+            juce::MemoryBlock oldState;
+            AmpProcessor::copyXmlToBinary (*oldXml, oldState);
+            dst.setStateInformation (oldState.getData(), (int) oldState.getSize());
+            check (value (dst, (key + ".sync").toRawUTF8()) < 0.5f && (int) value (dst, (key + ".division").toRawUTF8()) == 1, key.toStdString() + ": a session from before tempo mode loads in rate mode");
+
+            const juce::String name = "layer check sweep " + key;
+            set (src, key + ".sync", 1.0f);
+            check (src.savePreset (sweep.block, name).ok, key.toStdString() + ": the page preset saves");
+            set (src, key + ".sync", 0.0f);
+            set (src, key + ".division", 0.0f);
+            check (src.loadPreset (sweep.block, name).ok && value (src, (key + ".sync").toRawUTF8()) > 0.5f && (int) value (src, (key + ".division").toRawUTF8()) == 4, key.toStdString() + ": and loads back, with tempo mode and the length");
+            check (src.deletePreset (sweep.block, name), key.toStdString() + ": and is removed again");
+        }
+    }
+
+    //----------------------------------------------------------------------------------------------------
     std::cout << "\nModulation (chorus, flanger, phaser)\n";
     {
         const auto setKnob = [] (AmpProcessor& p, const char* id, float knob) { auto* q = p.apvts.getParameter (id); q->setValueNotifyingHost (q->convertTo0to1 (knob)); };

@@ -39,9 +39,22 @@ struct ModulationParams
     float feedback = -1.0f; // 0..1: how much of the effect is fed back (flanger, phaser); below 0 = the fixed amount the block always had
     float manual = 0.0f;    // 0..1: the flanger's starting delay, 0.5 ms (0, as it always was) up to 3.5 ms
     float width = 0.5f;     // 0..1: how far the right channel's sweep runs behind the left's, 0 = together (no width) through 0.5 = a quarter of a cycle (as it always was) to 1 = half a cycle (opposite)
+    float hz = 0.0f;        // above 0: cycles a second, in place of rate (tempo mode)
 };
 
 inline float modulationRateHz (float rate01) { return 0.1f * std::pow (80.0f, clamp01 (rate01)); }
+
+/** Tempo mode: one sweep lasts this many beats (quarter notes, so a bar is 4). Longer than the tremolo's notes, because a sweep reads as a sweep at a bar or two. */
+inline constexpr int modDivisionCount = 6;
+inline constexpr const char* modDivisionNames[modDivisionCount] = { "2 bars", "1 bar", "1/2", "1/4", "Dotted 1/8", "1/8" };
+inline constexpr double modDivisionBeats[modDivisionCount] = { 8.0, 4.0, 2.0, 1.0, 0.75, 0.5 };
+
+/** Cycles a second for a tempo and a length: one sweep is one note. */
+inline double modSyncHz (double bpm, int division)
+{
+    const double beats = modDivisionBeats[std::max (0, std::min (modDivisionCount - 1, division))];
+    return std::max (0.0, bpm) / 60.0 / beats;
+}
 
 inline constexpr float modFlangerFeedback = 0.5f, modPhaserFeedback = 0.4f;
 
@@ -148,7 +161,7 @@ public:
     {
         params = p;
         params.mode = std::max (0, std::min (modModeCount - 1, p.mode));
-        rateSm.setTarget (modulationRateHz (p.rate) / (float) rate);
+        rateSm.setTarget ((p.hz > 0.0f ? std::min (16.0f, p.hz) : modulationRateHz (p.rate)) / (float) rate);
         depthSm.setTarget (clamp01 (p.depth));
         mixSm.setTarget (clamp01 (p.mix));
         manualSm.setTarget (clamp01 (p.manual));

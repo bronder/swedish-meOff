@@ -2205,6 +2205,42 @@ void testModulation()
         std::printf ("  Width moved from 0 to 10 while it sounds: the largest step on the right is %.3f (steady %.3f)\n", worstStep, steady);
         check (worstStep < 1.5f * steady + 0.01f, "moving Width makes no click");
     }
+
+    // Tempo mode: a set speed in Hz takes the place of the Rate knob (and nothing else changes); the note lengths are in bars and beats.
+    {
+        check (std::abs (amp::fx::modSyncHz (120.0, 1) - 0.5) < 1.0e-12 && std::abs (amp::fx::modSyncHz (120.0, 0) - 0.25) < 1.0e-12 && std::abs (amp::fx::modSyncHz (90.0, 2) - 0.75) < 1.0e-12
+                   && std::abs (amp::fx::modSyncHz (120.0, 5) - 4.0) < 1.0e-12 && std::abs (amp::fx::modSyncHz (60.0, 4) - 1.0 / 0.75) < 1.0e-12 && amp::fx::modSyncHz (0.0, 1) == 0.0,
+               "one sweep is 2 bars, 1 bar, 1/2, 1/4, dotted 1/8 or 1/8: 120 BPM gives 0.25, 0.5, 1, 2, 2.67 and 4 Hz");
+
+        for (int mode = 0; mode < 3; ++mode)
+        {
+            const auto render = [&] (float rate, float hz)
+            {
+                Modulation m; m.prepare (48000.0, 64, 2);
+                ModulationParams p; p.mode = mode; p.rate = rate; p.depth = 0.7f; p.mix = 0.8f; p.hz = hz;
+                if (mode != 0) p.feedback = 0.4f;
+                m.setParams (p); m.reset();
+                std::vector<float> out;
+                std::vector<float> l (64), r (64);
+
+                for (int b = 0; b < 400; ++b)
+                {
+                    for (int i = 0; i < 64; ++i) l[(size_t) i] = r[(size_t) i] = 0.3f * (float) std::sin (0.05 * (b * 64 + i));
+                    float* ch[2] = { l.data(), r.data() };
+                    m.process (ch, 2, 64);
+                    out.insert (out.end(), l.begin(), l.end());
+                    out.insert (out.end(), r.begin(), r.end());
+                }
+
+                return out;
+            };
+
+            const float rate = 0.55f;
+            const float hz = amp::fx::modulationRateHz (rate);
+            check (render (rate, 0.0f) == render (0.0f, hz) && render (rate, 0.0f) == render (rate, hz), (std::string (amp::fx::modModeNames[mode]) + ": a set speed of the Rate knob's own Hz is bit for bit the same as the knob (and the knob is ignored)").c_str());
+            check (render (0.2f, 0.0f) != render (0.2f, 3.0f), (std::string (amp::fx::modModeNames[mode]) + ": a different set speed sounds different").c_str());
+        }
+    }
 }
 
 int main()

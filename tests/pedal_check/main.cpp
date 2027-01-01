@@ -982,6 +982,27 @@ int main (int argc, char** argv)
             amp->selectBlock (b);
             settle (400);
             save (*editor, folder.getChildFile (juce::String (blocks::info (b).shortName).toLowerCase() + "_mod_page_1100.png"), 1.0f);
+
+            // Tempo mode: the Tempo chip lit, the Rate knob greyed, the readout on the glass following the tempo and the sweep length (1/2 at 90 BPM = 0.75 Hz)
+            {
+                const juce::String key = blocks::info (b).key;
+                setParam (processor, "metro.bpm", 90.0f);
+                setParam (processor, (key + ".sync").toRawUTF8(), 1.0f);
+                setParam (processor, (key + ".division").toRawUTF8(), 2.0f);
+                run (processor, 40);   // the readout is the audio thread's
+                check (std::abs (processor.getModulationHz (b) - 0.75f) < 0.001f, juce::String (blocks::info (b).name) + ": the page's Hz is the tempo's (0.75 at 90 BPM, 1/2): " + juce::String (processor.getModulationHz (b), 3));
+                settle (400);
+                save (*editor, folder.getChildFile (juce::String (blocks::info (b).shortName).toLowerCase() + "_tempo_page_1100.png"), 1.0f);
+                editor->setSize (1200, 1200 * ui::fd::gridHeight / ui::fd::gridWidth);
+                editor->resized();
+                settle (300);
+                save (*editor, folder.getChildFile (juce::String (blocks::info (b).shortName).toLowerCase() + "_tempo_page_1200.png"), 1.0f);
+                editor->setSize (1100, 1100 * ui::fd::gridHeight / ui::fd::gridWidth);
+                editor->resized();
+                setParam (processor, (key + ".sync").toRawUTF8(), 0.0f);
+                setParam (processor, (key + ".division").toRawUTF8(), 1.0f);
+                settle (200);
+            }
             amp->closeOverlay();
             setParam (processor, blocks::info (b).onId, 0.0f);
             editor->setSize (1200, 1200 * ui::fd::gridHeight / ui::fd::gridWidth);

@@ -1080,8 +1080,36 @@ void PedalPage::setUpTremoloControls()
 }
 
 // The chorus, flanger and phaser pages redraw the response while it sweeps.
+// In tempo mode one sweep is one length of time (two bars down to an eighth note) at the host's tempo (Host) or the Metronome page's tempo, and the Rate knob steps aside.
 void PedalPage::setUpModulationControls()
 {
+    auto& apvts = processor.apvts;
+    const juce::String key = blocks::info (block).key;
+
+    for (auto* button : { &syncButton, &hostButton })
+    {
+        button->setClickingTogglesState (true);
+        button->getProperties().set ("chip", true);
+        addAndMakeVisible (*button);
+    }
+
+    buttonAttachments.push_back (std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (apvts, key + ".sync", syncButton));
+    buttonAttachments.push_back (std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (apvts, key + ".host", hostButton));
+    syncButton.setTooltip ("On: one sweep lasts a bar, a beat or so (you choose), at a tempo, and the Rate knob steps aside. The tempo is the Metronome page's, or your DAW's with Host.");
+    hostButton.setTooltip ("Follow the tempo of the program running the plugin (not available in the standalone app, which uses the Metronome tempo).");
+
+    for (int i = 0; i < amp::fx::modDivisionCount; ++i)
+        divisionBox.addItem (amp::fx::modDivisionNames[i], i + 1);
+
+    divisionAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (apvts, key + ".division", divisionBox);
+    divisionBox.setTitle ("Sweep length");
+    divisionBox.setTooltip ("How long one sweep lasts in tempo mode.");
+    addAndMakeVisible (divisionBox);
+
+    for (auto* b : { &syncButton, &hostButton })
+        b->onStateChange = [this] { updateTremoloControls(); };
+
+    updateTremoloControls();
     startTimerHz (30);
 }
 
@@ -1141,6 +1169,9 @@ void PedalPage::timerCallback()
 
     if (blocks::isModulation (block) || block == blocks::Wah || block == blocks::Sustain)
     {
+        if (blocks::isModulation (block))
+            updateTremoloControls();
+
         repaint (glass.toNearestInt());
         return;
     }
@@ -1239,9 +1270,9 @@ void PedalPage::paintSideText (juce::Graphics& g, juce::Rectangle<float> column,
             "The small room after the cabinet. Mix is how much room you hear (0 takes it out of the signal path), Decay how long it rings, Size how big the room is, Tone how dark or bright. Type picks the kind of space: Room, Plate, Hall, Cathedral or Spring (the same Decay, Size and Tone work on each). The SHIMMER row feeds an octave up back into the room so the tail blooms: Amount is how much (0 is off), Delay waits before it starts, Swell is how slowly it builds, Tone how bright it is, Low how much octave-down joins it. Pre-delay (under More controls) makes the room wait before it answers, up to 120 ms.",
             "Shuts the sound off between notes, so the hiss and hum in front of a high-gain amp are not turned up. Threshold is how loud a note must be to open it, Release how slowly it fades, Depth how far it closes. It opens fast enough to keep the pick.",
             "The level rising and falling, like the tremolo in an old amp. Rate is how fast, Depth how far the level falls (the top is always full level, so it never gets louder), Shape goes from a smooth sine through a triangle to a soft square chop. Pan (under More controls) swings the right side half a cycle behind the left, so the sound moves from side to side. Tempo makes one cycle one note.",
-            "Sweeps two notches through your sound. Rate is how fast they travel, Depth how far, Feedback how sharp and ringing they get (turn it up for a more vocal, stronger sweep), Mix how much of the effect is added. Width (under More controls) is how far the right side's sweep runs behind the left's: mono puts them together (no width), 90 degrees is as it always was, 180 degrees sweeps them opposite, the widest.",
-            "Thickens the note by mixing in a copy that is a little late and a little detuned, drifting slowly. Rate is how fast it drifts, Depth how far, Mix how much of the copy you hear. No feedback, so it stays smooth and never rings. Width (under More controls) is how far the right side's sweep runs behind the left's: mono puts them together (no width), 90 degrees is as it always was, 180 degrees sweeps them opposite, the widest.",
-            "A very short echo that sweeps, so the sound whooshes like a jet. Manual is where the sweep starts (low is metallic and bright, high is hollow), Rate how fast, Depth how far, Feedback how hard it rings (past 7 it gets very vocal), Mix how much is added. Width (under More controls) is how far the right side's sweep runs behind the left's: mono puts them together (no width), 90 degrees is as it always was, 180 degrees sweeps them opposite, the widest.",
+            "Sweeps two notches through your sound. Rate is how fast they travel, Depth how far, Feedback how sharp and ringing they get (turn it up for a more vocal, stronger sweep), Mix how much of the effect is added. Width (under More controls) is how far the right side's sweep runs behind the left's: mono puts them together (no width), 90 degrees is as it always was, 180 degrees sweeps them opposite, the widest. Tempo makes one sweep a set length at the tempo (2 bars down to an eighth note).",
+            "Thickens the note by mixing in a copy that is a little late and a little detuned, drifting slowly. Rate is how fast it drifts, Depth how far, Mix how much of the copy you hear. No feedback, so it stays smooth and never rings. Width (under More controls) is how far the right side's sweep runs behind the left's: mono puts them together (no width), 90 degrees is as it always was, 180 degrees sweeps them opposite, the widest. Tempo makes one sweep a set length at the tempo (2 bars down to an eighth note).",
+            "A very short echo that sweeps, so the sound whooshes like a jet. Manual is where the sweep starts (low is metallic and bright, high is hollow), Rate how fast, Depth how far, Feedback how hard it rings (past 7 it gets very vocal), Mix how much is added. Width (under More controls) is how far the right side's sweep runs behind the left's: mono puts them together (no width), 90 degrees is as it always was, 180 degrees sweeps them opposite, the widest. Tempo makes one sweep a set length at the tempo (2 bars down to an eighth note).",
             "A mid-hump overdrive in the green-pedal style: it rounds off the lows and the fizz and pushes the middle, which lets a lead sing and keeps chords clear. Drive is how hard, Tone how bright, Level how loud (matched, so 5 is as loud as with it off).",
             "A plain two-knob overdrive built round an old op-amp: bare, a little rough, and it gets thicker and louder at the top. Gain is how hard, Level how loud (matched at 5). No tone control, as on the pedals it follows.",
             "A transparent overdrive: your clean signal stays in the mix while a smoother, germanium-style gain path is added, so the attack and the dynamics stay. Gain is how much is added (and the clean part comes down as it goes up), Treble lifts or cuts the top, Level how loud.",
@@ -1581,7 +1612,7 @@ void PedalPage::paintPicture (juce::Graphics& g, juce::Rectangle<float> area)
         {
             g.setFont (fd::font (fd::Face::SemiBold, 12.5f));
             g.setColour (fd::goldHi());
-            const float hz = amp::fx::modulationRateHz ((float) knobValue (0) / 10.0f);
+            const float hz = syncButton.getToggleState() ? processor.getModulationHz (block) : amp::fx::modulationRateHz ((float) knobValue (0) / 10.0f);
             g.drawText (juce::String (hz, hz < 10.0f ? 2 : 1) + " Hz", juce::Rectangle<float> (left + width - 90.0f, py - 38.0f, 86.0f, 18.0f), juce::Justification::centredRight, false);
         }
         else
@@ -2265,6 +2296,9 @@ void PedalPage::layoutDesigned()
             rowOf ({ &attackSlow, &attackFast }, { 90.0f, 90.0f });
             break;
         case blocks::Trem:
+        case blocks::Mod:
+        case blocks::Chorus:
+        case blocks::Flanger:
             rowOf ({ &syncButton, &hostButton }, { 104.0f, 84.0f });
             rowOf ({ &divisionBox }, { 170.0f });
             break;

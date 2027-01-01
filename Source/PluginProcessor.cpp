@@ -546,6 +546,17 @@ AmpProcessor::AmpProcessor()
     tremSync = apvts.getRawParameterValue ("trem.sync");
     tremHost = apvts.getRawParameterValue ("trem.host");
     tremDivision = apvts.getRawParameterValue ("trem.division");
+
+    {
+        const char* keys[3] = { "mod", "chorus", "flanger" };
+
+        for (int i = 0; i < 3; ++i)
+        {
+            modSync[i]     = apvts.getRawParameterValue (juce::String (keys[i]) + ".sync");
+            modHost[i]     = apvts.getRawParameterValue (juce::String (keys[i]) + ".host");
+            modDivision[i] = apvts.getRawParameterValue (juce::String (keys[i]) + ".division");
+        }
+    }
     delayPingPong = apvts.getRawParameterValue ("delay.pingpong");   // kept for rigs saved before the delay had a mode
     delayMode = apvts.getRawParameterValue ("delay.mode");
     delaySync = apvts.getRawParameterValue ("delay.sync");
@@ -716,6 +727,23 @@ juce::AudioProcessorValueTreeState::ParameterLayout AmpProcessor::createParamete
         tremoloDivisions.add (name);
 
     layout.add (std::make_unique<juce::AudioParameterChoice> (withVersionHint ("trem.division", 2), "Tremolo Note", tremoloDivisions, 3));
+
+    // The phaser, chorus and flanger can sweep in time too: one sweep is one length of time (two bars down to an eighth note) at the tempo.
+    {
+        juce::StringArray sweepLengths;
+
+        for (const char* name : amp::fx::modDivisionNames)
+            sweepLengths.add (name);
+
+        const struct { const char* key; const char* name; } sweeps[] = { { "mod", "Phaser" }, { "chorus", "Chorus" }, { "flanger", "Flanger" } };
+
+        for (const auto& sweep : sweeps)
+        {
+            layout.add (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { juce::String (sweep.key) + ".sync", 2 }, juce::String (sweep.name) + " Tempo Mode", false));
+            layout.add (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { juce::String (sweep.key) + ".host", 2 }, juce::String (sweep.name) + " Follow Host Tempo", false));
+            layout.add (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { juce::String (sweep.key) + ".division", 2 }, juce::String (sweep.name) + " Sweep Length", sweepLengths, 1));
+        }
+    }
 
     // The metronome: tempo, beats in a bar, loudness and the accent on beat 1.
     layout.add (std::make_unique<juce::AudioParameterFloat> (withVersionHint ("metro.bpm", 2), "Metronome Tempo",
@@ -1222,20 +1250,32 @@ void AmpProcessor::processBlockInner (juce::AudioBuffer<float>& buffer, juce::Mi
             }
 
             case blocks::Mod:   // the phaser: rate, depth, mix, feedback
-                modulation.setParams ({ knobValue (blocks::Mod, 0), knobValue (blocks::Mod, 1), knobValue (blocks::Mod, 2), (int) amp::fx::ModMode::Phaser, knobValue (blocks::Mod, 3), 0.0f, knobValue (blocks::Mod, 4) });
+                {
+                    const float hz = modulationSyncHz (0);
+                    modulationHz[0].store (hz > 0.0f ? hz : amp::fx::modulationRateHz (knobValue (blocks::Mod, 0)));
+                    modulation.setParams ({ knobValue (blocks::Mod, 0), knobValue (blocks::Mod, 1), knobValue (blocks::Mod, 2), (int) amp::fx::ModMode::Phaser, knobValue (blocks::Mod, 3), 0.0f, knobValue (blocks::Mod, 4), hz });
+                }
                 runEffect (slots[b], modulation, blockOn (blocks::Mod), channels, active, numSamples);
                 break;
 
             case blocks::Chorus:
-                chorus.setParams ({ knobValue (blocks::Chorus, 0), knobValue (blocks::Chorus, 1), knobValue (blocks::Chorus, 2), (int) amp::fx::ModMode::Chorus, -1.0f, 0.0f, knobValue (blocks::Chorus, 3) });
+            {
+                const float hz = modulationSyncHz (1);
+                modulationHz[1].store (hz > 0.0f ? hz : amp::fx::modulationRateHz (knobValue (blocks::Chorus, 0)));
+                chorus.setParams ({ knobValue (blocks::Chorus, 0), knobValue (blocks::Chorus, 1), knobValue (blocks::Chorus, 2), (int) amp::fx::ModMode::Chorus, -1.0f, 0.0f, knobValue (blocks::Chorus, 3), hz });
                 runEffect (slots[b], chorus, blockOn (blocks::Chorus), channels, active, numSamples);
                 break;
+            }
 
             case blocks::Flanger:   // rate, depth, mix, manual, feedback
+            {
+                const float hz = modulationSyncHz (2);
+                modulationHz[2].store (hz > 0.0f ? hz : amp::fx::modulationRateHz (knobValue (blocks::Flanger, 0)));
                 flanger.setParams ({ knobValue (blocks::Flanger, 0), knobValue (blocks::Flanger, 1), knobValue (blocks::Flanger, 2), (int) amp::fx::ModMode::Flanger,
-                                     knobValue (blocks::Flanger, 4), knobValue (blocks::Flanger, 3), knobValue (blocks::Flanger, 5) });
+                                     knobValue (blocks::Flanger, 4), knobValue (blocks::Flanger, 3), knobValue (blocks::Flanger, 5), hz });
                 runEffect (slots[b], flanger, blockOn (blocks::Flanger), channels, active, numSamples);
                 break;
+            }
 
             case blocks::Comp:
                 compressor.setParams ({ knobValue (blocks::Comp, 0), knobValue (blocks::Comp, 1), knobValue (blocks::Comp, 2), 1.0f });   // blend: no longer a control, fully compressed
@@ -2210,6 +2250,9 @@ juce::StringArray AmpProcessor::blockParameterIds (int block)
     if (block == blocks::Trem)
         ids.addArray ({ "trem.sync", "trem.host", "trem.division" });
 
+    if (blocks::isModulation (block))
+        ids.addArray ({ juce::String (info.key) + ".sync", juce::String (info.key) + ".host", juce::String (info.key) + ".division" });
+
     return ids;
 }
 
@@ -2326,6 +2369,17 @@ AmpProcessor::PresetResult AmpProcessor::loadFactoryPreset (const juce::String& 
     apvts.state.setProperty (rigPresetProperty, factoryPrefix + name, nullptr);
     presetBroadcaster.sendChangeMessage();
     return { true, {} };
+}
+
+// Cycles a second for a tempo-locked phaser, chorus or flanger (slot 0, 1, 2), or 0 when it is not in tempo mode: the host's tempo if asked and it has one, else the Metronome page's.
+float AmpProcessor::modulationSyncHz (int slot) const
+{
+    if (modSync[slot]->load() <= 0.5f)
+        return 0.0f;
+
+    const double host = hostBpm.load();
+    const double bpm = (modHost[slot]->load() > 0.5f && host > 0.0) ? host : (double) metroBpm->load();
+    return (float) amp::fx::modSyncHz (bpm, (int) modDivision[slot]->load());
 }
 
 //==============================================================================

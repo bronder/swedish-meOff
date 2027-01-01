@@ -119,6 +119,8 @@ public:
     float getTremoloPhase() const { return tremolo.getPhase(); }
     float getTremoloGain() const  { return tremolo.getGain(); }
     float getTremoloHz() const    { return tremoloHz.load(); }
+    /** The sweep's cycles a second for the phaser (Mod), Chorus or Flanger now: the Rate knob, or a tempo and a note in tempo mode (for the page). */
+    float getModulationHz (int block) const { const int s = modSlot (block); return s < 0 ? 0.0f : modulationHz[s].load(); }
     /** Where the wah's filter sits now, 0 (heel) to 1 (toe): the Pedal knob plus whatever Auto adds (for the page). */
     float getWahPosition() const  { return wahPosition.load(); }
     /** A tap of the tempo from the keyboard (the T key): the Metronome's tempo and the Delay's tempo follow, as for MIDI control change 31. Returns the tempo, or 0 on a first tap. Message thread. */
@@ -375,6 +377,10 @@ private:
     amp::fx::Modulation chorus, flanger;
     std::atomic<float>* modMode = nullptr;
     std::atomic<float> tremoloHz { 0.0f };
+    static int modSlot (int block) { return block == blocks::Mod ? 0 : block == blocks::Chorus ? 1 : block == blocks::Flanger ? 2 : -1; }
+    std::atomic<float> modulationHz[3] { { 0.0f }, { 0.0f }, { 0.0f } };
+    std::atomic<float>* modSync[3] {}, * modHost[3] {}, * modDivision[3] {};
+    float modulationSyncHz (int slot) const;   // 0 unless the block is in tempo mode
     std::atomic<float> wahPosition { 0.5f };
     std::atomic<float> sustainLevelDb { -120.0f }, sustainGainDb { 0.0f };
     std::atomic<float> midiWahPedal { -1.0f };   // the expression pedal's last position (0..1) waiting for the message thread; negative when none

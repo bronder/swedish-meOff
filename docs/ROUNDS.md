@@ -18,7 +18,7 @@ Checked against master and the other worktrees on 2026-12-29: none of these exis
 | Speed trainer (the metronome steps its tempo up every N bars) | 4 | 5 | 5 | 14 | **Done in round 2** (the loop-of-bars part is the next idea below) |
 | Tremolo (depth, rate, wave shape, tempo sync) | 3 | 5 | 5 | 13 | **Done in round 3** (the extras are the next idea below) |
 | Factory presets (clean, crunch, lead, rhythm, with the gate set for each) | 4 | 4 | 4 | 12 | **Done in round 7** (nine; Scott's ears decide which to keep and how to voice them); **four more in round 24**; **seven more in round 13** for the newer pedals |
-| Chorus (then phaser, flanger on the same modulated delay) | 3 | 4 | 4 | 11 | **Done in round 8** (one block with a Mode box; the stereo-width control is done in round 23, tempo sync is left) |
+| Chorus (then phaser, flanger on the same modulated delay) | 3 | 4 | 4 | 11 | **Done in round 8** (one block with a Mode box; the stereo-width control is done in round 23, tempo sync in round 27) |
 | Wah (pedal position, auto-wah by pick strength) | 4 | 4 | 3 | 11 | **Done in round 10** (Pedal, Peak, Auto, Level; CC 11 is the expression pedal, CC 42 switches it; heard by nobody yet) |
 | Undo / redo and A/B compare of the whole rig | 4 | 4 | 3 | 11 | **Done in round 6** (the slots and history are not saved with a session; saving them is the next slice) |
 | Preset browser with favourites and search (blocks and rigs) | 3 | 4 | 3 | 10 | **Favourites and next/previous done in round 17** (Fav, the arrows, MIDI CC 44 and 45); search done in round 22 |
@@ -701,4 +701,22 @@ The model window after Browse TONE3000 now has a tick box per model (Tick all / 
 **Not verified.** The "..." menu item and the real drop-down were not clicked by hand in a running window (the popup was tested as a component and the list as data). The hit on a missing file (listed as "(missing)") when starred was not tried.
 
 **Next.** MIDI learn, tempo sync for Chorus/Flanger/Phaser, recorder play-along.
+
+### Round 27: Tempo mode for the Chorus, Flanger and Phaser (2027-01-01)
+
+**Why this one.** The tremolo and the delay can lock to the tempo; the three sweeping pedals were the last that could not (V3 C4 S4). A slow sweep that lands on the bar is one of the things a lead player hears in a record.
+
+**Shipped.** Each of the three pedals has **Tempo**, **Host** and a **sweep length** box on its page (the same controls, in the same place, as the Tremolo's): 2 bars, **1 bar** (the default), 1/2, 1/4, dotted 1/8, 1/8. In tempo mode one sweep lasts that length at the Metronome page's tempo, or the DAW's with Host on and a host tempo present; the Rate knob is greyed and the page's Hz readout shows the speed in use (1/2 at 90 BPM reads 0.75 Hz). The block's DSP gained one field, `ModulationParams.hz` (above 0 it replaces the Rate knob's speed; at 0, the default, nothing changes, so every saved rig and the earlier tests are bit for bit as before). Nine new parameters (`mod|chorus|flanger` `.sync`, `.host`, `.division`), so a session from before loads in rate mode.
+
+**Tests.** `fx_tests`: the lengths give 0.25, 0.5, 1, 2, 2.67 and 4 Hz at 120 BPM; for each of the three modes a set speed equal to the knob's own Hz is bit for bit the knob, and a different one sounds different. Layer check (each of the three): starts in rate mode; 1/2 at 90 BPM reads 0.75 Hz through the real processor, back to the knob's speed with Tempo off; the settings come back from saved state; a session without the new ids loads in rate mode; a page preset saves, loads back with tempo mode and the length, and is removed. `pedal_check`: the page's Hz is 0.75 for each pedal; pictures of each page in tempo mode at 1100 and 1200 wide were looked at (the Tempo chip lit, Rate greyed, the Hz on the glass, the three controls under MORE CONTROLS, nothing overlapping; the help text on the left grew by one line).
+
+**CPU.** None added: tempo mode only changes the speed the existing sweep runs at (one comparison a block).
+
+**Listening clips.** `C:\Users\scott\AmpSim\SweepClips` (from `tools/sweep_clips`): the same take through each pedal at its free Rate and with one sweep a bar (two bars for the flanger) at 100 BPM, one shared gain.
+
+**Learned.** Putting the new field after Width in the parameter struct matters: the three call sites fill it by position, so a field slipped in before Width would have silently become the Width. The page's Hz readout is the audio thread's number, so a picture test must run a few blocks first.
+
+**Not verified.** Host tempo from a real DAW (the standalone app has none; the check covers Host on with no host tempo falling back to the Metronome). Whether "1 bar" is the right default length, and whether a 4/4 bar is right for a song in 3/4 (the lengths are in quarter notes). The Mac build was not compiled.
+
+**Next.** MIDI learn, recorder play-along, Metronome loop of N bars.
 
