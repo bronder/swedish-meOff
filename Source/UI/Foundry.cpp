@@ -362,6 +362,30 @@ Look::Look()
     setColour (juce::PopupMenu::highlightedBackgroundColourId, juce::Colour (0xff4a3a14));
     setColour (juce::PopupMenu::highlightedTextColourId, goldHi());
     setColour (juce::ComboBox::textColourId, cream());
+    setColour (juce::AlertWindow::backgroundColourId, juce::Colour (0xff120e0a));
+    setColour (juce::AlertWindow::textColourId, cream());
+    setColour (juce::AlertWindow::outlineColourId, goldLo());
+    setColour (juce::TextEditor::backgroundColourId, juce::Colour (0xff070605));
+    setColour (juce::TextEditor::textColourId, cream());
+    setColour (juce::TextEditor::outlineColourId, goldLo());
+    setColour (juce::TextEditor::focusedOutlineColourId, gold());
+    setColour (juce::TextEditor::highlightColourId, juce::Colour (0xff5a4618));
+    setColour (juce::TextEditor::highlightedTextColourId, goldHi());
+    setColour (juce::CaretComponent::caretColourId, gold());
+}
+
+void Look::drawAlertBox (juce::Graphics& g, juce::AlertWindow& alert, const juce::Rectangle<int>& textArea, juce::TextLayout& layout)
+{
+    const auto r = alert.getLocalBounds().toFloat();
+    g.fillAll (juce::Colour (0xff060504));
+    g.setGradientFill (juce::ColourGradient (juce::Colour (0xff1c1610), 0.0f, 0.0f, juce::Colour (0xff0d0a07), 0.0f, r.getHeight(), false));
+    g.fillRoundedRectangle (r.reduced (1.5f), 8.0f);
+    g.setColour (goldLo().withAlpha (0.9f));
+    g.drawRoundedRectangle (r.reduced (1.5f), 8.0f, 1.2f);
+    g.setColour (gold().withAlpha (0.16f));
+    g.drawLine (12.0f, 2.5f, r.getWidth() - 12.0f, 2.5f, 1.0f);
+    g.setColour (alert.findColour (juce::AlertWindow::textColourId));
+    layout.draw (g, textArea.toFloat());
 }
 
 // A switch (clicks toggle it) or a choice (radio group) shows an indicator before its text: a lamp for a switch,

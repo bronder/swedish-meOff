@@ -2054,7 +2054,7 @@ void PedalBoard::showAddMenu (bool beforeAmp)
             }
     }
 
-    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this).withTargetScreenArea (plus[beforeAmp ? 0 : 1].translated (getScreenX(), getScreenY())),
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this).withTargetScreenArea (localAreaToGlobal (plus[beforeAmp ? 0 : 1])),
                         [safe = juce::Component::SafePointer<PedalBoard> (this), beforeAmp] (int result)
                         {
                             if (safe != nullptr && result >= 100)
@@ -2073,7 +2073,7 @@ void PedalBoard::showCardMenu (int block)
     menu.addItem (200 + block, "Take " + juce::String (blocks::info (block).name) + " off the board");
     menu.addItem (300, "Tidy up (every pedal to its own side of the amp)");
 
-    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this).withMinimumWidth (250), [safe = juce::Component::SafePointer<PedalBoard> (this), block] (int result)
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this).withTargetScreenArea (juce::Rectangle<int> (juce::Desktop::getMousePosition(), juce::Desktop::getMousePosition()).expanded (1)).withMinimumWidth (250), [safe = juce::Component::SafePointer<PedalBoard> (this), block] (int result)
     {
         if (safe == nullptr || result == 0)
             return;

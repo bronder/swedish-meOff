@@ -106,6 +106,7 @@ public:
     void getIdealPopupMenuItemSizeWithOptions (const juce::String& text, bool isSeparator, int standardHeight, int& w, int& h, const juce::PopupMenu::Options&) override;
     void getIdealPopupMenuSectionHeaderSizeWithOptions (const juce::String& text, int standardHeight, int& w, int& h, const juce::PopupMenu::Options&) override;
     int getPopupMenuBorderSizeWithOptions (const juce::PopupMenu::Options&) override { return 7; }
+    void drawAlertBox (juce::Graphics&, juce::AlertWindow&, const juce::Rectangle<int>& textArea, juce::TextLayout&) override;
 };
 
 /** A rotary knob with its label and value, bound to a parameter. `box` is where the knob itself sits (design px);

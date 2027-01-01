@@ -904,6 +904,7 @@ int main (int argc, char** argv)
         {
             settle (350);
             auto& desktop = juce::Desktop::getInstance();
+            std::cout << name << ": " << desktop.getNumComponents() << " windows\n";
             int n = 0;
 
             for (int i = 0; i < desktop.getNumComponents(); ++i)
@@ -937,6 +938,17 @@ int main (int argc, char** argv)
         }
         else
             std::cout << "FAIL: no drop-down found\n";
+
+        juce::AlertWindow::showAsync (juce::MessageBoxOptions().withIconType (juce::MessageBoxIconType::QuestionIcon).withTitle ("Delete preset")
+                                          .withMessage ("Delete the preset \"Scott 2\"? This can't be undone.").withButton ("Delete", 1).withButton ("Keep", 0), [] (int) {});
+        popups ("alert_delete");
+
+        auto* ask = new juce::AlertWindow ("Save preset", "Name for the preset (an existing name is replaced):", juce::MessageBoxIconType::NoIcon);
+        ask->addTextEditor ("name", "Singing Lead", {});
+        ask->addButton ("Save", 1);
+        ask->addButton ("Cancel", 0);
+        ask->enterModalState (true, nullptr, true);
+        popups ("alert_save");
     }
 
     std::cout << "board: " << (amp->getBoard().isOnBoard (blocks::Drive) ? "drive on board" : "drive missing") << '\n';

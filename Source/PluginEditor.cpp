@@ -118,6 +118,7 @@ AmpEditor::AmpEditor (AmpProcessor& p)
     setOpaque (true);
     addAndMakeVisible (content);
     content.setLookAndFeel (&foundryLook);
+    juce::LookAndFeel::setDefaultLookAndFeel (&foundryLook);   // message boxes and name prompts are made without a parent, so they take the default look
 
     for (int b = 0; b < blocks::Count; ++b)
         if (blocks::info (b).ready)
@@ -211,6 +212,7 @@ AmpEditor::~AmpEditor()
     stopTimer();
     recordWindow.reset();
 
+    juce::LookAndFeel::setDefaultLookAndFeel (nullptr);
     content.setLookAndFeel (nullptr);
 }
 
