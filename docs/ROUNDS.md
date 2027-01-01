@@ -37,7 +37,7 @@ Checked against master and the other worktrees on 2026-12-29: none of these exis
 
 | Chain strip: a block library or "+" menu so unused blocks can be hidden from the strip | 3 | 3 | 3 | 9 | Only worth it once the two-row strip fills up (about 16 blocks) |
 | Chain strip: a short signal-flow readout on hover (what this block does to the sound) | 2 | 4 | 4 | 10 | Tooltips today say only "switch on or off" |
-| Delay ducking (the repeats dip while you play and swell back in the gaps) | 3 | 4 | 4 | 11 | Added in round 10's rescore; a new Delay control, ids unchanged |
+| Delay ducking (the repeats dip while you play and swell back in the gaps) | 3 | 4 | 4 | 11 | **In progress (round 11, `claude/project-thread-l5ov72`)** Added in round 10's rescore; a new Delay control, ids unchanged |
 | Reverb pre-delay | 3 | 4 | 5 | 12 | Added in round 10's rescore; a new Reverb control |
 
 ## Round log
