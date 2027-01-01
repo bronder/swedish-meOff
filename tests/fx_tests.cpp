@@ -2140,6 +2140,71 @@ void testModulation()
         std::printf ("      %s: 10 s of stereo took %.1f ms (%.2f%% of one core)\n", names[mode], secs * 1000.0, secs * 10.0);
         check (secs < 0.5, "ten seconds of stereo takes under 5% of a core");
     }
+
+    // Width: how far the right side's sweep runs behind the left's. 0.5 is the quarter cycle it always was (bit for bit); 0 puts the sides together; 1 is opposite.
+    {
+        const auto side = [] (int mode, float width)
+        {
+            Modulation m; m.prepare (48000.0, 64, 2);
+            ModulationParams p; p.mode = mode; p.rate = 0.5f; p.depth = 0.15f; p.mix = 1.0f; p.width = width;   // a shallow sweep on a low note: the difference between the sides then grows with the offset
+            if (mode != 0) p.feedback = 0.4f;
+            m.setParams (p); m.reset();
+            std::vector<float> l (64), r (64);
+            double diff = 0.0, total = 0.0, worstSide = 0.0;
+
+            for (int b = 0; b < 750; ++b)
+            {
+                for (int i = 0; i < 64; ++i) l[(size_t) i] = r[(size_t) i] = 0.3f * (float) std::sin (0.026 * (b * 64 + i) + 0.3 * std::sin (0.0013 * (b * 64 + i)));
+                float* ch[2] = { l.data(), r.data() };
+                m.process (ch, 2, 64);
+
+                if (b >= 100)
+                    for (int i = 0; i < 64; ++i)
+                    {
+                        diff += (double) (l[(size_t) i] - r[(size_t) i]) * (l[(size_t) i] - r[(size_t) i]);
+                        total += (double) l[(size_t) i] * l[(size_t) i];
+                        worstSide = std::max (worstSide, (double) std::abs (l[(size_t) i]));
+                    }
+            }
+
+            return std::pair<double, double> { diff / (total + 1.0e-20), worstSide };
+        };
+
+        for (int mode = 0; mode < 3; ++mode)
+        {
+            const auto w0 = side (mode, 0.0f), w5 = side (mode, 0.5f), w10 = side (mode, 1.0f);
+            std::printf ("  %s: left-right difference %.4f (Width 0), %.4f (5), %.4f (10) of the signal's energy\n", amp::fx::modModeNames[mode], w0.first, w5.first, w10.first);
+            check (w0.first == 0.0, "Width 0: identical sides in give identical sides out (no width)");
+            check (w5.first > 0.00005 && w10.first > w5.first, "Width 5 has some width, Width 10 more");
+            check (w0.second < 1.5 && w5.second < 1.5 && w10.second < 1.5, "levels stay sane at every Width");
+        }
+
+        // A Width that moves while it sounds makes no jump: the largest sample-to-sample step stays near the steady one.
+        Modulation m; m.prepare (48000.0, 64, 2);
+        ModulationParams p; p.mode = 0; p.rate = 0.4f; p.depth = 0.8f; p.mix = 1.0f; p.width = 0.0f;
+        m.setParams (p); m.reset();
+        std::vector<float> l (64), r (64);
+        float last = 0.0f, worstStep = 0.0f, steady = 0.0f;
+
+        for (int b = 0; b < 600; ++b)
+        {
+            if (b == 300) { p.width = 1.0f; m.setParams (p); }
+            for (int i = 0; i < 64; ++i) l[(size_t) i] = r[(size_t) i] = 0.3f * (float) std::sin (0.07 * (b * 64 + i));
+            float* ch[2] = { l.data(), r.data() };
+            m.process (ch, 2, 64);
+
+            for (int i = 0; i < 64; ++i)
+            {
+                const float step = std::abs (r[(size_t) i] - last);
+                if (b >= 100 && b < 300) steady = std::max (steady, step);
+                if (b >= 300) worstStep = std::max (worstStep, step);
+                last = r[(size_t) i];
+            }
+        }
+
+        std::printf ("  Width moved from 0 to 10 while it sounds: the largest step on the right is %.3f (steady %.3f)\n", worstStep, steady);
+        check (worstStep < 1.5f * steady + 0.01f, "moving Width makes no click");
+    }
 }
 
 int main()

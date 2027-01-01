@@ -565,6 +565,49 @@ int main (int argc, char** argv)
         save (search, folder.getChildFile ("preset_search.png"), 1.0f);
     }
 
+    std::cout << "Modulation Width\n";
+    {
+        // A chorus at Width 0 keeps the two sides together; at Width 10 they sweep opposite and come apart. The default (5) is as it was.
+        const auto gap = [] (float width)
+        {
+            AmpProcessor p;
+            p.setPlayConfigDetails (1, 2, 48000.0, 256);
+            p.prepareToPlay (48000.0, 256);
+            setParam (p, "chorus.on", 1.0f);
+            setParam (p, "chorus.width", width);
+            setParam (p, "chorus.depth", 3.0f);
+            setParam (p, "chorus.mix", 10.0f);
+            double diff = 0.0, total = 0.0;
+            int n = 0;
+
+            for (int b = 0; b < 500; ++b)
+            {
+                juce::AudioBuffer<float> buf (2, 256);
+                buf.clear();
+
+                for (int i = 0; i < 256; ++i, ++n)
+                    buf.setSample (0, i, 0.2f * (float) std::sin (6.2831853 * 147.0 * n / 48000.0));
+
+                juce::MidiBuffer m;
+                p.processBlock (buf, m);
+
+                if (b >= 250)
+                    for (int i = 0; i < 256; ++i)
+                    {
+                        const double l = buf.getSample (0, i), r = buf.getSample (1, i);
+                        diff += (l - r) * (l - r);
+                        total += l * l;
+                    }
+            }
+
+            return diff / (total + 1.0e-20);
+        };
+        const double g0 = gap (0.0f), g5 = gap (5.0f), g10 = gap (10.0f);
+        check (g0 < g5 && g5 < g10, "through the rig the left-right difference grows with Width: " + juce::String (g0, 4) + ", " + juce::String (g5, 4) + ", " + juce::String (g10, 4));
+        AmpProcessor fresh;
+        check (std::abs (param (fresh, "chorus.width") - 5.0f) < 1.0e-4f && std::abs (param (fresh, "flanger.width") - 5.0f) < 1.0e-4f && std::abs (param (fresh, "mod.width") - 5.0f) < 1.0e-4f, "Width starts at 5 on all three (as it always was)");
+    }
+
     std::cout << "Saved rigs\n";
     {
         // A rig saved by the build before the pedals: take a current state, remove every trace of the four, load it.
@@ -776,6 +819,23 @@ int main (int argc, char** argv)
         editor->setSize (1200, 1200 * ui::fd::gridHeight / ui::fd::gridWidth);
         editor->resized();
         settle (400);
+
+        // the three modulation pedals' pages at 1100 wide: Width is under MORE CONTROLS
+        for (int b : { (int) blocks::Chorus, (int) blocks::Flanger, (int) blocks::Mod })
+        {
+            setParam (processor, blocks::info (b).onId, 1.0f);
+            editor->setSize (1100, 1100 * ui::fd::gridHeight / ui::fd::gridWidth);
+            editor->resized();
+            settle (400);
+            amp->selectBlock (b);
+            settle (400);
+            save (*editor, folder.getChildFile (juce::String (blocks::info (b).shortName).toLowerCase() + "_mod_page_1100.png"), 1.0f);
+            amp->closeOverlay();
+            setParam (processor, blocks::info (b).onId, 0.0f);
+            editor->setSize (1200, 1200 * ui::fd::gridHeight / ui::fd::gridWidth);
+            editor->resized();
+            settle (400);
+        }
 
         // everything on the board at once
         for (int b = 0; b < blocks::Count; ++b)

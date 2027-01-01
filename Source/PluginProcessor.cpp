@@ -1217,18 +1217,18 @@ void AmpProcessor::processBlockInner (juce::AudioBuffer<float>& buffer, juce::Mi
             }
 
             case blocks::Mod:   // the phaser: rate, depth, mix, feedback
-                modulation.setParams ({ knobValue (blocks::Mod, 0), knobValue (blocks::Mod, 1), knobValue (blocks::Mod, 2), (int) amp::fx::ModMode::Phaser, knobValue (blocks::Mod, 3), 0.0f });
+                modulation.setParams ({ knobValue (blocks::Mod, 0), knobValue (blocks::Mod, 1), knobValue (blocks::Mod, 2), (int) amp::fx::ModMode::Phaser, knobValue (blocks::Mod, 3), 0.0f, knobValue (blocks::Mod, 4) });
                 runEffect (slots[b], modulation, blockOn (blocks::Mod), channels, active, numSamples);
                 break;
 
             case blocks::Chorus:
-                chorus.setParams ({ knobValue (blocks::Chorus, 0), knobValue (blocks::Chorus, 1), knobValue (blocks::Chorus, 2), (int) amp::fx::ModMode::Chorus });
+                chorus.setParams ({ knobValue (blocks::Chorus, 0), knobValue (blocks::Chorus, 1), knobValue (blocks::Chorus, 2), (int) amp::fx::ModMode::Chorus, -1.0f, 0.0f, knobValue (blocks::Chorus, 3) });
                 runEffect (slots[b], chorus, blockOn (blocks::Chorus), channels, active, numSamples);
                 break;
 
             case blocks::Flanger:   // rate, depth, mix, manual, feedback
                 flanger.setParams ({ knobValue (blocks::Flanger, 0), knobValue (blocks::Flanger, 1), knobValue (blocks::Flanger, 2), (int) amp::fx::ModMode::Flanger,
-                                     knobValue (blocks::Flanger, 4), knobValue (blocks::Flanger, 3) });
+                                     knobValue (blocks::Flanger, 4), knobValue (blocks::Flanger, 3), knobValue (blocks::Flanger, 5) });
                 runEffect (slots[b], flanger, blockOn (blocks::Flanger), channels, active, numSamples);
                 break;
 

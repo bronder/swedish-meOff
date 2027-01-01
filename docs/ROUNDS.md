@@ -18,7 +18,7 @@ Checked against master and the other worktrees on 2026-12-29: none of these exis
 | Speed trainer (the metronome steps its tempo up every N bars) | 4 | 5 | 5 | 14 | **Done in round 2** (the loop-of-bars part is the next idea below) |
 | Tremolo (depth, rate, wave shape, tempo sync) | 3 | 5 | 5 | 13 | **Done in round 3** (the extras are the next idea below) |
 | Factory presets (clean, crunch, lead, rhythm, with the gate set for each) | 4 | 4 | 4 | 12 | **Done in round 7** (nine; Scott's ears decide which to keep and how to voice them); **seven more in round 13** for the newer pedals |
-| Chorus (then phaser, flanger on the same modulated delay) | 3 | 4 | 4 | 11 | **Done in round 8** (one block with a Mode box; tempo sync and a stereo-width control are the extras) |
+| Chorus (then phaser, flanger on the same modulated delay) | 3 | 4 | 4 | 11 | **Done in round 8** (one block with a Mode box; the stereo-width control is done in round 23, tempo sync is left) |
 | Wah (pedal position, auto-wah by pick strength) | 4 | 4 | 3 | 11 | **Done in round 10** (Pedal, Peak, Auto, Level; CC 11 is the expression pedal, CC 42 switches it; heard by nobody yet) |
 | Undo / redo and A/B compare of the whole rig | 4 | 4 | 3 | 11 | **Done in round 6** (the slots and history are not saved with a session; saving them is the next slice) |
 | Preset browser with favourites and search (blocks and rigs) | 3 | 4 | 3 | 10 | **Favourites and next/previous done in round 17** (Fav, the arrows, MIDI CC 44 and 45); search is the part left |
@@ -623,6 +623,24 @@ The model window after Browse TONE3000 now has a tick box per model (Tick all / 
 **Learned.** `juce::ComboBox::showPopup` is virtual, so the bar's whole loading logic can stay as it was; only the way an item is chosen changed.
 
 **Not verified.** The pop-up was drawn and driven from code (the box, the filter, Enter), not clicked with a mouse in the running window, so the call-out's arrow and position at the window edge have not been seen, and keyboard focus inside the call-out has not been tried in a plug-in host. Not seen at 1100 wide (it is a separate small box of fixed size). Mac build not compiled.
+
+**Next.** Hover help, MIDI learn, recorder play-along.
+
+### Round 23: Width on the Chorus, Flanger and Phaser (2027-01-01)
+
+**Why this one.** A lead sound that is wide and smooth is mostly the chorus and the room; the chorus's stereo spread was fixed (the right sweep always a quarter cycle behind the left's) and there was no way to narrow it for a mono PA or widen it for headphones (V3 C3 S4). The same control helps the flanger and the phaser, which share the block's code.
+
+**Shipped.** A **Width** knob (default 5, under MORE CONTROLS; saved three ways) on all three: how far the right side's sweep runs behind the left, 0 = together (no width) to 10 = half a cycle (opposite), 5 = the quarter cycle it always was. It is smoothed over 50 ms so turning it moves the sweep without a click, and it reads in degrees (0 to 180) or "mono". Its page blurbs say so. The three pedals' picture captions were shortened so they do not run into MORE CONTROLS; the Chorus pedal face shows its three knobs as before.
+
+**Tests.** A one-off comparison: the old `Modulation.h` and the new one, run over 400 blocks of stereo input in each of the three modes at the default width, produce the same bytes (`cmp` said identical), so the sound Scott approved is unchanged. `fx_tests` (new): at Width 0 identical sides in give identical sides out (difference exactly 0) in all three modes; the left-right difference grows with Width (Chorus 0, 0.48, 0.98 of the signal's energy for Width 0, 5, 10; Flanger 0, 0.10, 0.24; Phaser 0, 0.44, 1.13) on a shallow sweep of a low note; levels stay under 1.5; moving Width from 0 to 10 while it sounds makes a step of 0.023 against the steady 0.021. `pedal_check` through the whole processor: left-right difference 0.05, 0.49, 0.82 at Width 0, 5, 10; all three parameters default to 5. `chain_tests` knob counts updated (the phaser 5, the chorus 4, the flanger 6). Pictures of the three pedals' pages at 1100 wide were looked at. The layer check passes.
+
+**CPU.** One more smoother and a multiply per sample: ten seconds of stereo takes 0.24% of a core for the chorus and flanger and 0.33% for the phaser (the existing check is under 5%).
+
+**Listening clips.** `C:\Users\scott\AmpSim\WidthClips` (stereo, your own clean take through the amp and cabinet): dry; Chorus at Width 0, 5 and 10; Flanger at 0 and 10; Phaser at 0 and 10. Listen on headphones; 5 against 10 on the chorus is the one to hear.
+
+**Learned.** On a fast sweep the left-right difference is not a measure of width (the two sides decorrelate completely at any offset); the test had to use a shallow sweep and a low note to see the difference grow with the offset.
+
+**Not verified.** Tempo sync for the three is still not there. The Mac build was not compiled. Not looked at at 1200 wide separately (the layout is the same scaled).
 
 **Next.** Hover help, MIDI learn, recorder play-along.
 

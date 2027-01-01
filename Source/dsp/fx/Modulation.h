@@ -1,7 +1,7 @@
 /* Modulation -- chorus, flanger and phaser in one block, picked by a Mode switch. Sits after the EQ and the tremolo by default
    (and can be dragged anywhere).
 
-   One low-frequency oscillator (an LFO, a sine) sweeps the effect. The right channel's sweep runs a quarter of a cycle behind the
+   One low-frequency oscillator (an LFO, a sine) sweeps the effect. The right channel's sweep runs behind the
    left's, so a stereo signal gets width; a mono signal just uses the left sweep.
 
    Chorus:  a copy of the sound, delayed 8 to 20 ms (the sweep moves it by up to 6 ms either way) and mixed under the dry. The moving
@@ -38,6 +38,7 @@ struct ModulationParams
     int   mode  = 0;       // ModMode
     float feedback = -1.0f; // 0..1: how much of the effect is fed back (flanger, phaser); below 0 = the fixed amount the block always had
     float manual = 0.0f;    // 0..1: the flanger's starting delay, 0.5 ms (0, as it always was) up to 3.5 ms
+    float width = 0.5f;     // 0..1: how far the right channel's sweep runs behind the left's, 0 = together (no width) through 0.5 = a quarter of a cycle (as it always was) to 1 = half a cycle (opposite)
 };
 
 inline float modulationRateHz (float rate01) { return 0.1f * std::pow (80.0f, clamp01 (rate01)); }
@@ -112,6 +113,7 @@ public:
         mixSm.setup (rate);
         manualSm.setup (rate);
         feedbackSm.setup (rate);
+        widthSm.setup (rate, 0.05);
         setParams (params);
         reset();
     }
@@ -138,6 +140,7 @@ public:
         mixSm.snap (mixSm.getTarget());
         manualSm.snap (manualSm.getTarget());
         feedbackSm.snap (feedbackSm.getTarget());
+        widthSm.snap (widthSm.getTarget());
         meterPhase.store (0.0f, std::memory_order_relaxed);
     }
 
@@ -150,6 +153,7 @@ public:
         mixSm.setTarget (clamp01 (p.mix));
         manualSm.setTarget (clamp01 (p.manual));
         feedbackSm.setTarget (p.feedback < 0.0f ? -1.0f : clamp01 (p.feedback));
+        widthSm.setTarget (clamp01 (p.width));
     }
 
     void process (float* const* ch, int numChannels, int numSamples)
@@ -178,11 +182,12 @@ public:
             const float mix = mixSm.next();
             curManual = manualSm.next();
             curFeedback = feedbackSm.next();
+            const float rightBehind = 0.5f * widthSm.next();   // in cycles: 0.25 at the default width
             const bool fading = fade < 1.0f;
 
             for (int c = 0; c < n; ++c)
             {
-                const float lfo = std::sin (6.2831853f * (phase - (c == 1 ? 0.25f : 0.0f)));   // -1..1
+                const float lfo = std::sin (6.2831853f * (phase - (c == 1 ? rightBehind : 0.0f)));   // -1..1
                 const float x = ch[c][i];
                 float wet = renderMode (current, c, x, lfo, depth);
 
@@ -281,7 +286,7 @@ private:
     int channels = 1;
     int lineSize = 1500, writePos = 0;
     ModulationParams params;
-    Smoothed rateSm, depthSm, mixSm, manualSm, feedbackSm;
+    Smoothed rateSm, depthSm, mixSm, manualSm, feedbackSm, widthSm;
     float curManual = 0.0f, curFeedback = -1.0f;
     std::vector<float> line[2][maxChannels];
     float feedback[2][maxChannels] {};

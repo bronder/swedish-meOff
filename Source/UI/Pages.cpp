@@ -1239,9 +1239,9 @@ void PedalPage::paintSideText (juce::Graphics& g, juce::Rectangle<float> column,
             "The small room after the cabinet. Mix is how much room you hear (0 takes it out of the signal path), Decay how long it rings, Size how big the room is, Tone how dark or bright. Type picks the kind of space: Room, Plate, Hall, Cathedral or Spring (the same Decay, Size and Tone work on each). The SHIMMER row feeds an octave up back into the room so the tail blooms: Amount is how much (0 is off), Delay waits before it starts, Swell is how slowly it builds, Tone how bright it is, Low how much octave-down joins it. Pre-delay (under More controls) makes the room wait before it answers, up to 120 ms.",
             "Shuts the sound off between notes, so the hiss and hum in front of a high-gain amp are not turned up. Threshold is how loud a note must be to open it, Release how slowly it fades, Depth how far it closes. It opens fast enough to keep the pick.",
             "The level rising and falling, like the tremolo in an old amp. Rate is how fast, Depth how far the level falls (the top is always full level, so it never gets louder), Shape goes from a smooth sine through a triangle to a soft square chop. Pan (under More controls) swings the right side half a cycle behind the left, so the sound moves from side to side. Tempo makes one cycle one note.",
-            "Sweeps two notches through your sound. Rate is how fast they travel, Depth how far, Feedback how sharp and ringing they get (turn it up for a more vocal, stronger sweep), Mix how much of the effect is added.",
-            "Thickens the note by mixing in a copy that is a little late and a little detuned, drifting slowly. Rate is how fast it drifts, Depth how far, Mix how much of the copy you hear. No feedback, so it stays smooth and never rings.",
-            "A very short echo that sweeps, so the sound whooshes like a jet. Manual is where the sweep starts (low is metallic and bright, high is hollow), Rate how fast, Depth how far, Feedback how hard it rings (past 7 it gets very vocal), Mix how much is added.",
+            "Sweeps two notches through your sound. Rate is how fast they travel, Depth how far, Feedback how sharp and ringing they get (turn it up for a more vocal, stronger sweep), Mix how much of the effect is added. Width (under More controls) is how far the right side's sweep runs behind the left's: mono puts them together (no width), 90 degrees is as it always was, 180 degrees sweeps them opposite, the widest.",
+            "Thickens the note by mixing in a copy that is a little late and a little detuned, drifting slowly. Rate is how fast it drifts, Depth how far, Mix how much of the copy you hear. No feedback, so it stays smooth and never rings. Width (under More controls) is how far the right side's sweep runs behind the left's: mono puts them together (no width), 90 degrees is as it always was, 180 degrees sweeps them opposite, the widest.",
+            "A very short echo that sweeps, so the sound whooshes like a jet. Manual is where the sweep starts (low is metallic and bright, high is hollow), Rate how fast, Depth how far, Feedback how hard it rings (past 7 it gets very vocal), Mix how much is added. Width (under More controls) is how far the right side's sweep runs behind the left's: mono puts them together (no width), 90 degrees is as it always was, 180 degrees sweeps them opposite, the widest.",
             "A mid-hump overdrive in the green-pedal style: it rounds off the lows and the fizz and pushes the middle, which lets a lead sing and keeps chords clear. Drive is how hard, Tone how bright, Level how loud (matched, so 5 is as loud as with it off).",
             "A plain two-knob overdrive built round an old op-amp: bare, a little rough, and it gets thicker and louder at the top. Gain is how hard, Level how loud (matched at 5). No tone control, as on the pedals it follows.",
             "A transparent overdrive: your clean signal stays in the mix while a smoother, germanium-style gain path is added, so the attack and the dynamics stay. Gain is how much is added (and the clean part comes down as it goes up), Treble lifts or cuts the top, Level how loud.",
@@ -1272,9 +1272,9 @@ void PedalPage::paintSideText (juce::Graphics& g, juce::Rectangle<float> column,
             "How the room fades after a note. A longer Decay stretches the tail.",
             "White is what you play, in the last few seconds. Orange is what comes out. The gold line is where the gate opens.",
             "The level over two cycles, down to where Depth takes it. Gold dots: where it is now. Blue: the right side (Pan).",
-            "How the sound is changed across the pitches, low on the left to high on the right, with the sweep where it is now. The dips are the notches the effect sweeps.",
-            "How the sound is changed across the pitches, low on the left to high on the right, with the sweep where it is now. The ripples are the comb the copy makes.",
-            "How the sound is changed across the pitches, low on the left to high on the right, with the sweep where it is now. The sharp teeth are the comb the flanger sweeps.",
+            "Gain by pitch, with the sweep where it is now. The dips are the notches it sweeps.",
+            "Gain by pitch, with the sweep where it is now. The ripples are the copy's comb.",
+            "Gain by pitch, with the sweep where it is now. The sharp teeth are the flanger's comb.",
             "White is what you play. Orange is what comes out of the real model, at these knob settings.",
             "White is what you play. Orange is what comes out of the real model, at these knob settings.",
             "White is what you play. Orange is what comes out of the real model, at these knob settings.",
@@ -2411,6 +2411,9 @@ std::function<juce::String (double)> formatFor (const juce::String& id)
 
     if (id == "mod.depth" || id == "mod.mix" || id == "chorus.depth" || id == "chorus.mix" || id == "flanger.depth" || id == "flanger.mix" || id == "mod.feedback" || id == "flanger.feedback")
         return [] (double v) { return juce::String (juce::roundToInt (v * 10.0)) + "%"; };
+
+    if (id == "mod.width" || id == "chorus.width" || id == "flanger.width")
+        return [] (double v) { return v < 0.05 ? juce::String ("mono") : juce::String (juce::roundToInt (v * 18.0)) + juce::String::fromUTF8 ("\xc2\xb0"); };
 
     if (id == "flanger.manual")
         return [] (double v) { return juce::String (0.5 + 0.3 * v, 1) + " ms"; };
