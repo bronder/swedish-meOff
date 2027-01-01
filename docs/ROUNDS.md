@@ -48,6 +48,7 @@ Checked against master and the other worktrees on 2026-12-29: none of these exis
 | Gate Hold (how long it waits before closing) | 3 | 5 | 5 | 13 | **Done in round 36** |
 | Chorus Low cut (the copy loses its low end) | 3 | 5 | 5 | 13 | **Done in round 37** |
 | Output limiter (a safety ceiling at -1 dBFS) | 4 | 3 | 5 | 12 | **Done in round 38** |
+| Flanger and Phaser Low cut (same knob as the Chorus) | 3 | 5 | 5 | 13 | **Done in round 39** |
 
 ## Round log
 
@@ -915,4 +916,16 @@ The model window after Browse TONE3000 now has a tick box per model (Tick all / 
 **Not verified.** Nothing was heard, and the switch was not clicked in a running window. The click of distortion a big overshoot makes was not listened to (it is one sample of gain change; the limiter has no look-ahead by design). No meter shows when it is limiting; the tooltip says what it does. The Mac build was not compiled.
 
 **Next.** Play along bar counter, or a limiter light.
+
+### Round 39: Flanger and Phaser Low cut (2027-01-01)
+
+**Why this one.** Round 37 put a Low cut on the Chorus's copy and left the same field in `ModulationParams` for the other two; a flanger or phaser at full mix on a low chord has the same problem (V3 C5 S5, and the code already existed).
+
+**Shipped.** A **Low cut** knob in the MORE CONTROLS of the Flanger (`flanger.lowcut`, seventh knob) and the Phaser (`mod.lowcut`, sixth), 0 to 10, starting at 0: the same highpass on the effect only, 64 Hz at 1 to 566 Hz at 10, off at 0 (bit for bit as before, covered by the six pinned hashes of all three modes in `chorus_lowcut_check`). Saved with the rig and presets; older rigs load 0. Readout in Hz, blurbs updated.
+
+**Tests.** `tests/modulation_lowcut_check.cpp` (44.1, 48, 96 kHz, both modes, 24 checks): 0 is the default; block size makes no difference; at mix 10 an 82 Hz note is left with only the dry half (-23.0 dB for a 0.2 sine) at Low cut 10 while the effect made a 1.5 dB to 3.5 dB difference without it; 3 kHz moves under 0.4 dB in the flanger and the phaser. `chorus_lowcut_check` (24) and `lowcut_check` (36) still pass. `pedal_check` "Flanger and Phaser Low cut" through the real processor. The layer check passes. The flanger and phaser page pictures were looked at.
+
+**Not verified.** Nothing was heard; the knobs were not turned in a running window; the flanger and phaser pages' "gain by pitch" pictures do not show the Low cut. The Mac build was not compiled.
+
+**Next.** Play along bar counter.
 

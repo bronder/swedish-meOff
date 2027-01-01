@@ -1496,7 +1496,7 @@ void AmpProcessor::processBlockInner (juce::AudioBuffer<float>& buffer, juce::Mi
                 {
                     const float hz = modulationSyncHz (0);
                     modulationHz[0].store (hz > 0.0f ? hz : amp::fx::modulationRateHz (knobValue (blocks::Mod, 0)));
-                    modulation.setParams ({ knobValue (blocks::Mod, 0), knobValue (blocks::Mod, 1), knobValue (blocks::Mod, 2), (int) amp::fx::ModMode::Phaser, knobValue (blocks::Mod, 3), 0.0f, knobValue (blocks::Mod, 4), hz });
+                    modulation.setParams ({ knobValue (blocks::Mod, 0), knobValue (blocks::Mod, 1), knobValue (blocks::Mod, 2), (int) amp::fx::ModMode::Phaser, knobValue (blocks::Mod, 3), 0.0f, knobValue (blocks::Mod, 4), hz, knobValue (blocks::Mod, 5) });
                 }
                 runEffect (slots[b], modulation, blockOn (blocks::Mod), channels, active, numSamples);
                 break;
@@ -1515,7 +1515,7 @@ void AmpProcessor::processBlockInner (juce::AudioBuffer<float>& buffer, juce::Mi
                 const float hz = modulationSyncHz (2);
                 modulationHz[2].store (hz > 0.0f ? hz : amp::fx::modulationRateHz (knobValue (blocks::Flanger, 0)));
                 flanger.setParams ({ knobValue (blocks::Flanger, 0), knobValue (blocks::Flanger, 1), knobValue (blocks::Flanger, 2), (int) amp::fx::ModMode::Flanger,
-                                     knobValue (blocks::Flanger, 4), knobValue (blocks::Flanger, 3), knobValue (blocks::Flanger, 5), hz });
+                                     knobValue (blocks::Flanger, 4), knobValue (blocks::Flanger, 3), knobValue (blocks::Flanger, 5), hz, knobValue (blocks::Flanger, 6) });
                 runEffect (slots[b], flanger, blockOn (blocks::Flanger), channels, active, numSamples);
                 break;
             }

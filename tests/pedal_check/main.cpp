@@ -1123,6 +1123,35 @@ int main (int argc, char** argv)
         check (quietOff == quietOn, "a quiet signal is the same with the limiter on or off, bit for bit");
     }
 
+    std::cout << "Flanger and Phaser Low cut\n";
+    {
+        auto p = std::make_unique<AmpProcessor>(); p->setPlayConfigDetails (1, 2, 48000.0, 256); p->prepareToPlay (48000.0, 256);
+        check (param (*p, "flanger.lowcut") < 0.05f && param (*p, "mod.lowcut") < 0.05f, "Flanger and Phaser Low cut start at 0");
+        // mix 10: half dry, half effect; the 82 Hz level with the effect cut away is the dry half, 6 dB under the level with no effect at all
+        const auto levelDb = [&] (const char* on, const char* mix, const char* cut, float lowcut, float amount)
+        {
+            auto q = std::make_unique<AmpProcessor>(); q->setPlayConfigDetails (1, 2, 48000.0, 256); q->prepareToPlay (48000.0, 256);
+            setParam (*q, on, 1.0f); setParam (*q, mix, amount); setParam (*q, cut, lowcut);
+            juce::MidiBuffer midi;
+            double e = 0.0; long count = 0;
+            for (int b = 0; b < 120; ++b)
+            {
+                juce::AudioBuffer<float> buf (2, 256);
+                buf.clear();
+                for (int i = 0; i < 256; ++i) buf.setSample (0, i, 0.2f * std::sin (6.2831853f * 82.0f * (float) (b * 256 + i) / 48000.0f));
+                q->processBlock (buf, midi);
+                if (b >= 60) for (int i = 0; i < 256; ++i) { e += (double) buf.getSample (0, i) * buf.getSample (0, i); ++count; }
+            }
+            return 10.0 * std::log10 (std::max (e / (double) count, 1.0e-20));
+        };
+        for (const auto& names : { std::array<const char*, 4> { "flanger.on", "flanger.mix", "flanger.lowcut", "Flanger" }, std::array<const char*, 4> { "mod.on", "mod.mix", "mod.lowcut", "Phaser" } })
+        {
+            const double none = levelDb (names[0], names[1], names[2], 0.0f, 0.0f), cut = levelDb (names[0], names[1], names[2], 10.0f, 10.0f);
+            std::cout << "   " << names[3] << ": 82 Hz with no effect " << none << " dB, at mix 10 with Low cut 10 " << cut << " dB\n";
+            check (std::abs (cut - (none - 6.02)) < 1.0, juce::String (names[3]) + " Low cut 10 leaves only the dry half of a low E (" + juce::String (cut - (none - 6.02), 2) + " dB off)");
+        }
+    }
+
     std::cout << "Preset search\n";
     {
         std::vector<ui::PresetRow> rows { { "Favourites", 0, true }, { "Clean Sparkle", 2001, false }, { "Yours", 0, true }, { "Clean Sparkle", 1, false }, { "Lead Sing", 2, false }, { "Big Lead", 3, false },
