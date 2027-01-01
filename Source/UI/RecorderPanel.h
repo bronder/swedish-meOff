@@ -45,6 +45,10 @@ private:
     void fillDrumSettings (recorder::Settings&) const;
     void showDrumSettings (const recorder::Settings&);
     void drawBacking (juce::Graphics&, float barW);
+    void drawKeys (juce::Graphics&, float barW);
+    void fillKeysSettings (recorder::Settings&) const;
+    void showKeysSettings (const recorder::Settings&);
+    void chordMenu (int bar);
     int syncSamples() const;
     float deviceMs() const;
 
@@ -55,7 +59,9 @@ private:
                      loopButton { "Loop" }, countInButton { "Count-in" }, clickButton { "Click" }, undoButton { "Undo" }, mixButton { "Save mix" };
     juce::TextButton drumsButton { "Drums" };
     juce::ComboBox drumPatternBox, drumFillBox, drumSwingBox;
-    std::unique_ptr<LevelBar> drumLevelBar;
+    std::unique_ptr<LevelBar> drumLevelBar, keysLevelBar;
+    juce::TextButton keysButton { "Keys" };
+    juce::ComboBox keysSoundBox, keysKeyBox, keysProgressionBox, keysStyleBox;
     juce::TextButton armButton[4], muteButton[4], soloButton[4], clearButton[4];
     std::unique_ptr<LevelBar> level[4], clickBar;
     std::unique_ptr<Stepper> tempoStep;
@@ -71,7 +77,7 @@ private:
     float shownDeviceMs = 0.0f;
     float nudgeMs = 0.0f;
     int loopFrom = 0, loopTo = 4;     // bars, 0-based, end exclusive
-    juce::Rectangle<float> transportArea, rulerArea, timeArea, backingHead, backingLane;
+    juce::Rectangle<float> transportArea, rulerArea, timeArea, backingHead, backingLane, keysHead, keysLane;
     float laneLeft = 240.0f, laneRight = 1136.0f, firstTrackTop = 160.0f, trackHeight = 100.0f;
     bool draggingSeek = false;
 };

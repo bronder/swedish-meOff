@@ -25,6 +25,10 @@ struct Settings
     int drumFill = 0;                   // a fill every this many bars (0 = none)
     float drumSwing = 0.0f;
     float drumLevel = 6.0f;
+    bool keysOn = false;                // the backing keyboard
+    int keysSound = 1, keysStyle = 0, keysKey = 0, keysProgression = 0;
+    float keysLevel = 6.0f;
+    int chords[amp::fx::Keys::maxBars] {};     // the chord of each bar (see Keys::code), 0 for none
 };
 
 /** The folder the session is kept in (AmpSim/Recorder). */
