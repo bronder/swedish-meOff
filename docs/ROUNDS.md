@@ -47,6 +47,7 @@ Checked against master and the other worktrees on 2026-12-29: none of these exis
 | Delay Low cut (the repeats lose their low end) | 3 | 5 | 5 | 13 | **Done in round 35** |
 | Gate Hold (how long it waits before closing) | 3 | 5 | 5 | 13 | **Done in round 36** |
 | Chorus Low cut (the copy loses its low end) | 3 | 5 | 5 | 13 | **Done in round 37** |
+| Output limiter (a safety ceiling at -1 dBFS) | 4 | 3 | 5 | 12 | **Done in round 38** |
 
 ## Round log
 
@@ -902,4 +903,16 @@ The model window after Browse TONE3000 now has a tick box per model (Tick all / 
 **Not verified.** Nothing was heard and the knob was not turned in a running window. The chorus page's "gain by pitch" picture does not show the Low cut (it draws the copy's comb as it was). No clips this round, and no CPU measurement (one filter per side, only while the knob is up, about the same as the reverb's 0.06%). The Mac build was not compiled.
 
 **Next.** Play along bar counter, or the output limiter.
+
+### Round 38: Output limiter (2027-01-01)
+
+**Why this one.** The Output knob goes to +12 dB and nothing stops a hot rig from going over full scale into a DAW or a recording. A safety ceiling is the usual answer (V4 C3 S5).
+
+**Shipped.** A **Limiter** switch in the bottom bar beside the CPU readout (`limit.on`, off). On, no sample leaves the processor over -1 dBFS; quieter signals are not touched at all. It sits after the Output level and before the tuner mute and the recorder, so a take (and the four-track recorder's mix) has it. No look-ahead, so no latency: when a peak would go over the gain drops at once to bring exactly that sample to the ceiling and comes back over about 120 ms (a time constant); both channels share the gain. Off, it is not in the path; switching off while it is limiting lets the gain recover, with no step. The switch stays as it is when a preset loads (like the levels and the metronome). New file `Source/dsp/fx/Limiter.h`. Saved with the session as any parameter.
+
+**Tests.** `tests/limiter_check.cpp` (44.1, 48, 96 kHz, 33 checks): off is bit for bit untouched even over full scale; on and under -1 dBFS is bit for bit untouched; sines of 0.95, 1.2, 2 and 8 never leave more than 0.89125; block size makes no difference; the channels keep their ratio; after one 3.0 peak in quiet playing the peak is at the ceiling and about two seconds later the playing is bit for bit untouched again; switching off mid-limit makes no step beyond the tone's own. `pedal_check` "Output limiter" through the real processor (Output +12 dB: off goes over, on stops at the ceiling; a quiet signal is bit for bit the same on or off). The layer check now also has the limiter switch kept across a factory preset load. The bottom bar picture was looked at (Limiter sits beside the CPU readout). Found on the way: the pedal check's CPU limit and readout are timing based and failed once (35.4% against the limit, a picture reading 787%) when run straight after a build while MSBuild's helper processes were still busy; the next two runs read 33.6% and 32%. A float release step stalls short of 1.0, so the gain snaps to 1 inside 0.009 dB.
+
+**Not verified.** Nothing was heard, and the switch was not clicked in a running window. The click of distortion a big overshoot makes was not listened to (it is one sample of gain change; the limiter has no look-ahead by design). No meter shows when it is limiting; the tooltip says what it does. The Mac build was not compiled.
+
+**Next.** Play along bar counter, or a limiter light.
 

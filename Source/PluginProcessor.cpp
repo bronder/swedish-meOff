@@ -748,6 +748,7 @@ AmpProcessor::AmpProcessor()
     outputLevelDb = apvts.getRawParameterValue ("output.level");
     doublerOn = apvts.getRawParameterValue ("double.on");
     doublerMs = apvts.getRawParameterValue ("double.ms");
+    limiterOn = apvts.getRawParameterValue ("limit.on");
 
     roomBuilder = std::make_unique<RoomBuilder> (*this);
     roomBuilder->startThread();
@@ -945,6 +946,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout AmpProcessor::createParamete
     layout.add (std::make_unique<juce::AudioParameterFloat> (withVersionHint ("input.level", 2), "Input Level",
                                                              juce::NormalisableRange<float> (-18.0f, 18.0f, 0.1f), 0.0f,
                                                              juce::AudioParameterFloatAttributes().withStringFromValueFunction (levelText)));
+    // A safety limiter on the finished output (off unless you switch it on; it stays as it is when a preset loads, like the levels).
+    layout.add (std::make_unique<juce::AudioParameterBool> (withVersionHint ("limit.on", 2), "Output Limiter", false));
     layout.add (std::make_unique<juce::AudioParameterFloat> (withVersionHint ("output.level", 2), "Output Level",
                                                              juce::NormalisableRange<float> (-24.0f, 12.0f, 0.1f), 0.0f,
                                                              juce::AudioParameterFloatAttributes().withStringFromValueFunction (levelText)));
@@ -1055,6 +1058,7 @@ void AmpProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     tuner.prepare (sampleRate, maxBlock);
     metronome.prepare (sampleRate, maxBlock, 2);
     doubler.prepare (sampleRate, maxBlock);
+    limiter.prepare (sampleRate);
     multitrack.prepare (sampleRate, maxBlock);
     playAlong.prepare (sampleRate);
 
@@ -1249,6 +1253,7 @@ void AmpProcessor::resetEffects()
     eq.reset();
     delay.reset();
     doubler.reset();
+    limiter.reset();
 
     for (auto& slot : slots)
         slot.running = false;
@@ -1699,6 +1704,14 @@ void AmpProcessor::processBlockInner (juce::AudioBuffer<float>& buffer, juce::Mi
             for (int channel = 0; channel < numChannels; ++channel)
                 buffer.getWritePointer (channel)[n] *= gain;
         }
+    }
+
+    // The safety limiter, after the output level (so a hot Output knob is caught too), before the tuner mute and the recorder (so a take has it).
+    {
+        const bool limit = limiterOn->load() > 0.5f;
+
+        if (limiter.busy (limit))
+            limiter.process (buffer.getArrayOfWritePointers(), numChannels, numSamples, limit);
     }
 
     // While the tuner is open the output goes quiet.
@@ -2578,7 +2591,7 @@ juce::ValueTree AmpProcessor::factoryTree (const juce::String& name) const
         if (auto* withId = dynamic_cast<juce::RangedAudioParameter*> (parameter))
         {
             const auto id = withId->getParameterID();
-            const bool keep = id.startsWith ("metro.") || id.startsWith ("midi.") || id == "input.level" || id == "output.level";
+            const bool keep = id.startsWith ("metro.") || id.startsWith ("midi.") || id == "input.level" || id == "output.level" || id == "limit.on";
             float value = keep ? apvts.getRawParameterValue (id)->load()
                                : withId->convertFrom0to1 (withId->getDefaultValue());
 

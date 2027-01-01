@@ -2845,6 +2845,7 @@ int main()
             set (p, "metro.trainer", 1.0f);
             set (p, "input.level", 3.0f);
             set (p, "output.level", -4.0f);
+            set (p, "limit.on", 1.0f);
             set (p, "gain1", 9.0f);                                     // something not in most presets
             set (p, "delay.time", 8.0f);
             p.apvts.state.setProperty (AmpProcessor::cabIrProperty, "C:/nowhere/some.wav", nullptr);
@@ -2864,7 +2865,7 @@ int main()
                 {
                     const auto id = withId->getParameterID();
 
-                    if (id.startsWith ("metro.") || id == "input.level" || id == "output.level")
+                    if (id.startsWith ("metro.") || id == "input.level" || id == "output.level" || id == "limit.on")
                         continue;
 
                     bool listed = false;
@@ -2876,8 +2877,8 @@ int main()
 
             check (result.ok && valuesOk, ("factory \"" + name + "\" sets what it names").toStdString());
             check (defaultsOk, "and leaves everything else on its default");
-            check (std::abs (get (p, "metro.bpm") - 133.0f) < 0.01f && get (p, "metro.trainer") > 0.5f && std::abs (get (p, "input.level") - 3.0f) < 0.01f && std::abs (get (p, "output.level") + 4.0f) < 0.01f,
-                   "it leaves the metronome and the input and output levels as they were");
+            check (std::abs (get (p, "metro.bpm") - 133.0f) < 0.01f && get (p, "metro.trainer") > 0.5f && std::abs (get (p, "input.level") - 3.0f) < 0.01f && std::abs (get (p, "output.level") + 4.0f) < 0.01f && get (p, "limit.on") > 0.5f,
+                   "it leaves the metronome, the input and output levels and the limiter switch as they were");
             check (p.getChainOrder() == blocks::defaultOrder() && rememberedIr (p).isEmpty(), "it uses the default order and the built-in cabinet");
             check (p.currentRigPreset() == "factory:" + name && ! p.rigPresetEdited (p.currentRigPreset()), "it is remembered as the loaded preset, and is not edited");
             set (p, "treble", get (p, "treble") > 5.0f ? 2.0f : 8.0f);

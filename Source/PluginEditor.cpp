@@ -183,6 +183,7 @@ AmpEditor::AmpEditor (AmpProcessor& p)
     unclip (content);
 
     tabs.onChange = [this] (int tab) { showTab (tab); };
+    limitAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (processor.apvts, "limit.on", toolBar.limitButton);
     toolBar.recButton.onClick = [this] { toggleRecording(); };
     toolBar.tunerButton.onClick = [this] { showTool (toolBar.tunerButton.getToggleState() ? &tunerPanel : nullptr); };
     toolBar.metroButton.onClick = [this] { showTool (toolBar.metroButton.getToggleState() ? &metronomePanel : nullptr); };

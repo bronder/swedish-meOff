@@ -91,6 +91,7 @@ private:
     Content content;
     ui::TopBar topBar;
     ui::ToolBar toolBar;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> limitAttachment;
     ui::HistoryBar historyBar;
     ui::PresetBar rigPresets, overlayPresets;
     ui::AmpPage ampHead;

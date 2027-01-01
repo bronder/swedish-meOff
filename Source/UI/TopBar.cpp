@@ -137,6 +137,10 @@ ToolBar::ToolBar()
     recorderButton.setTooltip ("The four-track recorder: play along to the click and layer guitar parts");
     midiButton.setTooltip ("MIDI control: footswitch and keyboard messages that switch blocks, tap the tempo (or press T on the keyboard) and load presets");
 
+    limitButton.setClickingTogglesState (true);
+    limitButton.setTooltip ("Limiter: a safety limiter on the output. Nothing over -1 dBFS gets through, and it does nothing to anything quieter. Heard in recordings too. Off, it is not in the path at all.");
+    addAndMakeVisible (limitButton);
+
     for (auto* button : { &recButton, &tunerButton, &metroButton, &midiButton, &recorderButton, &playAlongButton })
         addAndMakeVisible (*button);
 }
@@ -149,6 +153,7 @@ void ToolBar::resized()
     midiButton.setBounds (6 + 318, 2, 72, 32);
     recorderButton.setBounds (6 + 398, 2, 104, 32);
     playAlongButton.setBounds (6 + 510, 2, 112, 32);
+    limitButton.setBounds (744, 2, 84, 32);
 }
 
 juce::String ToolBar::cpuText (float load)

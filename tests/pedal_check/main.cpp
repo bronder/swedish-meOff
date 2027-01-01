@@ -1091,6 +1091,38 @@ int main (int argc, char** argv)
         check (std::abs (high0 - high10) < 0.5, "and leaves 3 kHz within 0.5 dB (" + juce::String (high0 - high10, 2) + ")");
     }
 
+    std::cout << "Output limiter\n";
+    {
+        const auto fresh = [] { auto p = std::make_unique<AmpProcessor>(); p->setPlayConfigDetails (1, 2, 48000.0, 256); p->prepareToPlay (48000.0, 256); return p; };
+        // a loud 220 Hz note through the whole rig with the Output level at +12 dB: the highest sample heard
+        const auto peak = [&] (bool limit, float outDb, float inLevel)
+        {
+            auto p = fresh();
+            setParam (*p, "limit.on", limit ? 1.0f : 0.0f);
+            setParam (*p, "output.level", outDb);
+            setParam (*p, "input.level", inLevel > 0.3f ? 18.0f : 0.0f);
+            juce::MidiBuffer midi;
+            float top = 0.0f;
+            for (int b = 0; b < 80; ++b)
+            {
+                juce::AudioBuffer<float> buf (2, 256);
+                buf.clear();
+                for (int i = 0; i < 256; ++i) buf.setSample (0, i, inLevel * std::sin (6.2831853f * 220.0f * (float) (b * 256 + i) / 48000.0f));
+                p->processBlock (buf, midi);
+                for (int c = 0; c < 2; ++c) for (int i = 0; i < 256; ++i) top = std::max (top, std::abs (buf.getSample (c, i)));
+            }
+            return top;
+        };
+        auto p = fresh();
+        check (param (*p, "limit.on") < 0.5f, "the limiter starts off");
+        const float offPeak = peak (false, 12.0f, 1.0f), onPeak = peak (true, 12.0f, 1.0f);
+        std::cout << "   loudest sample with Input +18 dB and Output +12 dB: limiter off " << offPeak << ", on " << onPeak << " (ceiling 0.8913)\n";
+        check (offPeak > 0.95f, "without it the hot Output level goes over -1 dBFS (" + juce::String (offPeak, 3) + ")");
+        check (onPeak <= 0.8913f + 1.0e-4f && onPeak > 0.8f, "with it nothing is over -1 dBFS and it is not turned down more than it must (" + juce::String (onPeak, 4) + ")");
+        const float quietOff = peak (false, -12.0f, 0.1f), quietOn = peak (true, -12.0f, 0.1f);
+        check (quietOff == quietOn, "a quiet signal is the same with the limiter on or off, bit for bit");
+    }
+
     std::cout << "Preset search\n";
     {
         std::vector<ui::PresetRow> rows { { "Favourites", 0, true }, { "Clean Sparkle", 2001, false }, { "Yours", 0, true }, { "Clean Sparkle", 1, false }, { "Lead Sing", 2, false }, { "Big Lead", 3, false },

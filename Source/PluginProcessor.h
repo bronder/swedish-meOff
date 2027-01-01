@@ -29,6 +29,7 @@
 #include "dsp/fx/LowCut.h"
 #include "dsp/fx/EqMeter.h"
 #include "dsp/fx/Doubler.h"
+#include "dsp/fx/Limiter.h"
 #include "dsp/fx/InputLevel.h"
 #include "dsp/fx/Shimmer.h"
 #include "dsp/fx/Metronome.h"
@@ -378,6 +379,7 @@ private:
     amp::fx::Tuner tuner;
     amp::fx::Metronome metronome;
     amp::fx::Doubler doubler;
+    amp::fx::OutputLimiter limiter;
     amp::fx::Multitrack multitrack;
     amp::fx::PlayAlong playAlong;
     juce::File playAlongFile;
@@ -446,6 +448,7 @@ private:
     std::atomic<double> hostBpm { 0.0 };
     std::atomic<float>* inputLevelDb = nullptr, * outputLevelDb = nullptr;
     std::atomic<float>* doublerOn = nullptr, * doublerMs = nullptr;
+    std::atomic<float>* limiterOn = nullptr;
     juce::SmoothedValue<float> inputGain { 1.0f }, outputGain { 1.0f };
 
     std::atomic<std::uint64_t> chainPacked { 0 };      // counts the orders published; the order the user wants is in orderRing at this count
