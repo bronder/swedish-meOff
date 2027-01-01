@@ -6,6 +6,8 @@
 #include "dsp/fx/Multitrack.h"
 
 #include <cstdio>
+#include <string>
+#include <cmath>
 #include <vector>
 
 using amp::fx::Multitrack;
@@ -343,6 +345,93 @@ int main()
         const double lastBeat1 = energy (barLen - spb, barLen), lastBeat2 = energy (2 * barLen - spb, 2 * barLen);
         check (std::abs (lastBeat1 - lastBeat2) > 0.05 * std::max (lastBeat1, lastBeat2), "the fill bar ends differently from a normal bar");
         check (energy (2 * barLen, 2 * barLen + spb) > 1.08 * energy (0, spb), "the bar after a fill starts with a crash on top of the kick");
+    }
+
+    std::printf ("backing keys\n");
+    {
+        auto silence = [] (int64_t) { return 0.0f; };
+        auto power = [] (const std::vector<float>& v, int64_t a, int64_t b, double hz)
+        {
+            // Goertzel: how much of one frequency there is in a stretch.
+            const double w = 2.0 * 3.14159265358979 * hz / sr, c = 2.0 * std::cos (w);
+            double s1 = 0.0, s2 = 0.0;
+            for (int64_t i = a; i < b; ++i) { const double s0 = (double) v[(size_t) i] + c * s1 - s2; s2 = s1; s1 = s0; }
+            return (s1 * s1 + s2 * s2 - c * s1 * s2) / (double) (b - a);
+        };
+        auto keysSong = [] (Multitrack& m, int sound, int bars)
+        {
+            setup (m, bars);
+            m.setCountIn (false);
+            m.keys().setOn (true);
+            m.keys().setSound (sound);
+            m.keys().setStyle (0);
+            m.keys().fillProgression (0, 1);       // C F G F ...
+        };
+
+        // Progression and chord codes.
+        Multitrack q;
+        keysSong (q, 2, 1);
+        check (q.keys().getChord (0) == amp::fx::Keys::code (0, 0) && q.keys().getChord (1) == amp::fx::Keys::code (5, 0) && q.keys().getChord (2) == amp::fx::Keys::code (7, 0),
+               "a progression in C writes C, F, G into the bars");
+        q.keys().fillProgression (9, 0);
+        check (q.keys().getChord (2) == amp::fx::Keys::code (6, 1) && q.keys().getChord (0) == amp::fx::Keys::code (9, 0), "in A the same shape is A, E, F#m");
+        int notes[4];
+        check (amp::fx::Keys::chordNotes (amp::fx::Keys::code (0, 4), notes) == 4 && notes[3] - notes[0] == 11 && notes[1] - notes[0] == 4, "a major seventh is root, major third, fifth and a seventh 11 semitones up");
+
+        for (int sound = 0; sound < amp::fx::Keys::soundCount; ++sound)
+        {
+            Multitrack m;
+            keysSong (m, sound, 2);
+            m.command (Multitrack::Play);
+            const auto out = run (m, 0, barLen * 2, 64, silence);
+            const auto name = std::string (amp::fx::Keys::soundName (sound));
+            std::printf ("   peak %.3f\n", peakIn (out, 0, barLen * 2));
+            check (peakIn (out, 0, barLen) > 0.02f, (name + ": the chord is heard").c_str());
+            check (peakIn (out, 0, barLen * 2) < 0.9f, (name + ": and is not too loud").c_str());
+            // Bar 1 is C (root C3 = 130.8 Hz), bar 2 is F (F3 = 174.6 Hz): the notes follow the chords.
+            const double cInOne = power (out, spb, spb * 3, 130.81), cInTwo = power (out, barLen + spb, barLen + spb * 3, 130.81);
+            const double fInOne = power (out, spb, spb * 3, 174.61), fInTwo = power (out, barLen + spb, barLen + spb * 3, 174.61);
+            check (cInOne > cInTwo * 2.0 && fInTwo > fInOne * 2.0, (name + ": the notes follow the chord of each bar").c_str());
+        }
+
+        Multitrack off;
+        keysSong (off, 0, 1);
+        off.keys().setOn (false);
+        off.command (Multitrack::Play);
+        check (peakIn (run (off, 0, barLen, 64, silence), 0, barLen) == 0.0f, "keys off: silence");
+
+        Multitrack none;
+        keysSong (none, 0, 1);
+        none.keys().setChord (0, 0);
+        none.command (Multitrack::Play);
+        check (peakIn (run (none, 0, barLen, 64, silence), 0, barLen) == 0.0f, "a bar with no chord is silent");
+
+        Multitrack rec;
+        keysSong (rec, 1, 1);
+        rec.arm (0);
+        rec.command (Multitrack::Record);
+        const auto heard = run (rec, 0, barLen + 2000, 64, silence);
+        check (peakIn (heard, 0, barLen) > 0.02f, "keys are heard while recording a track");
+        check (peakIn (std::vector<float> (rec.channel (0, 0), rec.channel (0, 0) + barLen), 0, barLen) == 0.0f, "but are not on the track");
+
+        // Styles: a stab style plays the chord again every beat, the held style plays it once.
+        Multitrack held, stabs;
+        keysSong (held, 0, 1);
+        keysSong (stabs, 0, 1);
+        stabs.keys().setStyle (2);
+        held.command (Multitrack::Play);
+        stabs.command (Multitrack::Play);
+        const auto h = run (held, 0, barLen, 64, silence), st = run (stabs, 0, barLen, 64, silence);
+        auto energy = [] (const std::vector<float>& v, int64_t a, int64_t b) { double e = 0; for (int64_t i = a; i < b; ++i) e += (double) v[(size_t) i] * v[(size_t) i]; return e; };
+        check (energy (st, spb * 3, spb * 3 + 2400) > 1.3 * energy (h, spb * 3, spb * 3 + 2400), "quarter stabs hit again on beat 4 where held chords are dying away");
+
+        // A loop plays the chords again from the top.
+        Multitrack loop;
+        keysSong (loop, 2, 4);
+        loop.setLoop (true, 1, 2);
+        loop.command (Multitrack::Play);
+        const auto lo = run (loop, 0, barLen * 3, 64, silence);
+        check (peakIn (lo, barLen * 2, barLen * 2 + 3000) > 0.02f && power (lo, barLen * 2 + spb, barLen * 2 + spb * 3, 174.61) > power (lo, barLen * 2 + spb, barLen * 2 + spb * 3, 130.81), "the loop plays the chord of its first bar again");
     }
 
     std::printf ("%s\n", failures == 0 ? "all multitrack checks passed" : "multitrack checks FAILED");

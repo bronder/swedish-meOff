@@ -167,6 +167,7 @@ RecorderPanel::RecorderPanel (AmpProcessor& p) : processor (p), rec (p.recorder(
         s.bars = rec.getBars();
         for (int t = 0; t < numTracks; ++t) { s.levels[t] = rec.getLevel (t); s.mutes[t] = rec.getMute (t); }
         fillDrumSettings (s);
+        fillKeysSettings (s);
         const auto folder = AmpProcessor::recordingFolder();
         folder.createDirectory();
         const auto file = folder.getNonexistentChildFile (juce::Time::getCurrentTime().formatted ("shred-meOff mix %Y-%m-%d %H-%M-%S"), ".wav");
@@ -238,7 +239,7 @@ RecorderPanel::RecorderPanel (AmpProcessor& p) : processor (p), rec (p.recorder(
         markDirty();
     };
 
-    const char* fills[] = { "Fill: none", "Fill: 2 bars", "Fill: 4 bars", "Fill: 8 bars" };
+    const char* fills[] = { "No fill", "Fill: 2 bars", "Fill: 4 bars", "Fill: 8 bars" };
     for (int i = 0; i < 4; ++i) drumFillBox.addItem (fills[i], i + 1);
     drumFillBox.setSelectedId (1, juce::dontSendNotification);
     drumFillBox.setTooltip ("A drum fill at the end of every few bars, then a crash");
@@ -249,7 +250,7 @@ RecorderPanel::RecorderPanel (AmpProcessor& p) : processor (p), rec (p.recorder(
         markDirty();
     };
 
-    const char* swings[] = { "Swing: straight", "Swing: light", "Swing: medium", "Swing: shuffle" };
+    const char* swings[] = { "Straight", "Light swing", "Med. swing", "Shuffle" };
     for (int i = 0; i < 4; ++i) drumSwingBox.addItem (swings[i], i + 1);
     drumSwingBox.setSelectedId (1, juce::dontSendNotification);
     drumSwingBox.setTooltip ("How far the off-beats are pushed late");
@@ -266,6 +267,46 @@ RecorderPanel::RecorderPanel (AmpProcessor& p) : processor (p), rec (p.recorder(
     drumLevelBar->setTooltip ("How loud the drums are (double-click for the middle)");
 
     for (auto* c : std::initializer_list<juce::Component*> { &drumsButton, &drumPatternBox, &drumFillBox, &drumSwingBox, drumLevelBar.get() })
+        addAndMakeVisible (*c);
+
+    // The keys: a chord for every bar, played as a piano, an electric piano, an organ or a pad.
+    keysButton.setClickingTogglesState (true);
+    keysButton.getProperties().set ("chip", true);
+    keysButton.setTooltip ("A keyboard player that plays the chord of each bar along with the song. It is heard but never recorded on a track");
+    keysButton.onClick = [this] { rec.keys().setOn (keysButton.getToggleState()); markDirty(); };
+
+    for (int i = 0; i < amp::fx::Keys::soundCount; ++i) keysSoundBox.addItem (amp::fx::Keys::soundName (i), i + 1);
+    keysSoundBox.setSelectedId (2, juce::dontSendNotification);
+    keysSoundBox.setTooltip ("The keyboard sound");
+    keysSoundBox.onChange = [this] { rec.keys().setSound (juce::jmax (0, keysSoundBox.getSelectedId() - 1)); markDirty(); };
+
+    for (int i = 0; i < 12; ++i) keysKeyBox.addItem (amp::fx::Keys::rootName (i), i + 1);
+    keysKeyBox.setSelectedId (1, juce::dontSendNotification);
+    keysKeyBox.setTooltip ("The key of the chord progression (choosing a key writes the chords again, over any you changed by hand)");
+    keysProgressionBox.setTooltip ("The chords, bar by bar, repeating to the end of the song (click a bar in the strip to change one by hand)");
+
+    for (int i = 0; i < amp::fx::Keys::progressionCount; ++i) keysProgressionBox.addItem (amp::fx::Keys::progression (i).name, i + 1);
+    keysProgressionBox.setSelectedId (1, juce::dontSendNotification);
+
+    const auto rewriteChords = [this]
+    {
+        rec.keys().fillProgression (juce::jmax (0, keysKeyBox.getSelectedId() - 1), juce::jmax (0, keysProgressionBox.getSelectedId() - 1));
+        markDirty();
+    };
+    keysKeyBox.onChange = rewriteChords;
+    keysProgressionBox.onChange = rewriteChords;
+
+    for (int i = 0; i < amp::fx::Keys::styleCount; ++i) keysStyleBox.addItem (amp::fx::Keys::styleName (i), i + 1);
+    keysStyleBox.setSelectedId (1, juce::dontSendNotification);
+    keysStyleBox.setTooltip ("How the chords are played");
+    keysStyleBox.onChange = [this] { rec.keys().setStyle (juce::jmax (0, keysStyleBox.getSelectedId() - 1)); markDirty(); };
+
+    keysLevelBar = std::make_unique<LevelBar>();
+    keysLevelBar->value = 6.0f;
+    keysLevelBar->onChange = [this] (float v) { rec.keys().setLevel (v); markDirty(); };
+    keysLevelBar->setTooltip ("How loud the keys are (double-click for the middle)");
+
+    for (auto* c : std::initializer_list<juce::Component*> { &keysButton, &keysSoundBox, &keysKeyBox, &keysProgressionBox, &keysStyleBox, keysLevelBar.get() })
         addAndMakeVisible (*c);
 
     tempoStep = std::make_unique<Stepper> (p.apvts, "metro.bpm", "Tempo", [] (int v) { return juce::String (v) + " BPM"; });
@@ -372,6 +413,7 @@ void RecorderPanel::ensureOpen()
         rec.setClickVolume (s.clickVolume);
         clickBar->value = s.clickVolume;
         showDrumSettings (s);
+        showKeysSettings (s);
 
         for (int t = 0; t < numTracks; ++t)
         {
@@ -387,6 +429,8 @@ void RecorderPanel::ensureOpen()
     else
     {
         loopTo = 4;
+        rec.keys().fillProgression (0, 0);
+        rec.keys().setSound (amp::fx::Keys::Rhodes);
         countInButton.setToggleState (true, juce::dontSendNotification);
         clickButton.setToggleState (true, juce::dontSendNotification);
         rec.setBars (8);
@@ -437,10 +481,80 @@ void RecorderPanel::showDrumSettings (const recorder::Settings& s)
     drumLevelBar->value = s.drumLevel;
 }
 
+void RecorderPanel::fillKeysSettings (recorder::Settings& s) const
+{
+    auto& k = rec.keys();
+    s.keysOn = k.getOn();
+    s.keysSound = k.getSound();
+    s.keysStyle = k.getStyle();
+    s.keysKey = k.getKey();
+    s.keysProgression = k.getProgression();
+    s.keysLevel = k.getLevel();
+    for (int b = 0; b < amp::fx::Keys::maxBars; ++b) s.chords[b] = k.getChord (b);
+}
+
+void RecorderPanel::showKeysSettings (const recorder::Settings& s)
+{
+    auto& k = rec.keys();
+    k.setOn (s.keysOn);
+    k.setSound (s.keysSound);
+    k.setStyle (s.keysStyle);
+    k.setKey (s.keysKey);
+    k.setProgression (s.keysProgression);
+    k.setLevel (s.keysLevel);
+    for (int b = 0; b < amp::fx::Keys::maxBars; ++b) k.setChord (b, s.chords[b]);
+    keysButton.setToggleState (s.keysOn, juce::dontSendNotification);
+    keysSoundBox.setSelectedId (s.keysSound + 1, juce::dontSendNotification);
+    keysKeyBox.setSelectedId (s.keysKey + 1, juce::dontSendNotification);
+    keysProgressionBox.setSelectedId (s.keysProgression + 1, juce::dontSendNotification);
+    keysStyleBox.setSelectedId (s.keysStyle + 1, juce::dontSendNotification);
+    keysLevelBar->value = s.keysLevel;
+}
+
+void RecorderPanel::chordMenu (int bar)
+{
+    juce::PopupMenu menu;
+    menu.addSectionHeader ("Bar " + juce::String (bar + 1));
+    menu.addItem (1, "No chord", true, rec.keys().getChord (bar) == 0);
+
+    for (int root = 0; root < 12; ++root)
+    {
+        juce::PopupMenu sub;
+
+        for (int q = 0; q < amp::fx::Keys::qualityCount; ++q)
+        {
+            const int code = amp::fx::Keys::code (root, q);
+            sub.addItem (100 + code, juce::String (amp::fx::Keys::rootName (root)) + amp::fx::Keys::qualityName (q) + "   " + amp::fx::Keys::qualityLongName (q), true, rec.keys().getChord (bar) == code);
+        }
+
+        menu.addSubMenu (amp::fx::Keys::rootName (root), sub);
+    }
+
+    menu.addSeparator();
+    menu.addItem (2, "Copy this chord to the bars after it");
+
+    juce::Component::SafePointer<RecorderPanel> safe (this);
+    menu.showMenuAsync (juce::PopupMenu::Options(), [safe, bar] (int result)
+    {
+        if (safe == nullptr || result == 0)
+            return;
+
+        auto& k = safe->rec.keys();
+
+        if (result == 1) k.setChord (bar, 0);
+        else if (result == 2) { for (int b = bar + 1; b < amp::fx::Keys::maxBars; ++b) k.setChord (b, k.getChord (bar)); }
+        else k.setChord (bar, result - 100);
+
+        safe->markDirty();
+        safe->repaint();
+    });
+}
+
 void RecorderPanel::saveNow()
 {
     recorder::Settings s;
     fillDrumSettings (s);
+    fillKeysSettings (s);
     s.tempo = rec.getTempo();
     s.bars = rec.getBars();
     s.loop = loopButton.getToggleState();
@@ -625,6 +739,17 @@ void RecorderPanel::seekFromMouse (const juce::MouseEvent& e)
 
 void RecorderPanel::mouseDown (const juce::MouseEvent& e)
 {
+    if (opened && keysLane.contains (e.position))
+    {
+        draggingSeek = false;
+        const int bar = (int) ((e.position.x - keysLane.getX()) / (keysLane.getWidth() / (float) rec.getBars()));
+
+        if (bar >= 0 && bar < rec.getBars())
+            chordMenu (bar);
+
+        return;
+    }
+
     draggingSeek = e.position.x >= laneLeft && e.position.x <= laneRight && e.position.y >= rulerArea.getY() && e.position.y <= firstTrackTop + 4.0f * (trackHeight + 6.0f);
 
     if (draggingSeek)
@@ -666,27 +791,35 @@ void RecorderPanel::resized()
     step (*nudgeStep, 758);
 
     rulerArea = { laneLeft, 132.0f, laneRight - laneLeft, 20.0f };
-    // The backing strip (the drums) sits between the ruler and the four tracks.
-    const float backingTop = 156.0f, backingHeight = 84.0f;
-    backingHead = { 0.0f, backingTop, laneLeft - 6.0f, backingHeight };
-    backingLane = { laneLeft, backingTop, laneRight - laneLeft, backingHeight };
-    drumsButton.setBounds (12, (int) backingTop + 5, 66, 26);
-    drumPatternBox.setBounds (84, (int) backingTop + 5, 144, 26);
-    drumFillBox.setBounds (12, (int) backingTop + 34, 92, 24);
-    drumSwingBox.setBounds (108, (int) backingTop + 34, 120, 24);
-    drumLevelBar->setBounds (52, (int) backingTop + 60, 176, 22);
+    // The backing strips (drums and keys) sit between the ruler and the four tracks.
+    const float backingTop = 156.0f, stripHeight = 74.0f, keysTop = backingTop + stripHeight + 4.0f;
+    backingHead = { 0.0f, backingTop, laneLeft - 6.0f, stripHeight };
+    backingLane = { laneLeft, backingTop, laneRight - laneLeft, stripHeight };
+    keysHead = { 0.0f, keysTop, laneLeft - 6.0f, stripHeight };
+    keysLane = { laneLeft, keysTop, laneRight - laneLeft, stripHeight };
+    drumsButton.setBounds (12, (int) backingTop + 4, 66, 22);
+    drumPatternBox.setBounds (84, (int) backingTop + 4, 144, 22);
+    drumFillBox.setBounds (12, (int) backingTop + 28, 108, 22);
+    drumSwingBox.setBounds (124, (int) backingTop + 28, 104, 22);
+    drumLevelBar->setBounds (52, (int) backingTop + 52, 176, 20);
+    keysButton.setBounds (12, (int) keysTop + 4, 56, 22);
+    keysSoundBox.setBounds (72, (int) keysTop + 4, 156, 22);
+    keysKeyBox.setBounds (12, (int) keysTop + 28, 58, 22);
+    keysProgressionBox.setBounds (74, (int) keysTop + 28, 154, 22);
+    keysStyleBox.setBounds (12, (int) keysTop + 52, 126, 20);
+    keysLevelBar->setBounds (142, (int) keysTop + 52, 86, 20);
 
-    firstTrackTop = backingTop + backingHeight + 6.0f;
+    firstTrackTop = keysTop + stripHeight + 6.0f;
     trackHeight = ((float) getHeight() - firstTrackTop - 3.0f * 6.0f) / 4.0f;
 
     for (int t = 0; t < numTracks; ++t)
     {
         const float top = firstTrackTop + (float) t * (trackHeight + 6.0f);
-        armButton[t].setBounds (46, (int) top + 5, 62, 30);
-        muteButton[t].setBounds (118, (int) top + 5, 36, 30);
-        soloButton[t].setBounds (158, (int) top + 5, 36, 30);
-        clearButton[t].setBounds (172, (int) (top + trackHeight) - 32, 54, 26);
-        level[t]->setBounds (12, (int) (top + trackHeight) - 34, 152, 30);
+        armButton[t].setBounds (38, (int) top + 4, 56, 28);
+        muteButton[t].setBounds (98, (int) top + 4, 32, 28);
+        soloButton[t].setBounds (134, (int) top + 4, 32, 28);
+        clearButton[t].setBounds (172, (int) top + 6, 56, 24);
+        level[t]->setBounds (12, (int) (top + trackHeight) - 30, 150, 26);
     }
 }
 
@@ -764,6 +897,7 @@ void RecorderPanel::paint (juce::Graphics& g)
     const float playX = laneLeft + songW * (float) ((double) rec.getPosition() / span);
 
     drawBacking (g, barW);
+    drawKeys (g, barW);
 
     // The tracks.
     for (int t = 0; t < numTracks; ++t)
@@ -789,7 +923,7 @@ void RecorderPanel::paint (juce::Graphics& g)
 
         g.setColour (fd::gold());
         g.setFont (fd::font (fd::Face::Bold, 22.0f));
-        g.drawText (juce::String (t + 1), juce::Rectangle<float> (12.0f, top + 5.0f, 24.0f, 30.0f), juce::Justification::centredLeft, false);
+        g.drawText (juce::String (t + 1), juce::Rectangle<float> (12.0f, top + 3.0f, 24.0f, 30.0f), juce::Justification::centredLeft, false);
 
         if (! rec.hasAudio (t) && ! recordingThis)
         {
@@ -800,7 +934,7 @@ void RecorderPanel::paint (juce::Graphics& g)
 
         // A meter under the level.
         const float m = juce::jlimit (0.0f, 1.0f, (juce::Decibels::gainToDecibels (meterShown[t], -60.0f) + 60.0f) / 60.0f);
-        const juce::Rectangle<float> meter (16.0f, top + 40.0f, 200.0f, 6.0f);
+        const juce::Rectangle<float> meter (170.0f, top + trackHeight - 20.0f, 58.0f, 6.0f);
         g.setColour (juce::Colour (0xff1d170c));
         g.fillRoundedRectangle (meter, 3.0f);
         g.setColour (m > 0.95f ? recRed : juce::Colour (0xff3ee67a));
@@ -852,7 +986,7 @@ void RecorderPanel::drawBacking (juce::Graphics& g, float barW)
 
     g.setColour (fd::creamDim());
     g.setFont (fd::font (fd::Face::SemiBold, 11.5f));
-    g.drawText ("Level", juce::Rectangle<float> (12.0f, backingHead.getBottom() - 24.0f, 40.0f, 22.0f), juce::Justification::centredLeft, false);
+    g.drawText ("Level", juce::Rectangle<float> (12.0f, backingHead.getBottom() - 22.0f, 40.0f, 20.0f), juce::Justification::centredLeft, false);
 
     // What the drummer will play, bar by bar: hats at the top, snare, kick at the bottom; fill bars and the crash after them marked.
     g.saveState();
@@ -920,6 +1054,57 @@ void RecorderPanel::drawBacking (juce::Graphics& g, float barW)
     g.restoreState();
 }
 
+void RecorderPanel::drawKeys (juce::Graphics& g, float barW)
+{
+    const bool on = rec.keys().getOn();
+    const float fade = on ? 1.0f : 0.45f;
+
+    g.setColour (juce::Colour (0xff0b0907));
+    g.fillRoundedRectangle (keysHead, 8.0f);
+    g.fillRoundedRectangle (keysLane, 8.0f);
+    g.setColour (fd::gold().withAlpha (0.35f));
+    g.drawRoundedRectangle (keysHead.reduced (0.5f), 8.0f, 1.0f);
+    g.drawRoundedRectangle (keysLane.reduced (0.5f), 8.0f, 1.0f);
+
+    g.saveState();
+    g.reduceClipRegion (keysLane.toNearestInt().reduced (2));
+    const int bars = rec.getBars();
+    g.setFont (fd::font (fd::Face::SemiBold, barW >= 44.0f ? 16.0f : 12.0f));
+
+    for (int b = 0; b < bars; ++b)
+    {
+        const int chord = rec.keys().getChord (b);
+        const auto cell = juce::Rectangle<float> (keysLane.getX() + barW * (float) b + 2.0f, keysLane.getY() + 8.0f, juce::jmax (2.0f, barW - 4.0f), keysLane.getHeight() - 16.0f);
+
+        if (chord > 0)
+        {
+            g.setColour (fd::gold().withAlpha (0.20f * fade));
+            g.fillRoundedRectangle (cell, 5.0f);
+            g.setColour (fd::gold().withAlpha (0.55f * fade));
+            g.drawRoundedRectangle (cell.reduced (0.5f), 5.0f, 1.0f);
+
+            if (barW >= 26.0f)
+            {
+                g.setColour (fd::goldHi().withAlpha (fade));
+                g.drawText (juce::String (amp::fx::Keys::rootName (amp::fx::Keys::rootOf (chord))) + amp::fx::Keys::qualityName (amp::fx::Keys::qualityOf (chord)), cell, juce::Justification::centred, false);
+            }
+        }
+        else
+        {
+            g.setColour (fd::creamDim().withAlpha (0.25f));
+            g.drawRoundedRectangle (cell.reduced (0.5f), 5.0f, 1.0f);
+        }
+    }
+
+    if (rec.getLoopOn())
+    {
+        g.setColour (fd::gold().withAlpha (0.10f));
+        g.fillRect (keysLane.getX() + barW * (float) loopFrom, keysLane.getY(), barW * (float) (loopTo - loopFrom), keysLane.getHeight());
+    }
+
+    g.restoreState();
+}
+
 void RecorderPanel::fillForPicture (bool recordingOnTrackTwo)
 {
     ensureOpen();
@@ -962,6 +1147,16 @@ void RecorderPanel::fillForPicture (bool recordingOnTrackTwo)
     demoDrums.drumFill = 4;
     demoDrums.drumSwing = 0.0f;
     showDrumSettings (demoDrums);
+    recorder::Settings demoKeys;
+    demoKeys.keysOn = true;
+    demoKeys.keysSound = amp::fx::Keys::Rhodes;
+    demoKeys.keysStyle = 6;
+    demoKeys.keysKey = 9;
+    demoKeys.keysProgression = 0;
+    amp::fx::Keys progression;
+    progression.fillProgression (9, 0);
+    for (int b = 0; b < amp::fx::Keys::maxBars; ++b) demoKeys.chords[b] = progression.getChord (b);
+    showKeysSettings (demoKeys);
 
     rec.arm (1);
     refreshPeaks (true);
