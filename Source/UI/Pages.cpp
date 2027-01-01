@@ -5118,6 +5118,10 @@ PlayAlongPanel::PlayAlongPanel (AmpProcessor& p) : processor (p)
         auto& player = processor.getPlayAlong();
         player.seek (player.isLooping() ? player.getLoopStart() : 0.0);
     };
+    back5Button.setTooltip ("Skip back 5 seconds (Left arrow; Shift for 1 second). Inside a loop it stays inside the loop.");
+    back5Button.onClick = [this] { processor.getPlayAlong().skip (-5.0); };
+    fwd5Button.setTooltip ("Skip forward 5 seconds (Right arrow; Shift for 1 second). Inside a loop it goes round to the start of the loop.");
+    fwd5Button.onClick = [this] { processor.getPlayAlong().skip (5.0); };
     loopButton.setClickingTogglesState (true);
     loopButton.getProperties().set ("chip", true);
     loopButton.setTooltip ("Repeat the passage you dragged across on the picture (or the whole track if you have not chosen one)");
@@ -5152,7 +5156,7 @@ PlayAlongPanel::PlayAlongPanel (AmpProcessor& p) : processor (p)
     levelSlider.setTooltip ("How loud the track is. It has its own level: the Output knob does not change it.");
     levelSlider.onValueChange = [this] { processor.getPlayAlong().setLevel ((float) levelSlider.getValue() * 0.1f); };
 
-    for (auto* c : std::initializer_list<juce::Component*> { &openButton, &removeButton, &playButton, &rewindButton, &loopButton, &clearLoopButton, &levelSlider })
+    for (auto* c : std::initializer_list<juce::Component*> { &openButton, &removeButton, &playButton, &rewindButton, &back5Button, &fwd5Button, &loopButton, &clearLoopButton, &levelSlider })
         addAndMakeVisible (*c);
 
     setSpeedChip (juce::roundToInt (processor.getPlayAlong().getSpeed() * 100.0f));
@@ -5210,6 +5214,22 @@ void PlayAlongPanel::togglePlay()
     }
 
     player.setPlaying (! player.isPlaying());
+}
+
+bool PlayAlongPanel::handleKey (const juce::KeyPress& key)
+{
+    auto& player = processor.getPlayAlong();
+
+    if (key.getModifiers().isCommandDown() || key.getModifiers().isAltDown())
+        return false;
+
+    const double step = key.getModifiers().isShiftDown() ? 1.0 : 5.0;
+
+    if (key == juce::KeyPress::spaceKey)     { togglePlay(); return true; }
+    if (key.getKeyCode() == juce::KeyPress::leftKey)  { if (player.hasTrack()) player.skip (-step); return true; }
+    if (key.getKeyCode() == juce::KeyPress::rightKey) { if (player.hasTrack()) player.skip (step);  return true; }
+    if (key == juce::KeyPress::homeKey)      { rewindButton.onClick(); return true; }
+    return false;
 }
 
 double PlayAlongPanel::timeAtX (float x) const
@@ -5297,8 +5317,10 @@ void PlayAlongPanel::resized()
     removeButton.setBounds (juce::Rectangle<float> (886.0f, 88.0f, 194.0f, 34.0f).toNearestInt());
     rewindButton.setBounds (juce::Rectangle<float> (64.0f, 376.0f, 56.0f, 44.0f).toNearestInt());
     playButton.setBounds (juce::Rectangle<float> (128.0f, 376.0f, 150.0f, 44.0f).toNearestInt());
-    loopButton.setBounds (juce::Rectangle<float> (296.0f, 376.0f, 110.0f, 44.0f).toNearestInt());
-    clearLoopButton.setBounds (juce::Rectangle<float> (414.0f, 376.0f, 140.0f, 44.0f).toNearestInt());
+    back5Button.setBounds (juce::Rectangle<float> (286.0f, 376.0f, 64.0f, 44.0f).toNearestInt());
+    fwd5Button.setBounds (juce::Rectangle<float> (356.0f, 376.0f, 64.0f, 44.0f).toNearestInt());
+    loopButton.setBounds (juce::Rectangle<float> (438.0f, 376.0f, 110.0f, 44.0f).toNearestInt());
+    clearLoopButton.setBounds (juce::Rectangle<float> (556.0f, 376.0f, 140.0f, 44.0f).toNearestInt());
 
     for (int i = 0; i < 7; ++i)
         speedChips[i].setBounds (juce::Rectangle<float> (64.0f + 88.0f * (float) i, 482.0f, 80.0f, 40.0f).toNearestInt());
@@ -5372,7 +5394,7 @@ void PlayAlongPanel::paint (juce::Graphics& g)
         g.fillRect (juce::Rectangle<float> (xOf (player.getPosition()) - 1.0f, waveArea.getY() - 6.0f, 2.0f, waveArea.getHeight() + 12.0f));
         g.setColour (fd::creamDim());
         g.setFont (fd::font (fd::Face::Medium, 12.0f));
-        g.drawText ("Drag across the picture to loop a passage. Click to move the play position.", juce::Rectangle<float> (waveArea.getX(), waveArea.getBottom() + 12.0f, 700.0f, 18.0f), juce::Justification::centredLeft, false);
+        g.drawText ("Drag across the picture to loop a passage. Click to move the play position. Space plays, Left and Right skip 5 s.", juce::Rectangle<float> (waveArea.getX(), waveArea.getBottom() + 12.0f, 700.0f, 18.0f), juce::Justification::centredLeft, false);
 
         if (player.isLooping() || dragging)
         {

@@ -550,6 +550,10 @@ public:
     juce::String load (const juce::File&);
     void chooseSpeed (int percent);
     double timeAtX (float x) const;
+    /** Space plays and stops, Left and Right skip 5 s (1 s with Shift), Home goes back to the start of the loop or track. Returns true when it used the key. */
+    bool handleKey (const juce::KeyPress&);
+    juce::TextButton& backButton() { return back5Button; }
+    juce::TextButton& forwardButton() { return fwd5Button; }
 
 private:
     void timerCallback() override;
@@ -558,7 +562,7 @@ private:
     void setSpeedChip (int percent);
 
     AmpProcessor& processor;
-    juce::TextButton openButton { "Open track..." }, removeButton { "Remove" }, playButton { "Play" }, rewindButton { "|<" }, loopButton { "Loop" }, clearLoopButton { "Whole track" };
+    juce::TextButton openButton { "Open track..." }, removeButton { "Remove" }, playButton { "Play" }, rewindButton { "|<" }, back5Button { "-5 s" }, fwd5Button { "+5 s" }, loopButton { "Loop" }, clearLoopButton { "Whole track" };
     juce::TextButton speedChips[7];
     juce::Slider levelSlider { juce::Slider::LinearHorizontal, juce::Slider::NoTextBox };
     juce::Rectangle<float> glass, waveArea;

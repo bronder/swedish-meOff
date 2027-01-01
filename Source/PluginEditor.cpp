@@ -480,6 +480,10 @@ bool AmpEditor::keyPressed (const juce::KeyPress& key)
         return true;
     }
 
+    // The Play along page: Space, the arrows and Home work while it is open.
+    if (playAlongPanel.isShowing() && playAlongPanel.handleKey (key))
+        return true;
+
     // T taps the tempo (the Metronome and the Delay follow; it needs two taps, and is forgotten after two seconds of quiet).
     if (! mods.isAnyModifierKeyDown() && (key.getKeyCode() == 'T' || key.getKeyCode() == 't'))
     {

@@ -686,6 +686,55 @@ int main (int argc, char** argv)
         page.chooseSpeed (70);
         check (std::abs (p->getPlayAlong().getSpeed() - 0.7f) < 0.001f, "a speed chip sets the speed (70%)");
         check (std::abs (page.timeAtX (64.0f) - 0.0) < 0.01 && std::abs (page.timeAtX (64.0f + 1016.0f) - 12.0) < 0.01 && std::abs (page.timeAtX (64.0f + 508.0f) - 6.0) < 0.01, "the picture maps its width onto the track's length");
+        {   // practice keys and buttons
+            auto& pa = p->getPlayAlong();
+            page.chooseSpeed (100);
+            pa.setLoop (false, 0.0, 12.0);
+            pa.setPlaying (false);
+            const auto settlePosition = [&] { capture (*p, 0.05); return pa.getPosition(); };
+            check (page.handleKey (juce::KeyPress (juce::KeyPress::spaceKey)) && pa.isPlaying(), "Space starts it");
+            page.handleKey (juce::KeyPress (juce::KeyPress::spaceKey));
+            check (! pa.isPlaying(), "and stops it");
+            settlePosition();   // the track the page just loaded is taken over by the first block (which starts it at 0)
+            pa.seek (4.0);
+            check (std::abs (settlePosition() - 4.0) < 0.01, "seek to 4 s");
+            page.handleKey (juce::KeyPress (juce::KeyPress::rightKey));
+            check (std::abs (settlePosition() - 9.0) < 0.01, "Right skips 5 s forward (9.00: " + juce::String (pa.getPosition(), 2) + ")");
+            page.handleKey (juce::KeyPress (juce::KeyPress::leftKey));
+            check (std::abs (settlePosition() - 4.0) < 0.01, "Left skips 5 s back");
+            page.handleKey (juce::KeyPress (juce::KeyPress::rightKey, juce::ModifierKeys::shiftModifier, 0));
+            check (std::abs (settlePosition() - 5.0) < 0.01, "Shift+Right skips 1 s");
+            const_cast<juce::TextButton&> (page.forwardButton()).onClick();
+            check (std::abs (settlePosition() - 10.0) < 0.01, "the +5 s button does the same as Right");
+            const_cast<juce::TextButton&> (page.backButton()).onClick();
+            check (std::abs (settlePosition() - 5.0) < 0.01, "and -5 s as Left");
+            pa.seek (1.0);
+            settlePosition();
+            page.handleKey (juce::KeyPress (juce::KeyPress::leftKey));
+            check (std::abs (settlePosition() - 0.0) < 0.01, "skipping back past the start stops at 0");
+            pa.seek (11.0);
+            settlePosition();
+            page.handleKey (juce::KeyPress (juce::KeyPress::rightKey));
+            check (pa.getPosition() < 12.0 && pa.getPosition() > 11.9 || std::abs (settlePosition() - 11.95) < 0.02, "skipping past the end stops at the end (" + juce::String (pa.getPosition(), 2) + ")");
+            pa.setLoop (true, 2.0, 6.0);
+            pa.seek (5.5);
+            settlePosition();
+            page.handleKey (juce::KeyPress (juce::KeyPress::rightKey));
+            check (std::abs (settlePosition() - 2.0) < 0.01, "inside a loop, skipping past its end goes round to its start");
+            pa.seek (3.0);
+            settlePosition();
+            page.handleKey (juce::KeyPress (juce::KeyPress::leftKey));
+            check (std::abs (settlePosition() - 2.0) < 0.01, "and skipping back past its start stays on the start");
+            page.handleKey (juce::KeyPress (juce::KeyPress::homeKey));
+            check (std::abs (settlePosition() - 2.0) < 0.01, "Home goes to the start of the loop");
+            check (! page.handleKey (juce::KeyPress ('q')) && ! page.handleKey (juce::KeyPress ('z', juce::ModifierKeys::commandModifier, 0)), "other keys are left alone (Ctrl+Z still undoes)");
+            pa.setLoop (true, 2.0, 6.0);
+            capture (*p, 0.05);
+            page.setSize (1144, 640);
+            settle (200);
+            save (page, folder.getChildFile ("playalong_skip.png"), 1.0f);
+            pa.setLoop (false, 0.0, 12.0);
+        }
         wav.deleteFile();
     }
 

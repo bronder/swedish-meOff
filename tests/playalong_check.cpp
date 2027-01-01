@@ -227,6 +227,25 @@ int main()
         }
     }
 
+    {   // skipping (the page's arrows and +5 s / -5 s buttons)
+        std::printf ("skip\n");
+        const double fs = 48000.0;
+        const auto t = [] (double pos, double d, bool loop, double a, double b) { return PlayAlong::skipTarget (pos, d, 12.0, loop, a, b); };
+        check (std::abs (t (4.0, 5.0, false, 0, 12) - 9.0) < 1e-9, "+5 s from 4 s is 9 s");
+        check (std::abs (t (4.0, -5.0, false, 0, 12) - 0.0) < 1e-9, "-5 s from 4 s stops at 0");
+        check (std::abs (t (10.0, 5.0, false, 0, 12) - 11.95) < 1e-9, "+5 s from 10 s stops just before the end");
+        check (std::abs (t (5.5, 5.0, true, 2, 6) - 2.0) < 1e-9, "in a loop 2 to 6, +5 s from 5.5 s goes round to 2");
+        check (std::abs (t (3.0, -5.0, true, 2, 6) - 2.0) < 1e-9, "in that loop -5 s from 3 s stays on 2");
+        check (std::abs (t (3.0, 1.0, true, 2, 6) - 4.0) < 1e-9, "in that loop +1 s from 3 s is 4");
+        check (std::abs (t (10.0, 1.0, true, 2, 2.01) - 11.0) < 1e-9, "a loop shorter than 0.05 s is ignored");
+        check (std::abs (t (3.0, 5.0, false, 2, 6) - 8.0) < 1e-9, "with the loop off the loop is ignored");
+        PlayAlong p; p.prepare (fs); p.setTrack (music (fs, 12.0));
+        std::vector<float> l (64), r (64); p.process (l.data(), r.data(), 64);
+        p.seek (4.0); p.process (l.data(), r.data(), 64);
+        p.skip (5.0); p.process (l.data(), r.data(), 64);
+        check (std::abs (p.getPosition() - 9.0) < 0.01, "skip() moves the player's own position");
+    }
+
     std::printf ("\n%d checks passed, %d failed\n", passes, failures);
     return failures == 0 ? 0 : 1;
 }

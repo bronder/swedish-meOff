@@ -79,6 +79,23 @@ public:
     double getLoopStart() const { return loopStart.load(); }
     double getLoopEnd() const { return loopEnd.load(); }
     void seek (double seconds) { seekTo.store (seconds); }
+
+    /** Where a skip of `delta` seconds from `position` lands: inside the track; and while a loop is on, inside the loop (past its end it goes round to the start, before its start it stays on the start). */
+    static double skipTarget (double position, double delta, double length, bool loopOn, double loopStart, double loopEnd)
+    {
+        double target = position + delta;
+        const bool hasLoop = loopOn && loopEnd > loopStart + 0.05;
+
+        if (hasLoop)
+        {
+            if (target < loopStart) return loopStart;
+            if (target >= loopEnd - 0.05) return loopStart;
+            return target;
+        }
+
+        return std::max (0.0, std::min (target, std::max (0.0, length - 0.05)));
+    }
+    void skip (double delta) { seek (skipTarget (position.load(), delta, lengthSeconds.load(), loopOn.load(), loopStart.load(), loopEnd.load())); }
     double getPosition() const { return position.load(); }    // seconds into the track
     double getLength() const { return lengthSeconds.load(); } // 0 with no track
     bool hasTrack() const { return lengthSeconds.load() > 0.0; }

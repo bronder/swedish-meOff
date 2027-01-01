@@ -41,6 +41,7 @@ Checked against master and the other worktrees on 2026-12-29: none of these exis
 | Delay ducking (the repeats dip while you play and swell back in the gaps) | 3 | 4 | 4 | 11 | **Done in round 11** (Duck knob); **Return time done in round 30**; a sidechain from the dry guitar is left |
 | Reverb pre-delay | 3 | 4 | 5 | 12 | **Done in round 12** (Pre-delay knob, 0 to 120 ms) |
 | Set level (listen to the raw guitar and set the Input knob so the peak lands where the rig was voiced) | 4 | 4 | 5 | 13 | **Done in round 31** |
+| Play along: practice keys (skip back and forward, Space, Home) | 4 | 5 | 5 | 14 | **Done in round 32** |
 
 ## Round log
 
@@ -806,4 +807,22 @@ The model window after Browse TONE3000 now has a tick box per model (Tick all / 
 **Not verified.** Not tried with a guitar: the 5 s window, the target and the words were set against synthetic tones and against the levels of the existing takes. The button was clicked by hand only through the layout picture, not in a running window with sound.
 
 **Next.** Round 32: the Play along page's practice controls (skip back and forward, Space, rewind to the loop start).
+
+### Round 32: Play along practice keys (2027-01-01)
+
+**Why this one.** Learning a passage from a song is a loop of "play, miss, go back a few seconds". The page had rewind-to-start and a mouse drag, nothing to step back with a guitar in both hands (V4 C5 S5).
+
+**Shipped.** **-5 s** and **+5 s** buttons beside Play, and keys while the page is open: **Left** and **Right** skip 5 s (1 s with Shift), **Space** plays and stops, **Home** goes to the start of the loop (or the track). `PlayAlong::skipTarget` (plain C++): inside the track it clamps to 0 and just before the end; with a loop on, a skip past the loop's end goes round to its start and one before its start stays on the start, so you cannot skip out of the passage you are drilling. The caption under the picture says so. Nothing is saved.
+
+**Tests.** `playalong_check` (78 checks, 8 new): +5 s from 4 s is 9 s; back from 4 s stops at 0; forward from 10 s stops at 11.95 of 12; in a 2 to 6 s loop +5 s from 5.5 goes to 2.0, -5 s from 3 stays on 2.0, +1 s from 3 is 4; a loop under 0.05 s or switched off is ignored; `skip()` moves the player's own position. `pedal_check` (14 new): Space starts and stops, Right 4.0 to 9.0, Left back, Shift+Right 1 s, both buttons, the start and the end, loop wrap, Home, and Ctrl+Z and other keys are left alone. JUCE layer check and the whole of `pedal_check` pass; the page picture at 1144 wide was looked at.
+
+**CPU.** Nothing.
+
+**Listening clips.** None.
+
+**Learned.** The first block after a load takes the new track over and puts its position at 0, dropping a seek that came in before it: a test (or a quick key press right after Open) needs one block in between.
+
+**Not verified.** The keys were not pressed in a running window (the page's handler was called directly, and the editor forwards to it). The page at 1100 wide was not looked at.
+
+**Next.** A Delay wobble (tape wow and flutter on the repeats).
 
