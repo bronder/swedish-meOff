@@ -19,16 +19,16 @@ Checked against master and the other worktrees on 2026-12-29: none of these exis
 | Tremolo (depth, rate, wave shape, tempo sync) | 3 | 5 | 5 | 13 | **Done in round 3** (the extras are the next idea below) |
 | Factory presets (clean, crunch, lead, rhythm, with the gate set for each) | 4 | 4 | 4 | 12 | **Done in round 7** (nine; Scott's ears decide which to keep and how to voice them) |
 | Chorus (then phaser, flanger on the same modulated delay) | 3 | 4 | 4 | 11 | **Done in round 8** (one block with a Mode box; tempo sync and a stereo-width control are the extras) |
-| Wah (pedal position, auto-wah by pick strength) | 4 | 4 | 3 | 11 | Position wants a MIDI or mouse control to be useful |
+| Wah (pedal position, auto-wah by pick strength) | 4 | 4 | 3 | 11 | **In progress (round 10, `claude/project-thread-l5ov72`)** Position wants a MIDI or mouse control to be useful |
 | Undo / redo and A/B compare of the whole rig | 4 | 4 | 3 | 11 | **Done in round 6** (the slots and history are not saved with a session; saving them is the next slice) |
 | Preset browser with favourites and search (blocks and rigs) | 3 | 4 | 3 | 10 | The lists are plain drop-downs today |
 | IR favourites and search | 3 | 4 | 3 | 10 | The IR library window exists |
 | Play-along track with slow-down and loop | 5 | 3 | 2 | 10 | Needs time-stretch without a new library (or a licence check) |
 | MIDI footswitch control (switch blocks, tap tempo, next preset) | 4 | 3 | 3 | 10 | **Done in round 9** as a fixed map (learn mode, next/previous preset and A/B are left) |
-| Looper | 4 | 3 | 2 | 9 | Record-play-overdub with its own transport |
+| Looper | 4 | 3 | 2 | 9 | **Done** as the four-track recorder (`claude/project-thread-gchm5u`, commit 83775ce) |
 | Sustain without more gain (a sustainer: compressor into gentle saturation with a release that blooms) | 5 | 2 | 2 | 9 | The sound goal; needs clips for Scott to choose from, so it is a listening round |
-| More drive types / amp voices | 4 | 2 | 2 | 8 | Each wants A/B listening; best done with Scott choosing |
-| Harmonizer (fixed intervals) | 3 | 2 | 2 | 7 | Pitch shifting that sounds good is a project of its own |
+| More drive types / amp voices | 4 | 2 | 2 | 8 | **Drives done** (Jade, Lemon, Gilt, Gnaw, Fuzz: `claude/project-thread-jmgnxq`, commits 8aebe58 and 43e5207); amp voices are left, and want Scott's ears |
+| Harmonizer (fixed intervals) | 3 | 2 | 2 | 7 | **Done** with Octave (`claude/project-thread-6baui8`, commit 43e5207; Octave re-done as a filter bank in 0eff0d5) |
 | Noise gate | 4 | 5 | 5 | 14 | **Done in round 1** |
 | Metronome extras: silent-bar "drop-out" practice, subdivisions (eighths, triplets), a loop of N bars with count-in | 4 | 4 | 4 | 12 | **Silent bars and subdivisions done in round 5**; the loop of N bars with count-in is left |
 | Tap tempo from the keyboard or a MIDI note (works with the trainer, the delay and Record) | 3 | 4 | 4 | 11 | **MIDI tap done in round 9** (CC 31; the keyboard key is left) |
@@ -37,6 +37,8 @@ Checked against master and the other worktrees on 2026-12-29: none of these exis
 
 | Chain strip: a block library or "+" menu so unused blocks can be hidden from the strip | 3 | 3 | 3 | 9 | Only worth it once the two-row strip fills up (about 16 blocks) |
 | Chain strip: a short signal-flow readout on hover (what this block does to the sound) | 2 | 4 | 4 | 10 | Tooltips today say only "switch on or off" |
+| Delay ducking (the repeats dip while you play and swell back in the gaps) | 3 | 4 | 4 | 11 | Added in round 10's rescore; a new Delay control, ids unchanged |
+| Reverb pre-delay | 3 | 4 | 5 | 12 | Added in round 10's rescore; a new Reverb control |
 
 ## Round log
 
