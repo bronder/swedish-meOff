@@ -25,6 +25,7 @@
 #include <cstdint>
 #include <cstring>
 #include <memory>
+#include <vector>
 
 namespace amp::fx
 {
@@ -95,6 +96,9 @@ public:
     void setCountIn (bool on) { countInOn.store (on); }
     bool getCountIn() const { return countInOn.load(); }
     void setClickDuring (bool on) { clickOn.store (on); }
+    /** The click's own volume, 0..10 (7 is the default): heard on the output only, never on a track, in a take or in the saved mix. */
+    void setClickVolume (float v) { clickVol.store (std::clamp (v, 0.0f, 10.0f)); }
+    float getClickVolume() const { return clickVol.load(); }
     bool getClickDuring() const { return clickOn.load(); }
     void setLatencySamples (int samples) { latency.store (std::clamp (samples, 0, 48000)); }
     int getLatencySamples() const { return latency.load(); }
@@ -176,15 +180,20 @@ public:
     }
 
     // ---- audio thread --------------------------------------------------------------------------------------------------------
-    void prepare (double sampleRate)
+    void prepare (double sampleRate, int maxBlock = 2048)
     {
+        clickBuffer.assign ((size_t) std::max (1, maxBlock), 0.0f);
         (void) sampleRate;   // the memory is sized for the rate it was allocated at; the processor decides whether the recorder may open
         clickPhase = 0.0; clickAmp = 0.0f;
     }
 
     /** The block in `buffer` is what you hear (the wet signal): it is recorded on the armed track, and the other tracks and the click are added to it. */
-    void process (float* const* buffer, int numChannels, int numSamples, float clickVolume)
+    void process (float* const* buffer, int numChannels, int numSamples)
     {
+        numSamples = std::min (numSamples, (int) clickBuffer.size());
+        std::fill (clickBuffer.begin(), clickBuffer.begin() + numSamples, 0.0f);
+        const float clickVolume = clickVol.load() * 0.1f;
+
         if (! ready.load() || numChannels < 1)
             return;
 
@@ -216,8 +225,6 @@ public:
             if (s == Stopped)
                 break;
 
-            float clickL = 0.0f;
-
             if (s == CountIn)
             {
                 if ((double) countPos >= nextBeat)
@@ -227,9 +234,7 @@ public:
                     ++countBeat;
                 }
 
-                clickL = clickSample (clickVolume);
-                left[i] += clickL;
-                if (stereo) right[i] += clickL;
+                clickBuffer[(size_t) i] = clickSample (clickVolume);
 
                 if (++countPos >= countLen)
                     beginPlaying (startPos);
@@ -283,10 +288,7 @@ public:
                 nextBeat += samplesPerBeat;
 
             if (clickOn.load (std::memory_order_relaxed))
-            {
-                const float k = clickSample (clickVolume);
-                mixL += k; mixR += k;
-            }
+                clickBuffer[(size_t) i] = clickSample (clickVolume);
             else
                 clickAmp = 0.0f;
 
@@ -318,6 +320,15 @@ public:
             peak[t] = 0.0f;
             if (recordingNow.load() && t == armed.load()) ++trackVersion[t];
         }
+    }
+
+    /** Adds this block's click to the output. Call after anything that copies the output (a take), so the click is heard and never recorded. */
+    void addClick (float* const* buffer, int numChannels, int numSamples) const
+    {
+        const int n = std::min (numSamples, (int) clickBuffer.size());
+        for (int c = 0; c < numChannels; ++c)
+            for (int i = 0; i < n; ++i)
+                buffer[c][i] += clickBuffer[(size_t) i];
     }
 
 private:
@@ -438,7 +449,8 @@ private:
     int64_t capacity = 0;
     std::atomic<bool> ready { false };
 
-    std::atomic<float> tempo { 100.0f }, runTempo { 100.0f };
+    std::atomic<float> tempo { 100.0f }, runTempo { 100.0f }, clickVol { 7.0f };
+    std::vector<float> clickBuffer;
     std::atomic<int> bars { 8 }, loopStartBar { 0 }, loopEndBar { 8 }, latency { 0 }, armed { -1 };
     std::atomic<bool> loopOn { false }, countInOn { true }, clickOn { true }, running { false }, recordingNow { false };
     std::atomic<float> trackLevel[tracks] { { 7.0f }, { 7.0f }, { 7.0f }, { 7.0f } };

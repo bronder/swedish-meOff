@@ -359,6 +359,38 @@ void checkRecorder()
         check (rec.clearTrack (0) && ! rec.hasAudio (0), "clearing empties it");
         recorder::Settings back;
         check (recorder::load (rec, back) && rec.hasAudio (0) && std::abs (rec.channel (0, 0)[onset] - track[onset]) < 1.0e-5f, "loading the session puts the take back, to the bit (24-bit)");
+        // The recorder's click is heard and never in a Record-button take.
+        rec.clearTrack (0);
+        rec.setMute (0, true);
+        rec.setClickDuring (true);
+        rec.setClickVolume (10.0f);
+        rec.arm (-1);
+        const auto takeFile = q.startRecording (0, false);
+        check (takeFile != juce::File(), "a take starts");
+        rec.command (amp::fx::Multitrack::Rewind);
+        runBlocks (blockSize, [] (int) { return 0.0f; });
+        rec.command (amp::fx::Multitrack::Play);
+        const auto clicking = runBlocks (spb * 2, [] (int) { return 0.0f; });
+        float clickPeak = 0.0f;
+        for (float v : clicking) clickPeak = std::max (clickPeak, std::abs (v));
+        q.stopRecording();
+        check (clickPeak > 0.05f, "the click is on the output while the tracks play");
+        juce::AudioFormatManager formats;
+        formats.registerBasicFormats();
+        std::unique_ptr<juce::AudioFormatReader> reader (formats.createReaderFor (takeFile));
+        float takePeak = 1.0f;
+
+        if (reader != nullptr)
+        {
+            juce::AudioBuffer<float> taken (2, (int) std::min<juce::int64> (reader->lengthInSamples, spb * 2));
+            reader->read (&taken, 0, taken.getNumSamples(), 0, true, true);
+            takePeak = taken.getMagnitude (0, taken.getNumSamples());
+        }
+
+        reader.reset();
+        check (takePeak < 1.0e-4f, "and not in the take the Record button made");
+        takeFile.deleteFile();
+        takeFile.getSiblingFile (takeFile.getFileNameWithoutExtension() + " (clean guitar).wav").deleteFile();
         recorder::folder().deleteRecursively();
     }
 
@@ -1630,7 +1662,7 @@ int main()
         setTo (p, "drive.drive", 7.0f);
         setTo (p, "drive.on", 1.0f);
         setTo (p, "output.level", -3.0f);
-        p.setChainOrder ({ blocks::Boost, blocks::Gate, blocks::Comp, blocks::Drive, blocks::Amp, blocks::Cab, blocks::Eq, blocks::Trem, blocks::Chorus, blocks::Flanger, blocks::Mod, blocks::Delay, blocks::Reverb });
+        p.setChainOrder (blocks::moved (blocks::defaultOrder(), blocks::Boost, blocks::defaultOrder()[0]));   // Boost first, the rest as they are
 
         check (p.savePreset (-1, rigName).ok, "a rig preset saves");
         check (p.listPresets (-1).contains (rigName), "and shows in the list");

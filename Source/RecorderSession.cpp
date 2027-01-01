@@ -68,6 +68,7 @@ juce::String save (const Multitrack& m, const Settings& s)
     xml.setAttribute ("countIn", s.countIn);
     xml.setAttribute ("click", s.clickDuring);
     xml.setAttribute ("nudgeMs", (double) s.nudgeMs);
+    xml.setAttribute ("clickVolume", (double) s.clickVolume);
     xml.setAttribute ("rate", m.sampleRate());
 
     for (int t = 0; t < Multitrack::tracks; ++t)
@@ -94,6 +95,7 @@ bool load (Multitrack& m, Settings& s)
     s.countIn = xml->getBoolAttribute ("countIn", true);
     s.clickDuring = xml->getBoolAttribute ("click", true);
     s.nudgeMs = (float) xml->getDoubleAttribute ("nudgeMs", 0.0);
+    s.clickVolume = (float) xml->getDoubleAttribute ("clickVolume", 7.0);
 
     for (int t = 0; t < Multitrack::tracks; ++t)
     {
