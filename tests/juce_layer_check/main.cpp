@@ -50,7 +50,7 @@ using Stereo = std::array<std::vector<float>, 2>;
 
 void check (bool ok, const std::string& what)
 {
-    std::cout << (ok ? "   ok    " : "   FAIL  ") << what << '\n';
+    std::cout << (ok ? "   ok    " : "   FAIL  ") << what << std::endl;
 
     if (! ok)
         ++failures;
@@ -245,6 +245,31 @@ void writeWav (const juce::File& file, const std::vector<std::vector<float>>& ch
 }
 } // namespace
 
+// Loads a saved state whose chain order is the old nine-block one (no newer blocks): the oldest kind of session there is.
+void checkOldOrderState()
+{
+    AmpProcessor src, dst;
+    prepare (src);
+    prepare (dst);
+    juce::MemoryBlock state;
+    src.getStateInformation (state);
+    auto xml = AmpProcessor::getXmlFromBinary (state.getData(), (int) state.getSize());
+    auto tree = juce::ValueTree::fromXml (*xml);
+
+    for (int i = tree.getNumChildren() - 1; i >= 0; --i)
+        if (tree.getChild (i).getProperty ("id").toString().startsWith ("trem."))
+            tree.removeChild (i, nullptr);
+
+    tree.setProperty (AmpProcessor::chainOrderProperty, "gate,comp,boost,drive,amp,cab,eq,delay,reverb", nullptr);
+    auto oldXml = tree.createXml();
+    juce::MemoryBlock oldState;
+    AmpProcessor::copyXmlToBinary (*oldXml, oldState);
+    std::cout << "loading the old nine-block state\n" << std::flush;
+    dst.setStateInformation (oldState.getData(), (int) oldState.getSize());
+    std::cout << "loaded; order has " << dst.getChainOrder().size() << " blocks\n" << std::flush;
+    check (dst.getChainOrder() == blocks::defaultOrder(), "an old nine-block session loads into the current default order");
+}
+
 // The four-track recorder on the real processor (a function of its own: main's frame is already large).
 void checkRecorder()
 {
@@ -354,6 +379,12 @@ int main()
     }
 
     // SHRED_ONLY_RECORDER=1 runs just the four-track recorder's checks.
+    if (juce::SystemStats::getEnvironmentVariable ("SHRED_ONLY_OLDSTATE", {}).isNotEmpty())
+    {
+        checkOldOrderState();
+        return failures == 0 ? 0 : 1;
+    }
+
     if (juce::SystemStats::getEnvironmentVariable ("SHRED_ONLY_RECORDER", {}).isNotEmpty())
     {
         checkRecorder();
@@ -1078,7 +1109,8 @@ int main()
                     auto loud = fresh (true, mode);
                     setKnob (*loud, knobName (mode, "mix").c_str(), 10.0f);
                     setKnob (*loud, knobName (mode, "depth").c_str(), 10.0f);
-                    setKnob (*loud, knobName (mode, "feedback").c_str(), 10.0f);
+                    if (loud->apvts.getParameter (knobName (mode, "feedback").c_str()) != nullptr)   // the chorus has no Feedback knob
+                        setKnob (*loud, knobName (mode, "feedback").c_str(), 10.0f);
                     std::vector<float> shout ((size_t) n);
 
                     for (size_t i = 0; i < shout.size(); ++i)
