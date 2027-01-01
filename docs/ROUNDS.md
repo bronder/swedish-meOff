@@ -42,6 +42,7 @@ Checked against master and the other worktrees on 2026-12-29: none of these exis
 | Reverb pre-delay | 3 | 4 | 5 | 12 | **Done in round 12** (Pre-delay knob, 0 to 120 ms) |
 | Set level (listen to the raw guitar and set the Input knob so the peak lands where the rig was voiced) | 4 | 4 | 5 | 13 | **Done in round 31** |
 | Play along: practice keys (skip back and forward, Space, Home) | 4 | 5 | 5 | 14 | **Done in round 32** |
+| Delay Wobble (how far the Analog echo time drifts, like worn tape) | 4 | 4 | 5 | 13 | **Done in round 33** |
 
 ## Round log
 
@@ -825,4 +826,22 @@ The model window after Browse TONE3000 now has a tick box per model (Tick all / 
 **Not verified.** The keys were not pressed in a running window (the page's handler was called directly, and the editor forwards to it). The page at 1100 wide was not looked at.
 
 **Next.** A Delay wobble (tape wow and flutter on the repeats).
+
+### Round 33: Delay Wobble (2027-01-01)
+
+**Why this one.** The Analog delay type has always had a fixed slight wobble in its echo time (0.7 ms at 0.55 Hz). Whether that sounds like warm tape, a chorus smear on a lead, or a steady digital echo is a matter of taste that the player could not reach (V4 C4 S5).
+
+**Shipped.** A **Wobble** knob in the Delay's MORE CONTROLS, 0 to 10, starting at 5. It scales the depth of the Analog type's drift: 0 holds the echo time steady, 5 is the 0.7 ms it always had, and each step above is 1.32 times the last up to 2.8 ms at 10 (about 17 cents of pitch wobble on the repeats; 0.55 Hz throughout). Below a knob value of 2 the depth is also faded towards zero so the first notch is not a jump. It does nothing in the Stereo and Ping-pong types (they have no wobble). Saved with the rig, the page preset and the plugin state like every knob; an older rig has no Wobble and loads it on 5, which is what it sounded like. The page blurb gained a clause.
+
+**Tests.** `tests/delay_wobble_check.cpp` (44.1, 48, 96 kHz, 28 checks): the default is the Analog delay bit for bit (the 48 kHz output's hash equals the hash taken from the code before the knob existed, 15797911695329913746); Wobble 5 equals the default; the echo time of impulses moves 0.29, 1.40 and 5.56 ms peak to peak at Wobble 0, 5 and 10 (the 0.29 is how exactly a peak can be placed after the loop's filters); no effect in Stereo or Ping-pong; blocks of 1, 64 and 997 give identical samples; Wobble 10 at 20 ms with full repeats stays finite. `delay_duck_check` and `fx_tests` pass. `pedal_check` "Delay Wobble" (through the processor): starts at 5, Analog echoes differ between 0 and 10 and 5 is neither, none in Stereo; the page picture was looked at at 1100 wide (the knob sits beside Duck and Return). The JUCE layer check passes (every knob saved and reloaded).
+
+**CPU.** One multiply per sample in the Analog type; nothing otherwise.
+
+**Listening clips.** `C:\Users\scott\AmpSim\WobbleClips` (`tools/wobble_clips`): 1 off, then the Analog delay at Wobble 0, 3, 5 (as it was), 7, 10, and 10 with Repeats 7, on the real take through the drive channel and built-in cabinet; one shared gain of +9.8 dB for the set, the delay clips within 1.3 dB of each other. Whether 10 sounds like worn tape or a broken machine is for ears.
+
+**Learned.** A bit-for-bit claim is cheap to keep when the new factor is exactly 1.0f at the default and the hash of the old output is pinned in the test before the code changes. An impulse's echo time is a cleaner way to measure a wobble than the pitch of a tone (zero crossings of overlapping repeats gave nonsense).
+
+**Not verified.** Nothing was heard. The knob was not turned by hand in a running window. The Mac build was not compiled.
+
+**Next.** A bar counter and a count-in for Play along, or a reverb low cut.
 

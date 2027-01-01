@@ -144,7 +144,8 @@ rig, as files in `AmpSim/Presets`.
   follows the DAW, **Tap** taps one in), and a **Ping-pong** switch (off keeps the repeats centred).
   **Duck** (0 to 10, starts at 0 which is the delay as it was) lowers the repeats you hear while you play and lets them swell back in the gaps: a peak follower on what goes in
   opens from -55 to -35 dBFS, the dip is Duck times 3 dB (30 dB at 10), it arrives in about 6 ms, and after a 150 ms hold the repeats come back over about half a second (**Return**, 0 to 10, starts at 5 which is that half second: 0 is about 0.11 s and 10 is 1.8 s, each step of 1 about 1.15 times the last; it does nothing while Duck is 0). The repeats keep
-  running inside the loop, so the tail blooms when you stop instead of starting again. It takes no MIDI control of its own.
+  running inside the loop, so the tail blooms when you stop instead of starting again. **Wobble** (0 to 10, starts at 5; it only works in the **Analog** type) is how far the echo time drifts, like worn tape: one slow sweep at 0.55 Hz,
+  0 holds it steady, 5 is the 0.7 ms the Analog type has always had (bit for bit), and each step up is 1.32 times the last, 2.8 ms at 10 (about 17 cents of pitch wobble on the repeats). It takes no MIDI control of its own.
 - **Reverb** is the small room after the cabinet. **Room** is how much, **Decay**, **Size**
   and **Tone** shape it; at 5 each it is the room the amp was voiced with, and Room at 0
   takes it out of the signal path altogether. **Pre-delay** (0 to 10, 0 to 120 ms, starts at 0 which is the room as it was) holds the room back so the dry note speaks first; it

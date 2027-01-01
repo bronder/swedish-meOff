@@ -967,6 +967,36 @@ int main (int argc, char** argv)
         }
     }
 
+    std::cout << "Delay Wobble\n";
+    {
+        const auto fresh = [] { auto p = std::make_unique<AmpProcessor>(); p->setPlayConfigDetails (1, 2, 48000.0, 256); p->prepareToPlay (48000.0, 256); return p; };
+        const auto tail = [&] (float wobble, int mode)
+        {
+            auto p = fresh();
+            setParam (*p, "delay.on", 1.0f); setParam (*p, "delay.mode", (float) mode); setParam (*p, "delay.wobble", wobble);
+            setParam (*p, "delay.time", 5.0f); setParam (*p, "delay.mix", 8.0f); setParam (*p, "delay.feedback", 5.0f);
+            std::vector<float> out;
+            juce::MidiBuffer midi;
+            for (int b = 0; b < 400; ++b)
+            {
+                juce::AudioBuffer<float> buf (2, 256);
+                buf.clear();
+                if (b < 40) for (int i = 0; i < 256; ++i) buf.setSample (0, i, 0.2f * std::sin ((float) (b * 256 + i) * 0.0614f));
+                p->processBlock (buf, midi);
+                out.insert (out.end(), buf.getReadPointer (0), buf.getReadPointer (0) + 256);
+            }
+            return out;
+        };
+        auto p = fresh();
+        check (std::abs (param (*p, "delay.wobble") - 5.0f) < 1.0e-3f, "Wobble starts at 5 (as the Analog delay always was)");
+        const auto a0 = tail (0.0f, 1), a10 = tail (10.0f, 1), a5 = tail (5.0f, 1);
+        double d = 0.0; for (size_t i = 0; i < a0.size(); ++i) d += std::abs (a0[i] - a10[i]);
+        check (d > 1.0, "through the rig, Analog echoes differ between Wobble 0 and 10 (" + juce::String (d, 1) + ")");
+        check (a5 != a0 && a5 != a10, "and 5 is neither");
+        const auto s0 = tail (0.0f, 0), s10 = tail (10.0f, 0);
+        check (s0 == s10, "Wobble does nothing in the Stereo type");
+    }
+
     std::cout << "Preset search\n";
     {
         std::vector<ui::PresetRow> rows { { "Favourites", 0, true }, { "Clean Sparkle", 2001, false }, { "Yours", 0, true }, { "Clean Sparkle", 1, false }, { "Lead Sing", 2, false }, { "Big Lead", 3, false },
