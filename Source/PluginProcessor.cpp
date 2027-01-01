@@ -1562,6 +1562,18 @@ void AmpProcessor::delayInto (FxSlot& slot, const float* const* in, float* const
     slot.writePos = (slot.writePos + numSamples) % size;
 }
 
+double AmpProcessor::tapTempoFromKeyboard()
+{
+    const double bpm = keyTap.tap (juce::Time::getMillisecondCounterHiRes() * 0.001);
+
+    if (bpm > 0.0)
+        for (const char* id : { "metro.bpm", "delay.tempo" })
+            if (auto* parameter = apvts.getParameter (id))
+                parameter->setValueNotifyingHost (parameter->convertTo0to1 ((float) bpm));
+
+    return bpm;
+}
+
 // Runs one effect with its on/off crossfade. Switched off and settled, it isn't run at all (the audio only takes the
 // delay the effect would have added); switched on it starts from silence (reset) and fades in, so it never replays
 // an old tail.

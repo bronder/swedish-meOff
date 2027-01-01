@@ -552,6 +552,22 @@ int main (int argc, char** argv)
         editor->resized();
         settle();
 
+        // The T key taps the tempo (like MIDI control change 31): the Metronome and the Delay follow.
+        {
+            const auto tKey = juce::KeyPress ('t');
+            const bool first = amp->keyPressed (tKey);
+            juce::Thread::sleep (500);
+            amp->keyPressed (tKey);
+            juce::Thread::sleep (500);
+            amp->keyPressed (tKey);
+            juce::Thread::sleep (500);
+            amp->keyPressed (tKey);
+            const float bpm = param (processor, "metro.bpm"), delayBpm = param (processor, "delay.tempo");
+            check (first, "the T key is taken by the editor");
+            check (std::abs (bpm - 120.0f) < 8.0f && std::abs (delayBpm - bpm) < 0.5f, "four T taps half a second apart set the Metronome and the Delay to about 120 BPM (" + juce::String (bpm, 1) + " and " + juce::String (delayBpm, 1) + ")");
+            check (! amp->keyPressed (juce::KeyPress ('t', juce::ModifierKeys::ctrlModifier, 0)), "Ctrl+T is left alone");
+        }
+
         for (int b : { (int) blocks::Gate, (int) blocks::Comp, (int) blocks::Boost, (int) blocks::Drive, (int) blocks::Jade, (int) blocks::Lemon, (int) blocks::Gilt, (int) blocks::Gnaw, (int) blocks::Fuzz, (int) blocks::Octave, (int) blocks::Harmonizer, (int) blocks::Contour, (int) blocks::Wah, (int) blocks::Sustain })
         {
             processor.setBlockHidden (b, false);

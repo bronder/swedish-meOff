@@ -118,6 +118,9 @@ public:
     float getTremoloHz() const    { return tremoloHz.load(); }
     /** Where the wah's filter sits now, 0 (heel) to 1 (toe): the Pedal knob plus whatever Auto adds (for the page). */
     float getWahPosition() const  { return wahPosition.load(); }
+    /** A tap of the tempo from the keyboard (the T key): the Metronome's tempo and the Delay's tempo follow, as for MIDI control change 31. Returns the tempo, or 0 on a first tap. Message thread. */
+    double tapTempoFromKeyboard();
+
     /** The sustainer's live numbers, for its page: the level it hears and the gain it applies, in dB. */
     float getSustainLevelDb() const { return sustainLevelDb.load(); }
     float getSustainGainDb() const  { return sustainGainDb.load(); }
@@ -448,6 +451,7 @@ private:
     std::atomic<int> midiCount { 0 }, midiLastStatus { 0 }, midiLastD1 { 0 }, midiLastD2 { 0 };
     std::atomic<float>* midiChannel = nullptr;
     midictl::TapTempo midiTap;
+    midictl::TapTempo keyTap;
     juce::String lastMidiResult;                   // message thread only (readable from the editor's thread too: it is the same one)
     std::unique_ptr<MidiPump> midiPump;
 

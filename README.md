@@ -28,6 +28,8 @@ metronome alone. They cannot be deleted; tweak one and the list reads "(edited)"
 
 **Fav** marks the selected preset (yours or a factory one) as a favourite: it is listed again at the top of the list under **Favourites**, and the **<** and **>** buttons beside the list step to the previous and next preset, round the end of the list. Once you have marked any rig favourites, the arrows (and MIDI control change 44 and 45) step through those only, in list order, so a live set is a handful of presets and one foot. With nothing loaded yet, **>** goes to the first and **<** to the last. Every preset bar has them (each pedal's page steps through that pedal's own presets); the favourites are kept in `AmpSim\Presets\favourites.txt`, not in a rig, and a name with no preset behind it is ignored.
 
+Press **T** anywhere in the window to tap the tempo (four taps or so; the Metronome and the Delay follow, as for MIDI control change 31; the taps are forgotten after two seconds of quiet, and it does nothing while you are typing in a box).
+
 At the right end of the same bar are **Undo** and **Redo** (also Ctrl+Z and Ctrl+Y, or Ctrl+Shift+Z) and the **A** / **B** compare slots. Undo steps back through
 what you changed in the rig: knobs, switches, the order of the blocks, the cabinet files (the last 200 changes; a knob you keep turning is one step, and a preset load is one step).
 It leaves the metronome and the other tools alone. **A** and **B** are two versions of the whole rig: pressing the other letter keeps this one as it is and loads that one, so you can flip

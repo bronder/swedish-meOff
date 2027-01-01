@@ -553,3 +553,22 @@ The model window after Browse TONE3000 now has a tick box per model (Tick all / 
 **Not verified.** Nobody has heard it on a real strum. The harmony for a chord is the key's root interval, so a chord that is not in the key can clash (an A minor third up over an F chord is C, which is in F major too, but a G7 over it would not fit). The 32 ms lateness is audible as a slight flam on a hard strum. Not run at 1100 wide (the page layout is in design units). The Mac build was not compiled.
 
 **Next.** Keyboard tap tempo, MIDI learn, or a hover help for every pedal.
+
+### Round 19: T key taps the tempo (2027-01-01)
+
+**Why this one.** The tempo could be tapped on the Delay page, on the Metronome page and by MIDI control change 31, but not from the keyboard while playing with the mouse elsewhere; a guitarist setting a count-in or a delay time with one hand free wants one key that works on every page (V3 C1 S1). Small, so it is done with care and nothing else is touched.
+
+**Shipped.** Press **T** (no modifier keys) anywhere in the editor: it feeds `AmpProcessor::tapTempoFromKeyboard()`, which uses the same `midictl::TapTempo` as control change 31 (average spacing of the last five taps, forgotten after two seconds of quiet, 40 to 240 BPM) and sets `metro.bpm` and `delay.tempo` together. It needs two taps before it answers. A focused text box keeps its own T, and Ctrl+T or any other modifier is left alone. The MIDI button's tooltip and the README mention it.
+
+**Tests.** `pedal_check`, on the real editor: the key is taken; four taps 0.5 s apart give 117.6 BPM on both parameters (the sleeps run a little over 0.5 s; the bar is within 8 of 120 and the two equal within 0.5); Ctrl+T is not taken. `midi_tests` (the shared tap logic) and the layer check pass.
+
+**CPU.** Nothing on the audio thread.
+
+**Listening clips.** None: it changes no sound.
+
+**Learned.** The tap logic already lived in three places (the Delay page, the Metronome page and the processor); the processor one is the tested one, and the new key uses it. The two page copies differ (5 and 6 taps, 40..240 and 30..300 BPM); left alone so that behaviour stays as it was.
+
+**Not verified.** Not tried with a DAW holding the keyboard focus (a plug-in window often does not get the key: the standalone does). The Mac build was not compiled.
+
+**Next.** MIDI learn, or a hover help for every pedal.
+

@@ -438,6 +438,13 @@ bool AmpEditor::keyPressed (const juce::KeyPress& key)
         return true;
     }
 
+    // T taps the tempo (the Metronome and the Delay follow; it needs two taps, and is forgotten after two seconds of quiet).
+    if (! mods.isAnyModifierKeyDown() && (key.getKeyCode() == 'T' || key.getKeyCode() == 't'))
+    {
+        processor.tapTempoFromKeyboard();
+        return true;
+    }
+
     if (mods.isCommandDown() && (key.getKeyCode() == 'Y' || key.getKeyCode() == 'y'))
     {
         processor.redoRig();

@@ -114,7 +114,7 @@ ToolBar::ToolBar()
     midiButton.setClickingTogglesState (true);
     recorderButton.setClickingTogglesState (true);
     recorderButton.setTooltip ("The four-track recorder: play along to the click and layer guitar parts");
-    midiButton.setTooltip ("MIDI control: footswitch and keyboard messages that switch blocks, tap the tempo and load presets");
+    midiButton.setTooltip ("MIDI control: footswitch and keyboard messages that switch blocks, tap the tempo (or press T on the keyboard) and load presets");
 
     for (auto* button : { &recButton, &tunerButton, &metroButton, &midiButton, &recorderButton })
         addAndMakeVisible (*button);
