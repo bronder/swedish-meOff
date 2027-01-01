@@ -85,6 +85,13 @@ void drawCaptionPill (juce::Graphics&, juce::Rectangle<float> area, const juce::
 /** Strokes a path with a soft ember glow under it. */
 void strokeGlow (juce::Graphics&, const juce::Path&, juce::Colour, float width, float glow = 6.0f);
 
+/** Dresses a window the app did not draw itself (the audio settings dialog JUCE opens, the library windows): the dark title bar with gold text
+    where the system supports it, and, for the audio settings, plainer wording and the app's own look inside. Safe to call again on the same window. */
+void dressWindow (juce::Component& topLevel);
+
+/** The wording and look inside the audio settings dialog's content (also used by the picture tool). */
+void dressAudioSettings (juce::Component& content);
+
 /** Buttons, drop-downs and menus drawn from the art. */
 class Look : public juce::LookAndFeel_V4
 {

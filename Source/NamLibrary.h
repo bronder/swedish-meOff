@@ -21,7 +21,16 @@ struct Entry
     juce::String model;      // what is shown for the profile
     juce::String creator, licence, source;
     bool favorite = false;
+    juce::String gear;       // "ampcab", "amp", "pedal", or empty when nobody has said
+    bool gearFromYou = false;
 };
+
+/** "ampcab", "amp" or "pedal" from what TONE3000 or a .nam file's own info calls it ("full-rig", "amp_cab", "preamp", "pedal_amp"...); empty when it is not one of those. */
+juce::String normaliseGear (const juce::String& text);
+juce::String gearLabel (const juce::String& gear);      // "Amp + cab", "Amp", "Pedal" or "Not set"
+
+/** Records the type the player chose for a profile (an empty string clears the choice, so TONE3000's or the file's own answer shows again). */
+void setGear (const juce::File& file, const juce::String& gear);
 
 /** The library folder. SHRED_NAM_LIBRARY (or the older SHRED_TONE3000_FOLDER) points it somewhere else; the tests use that. */
 juce::File root();

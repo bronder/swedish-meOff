@@ -84,6 +84,9 @@ struct NamLibraryProbe
 };
 
 /** The NAM library window: loadInto (channel, file) puts a profile on a channel; channelInUse () says which one a double-click should use. */
+/** Brings the library window to the profile that is loaded in the channel in use (selected, in view, its group open, its details showing). */
+void showLoadedInNamLibrary (juce::DocumentWindow&);
+
 std::unique_ptr<juce::DocumentWindow> makeNamLibraryWindow (AmpProcessor&, std::function<void (int, const juce::File&)> loadInto, std::function<int()> channelInUse);
 
 class Page : public juce::Component
@@ -162,6 +165,7 @@ private:
     juce::TextButton libraryButton { "Library..." };
     std::unique_ptr<juce::DocumentWindow> libraryWindow;
     juce::TextButton browseButton { "Browse TONE3000" };
+    juce::ComboBox browseKind;   // which kinds of tone TONE3000 shows: all, amp + cab, amp, pedal
     juce::HyperlinkButton creditLink { "Powered by TONE3000", juce::URL ("https://www.tone3000.com") };
     std::unique_ptr<tone3000::Session> tone3000Session;
     juce::String browseStatus;

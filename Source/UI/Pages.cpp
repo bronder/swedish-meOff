@@ -337,6 +337,20 @@ AmpPage::AmpPage (AmpProcessor& p, bool headOnly)
     if (! head) addAndMakeVisible (libraryButton);
     browseButton.onClick = [this] { browseTone3000(); };
     if (! head) addAndMakeVisible (browseButton);
+    {
+        browseKind.addItemList (juce::StringArray { "All types", "Amp + cab", "Amp", "Pedal" }, 1);
+        browseKind.setTooltip ("Which kinds of tone TONE3000 shows when you browse: everything, whole amps with their cabinet, amps alone, or pedals");
+        const auto gears = tone3000::Settings::load().gears;
+        browseKind.setSelectedId (gears == "amp-cab" ? 2 : gears == "amp" ? 3 : gears == "pedal" ? 4 : 1, juce::dontSendNotification);
+        browseKind.onChange = [this]
+        {
+            auto settings = tone3000::Settings::load();
+            const int id = browseKind.getSelectedId();
+            settings.gears = id == 2 ? "amp-cab" : id == 3 ? "amp" : id == 4 ? "pedal" : "amp_amp-cab_pedal";
+            settings.save();
+        };
+        if (! head) addAndMakeVisible (browseKind);
+    }
     creditLink.setFont (fd::font (fd::Face::SemiBold, 12.0f), false, juce::Justification::centredRight);
     creditLink.setColour (juce::HyperlinkButton::textColourId, fd::panelInk());
     if (! head) addAndMakeVisible (creditLink);
@@ -562,6 +576,7 @@ void AmpPage::openLibrary()
     {
         libraryWindow->setVisible (true);
         libraryWindow->toFront (true);
+        showLoadedInNamLibrary (*libraryWindow);
     }
 }
 
@@ -811,6 +826,7 @@ void AmpPage::resized()
     matchButton.setBounds (juce::Rectangle<float> (rx, bottom - 24.0f - 34.0f, 116.0f, 34.0f).toNearestInt());
     libraryButton.setBounds (juce::Rectangle<float> (rx + 124.0f, bottom - 24.0f - 34.0f, 116.0f, 34.0f).toNearestInt());
     browseButton.setBounds (juce::Rectangle<float> (right - 150.0f, bottom - 24.0f - 34.0f, 150.0f, 34.0f).toNearestInt());
+    browseKind.setBounds (juce::Rectangle<float> (right - 150.0f - 8.0f - 120.0f, bottom - 24.0f - 34.0f, 120.0f, 34.0f).toNearestInt());
     creditLink.setBounds (juce::Rectangle<float> (infoPanel.getRight() - 20.0f - 150.0f, infoPanel.getY() + 14.0f, 150.0f, 20.0f).toNearestInt());
 
     // Across the plate: two knobs for channel 1, the channel pads, two for channel 2, four for the tone; a rule between the groups.
@@ -2656,6 +2672,76 @@ private:
     juce::Label message;
 };
 
+// A window that remembers where the player left it and how big it was, between runs. The bounds are kept in a small file of their own
+// (AmpSim/window_<name>.txt, never in a rig), and are only used again when they still land on a screen that is connected.
+class RememberedBounds : private juce::ComponentListener, private juce::Timer
+{
+public:
+    RememberedBounds (juce::Component& w, const juce::String& name, int defaultWidth, int defaultHeight)
+        : window (w), file (juce::File::getSpecialLocation (juce::File::userHomeDirectory).getChildFile ("AmpSim").getChildFile ("window_" + name + ".txt"))
+    {
+        restore (defaultWidth, defaultHeight);
+        window.addComponentListener (this);
+    }
+
+    ~RememberedBounds() override { window.removeComponentListener (this); stopTimer(); }
+
+private:
+    void restore (int defaultWidth, int defaultHeight)
+    {
+        const auto parts = juce::StringArray::fromTokens (file.loadFileAsString().trim(), " ", "");
+        juce::Rectangle<int> r (0, 0, defaultWidth, defaultHeight);
+        bool fromFile = false;
+
+        if (parts.size() == 4)
+        {
+            r = { parts[0].getIntValue(), parts[1].getIntValue(), parts[2].getIntValue(), parts[3].getIntValue() };
+            fromFile = r.getWidth() >= 200 && r.getHeight() >= 150;
+        }
+
+        if (auto* area = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay())
+        {
+            const auto user = area->userArea;
+            r.setSize (juce::jmin (r.getWidth(), user.getWidth()), juce::jmin (r.getHeight(), user.getHeight()));
+
+            // Still reachable: at least part of the title bar is on a connected screen.
+            const auto grip = juce::Rectangle<int> (r.getX(), r.getY(), r.getWidth(), 40);
+            bool onScreen = false;
+
+            for (const auto& d : juce::Desktop::getInstance().getDisplays().displays)
+                onScreen = onScreen || d.userArea.getIntersection (grip).getWidth() >= 120 && d.userArea.getIntersection (grip).getHeight() >= 20;
+
+            if (fromFile && onScreen)
+            {
+                window.setBounds (r);
+                return;
+            }
+
+            window.setSize (r.getWidth(), r.getHeight());
+
+            if (auto* dw = dynamic_cast<juce::DocumentWindow*> (&window))
+                dw->centreWithSize (r.getWidth(), r.getHeight());
+        }
+    }
+
+    void componentMovedOrResized (juce::Component&, bool, bool) override { startTimer (500); }
+
+    void timerCallback() override
+    {
+        stopTimer();
+
+        if (! window.isVisible())
+            return;
+
+        const auto b = window.getBounds();
+        file.getParentDirectory().createDirectory();
+        file.replaceWithText (juce::String (b.getX()) + " " + juce::String (b.getY()) + " " + juce::String (b.getWidth()) + " " + juce::String (b.getHeight()));
+    }
+
+    juce::Component& window;
+    juce::File file;
+};
+
 class IrManagerWindow : public juce::DocumentWindow
 {
 public:
@@ -2666,11 +2752,14 @@ public:
         setContentOwned (new IrManager (p), true);
         setResizable (true, false);
         setResizeLimits (420, 320, 1400, 1200);
-        centreWithSize (getWidth(), getHeight());
+        remembered = std::make_unique<RememberedBounds> (*this, "ir_library", getWidth(), getHeight());
         setVisible (true);
     }
 
     void closeButtonPressed() override { setVisible (false); }
+
+private:
+    std::unique_ptr<RememberedBounds> remembered;
 };
 
 // The NAM library window: every profile in the app's NAM folder, grouped by amp, with search, favourites and one click to load into
@@ -2711,6 +2800,10 @@ public:
         sortBox.setSelectedId (1, juce::dontSendNotification);
         sortBox.setTooltip ("How the list is ordered. By amp groups the profiles under the amp they were captured from (a group with several profiles can be folded by clicking its name).");
         sortBox.onChange = [this] { rebuild(); };
+        typeBox.addItemList (juce::StringArray { "All types", "Amp + cab", "Amp", "Pedal", "Not set" }, 1);
+        typeBox.setSelectedId (1, juce::dontSendNotification);
+        typeBox.setTooltip ("Show only one kind of profile: a whole amp and cab, an amp alone, or a pedal. The kind comes from TONE3000 or from the profile file; where neither says, a profile is Not set, and clicking its tag lets you set it.");
+        typeBox.onChange = [this] { rebuild(); };
         creatorBox.setTooltip ("Show only the profiles from one creator");
         creatorBox.onChange = [this] { rebuild(); };
         emptyNote.setJustificationType (juce::Justification::centred);
@@ -2721,6 +2814,7 @@ public:
         counts.setFont (fd::font (fd::Face::Medium, 13.0f));
         counts.setInterceptsMouseClicks (false, false);
         addAndMakeVisible (sortBox);
+        addAndMakeVisible (typeBox);
         addAndMakeVisible (creatorBox);
         addAndMakeVisible (counts);
         addChildComponent (emptyNote);
@@ -2785,6 +2879,7 @@ public:
                 g.setFont (fd::font (fd::Face::Medium, 12.0f));
                 juce::StringArray bits;
                 bits.add (e.amp);
+                bits.add (e.gear.isEmpty() ? juce::String ("type not set") : namlib::gearLabel (e.gear));
                 if (e.creator.isNotEmpty()) bits.add ("by " + e.creator);
                 bits.add (sizeText (e.file));
                 bits.add ("added " + e.file.getLastModificationTime().formatted ("%d %b %Y"));
@@ -2818,9 +2913,11 @@ public:
         search.setBounds (top);
         r.removeFromTop (8);
         auto second = r.removeFromTop (28);
-        sortBox.setBounds (second.removeFromLeft (170));
+        sortBox.setBounds (second.removeFromLeft (150));
         second.removeFromLeft (8);
-        creatorBox.setBounds (second.removeFromLeft (190));
+        typeBox.setBounds (second.removeFromLeft (122));
+        second.removeFromLeft (8);
+        creatorBox.setBounds (second.removeFromLeft (170));
         counts.setBounds (second);
         r.removeFromTop (8);
 
@@ -2969,6 +3066,7 @@ private:
         const auto words = juce::StringArray::fromTokens (search.getText().trim(), " ", "");
         const auto creatorWanted = creatorBox.getSelectedId() > 1 ? creatorBox.getText() : juce::String();
         const int mode = juce::jmax (0, sortBox.getSelectedId() - 1);
+        const int typeWanted = typeBox.getSelectedId();
         std::vector<namlib::Entry> passing;
 
         for (const auto& e : all)
@@ -2978,6 +3076,11 @@ private:
 
             if (creatorWanted.isNotEmpty() && e.creator != creatorWanted)
                 continue;
+
+            if (typeWanted == 2 && e.gear != "ampcab") continue;
+            if (typeWanted == 3 && e.gear != "amp")    continue;
+            if (typeWanted == 4 && e.gear != "pedal")  continue;
+            if (typeWanted == 5 && e.gear.isNotEmpty()) continue;
 
             const auto hay = e.amp + " " + e.model + " " + e.creator + " " + tone3000::licenceText (e.licence);
             bool ok = true;
@@ -3143,7 +3246,29 @@ private:
                 chipsW += 50;
             }
 
-        const int textW = width - 36 - chipsW - 14;
+        // The type tag: what kind of capture it is. Click it to change; a profile nobody has described shows a dashed "Set type".
+        {
+            const auto tag = typeTag (width, height);
+            const bool known = r.entry.gear.isNotEmpty();
+            g.setColour (known ? fd::gold().withAlpha (r.entry.gearFromYou ? 0.95f : 0.55f) : fd::creamDim().withAlpha (0.7f));
+
+            if (known)
+                g.drawRoundedRectangle (tag.toFloat().reduced (0.5f), 9.0f, 1.2f);
+            else
+            {
+                juce::Path outline;
+                outline.addRoundedRectangle (tag.toFloat().reduced (0.5f), 9.0f);
+                juce::Path dashed;
+                const float pattern[] = { 3.0f, 3.0f };
+                juce::PathStrokeType (1.0f).createDashedStroke (dashed, outline, pattern, 2);
+                g.fillPath (dashed);
+            }
+
+            g.setFont (fd::font (fd::Face::SemiBold, 11.5f, 0.02f));
+            g.drawText (known ? namlib::gearLabel (r.entry.gear) : juce::String ("Set type"), tag, juce::Justification::centred, false);
+        }
+
+        const int textW = width - 36 - chipsW - 14 - 92;
         g.setColour (fd::cream());
         g.setFont (fd::font (fd::Face::SemiBold, 15.0f));
         g.drawText (r.entry.model, 36, 5, textW, 22, juce::Justification::centredLeft, true);
@@ -3152,6 +3277,97 @@ private:
         g.drawText (r.meta, 36, 25, textW, 16, juce::Justification::centredLeft, true);
     }
 
+    // Where the type tag sits in a row: left of the channel chips, which always have their room.
+    static juce::Rectangle<int> typeTag (int width, int height) { return { width - 12 - 100 - 84, height / 2 - 10, 78, 20 }; }
+
+    void chooseType (int row)
+    {
+        juce::Array<juce::File> targets;
+
+        if (list.isRowSelected (row))
+            for (const auto& e : selectedEntries())
+                targets.add (e.file);
+        else
+            targets.add (rows[row].entry.file);
+
+        juce::PopupMenu menu;
+        menu.setLookAndFeel (&getLookAndFeel());
+        menu.addSectionHeader (targets.size() > 1 ? "Type of these " + juce::String (targets.size()) + " profiles" : "What kind of profile is this?");
+        menu.addItem (1, "Amp + cab (an amp and its speaker cabinet)");
+        menu.addItem (2, "Amp (no cabinet)");
+        menu.addItem (3, "Pedal");
+        menu.addSeparator();
+        menu.addItem (4, "Not set (use what TONE3000 or the file says)");
+        menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&list),
+                            [safe = juce::Component::SafePointer<NamLibraryManager> (this), targets] (int result)
+                            {
+                                if (safe == nullptr || result == 0)
+                                    return;
+
+                                const char* kinds[] = { "ampcab", "amp", "pedal", "" };
+
+                                for (const auto& f : targets)
+                                    namlib::setGear (f, kinds[result - 1]);
+
+                                safe->refresh (true);
+                            });
+    }
+
+public:
+    /** Opens on the profile loaded in the channel in use: no filter hides it, its group is open, it is selected and in view. */
+    void showLoaded()
+    {
+        refresh (true);
+        const auto path = processor.nam.status (inUse()).path;
+
+        if (path.isEmpty())
+            return;
+
+        juce::String amp;
+        bool found = false;
+
+        for (const auto& e : all)
+            if (e.file.getFullPathName() == path)
+            {
+                amp = e.amp;
+                found = true;
+                break;
+            }
+
+        if (! found)
+            return;
+
+        const auto rowOf = [&]
+        {
+            for (int i = 0; i < rows.size(); ++i)
+                if (! rows[i].header && rows[i].entry.file.getFullPathName() == path)
+                    return i;
+
+            return -1;
+        };
+
+        if (rowOf() < 0)   // something hides it: clear the filters, and unfold its group
+        {
+            search.setText ({}, juce::dontSendNotification);
+            favoritesOnly.setToggleState (false, juce::dontSendNotification);
+            typeBox.setSelectedId (1, juce::dontSendNotification);
+            creatorBox.setSelectedId (1, juce::dontSendNotification);
+            collapsed.removeString (amp);
+            rebuild();
+        }
+
+        const int row = rowOf();
+
+        if (row >= 0)
+        {
+            list.selectRow (row);
+            list.scrollToEnsureRowIsOnscreen (row);
+            updateButtons();
+            repaint (detailArea);
+        }
+    }
+
+private:
     void listBoxItemClicked (int row, const juce::MouseEvent& e) override
     {
         if (! juce::isPositiveAndBelow (row, rows.size()))
@@ -3167,6 +3383,8 @@ private:
         }
         else if (e.x < 32)
             toggleFavorite (row);
+        else if (typeTag (list.getVisibleRowWidth(), list.getRowHeight()).contains (e.getPosition()))
+            chooseType (row);
     }
 
     void toggleFavorite (int row)
@@ -3270,7 +3488,7 @@ private:
     int ampCount() const { juce::StringArray amps; for (const auto& e : all) amps.addIfNotAlreadyThere (e.amp); return amps.size(); }
 
     fd::Look look;
-    juce::ComboBox sortBox, creatorBox;
+    juce::ComboBox sortBox, typeBox, creatorBox;
     juce::Label emptyNote, counts;
     juce::StringArray collapsed;
     juce::Rectangle<int> detailArea;
@@ -3292,8 +3510,9 @@ public:
         setContentOwned (content, true);
         setResizable (true, false);
         setResizeLimits (520, 360, 1400, 1200);
-        centreWithSize (getWidth(), getHeight());
+        remembered = std::make_unique<RememberedBounds> (*this, "nam_library", getWidth(), getHeight());
         setVisible (true);
+        content->showLoaded();   // opens on the profile that is loaded in the channel in use
     }
 
     void closeButtonPressed() override { setVisible (false); }
@@ -3301,7 +3520,15 @@ public:
 
 private:
     NamLibraryManager* content = nullptr;
+    std::unique_ptr<RememberedBounds> remembered;
 };
+}
+
+void showLoadedInNamLibrary (juce::DocumentWindow& window)
+{
+    if (auto* w = dynamic_cast<NamLibraryWindow*> (&window))
+        if (auto* m = w->manager())
+            m->showLoaded();
 }
 
 std::unique_ptr<juce::DocumentWindow> makeNamLibraryWindow (AmpProcessor& p, std::function<void (int, const juce::File&)> loadInto, std::function<int()> channelInUse)

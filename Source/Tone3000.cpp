@@ -35,7 +35,7 @@ juce::String challengeFor (const juce::String& verifier)
     return base64Url (raw.getData(), raw.getSize());
 }
 
-juce::URL authorizeUrl (const juce::String& clientId, const juce::String& redirectUri, const juce::String& challenge, const juce::String& state)
+juce::URL authorizeUrl (const juce::String& clientId, const juce::String& redirectUri, const juce::String& challenge, const juce::String& state, const juce::String& gears)
 {
     return juce::URL (juce::String (apiBase) + "/oauth/authorize")
         .withParameter ("client_id", clientId)
@@ -46,7 +46,7 @@ juce::URL authorizeUrl (const juce::String& clientId, const juce::String& redire
         .withParameter ("state", state)
         .withParameter ("prompt", "select_tone")
         .withParameter ("format", "nam")
-        .withParameter ("gears", "amp_amp-cab_pedal");
+        .withParameter ("gears", gears.isNotEmpty() ? gears : juce::String ("amp_amp-cab_pedal"));
 }
 
 Callback parseCallback (const juce::String& text, const juce::String& expectedState)
@@ -164,6 +164,9 @@ Settings Settings::load()
 
         if ((int) json["port"] > 1023)
             s.port = (int) json["port"];
+
+        if (json["gears"].toString().isNotEmpty())
+            s.gears = json["gears"].toString();
     }
 
     if (const auto env = juce::SystemStats::getEnvironmentVariable ("SHRED_TONE3000_CLIENT_ID", {}).trim(); env.isNotEmpty())
@@ -177,6 +180,7 @@ void Settings::save() const
     auto* o = new juce::DynamicObject();
     o->setProperty ("clientId", clientId);
     o->setProperty ("port", port);
+    o->setProperty ("gears", gears);
     file().getParentDirectory().createDirectory();
     file().replaceWithText (juce::JSON::toString (juce::var (o)));
 }
@@ -324,7 +328,7 @@ void Session::run()
 
     say ("Opening TONE3000 in your browser: sign in and pick a tone...");
 
-    if (! authorizeUrl (settings.clientId, redirect, challengeFor (verifier), state).launchInDefaultBrowser())
+    if (! authorizeUrl (settings.clientId, redirect, challengeFor (verifier), state, settings.gears).launchInDefaultBrowser())
     {
         say ("Could not open your browser.");
         return;
@@ -489,6 +493,7 @@ bool Session::downloadModel (const Tone& tone, const Choice& pick, const juce::S
     note->setProperty ("title", tone.title);
     note->setProperty ("model", pick.modelName);
     note->setProperty ("license", tone.licence);
+    note->setProperty ("gear", tone.gear);
     note->setProperty ("tone_id", tone.id);
     note->setProperty ("source", "https://www.tone3000.com");
     noteFor (target).replaceWithText (juce::JSON::toString (juce::var (note)));
