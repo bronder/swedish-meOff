@@ -20,6 +20,40 @@ Steinberg ASIO SDK headers (bundled with JUCE) -- used under the SDK's
 Steinberg VST3 SDK (bundled with JUCE) -- VST is a trademark of Steinberg
   Media Technologies GmbH.
 
+Neural Amp Modeler Core (the player for NAM profiles) -- Copyright (c) 2023 Steven Atkinson,
+  MIT licence, https://github.com/sdatkinson/NeuralAmpModelerCore (version 0.7.0). It includes:
+  nlohmann/json, Copyright (c) 2013-2025 Niels Lohmann, MIT licence; and Eigen, MPL 2.0,
+  https://gitlab.com/libeigen/eigen (its source is at that address).
+  The MIT licence of the first two reads:
+
+  Permission is hereby granted, free of charge, to any person obtaining a copy of this software
+  and associated documentation files (the "Software"), to deal in the Software without
+  restriction, including without limitation the rights to use, copy, modify, merge, publish,
+  distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the
+  Software is furnished to do so, subject to the following conditions: The above copyright notice
+  and this permission notice shall be included in all copies or substantial portions of the
+  Software. THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED,
+  INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR
+  PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR
+  ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE,
+  ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+  SOFTWARE.
+  No NAM profiles are included. Each profile you load has its own licence from whoever shared it.
+
+Recorder backing sounds (recorded instruments built into the program, as FLAC):
+  Drums: SM Drums by Scott McLean, Tod Stillwell and Suleiman Ali, public domain
+    (https://github.com/sfzinstruments/SMDrums).
+  Piano: Splendid Grand Piano by Akai, released into the public domain, fixed and mapped by
+    kinwie (https://github.com/sfzinstruments/SplendidGrandPiano).
+  Electric piano: Wurlitzer EP200 from Greg Sullivan E-Pianos by Greg Sullivan
+    (http://www.sullivang.net/), mapped by kinwie, licensed under Creative Commons
+    Attribution 3.0 Unported (https://creativecommons.org/licenses/by/3.0/). The recordings
+    were trimmed, faded at the end and converted to 16-bit FLAC.
+
+Lobster typeface -- Copyright 2010 The Lobster Project Authors
+  (https://github.com/impallari/The-Lobster-Font), with Reserved Font Name "Lobster",
+  SIL Open Font License 1.1, embedded in the app, unmodified.
+
 UnifrakturCook Bold typeface -- Copyright (c) 2010 j. 'mach' wust, with Reserved Font Name
   UnifrakturCook. Copyright (c) 2009 Peter Wiegel. SIL Open Font License 1.1,
   embedded in the app, unmodified.
@@ -29,7 +63,7 @@ Grenze Gotisch typeface -- Copyright 2020 The Grenze Gotisch Project Authors
   embedded in the app, unmodified.
 
 The licence text copied below under Archivo is the SIL Open Font License 1.1 and
-applies to all three typefaces.
+applies to all four typefaces.
 
 Archivo typeface -- Copyright 2020 The Archivo Project Authors
   (https://github.com/Omnibus-Type/Archivo), SIL Open Font License 1.1,

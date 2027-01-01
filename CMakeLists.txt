@@ -12,7 +12,7 @@ if (SHRED_STATIC_RUNTIME)
 endif ()
 set (SHRED_COMPANY "YourName" CACHE STRING "Company name written into the app and plugin metadata")
 
-project (AmpSim VERSION 0.5.0 LANGUAGES C CXX)
+project (AmpSim VERSION 0.6.0 LANGUAGES C CXX)
 
 # JUCE: a checkout in third_party/JUCE is used if present (pinned, works
 # offline); otherwise the tagged release is fetched.
