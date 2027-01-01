@@ -17,7 +17,7 @@ Checked against master and the other worktrees on 2026-12-29: none of these exis
 | --- | --- | --- | --- | --- | --- |
 | Speed trainer (the metronome steps its tempo up every N bars) | 4 | 5 | 5 | 14 | **Done in round 2** (the loop-of-bars part is the next idea below) |
 | Tremolo (depth, rate, wave shape, tempo sync) | 3 | 5 | 5 | 13 | **Done in round 3** (the extras are the next idea below) |
-| Factory presets (clean, crunch, lead, rhythm, with the gate set for each) | 4 | 4 | 4 | 12 | **Done in round 7** (nine; Scott's ears decide which to keep and how to voice them); **seven more in round 13** for the newer pedals |
+| Factory presets (clean, crunch, lead, rhythm, with the gate set for each) | 4 | 4 | 4 | 12 | **Done in round 7** (nine; Scott's ears decide which to keep and how to voice them); **four more in round 24**; **seven more in round 13** for the newer pedals |
 | Chorus (then phaser, flanger on the same modulated delay) | 3 | 4 | 4 | 11 | **Done in round 8** (one block with a Mode box; the stereo-width control is done in round 23, tempo sync is left) |
 | Wah (pedal position, auto-wah by pick strength) | 4 | 4 | 3 | 11 | **Done in round 10** (Pedal, Peak, Auto, Level; CC 11 is the expression pedal, CC 42 switches it; heard by nobody yet) |
 | Undo / redo and A/B compare of the whole rig | 4 | 4 | 3 | 11 | **Done in round 6** (the slots and history are not saved with a session; saving them is the next slice) |
@@ -641,6 +641,26 @@ The model window after Browse TONE3000 now has a tick box per model (Tick all / 
 **Learned.** On a fast sweep the left-right difference is not a measure of width (the two sides decorrelate completely at any offset); the test had to use a shallow sweep and a low note to see the difference grow with the offset.
 
 **Not verified.** Tempo sync for the three is still not there. The Mac build was not compiled. Not looked at at 1200 wide separately (the layout is the same scaled).
+
+**Next.** Hover help, MIDI learn, recorder play-along.
+
+### Round 24: factory presets for the newest controls (2027-01-01)
+
+**Why this one.** Swell, Harmonizer Chords, Tremolo Pan and Chorus Width are invisible until someone builds a rig round them; a preset is the fastest way to hear them (V4 C4 S4, as in round 13). It is also one of the loose ends on the list.
+
+**Shipped.** Four presets appended to the factory list, so program changes 0 to 15 are unchanged (16 to 19 are new): **Bowed Lead** (the Singing Lead recipe with the Sustainer at Sustain 6, Bloom 6 and Swell 4.5 in place of the compressor, so notes fade in over about 0.17 s), **Twin Strum** (a clean amp with the Harmonizer a third above in A minor and Chords at 5), **Auto Pan Clean** (Tremolo at Rate 4, Depth 7 with Pan 10) and **Wide Chorus** (a slow chorus at Width 10 after a gentle compressor). The MIDI page now lists program changes seven to a line so that twenty names still fit in its frame (it held sixteen at six to a line; three lines hold 21).
+
+**Level match.** Tuned with cab level on the real dry take (`shred-meOff 2026-12-29 20-50-42`, 14 s): two passes. The first run put them at -37.0, -24.5, -36.6 and -29.3 dB RMS; after the second correction they are -29.38, -29.51, -29.44 and -29.38 dB, against -29.50 to -29.66 for the seven presets of round 13 (so all eleven newer presets sit within 0.16 dB). The first nine were not touched (-28.0 to -31.4 dB on this take). On the stand-in phrase the span of all twenty is 5.70 dB (the check allows 6) and none has a harsh top.
+
+**Tests.** The layer check's factory section runs the new four through every existing check (names unique, ids real, values in range, a load leaves the rest at defaults, order and cabinet, Undo, silent in silent out, +32 dB finite, level span, fizz): all pass. `midi_tests`, `chain_tests` and `pedal_check` pass; the MIDI page picture (looked at) shows all twenty names inside the frame.
+
+**CPU.** A preset adds no processing of its own.
+
+**Listening clips.** `C:\Users\scott\AmpSim\FactoryClips` now holds all twenty presets on the same take with one shared gain (written by the layer check when `SHRED_DRY_WAV` and `SHRED_FACTORY_CLIPS` are set). Start with 17 (Bowed Lead).
+
+**Learned.** The cab level step is closer to 2.1 to 2.8 dB than a flat 2.4 in this range (a loud preset with compression and feedback in front moves more), so two measuring passes landed within 0.1 dB where one left 2 dB. The layer-check build sometimes fails to write `main.obj` ("Permission denied", something else holding the file for a moment); building again succeeds.
+
+**Not verified.** Nobody has judged the voicings by ear; they are starting points. Bowed Lead's 32 ms relative (3 ms) delay from the look-ahead is not audible on a dry note but has not been played; Twin Strum's 32 ms chord delay will flam a hard strum. The Mac build was not compiled.
 
 **Next.** Hover help, MIDI learn, recorder play-along.
 

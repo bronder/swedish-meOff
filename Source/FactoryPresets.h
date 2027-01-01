@@ -128,6 +128,30 @@ inline const std::vector<Preset>& presets()
             { "comp.on", 1 }, { "comp.sustain", 4.0f }, { "comp.level", 5.0f }, { "comp.attack", 10.0f }, { "comp.blend", 7.0f },
             { "reverb.decay", 8.0f }, { "reverb.size", 7.0f }, { "reverb.tone", 4.0f }, { "reverb.shimmer", 4.0f }, { "reverb.shdelay", 3.0f }, { "reverb.shswell", 6.0f },
             { "reverb.shtone", 5.0f }, { "reverb.shlow", 3.0f }, { "reverb.predelay", 4.0f }, { "cab.level", 5.8f }, { "room", 7.0f } } },
+
+        // Round 24: one for each control added since round 13, at the end so program changes 0 to 15 are unchanged (16 to 19 are new).
+        { "Bowed Lead", "A lead whose notes fade in like a bowed string (Sustainer with Swell), held as they die, with a dark short echo",
+          { { "channel", 1 }, { "gain2", 5.6f }, { "volume2", 5.5f }, { "bass", 5.0f }, { "mid", 6.5f }, { "treble", 4.5f }, { "presence", 4.0f },
+            { "sustain.on", 1 }, { "sustain.sustain", 6.0f }, { "sustain.tone", 5.0f }, { "sustain.bloom", 6.0f }, { "sustain.level", 5.0f }, { "sustain.swell", 4.5f },
+            { "delay.on", 1 }, { "delay.time", 5.5f }, { "delay.feedback", 3.0f }, { "delay.mix", 2.4f }, { "delay.tone", 3.8f }, { "delay.pingpong", 0 },
+            { "reverb.decay", 6.0f }, { "reverb.size", 5.5f }, { "reverb.tone", 4.5f }, { "cab.level", 8.5f }, { "room", 5.5f } } },
+
+        { "Twin Strum", "Strummed chords with a harmony a third above (Harmonizer with Chords up, in A minor), 32 ms behind the chord",
+          { { "channel", 0 }, { "gain1", 3.0f }, { "volume1", 8.0f }, { "bass", 4.8f }, { "mid", 5.0f }, { "treble", 5.5f }, { "presence", 5.0f },
+            { "harmonizer.on", 1 }, { "harmonizer.key", 8.1818f }, { "harmonizer.scale", 2.0f }, { "harmonizer.interval", 4.2857f }, { "harmonizer.harmony", 4.0f }, { "harmonizer.tone", 6.0f }, { "harmonizer.chords", 5.0f },
+            { "comp.on", 1 }, { "comp.sustain", 3.0f }, { "comp.level", 5.0f }, { "comp.attack", 10.0f }, { "comp.blend", 7.0f },
+            { "reverb.decay", 5.5f }, { "reverb.size", 5.5f }, { "cab.level", 4.7f }, { "room", 4.5f } } },
+
+        { "Auto Pan Clean", "A clean that pans left and right in time (Tremolo with Pan up): put headphones on",
+          { { "channel", 0 }, { "gain1", 2.5f }, { "volume1", 8.0f }, { "bass", 4.8f }, { "mid", 4.8f }, { "treble", 5.6f }, { "presence", 5.0f },
+            { "trem.on", 1 }, { "trem.rate", 4.0f }, { "trem.depth", 7.0f }, { "trem.shape", 0.0f }, { "trem.pan", 10.0f },
+            { "reverb.decay", 5.5f }, { "reverb.size", 5.5f }, { "cab.level", 9.5f }, { "room", 4.5f } } },
+
+        { "Wide Chorus", "A clean with the chorus swept opposite on the two sides (Width 10): the widest on headphones, thin on a mono speaker",
+          { { "channel", 0 }, { "gain1", 2.5f }, { "volume1", 8.0f }, { "bass", 4.8f }, { "mid", 4.8f }, { "treble", 5.5f }, { "presence", 5.0f },
+            { "comp.on", 1 }, { "comp.sustain", 3.0f }, { "comp.level", 5.0f }, { "comp.attack", 10.0f }, { "comp.blend", 7.0f },
+            { "chorus.on", 1 }, { "chorus.rate", 2.5f }, { "chorus.depth", 6.0f }, { "chorus.mix", 6.0f }, { "chorus.width", 10.0f },
+            { "reverb.decay", 6.0f }, { "reverb.size", 5.5f }, { "cab.level", 6.9f }, { "room", 5.0f } } },
     };
 
     return all;

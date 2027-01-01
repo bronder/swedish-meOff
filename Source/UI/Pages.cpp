@@ -5729,7 +5729,7 @@ void MidiPanel::paint (juce::Graphics& g)
     {
         presets << i << "  " << names[i] << "      ";
 
-        if (i % 6 == 5 || i + 1 == names.size())
+        if (i % 7 == 6 || i + 1 == names.size())   // seven to a line: three lines hold up to 21 presets
         {
             line (presets, y);
             y += 22.0f;
