@@ -72,8 +72,8 @@ rig, as files in `AmpSim/Presets`.
   Level 5 is matched (a guitar-level signal comes out about as loud at every setting of the main knob); MIDI control changes 34 to 37 switch them. `tests/pedal_match.cpp` measures the
   level tables and `tools/pedal_clips` renders level-matched listening clips from a dry recording.
 - **Fuzz, Octave, Harmonizer** are three more pedals, off and off the board until you add them (the + button: Fuzz under Drive, the other two under Pitch). **Fuzz** is a
-  two-transistor fuzz (Fuzz, Tone, Level; level matched like the drives). **Octave** is the analogue kind: a flip-flop gives one voice an octave below and a rectifier one an octave above,
-  it follows a single note only and warbles on chords. **Harmonizer** adds a second voice in the key and scale you pick, at the interval you pick (3rd, 4th, 5th, 6th or octave, up or
+  two-transistor fuzz (Fuzz, Tone, Level; level matched like the drives). **Octave** is a filter bank: about forty narrow filters split what you play and each piece is played at half or double its frequency,
+  so there is no pitch tracking, chords come out as chords, and it has about 2 ms of delay (the dry signal is held back to match). **Harmonizer** adds a second voice in the key and scale you pick, at the interval you pick (3rd, 4th, 5th, 6th or octave, up or
   down), for twin-guitar leads. It tracks the pitch of the note you play and re-sings it at the right scale step, so it needs a single note at a time and it is silent on chords.
   It takes about 5 ms to lock on a high note and up to about 30 ms on the low E (your own note is never delayed); a bend of up to a tone or so is followed in tune, a bigger step
   counts as a new note; a run of very short notes can get late or missing harmonies. MIDI control changes 38, 39, 40 switch them. `tests/pitch_check.cpp` checks the tuning and

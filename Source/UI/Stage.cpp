@@ -48,7 +48,7 @@ const char* blurbFor (int b)
         case blocks::Gilt:   return "Gilt: a transparent overdrive that keeps your clean sound in the mix. Gain adds the drive, Treble the top, Level how loud.";
         case blocks::Gnaw:   return "Gnaw: a hard-clipping distortion. Distortion is how much, Filter closes the highs, Volume how loud.";
         case blocks::Fuzz:   return "Fuzz: a two-transistor fuzz, thick and woolly. Fuzz is how hard it is driven, Tone closes the top, Level how loud (5 is matched to the pedal off).";
-        case blocks::Octave: return "Octave: a note one octave below and one above, analog style. Down and Up mix each in, Dry is your own note, Tone darkens the two octaves. One note at a time.";
+        case blocks::Octave: return "Octave: one octave below and one above, chords included. Down and Up mix each in, Dry is your own note, Tone darkens the two octaves. About 2 ms of delay.";
         case blocks::Harmonizer: return "Harmonizer: a second voice in the key you set, for twin-guitar leads. Key, Scale and Interval choose the notes, Harmony how loud, Tone how bright. One note at a time.";
         case blocks::Contour: return "Contour: a seven-band EQ with real sliders, 100 Hz to 6.4 kHz (the top one is a shelf), each plus or minus 15 dB, and a Level slider. Works before the amp to shape what it hears, or after it to shape what comes out.";
         case blocks::Trem:   return "Tremolo: the level rising and falling. Rate is how fast, Depth how far.";

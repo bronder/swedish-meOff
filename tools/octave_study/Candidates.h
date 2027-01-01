@@ -14,7 +14,7 @@ struct Candidate
     virtual int latency() const { return 0; }
 };
 
-/** The pedal as shipped: its down voice (or up voice) alone, at a fixed level. */
+/** The Octave that is in the app (the study began when this was the analog flip-flop): its down voice (or up voice) alone, at a fixed level. */
 struct CurrentOctave : Candidate
 {
     bool down;
@@ -306,3 +306,103 @@ struct BankShifter : Candidate
 inline std::unique_ptr<Candidate> makeLocked (bool down) { return std::make_unique<LockedAnalog> (down); }
 inline std::unique_ptr<Candidate> makeSplice (bool down) { return std::make_unique<SpliceShifter> (down ? 0.5 : 2.0); }
 inline std::unique_ptr<Candidate> makeBank (bool down) { return std::make_unique<BankShifter> (down ? 0.5 : 2.0); }
+
+//==============================================================================================================================
+// D2. The filter bank with each band's own filter phase taken out, so that bands sharing a partial agree and add up
+//==============================================================================================================================
+struct BankCoherent : Candidate
+{
+    double ratio, spacing, bwScale, wNorm = 1.0;
+    bool sync = true;
+    BankCoherent (double r, double sp = 6.0, double bw = 1.0, bool sy = true) : ratio (r), spacing (sp), bwScale (bw), sync (sy) {}
+    struct Band { std::complex<double> rot, y1, y2, z, h, dS, pPrev; double r = 0; bool init = false; };
+    std::vector<Band> bands;
+    double rate = 48000.0;
+
+    void prepare (double rt) override
+    {
+        rate = rt;
+        bands.clear();
+
+        for (double f = 65.0; f < 3300.0; f *= std::pow (2.0, 1.0 / spacing))
+        {
+            Band b;
+            const double w = 2.0 * 3.14159265358979 * f / rate;
+            b.rot = std::polar (1.0, w);
+            const double bw = f * (std::pow (2.0, 0.5 / spacing) - std::pow (2.0, -0.5 / spacing)) * bwScale;
+            b.r = std::exp (-3.14159265358979 * bw / rate);
+            b.z = 1.0; b.h = 1.0; b.dS = b.rot;
+            bands.push_back (b);
+        }
+
+        // the sum of squared band gains over a partial's frequency, averaged over the range that matters
+        double acc = 0; int cnt = 0;
+
+        for (double f = 300.0; f < 900.0; f *= 1.01)
+        {
+            double s = 0; const double w = 2.0 * 3.14159265358979 * f / rate;
+
+            for (auto& b : bands) { const auto q = 1.0 - b.r * std::polar (1.0, -(w - std::arg (b.rot))); const double g = (1 - b.r) * (1 - b.r) / std::norm (q); s += g * g; }
+
+            acc += s; ++cnt;
+        }
+
+        wNorm = acc / cnt;
+    }
+
+    float tick (float x) override
+    {
+        double sum = 0.0;
+        const double in = (double) x;
+        Band* prev = nullptr; std::complex<double> prevP; double prevW = 0.0;
+
+        for (auto& b : bands)
+        {
+            b.y1 = (1.0 - b.r) * in + b.r * b.rot * b.y1;
+            b.y2 = (1.0 - b.r) * b.y1 + b.r * b.rot * b.y2;
+            const double a = std::abs (b.y2);
+
+            if (a < 1e-12) { prev = nullptr; continue; }
+
+            const std::complex<double> u = b.y2 / a;
+            const std::complex<double> d = u * std::conj (b.z);
+            b.dS += (1.0 - b.r) * 2.0 * (d - b.dS);
+            const double dm = std::abs (b.dS);
+            const std::complex<double> dHat = dm > 1e-9 ? b.dS / dm : b.rot;
+            const std::complex<double> q = 1.0 - b.r * std::conj (dHat) * b.rot;   // 1 - r e^{-j delta}
+            const double q2 = std::norm (q);
+            const std::complex<double> p = u * (q * q) / q2;                        // the partial's own phasor
+            const double hmag = (1 - b.r) * (1 - b.r) / q2;                          // |H| at the partial's frequency
+
+            if (ratio < 1.0)
+            {
+                if (! b.init) { b.h = std::sqrt (p); b.init = true; }
+                else
+                {
+                    // the step of p between samples: d2 = p * conj(pPrev); take its square root
+                    const std::complex<double> d2 = p * std::conj (b.pPrev);
+                    const std::complex<double> s = 1.0 + d2;
+                    const double ms = std::abs (s);
+                    b.h *= ms > 1e-9 ? s / ms : std::complex<double> (0, 1);
+                    b.h /= std::abs (b.h);
+                }
+
+                b.pPrev = p;
+                const double wk = hmag * a;
+
+                if (sync && prev && std::norm (p - prevP) < 0.25 && std::min (wk, prevW) > 0.05 * std::max (wk, prevW) && (b.h * std::conj (prev->h)).real() < 0.0)
+                    b.h = -b.h;
+
+                prev = &b; prevP = p; prevW = wk;
+                sum += wk * b.h.real();
+            }
+            else
+                sum += hmag * a * (p * p).real();
+
+            b.z = u;
+        }
+
+        return (float) (sum / wNorm);
+    }
+};
+inline std::unique_ptr<Candidate> makeCoherent (bool down, double bw = 1.0, double sp = 6.0) { return std::make_unique<BankCoherent> (down ? 0.5 : 2.0, sp, bw); }

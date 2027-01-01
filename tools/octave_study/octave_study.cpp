@@ -209,8 +209,8 @@ int main (int argc, char** argv)
     if (mode == "compare")
     {
         struct Item { const char* name; std::unique_ptr<Candidate> down; };
-        Item items[] = { { "A. as shipped (analog flip-flop)", makeCurrent (true) }, { "B. analog, tracker-locked", makeLocked (true) },
-                         { "C. spliced time-domain shifter", makeSplice (false) }, { "D. filter bank, phase halved", makeBank (true) } };
+        Item items[] = { { "A. the app's Octave (now the filter bank)", makeCurrent (true) }, { "B. analog, tracker-locked", makeLocked (true) },
+                         { "C. spliced time-domain shifter", makeSplice (false) }, { "D. filter bank, phase halved", makeBank (true) }, { "D2 bw1.5 synced", makeCoherent (true, 1.5) }, { "D2 bw1.5 unsynced", std::unique_ptr<Candidate> (new BankCoherent (0.5, 6.0, 1.5, false)) } };
         items[2].down = makeSplice (true);
         for (auto& it : items)
         {
@@ -298,6 +298,82 @@ int main (int argc, char** argv)
             std::vector<float> d = sc.x; float pk = 0; for (float s : d) pk = std::max (pk, std::abs (s));
             wavio::writeWav (out + "/" + sc.name + "_0_the_dry_guitar.wav", d);
         }
+    }
+
+    if (mode == "bloom")
+    {
+        const auto pluck = [] (double f0, double secs)
+        {
+            std::vector<float> y ((size_t) (0.1 * kRate) + (size_t) (secs * kRate), 0.0f);
+            double ph[12] = {};
+
+            for (size_t i = (size_t) (0.1 * kRate); i < y.size(); ++i)
+            {
+                const double t = (double) (i - (size_t) (0.1 * kRate)) / kRate;
+                double v = 0;
+
+                for (int h = 1; h <= 10; ++h) { ph[h] += 2.0 * 3.14159265358979 * f0 * h / kRate; v += std::sin (ph[h]) / h * std::exp (-t * (0.5 + 0.3 * h)); }
+
+                y[i] = (float) (0.4 * v * (t < 0.002 ? t / 0.002 : 1.0));
+            }
+
+            return y;
+        };
+
+        struct Cfg { const char* name; std::function<std::unique_ptr<Candidate>()> mk; };
+        std::vector<Cfg> cfgs = { { "A current", [] { return makeCurrent (true); } }, { "D bw0.75", [] { return std::unique_ptr<Candidate> (new BankShifter (0.5, 6.0, 0.75)); } },
+                                  { "D bw1.5", [] { return std::unique_ptr<Candidate> (new BankShifter (0.5, 6.0, 1.5)); } }, { "D bw2.5", [] { return std::unique_ptr<Candidate> (new BankShifter (0.5, 6.0, 2.5)); } } };
+
+        for (double f0 : { 82.4, 196.0, 440.0 })
+        {
+            std::printf ("\nnote %.0f Hz:\n", f0);
+            const auto x = pluck (f0, 1.0);
+            const long on = (long) (0.1 * kRate);
+
+            for (auto& c : cfgs)
+            {
+                auto cand = c.mk();
+                const auto y = run (*cand, x);
+                const long w = (long) (0.005 * kRate);
+                std::vector<double> e;
+                for (long i = on; i + w < (long) y.size() && i < on + (long) (0.6 * kRate); i += w / 2) e.push_back (rmsDb (y, i, i + w));
+                const double pk = *std::max_element (e.begin(), e.end());
+                size_t t6 = 0, t20 = 0;
+                while (t6 < e.size() && e[t6] < pk - 6.0) ++t6;
+                while (t20 < e.size() && e[t20] < pk - 20.0) ++t20;
+                std::printf ("  %-10s reaches -20 dB of its peak after %4.0f ms, -6 dB after %4.0f ms, peak at %.0f ms\n", c.name, (double) t20 * 2.5, (double) t6 * 2.5,
+                             (double) (std::max_element (e.begin(), e.end()) - e.begin()) * 2.5);
+            }
+        }
+    }
+
+    if (mode == "levels")
+    {
+        // one decaying saw-like note per semitone from 82 to 660 Hz: level of the octave voice against the note's own level, by note
+        const auto note = [] (double f0)
+        {
+            std::vector<float> y ((size_t) (1.2 * kRate), 0.0f); double ph[20] = {};
+            for (size_t i = 0; i < y.size(); ++i) { const double t = (double) i / kRate; double v = 0; for (int h = 1; h <= 14; ++h) { ph[h] += 2 * 3.14159265358979 * f0 * h / kRate; v += std::sin (ph[h]) / h; } y[i] = (float) (0.3 * v * std::min (1.0, t / 0.002) * std::exp (-t * 0.8)); }
+            return y;
+        };
+        struct Cfg { const char* name; std::function<std::unique_ptr<Candidate>(bool)> mk; };
+        std::vector<Cfg> cfgs = { { "D  bw .75", [] (bool d) { return makeBank (d); } }, { "D2 bw 1.5", [] (bool d) { return makeCoherent (d, 1.5); } }, { "D2 bw 2.0", [] (bool d) { return makeCoherent (d, 2.0); } }, { "D2 bw 2.5", [] (bool d) { return makeCoherent (d, 2.5); } }, { "D2 bw 1.5 sp8", [] (bool d) { return makeCoherent (d, 1.5, 8.0); } }, { "D2 bw 2.0 sp5", [] (bool d) { return makeCoherent (d, 2.0, 5.0); } } };
+
+        for (int dir = 0; dir < 2; ++dir)
+            for (auto& c : cfgs)
+            {
+                double mn = 99, mx = -99, sum = 0; int n = 0;
+
+                for (int m = 0; m < 36; ++m)
+                {
+                    const double f0 = 82.41 * std::pow (2.0, m / 12.0);
+                    const auto x = note (f0); auto cand = c.mk (dir == 0); const auto y = run (*cand, x);
+                    const double lv = rmsDb (y, (long) (0.25 * kRate), (long) (0.9 * kRate)) - rmsDb (x, (long) (0.25 * kRate), (long) (0.9 * kRate));
+                    mn = std::min (mn, lv); mx = std::max (mx, lv); sum += lv; ++n;
+                }
+
+                std::printf ("%s %s: level against the note %+.1f dB on average, lowest %+.1f, highest %+.1f (spread %.1f dB)\n", dir == 0 ? "down" : "up  ", c.name, sum / n, mn, mx, mx - mn);
+            }
     }
 
     if (mode == "where")
