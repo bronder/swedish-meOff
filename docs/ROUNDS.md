@@ -33,7 +33,7 @@ Checked against master and the other worktrees on 2026-12-29: none of these exis
 | Metronome extras: silent-bar "drop-out" practice, subdivisions (eighths, triplets), a loop of N bars with count-in | 4 | 4 | 4 | 12 | **Silent bars and subdivisions done in round 5**; the loop of N bars with count-in is left |
 | Tap tempo from the keyboard or a MIDI note (works with the trainer, the delay and Record) | 3 | 4 | 4 | 11 | **MIDI tap done in round 9** (CC 31; the keyboard key is left) |
 
-| CPU with a full board (measure every pedal through the real processor; make the dearest part cheaper) | 4 | 3 | 5 | 12 | **Done in round 16** (oversampler filter rewritten: whole board 54% to 30% of a core; the reverb's convolution, Octave and Fuzz are next) |
+| CPU with a full board (measure every pedal through the real processor; make the dearest part cheaper) | 4 | 3 | 5 | 12 | **Done again in round 25** (the Reverb convolution: 7.4% to 2.1%); **done in round 16** (oversampler filter rewritten: whole board 54% to 30% of a core; the reverb's convolution, Octave and Fuzz are next) |
 | Tremolo extras: lock to the DAW's bar position, ~~a stereo auto-pan mode~~ (done in round 15), a tap for the rate | 2 | 4 | 4 | 10 | Round 3 left it free-running and centred on purpose; the host's position is already read for tempo |
 
 | Chain strip: a block library or "+" menu so unused blocks can be hidden from the strip | 3 | 3 | 3 | 9 | Only worth it once the two-row strip fills up (about 16 blocks) |
@@ -661,6 +661,26 @@ The model window after Browse TONE3000 now has a tick box per model (Tick all / 
 **Learned.** The cab level step is closer to 2.1 to 2.8 dB than a flat 2.4 in this range (a loud preset with compression and feedback in front moves more), so two measuring passes landed within 0.1 dB where one left 2 dB. The layer-check build sometimes fails to write `main.obj` ("Permission denied", something else holding the file for a moment); building again succeeds.
 
 **Not verified.** Nobody has judged the voicings by ear; they are starting points. Bowed Lead's 32 ms relative (3 ms) delay from the look-ahead is not audible on a dry note but has not been played; Twin Strum's 32 ms chord delay will flam a hard strum. The Mac build was not compiled.
+
+**Next.** Hover help, MIDI learn, recorder play-along.
+
+### Round 25: A cheaper Reverb (2027-01-01)
+
+**Why this one.** The Reverb was the dearest block on a full board (7.4% of a core, more than the Octave's 3.9%), and a NAM profile with everything on took 50% (V3 C4 S4, a loose end from earlier rounds). Round 16 left it because the impulse is long; this time the convolver's own setting was measured.
+
+**Shipped.** The room convolution now runs with a 256-sample head block (`amp::roomConvolutionLatency`). The partitioned convolver is then 2.6 times cheaper, and its output is 256 samples (5.3 ms at 48 kHz) late. The impulse is trimmed by its own leading silence to pay that back (`amp::roomLeadingSilence`), so the room starts exactly where it did. Measured on the convolver alone, 48 kHz, 64-sample blocks, stereo: head block 0 gives 7.05%, 64 gives 7.09%, 128 gives 4.28%, **256 gives 2.76%**, 512 gives 1.68% (512 was not taken: it needs more silence than any room has).
+
+**Where it is exact, and where it is not.** The leading silence of the impulse is 576 samples at the default Room type and Size, and 144 samples at Size 0. So the default room (type 0) is exact for every Size above about 0.2 (worst error -123.6 dB against the old convolver on noise). Where the silence is shorter than 256 the room starts late by the difference: type 0 at Size 0 by 112 samples (2.3 ms); types 1 and 4 (which start at once, or after 7 to 115 samples) by up to 256 samples (5.3 ms). For a reverb tail that is about a pre-delay of 5 ms on those types; it is the one thing in this round that changes a sound, and only for those types.
+
+**Tests.** `pedal_check` "Reverb convolution latency": each of the five types at three Sizes is rendered both ways on noise, and where the silence covers the latency the two agree to below -90 dB (worst -123.6 dB); it prints each leading silence. The layer check (all reverb, rig and preset checks) passes. `midi_tests`, `chain_tests` and the Reverb page picture are unchanged.
+
+**CPU.** `SHRED_BOARD_CPU=1 pedal_check` (one core, 48 kHz, 64-sample blocks): Reverb 7.36% to 2.14% more; every block on 38.40% to **32.16%** (shimmer up 39.34% to 33.34%); with a NAM profile in place of the preamp 49.98% to **38.82%**. (The second run overlapped a layer-check run, so the new figures are if anything a little high.) `SHRED_CONV_BENCH=1` prints the convolver table above.
+
+**Listening clips.** None: the default room is identical to -123 dB, so there is nothing new to hear.
+
+**Learned.** The head block is the lever, not the impulse length: 64 was no cheaper than 0, and every doubling after 128 roughly saved a third. The silence the synthesised impulse already has in front of its first reflection is free latency budget.
+
+**Not verified.** Nobody has listened to types 1 and 4 at small Sizes for the 5 ms later start. Reported latency to a host is unchanged (the room is a parallel wet path). The Mac build was not compiled. CPU on the user's own machine under real load was not measured.
 
 **Next.** Hover help, MIDI learn, recorder play-along.
 

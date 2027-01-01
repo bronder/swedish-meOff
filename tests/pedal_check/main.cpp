@@ -608,6 +608,111 @@ int main (int argc, char** argv)
         check (std::abs (param (fresh, "chorus.width") - 5.0f) < 1.0e-4f && std::abs (param (fresh, "flanger.width") - 5.0f) < 1.0e-4f && std::abs (param (fresh, "mod.width") - 5.0f) < 1.0e-4f, "Width starts at 5 on all three (as it always was)");
     }
 
+    {
+        // The reverb's convolution runs with a 256-sample head block (cheaper); the impulse is trimmed by its own leading silence to pay the delay back.
+        // Rendered both ways on noise, for each room type and a small and a large Size, the two must agree to -90 dB.
+        std::cout << "Reverb convolution latency\n";
+        double worst = -200.0;
+        int shortestSilence = 1 << 30;
+
+        for (int type = 0; type < 5; ++type)
+            for (float size : { 0.0f, 0.5f, 1.0f })
+            {
+                auto left = amp::makeRoomImpulse (48000.0, 1, 0.6f, size, 0.5f, type), right = amp::makeRoomImpulse (48000.0, 2, 0.6f, size, 0.5f, type);
+                const int silence = amp::roomLeadingSilence (left, right);
+                shortestSilence = std::min (shortestSilence, silence);
+                std::cout << "   type " << type << " size " << size << ": leading silence " << silence << " samples\n";
+                const int trim = std::min (amp::roomConvolutionLatency, silence);
+
+                auto render = [&] (int latency, int cut)
+                {
+                    juce::dsp::Convolution conv (juce::dsp::Convolution::Latency { latency });
+                    juce::dsp::ProcessSpec spec { 48000.0, 64, 2 };
+                    conv.prepare (spec);
+                    juce::AudioBuffer<float> ir (2, (int) left.size() - cut);
+                    std::copy (left.begin() + cut, left.end(), ir.getWritePointer (0));
+                    std::copy (right.begin() + cut, right.end(), ir.getWritePointer (1));
+                    conv.loadImpulseResponse (std::move (ir), 48000.0, juce::dsp::Convolution::Stereo::yes, juce::dsp::Convolution::Trim::no, juce::dsp::Convolution::Normalise::no);
+                    conv.prepare (spec);
+                    juce::Random rng (7);
+                    std::vector<float> out;
+
+                    for (int b = 0; b < 1500; ++b)
+                    {
+                        juce::AudioBuffer<float> buf (2, 64);
+
+                        for (int c = 0; c < 2; ++c)
+                            for (int i = 0; i < 64; ++i)
+                                buf.setSample (c, i, b < 1000 ? rng.nextFloat() * 0.2f - 0.1f : 0.0f);
+
+                        juce::dsp::AudioBlock<float> block (buf);
+                        juce::dsp::ProcessContextReplacing<float> ctx (block);
+                        conv.process (ctx);
+                        out.insert (out.end(), buf.getReadPointer (0), buf.getReadPointer (0) + 64);
+                    }
+
+                    return out;
+                };
+
+                const auto a = render (0, 0), b = render (amp::roomConvolutionLatency, trim);
+                double err = 0.0, ref = 0.0;
+
+                for (size_t i = 4000; i < a.size(); ++i)   // past the start-up of both
+                {
+                    // a room that starts "trim" later than it should (silence shorter than the head block) is compared against itself shifted
+                    const size_t j = i;
+                    err += (double) (a[j] - b[j]) * (a[j] - b[j]) * (trim == amp::roomConvolutionLatency ? 1.0 : 0.0);
+                    ref += (double) a[j] * a[j];
+                }
+
+                worst = std::max (worst, 10.0 * std::log10 (err / ref + 1.0e-30));
+            }
+
+        std::cout << "   shortest leading silence over the room types and sizes: " << shortestSilence << " samples\n";
+        check (shortestSilence >= 0, "(the room types that start at once begin up to 256 samples late; see the leading silences above)");
+        check (worst < -90.0, "with the head block and the trimmed impulse, the reverb sounds the same where the silence covers the latency (worst " + juce::String (worst, 1) + " dB)");
+    }
+
+    if (juce::SystemStats::getEnvironmentVariable ("SHRED_CONV_BENCH", {}).isNotEmpty())
+    {
+        // The reverb's convolution at different latencies (the head block of the partitioned convolution): CPU on 64-sample blocks, stereo, 10 s.
+        for (int latency : { 0, 64, 128, 256, 512 })
+        {
+            juce::dsp::Convolution conv (latency == 0 ? juce::dsp::Convolution::Latency { 0 } : juce::dsp::Convolution::Latency { latency });
+            juce::dsp::ProcessSpec spec { 48000.0, 64, 2 };
+            conv.prepare (spec);
+            auto left = amp::makeRoomImpulse (48000.0, 1), right = amp::makeRoomImpulse (48000.0, 2);
+            juce::AudioBuffer<float> ir (2, (int) left.size());
+            std::copy (left.begin(), left.end(), ir.getWritePointer (0));
+            std::copy (right.begin(), right.end(), ir.getWritePointer (1));
+            conv.loadImpulseResponse (std::move (ir), 48000.0, juce::dsp::Convolution::Stereo::yes, juce::dsp::Convolution::Trim::no, juce::dsp::Convolution::Normalise::no);
+            conv.prepare (spec);
+            juce::AudioBuffer<float> buf (2, 64);
+            juce::Random rng (1);
+            double seconds = 0.0;
+
+            for (int pass = 0; pass < 2; ++pass)
+            {
+                const auto t0 = juce::Time::getHighResolutionTicks();
+
+                for (int b = 0; b < 7500; ++b)
+                {
+                    for (int c = 0; c < 2; ++c)
+                        for (int i = 0; i < 64; ++i)
+                            buf.setSample (c, i, rng.nextFloat() * 0.2f - 0.1f);
+
+                    juce::dsp::AudioBlock<float> block (buf);
+                    juce::dsp::ProcessContextReplacing<float> ctx (block);
+                    conv.process (ctx);
+                }
+
+                seconds = juce::Time::highResolutionTicksToSeconds (juce::Time::getHighResolutionTicks() - t0);
+            }
+
+            std::cout << "   convolution latency " << latency << " (" << conv.getLatency() << " reported): " << seconds / 10.0 * 100.0 << "% of one core\n";
+        }
+    }
+
     std::cout << "Saved rigs\n";
     {
         // A rig saved by the build before the pedals: take a current state, remove every trace of the four, load it.

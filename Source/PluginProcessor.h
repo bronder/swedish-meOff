@@ -422,7 +422,7 @@ private:
     }
 
     amp::fx::CabSim cabSim;                        // the cabinet: two IR slots and the voicing after them
-    juce::dsp::Convolution room;                   // the reverb: a synthesised room, mixed in after the cabinet
+    juce::dsp::Convolution room { juce::dsp::Convolution::Latency { amp::roomConvolutionLatency } };   // the reverb: a synthesised room, mixed in after the cabinet (a head block of 256 samples: cheaper, and the impulse is trimmed to match)
 
     juce::AudioBuffer<float> dryCopy;              // the amp's output, kept for the cabinet's on/off crossfade
     juce::AudioBuffer<float> roomWet;

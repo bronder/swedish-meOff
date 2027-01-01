@@ -929,9 +929,14 @@ void AmpProcessor::readRoomKnobs (float (&out)[4]) const
 std::unique_ptr<juce::AudioBuffer<float>> AmpProcessor::makeRoomBuffer (double sampleRate, float decay, float size, float tone, int type)
 {
     auto left = amp::makeRoomImpulse (sampleRate, 1, decay, size, tone, type), right = amp::makeRoomImpulse (sampleRate, 2, decay, size, tone, type);
-    auto ir = std::make_unique<juce::AudioBuffer<float>> (2, (int) left.size());
-    ir->copyFrom (0, 0, left.data(), (int) left.size());
-    ir->copyFrom (1, 0, right.data(), (int) right.size());
+
+    // The convolution's head block delays its output by amp::roomConvolutionLatency samples; the impulse's own leading silence pays it back, so the room starts when it always did
+    // (where the silence is shorter than that, the smallest Sizes and the two room types that start at once, the room starts late by the difference: at most 256 samples, 5.3 ms at 48 kHz).
+    const int trim = std::min (amp::roomConvolutionLatency, amp::roomLeadingSilence (left, right));
+    const int length = (int) left.size() - trim;
+    auto ir = std::make_unique<juce::AudioBuffer<float>> (2, length);
+    ir->copyFrom (0, 0, left.data() + trim, length);
+    ir->copyFrom (1, 0, right.data() + trim, length);
     return ir;
 }
 
