@@ -10,6 +10,8 @@
    voice a velocity (0 for none). A fill plays instead of the last bar of every N bars: the last four steps become snare and tom hits,
    and the next bar starts on a crash. */
 #pragma once
+#include "SampleSet.h"
+
 #include <algorithm>
 #include <atomic>
 #include <cmath>
@@ -21,6 +23,8 @@ class Drums
 {
 public:
     enum Voice { Kick = 0, Snare, HatClosed, HatOpen, Tom, Ride, Crash, voiceCount };
+    static constexpr int kitSlots = voiceCount + 1;      // the voices, and a second (lower) tom
+    static constexpr int TomLow = voiceCount;
     static constexpr int steps = 16;
     static constexpr int patternCount = 10;
 
@@ -59,6 +63,16 @@ public:
     // ---- settings (any thread) -----------------------------------------------------------------------------------------------
     void setOn (bool on) { enabled.store (on); }
     bool getOn() const { return enabled.load(); }
+
+    /** Recorded hits for a voice (or TomLow); the set must stay alive for as long as the drums do. nullptr plays the synthesised one. Any thread. */
+    void setKit (int slot, const SampleSet* set)
+    {
+        if (slot >= 0 && slot < kitSlots) kit[slot].store (set);
+    }
+
+    /** Whether a voice (or TomLow) plays a recording. */
+    bool hasKit (int slot) const { return slot >= 0 && slot < kitSlots && kit[slot].load() != nullptr; }
+
     void setPattern (int p) { patternIndex.store (std::clamp (p, 0, patternCount - 1)); }
     int getPattern() const { return patternIndex.load(); }
     void setLevel (float level0to10) { level.store (std::clamp (level0to10, 0.0f, 10.0f)); }
@@ -83,6 +97,8 @@ public:
     void reset()
     {
         for (auto& v : voices) v = {};
+        for (auto& pool : hits) for (auto& h : pool) h.stop();
+        for (auto& c : hitCount) c = 0;
         noiseState = 12345u;
         chokeOpen = false;
         lastL = lastR = 0.0f;
@@ -108,7 +124,7 @@ public:
     {
         if (! enabled.load (std::memory_order_relaxed))
         {
-            if (voices[0].active || anyActive()) decayOnly (l, r);
+            if (anyActive() || anySampleActive()) decayOnly (l, r);
             return;
         }
 
@@ -123,6 +139,8 @@ public:
     }
 
 private:
+    static constexpr float sampleBoost = 1.2f;   // recorded hits are normalised to a common level; this brings it to where the synthesised kit sits
+
     struct VoiceState
     {
         bool active = false;
@@ -146,6 +164,12 @@ private:
         return t;
     }
 
+    bool anySampleActive() const
+    {
+        for (const auto& pool : hits) for (const auto& h : pool) if (h.active()) return true;
+        return false;
+    }
+
     bool anyActive() const
     {
         for (const auto& v : voices) if (v.active) return true;
@@ -158,8 +182,32 @@ private:
         return (float) (int32_t) noiseState * (1.0f / 2147483648.0f);
     }
 
+    /** A recorded hit: into the voice's free slot (or its oldest), the layer velocity falls in. Recorded hits carry their own stereo image. */
+    bool triggerSample (int slot, float velocity)
+    {
+        const auto* set = kit[slot].load (std::memory_order_acquire);
+        if (set == nullptr) return false;
+        const auto* zone = set->hit (velocity, hitCount[slot]++);
+        if (zone == nullptr) return false;
+
+        SamplePlayer* target = &hits[slot][0];
+        for (auto& h : hits[slot]) { if (! h.active()) { target = &h; break; } if (h.age > target->age) target = &h; }
+        target->start (zone, 1.0, rate, 0.55f + 0.45f * velocity, 0.0f);
+        return true;
+    }
+
     void trigger (int voice, float velocity, float pan = 0.0f)
     {
+        const int slot = voice == Tom && pan > 0.0f ? TomLow : voice;
+
+        if (triggerSample (slot, velocity))
+        {
+            if (voice == HatClosed)                                        // a closed hat chokes the open one
+                for (auto& h : hits[HatOpen]) h.release (0.02, rate);
+            voices[voice].active = false;
+            return;
+        }
+
         auto& v = voices[voice];
         v.active = true;
         v.vel = velocity;
@@ -286,6 +334,15 @@ private:
             outR += s * (1.0f + std::min (0.0f, v.pan));
         }
 
+        float sampleL = 0.0f, sampleR = 0.0f;
+
+        for (auto& pool : hits)
+            for (auto& h : pool)
+                if (h.active()) h.add (sampleL, sampleR);
+
+        outL += sampleL * gain * sampleBoost;
+        outR += sampleR * gain * sampleBoost;
+
         l += outL;
         r += outR;
     }
@@ -304,5 +361,8 @@ private:
     uint32_t noiseState = 12345u;
     float lastL = 0.0f, lastR = 0.0f;
     VoiceState voices[voiceCount];
+    std::atomic<const SampleSet*> kit[kitSlots] {};
+    SamplePlayer hits[kitSlots][8];
+    int hitCount[kitSlots] {};
 };
 }

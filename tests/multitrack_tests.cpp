@@ -434,6 +434,102 @@ int main()
         check (peakIn (lo, barLen * 2, barLen * 2 + 3000) > 0.02f && power (lo, barLen * 2 + spb, barLen * 2 + spb * 3, 174.61) > power (lo, barLen * 2 + spb, barLen * 2 + spb * 3, 130.81), "the loop plays the chord of its first bar again");
     }
 
+    std::printf ("recorded sounds for the drums and keys\n");
+    {
+        using amp::fx::SampleSet;
+        using amp::fx::SampleZone;
+        const double ratePlay = 48000.0;
+
+        // A zone that is a pure tone, recorded at 44.1 kHz (the recorder runs at another rate).
+        const auto tone = [] (double hz, double seconds, int layer = 0, int rr = 0, float root = 60.0f)
+        {
+            SampleZone z;
+            z.rate = 44100.0; z.layer = layer; z.roundRobin = rr; z.rootKey = root;
+            const int n = (int) (seconds * z.rate);
+            z.left.resize ((size_t) n); z.right.resize ((size_t) n);
+            for (int i = 0; i < n; ++i) z.left[(size_t) i] = z.right[(size_t) i] = 0.5f * (float) std::sin (6.283185307179586 * hz * (double) i / z.rate);
+            return z;
+        };
+        const auto goertzel = [] (const std::vector<float>& v, int64_t a, int64_t b, double hz, double rate)
+        {
+            double re = 0, im = 0;
+            for (int64_t i = a; i < b; ++i) { const double ph = 6.283185307179586 * hz * (double) i / rate; re += v[(size_t) i] * std::cos (ph); im += v[(size_t) i] * std::sin (ph); }
+            return (re * re + im * im) / (double) ((b - a) * (b - a));
+        };
+        const auto renderKeys = [&] (amp::fx::Keys& k, int n)
+        {
+            std::vector<float> out ((size_t) n);
+            for (int i = 0; i < n; ++i) { float l = 0, r = 0; k.tick (i, l, r); out[(size_t) i] = 0.5f * (l + r); }
+            return out;
+        };
+
+        // Keys: a chord of C major from a set with one zone (a 1000 Hz tone standing for middle C) comes out at the pitches of the notes.
+        SampleSet piano; piano.zones.push_back (tone (1000.0, 6.0)); piano.releaseSeconds = 0.3f;
+        amp::fx::Keys k;
+        k.prepare (ratePlay);
+        k.setOn (true); k.setSound (0); k.setStyle (0); k.setLevel (6.0f); k.fillProgression (0, 9);       // "One chord": C major all the way
+        k.setSamples (0, &piano);
+        const double samplesPerBeat = ratePlay * 60.0 / 120.0;
+        k.locate (0, samplesPerBeat);
+        const auto kv = renderKeys (k, (int) (samplesPerBeat * 8));
+        const double c3 = 1000.0 * std::pow (2.0, (48.0 - 60.0) / 12.0), e3 = 1000.0 * std::pow (2.0, (52.0 - 60.0) / 12.0), g3 = 1000.0 * std::pow (2.0, (55.0 - 60.0) / 12.0);
+        const double wrong = 1000.0 * std::pow (2.0, (50.0 - 60.0) / 12.0);    // D
+        const int64_t w0 = (int64_t) (ratePlay * 0.3), w1 = (int64_t) (ratePlay * 1.2);
+        check (goertzel (kv, w0, w1, c3, ratePlay) > 20.0 * goertzel (kv, w0, w1, wrong, ratePlay), "recorded notes: the root of the chord is at its pitch, a note not in it is not");
+        check (goertzel (kv, w0, w1, e3, ratePlay) > 20.0 * goertzel (kv, w0, w1, wrong, ratePlay) && goertzel (kv, w0, w1, g3, ratePlay) > 20.0 * goertzel (kv, w0, w1, wrong, ratePlay), "recorded notes: the third and the fifth too, although the recording was made at 44.1 kHz and played at 48");
+        // A note dies away after its key is let go: the second bar has no chord.
+        amp::fx::Keys k2;
+        k2.prepare (ratePlay);
+        k2.setOn (true); k2.setSound (0); k2.setStyle (0); k2.setLevel (6.0f); k2.fillProgression (0, 9);
+        k2.setChord (1, 0);
+        k2.setSamples (0, &piano);
+        k2.locate (0, samplesPerBeat);
+        const auto kv2 = renderKeys (k2, (int) (samplesPerBeat * 8));
+        double early = 0, late = 0;
+        for (int64_t i = (int64_t) (ratePlay * 0.5); i < (int64_t) (ratePlay * 0.6); ++i) early = std::max (early, (double) std::fabs (kv2[(size_t) i]));
+        for (int64_t i = (int64_t) (samplesPerBeat * 4 + ratePlay * 0.4); i < (int64_t) (samplesPerBeat * 4 + ratePlay * 0.5); ++i) late = std::max (late, (double) std::fabs (kv2[(size_t) i]));
+        check (early > 0.01 && late < 0.01 * early, "recorded notes die away after their key is let go, although the recording goes on for seconds");
+
+        // Drums: two velocity layers and two round robins, each its own pitch so the choice can be heard.
+        SampleSet snare; snare.layers = 2; snare.roundRobins = 2;
+        snare.zones.push_back (tone (500.0, 0.4, 0, 0)); snare.zones.push_back (tone (700.0, 0.4, 0, 1));
+        snare.zones.push_back (tone (900.0, 0.4, 1, 0)); snare.zones.push_back (tone (1100.0, 0.4, 1, 1));
+        amp::fx::Drums d;
+        d.prepare (ratePlay);
+        d.setOn (true); d.setPattern (5); d.setLevel (6.0f);      // Ballad: snare on steps 4 and 12 (the lighter x, 0.78)
+        d.setKit (amp::fx::Drums::Snare, &snare);
+        const double spb2 = ratePlay * 60.0 / 100.0;
+        d.locate (0, spb2);
+        std::vector<float> dv ((size_t) (spb2 * 4 * 2));
+        for (size_t i = 0; i < dv.size(); ++i) { float l = 0, r = 0; d.tick ((int64_t) i, l, r); dv[i] = 0.5f * (l + r); }
+        const int64_t s1 = (int64_t) (spb2 * 1.0), s2 = (int64_t) (spb2 * 3.0), s3 = (int64_t) (spb2 * 5.0);     // steps 4, 12 of bar 1, step 4 of bar 2
+        const double hz[4] = { 500.0, 700.0, 900.0, 1100.0 };
+        const auto which = [&] (int64_t at)
+        {
+            int best = 0; double top = 0;
+            for (int i = 0; i < 4; ++i) { const double p = goertzel (dv, at + 200, at + 4000, hz[i], ratePlay); if (p > top) { top = p; best = i; } }
+            return best;
+        };
+        const int a = which (s1), b = which (s2), c = which (s3);
+        check (a / 2 == b / 2 && (a % 2) != (b % 2), "drums: the same hit twice plays different recordings (round robin)");
+        check (c == a, "drums: the round robins come round again");
+        check (goertzel (dv, s1 + 200, s1 + 4000, hz[a], ratePlay) > 0.01, "drums: a recorded hit is heard where the pattern puts it");
+
+        // A recorded open hat is choked by a closed one.
+        SampleSet open, closed;
+        open.zones.push_back (tone (2000.0, 3.0)); closed.zones.push_back (tone (3000.0, 0.05));
+        amp::fx::Drums h;
+        h.prepare (ratePlay);
+        h.setOn (true); h.setPattern (6); h.setLevel (6.0f);      // Four on the floor: open hat on the off-beat eighths (steps 2, 6, ...)
+        h.setKit (amp::fx::Drums::HatOpen, &open);
+        h.locate (0, spb2);
+        std::vector<float> hv ((size_t) (spb2 * 2));
+        for (size_t i = 0; i < hv.size(); ++i) { float l = 0, r = 0; h.tick ((int64_t) i, l, r); hv[i] = 0.5f * (l + r); }
+        check (goertzel (hv, (int64_t) (spb2 * 0.5) + 400, (int64_t) (spb2 * 0.5) + 4000, 2000.0, ratePlay) > 0.001, "drums: an open hat recorded at another rate is heard at its pitch");
+        double kickPeak = 0; for (size_t i = 0; i < 3000; ++i) kickPeak = std::max (kickPeak, (double) std::fabs (hv[i]));
+        check (kickPeak > 0.01, "drums: a piece with no recording (the kick here) still plays its synthesised sound");
+    }
+
     std::printf ("%s\n", failures == 0 ? "all multitrack checks passed" : "multitrack checks FAILED");
     return failures == 0 ? 0 : 1;
 }

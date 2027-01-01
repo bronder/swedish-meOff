@@ -175,6 +175,8 @@ chain, so moving a block never changes what an automation lane controls.
 | `tests/ui_snapshot/` | Draws every page to PNG with no window, to look at the interface |
 | `tests/render_demo.cpp` | Renders a synthesised riff through the amp to WAV |
 | `tools/voicing/` | The tools that voiced channel 2 against a reference recording, and keep its levels calibrated |
+| `Source/sounds/` | The recorded drums, piano and electric piano the recorder's backing plays (FLAC, built into the program). Sources and licences in its `README.md`: SM Drums and the Akai Splendid Grand Piano are public domain, the Wurlitzer EP200 is by Greg Sullivan (CC BY 3.0) |
+| `tools/recorder_sounds/` | Makes `Source/sounds` from the original recordings (`fetch_keys.py` and `fetch_drums.py`, `build_sounds.py`), and measures how loud the backing is (`tools/recorder_levels`) |
 | `third_party/JUCE` | JUCE 9.0.7. Used if present, otherwise fetched by CMake |
 
 ## Building the app and plugin

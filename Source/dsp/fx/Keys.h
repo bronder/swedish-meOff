@@ -8,6 +8,8 @@
 */
 #pragma once
 
+#include "SampleSet.h"
+
 #include <algorithm>
 #include <atomic>
 #include <cmath>
@@ -116,6 +118,15 @@ public:
     // ---- settings (any thread) -----------------------------------------------------------------------------------------------
     void setOn (bool on) { enabled.store (on); }
     bool getOn() const { return enabled.load(); }
+
+    /** Recorded notes for a sound (the set must stay alive for as long as the player does); nullptr plays the synthesised one. Any thread. */
+    void setSamples (int sound, const SampleSet* set)
+    {
+        if (sound >= 0 && sound < soundCount) samples[sound].store (set);
+    }
+
+    bool hasSamples (int sound) const { return sound >= 0 && sound < soundCount && samples[sound].load() != nullptr; }
+
     void setSound (int s) { sound.store (std::clamp (s, 0, soundCount - 1)); }
     int getSound() const { return sound.load(); }
     void setStyle (int s) { styleIndex.store (std::clamp (s, 0, styleCount - 1)); }
@@ -155,6 +166,7 @@ public:
     {
         for (auto& v : voices) v = {};
         noiseState = 2463534242u;
+        noteCount = 0;
     }
 
     /** Starts the grid at `position` (samples from the start of bar 1) at `samplesPerBeat`; the first step is the first one at or after it. */
@@ -185,16 +197,21 @@ public:
     }
 
 private:
+    static constexpr float sampleBoost = 4.0f;   // recorded notes are normalised to a common level; this brings it to where the synthesised ones sit
+
     struct Voice
     {
         bool active = false;
         int sound = 0;
         float freq = 0.0f, vel = 0.0f, pan = 0.0f;
         int64_t age = 0, gate = 0;
-        float ph[6] {};
+        float ph[8] {};
         float e[6] {}, dm[6] {};       // envelopes that fall by a fixed factor every sample (cheaper than an exp per sample)
         float relMul = 1.0f, damp = 1.0f;
         float lp = 0.0f;
+        bool sampled = false;
+        SamplePlayer player;
+        float playerRelease = 0.3f;
     };
 
     static float fastSin (float cycles)
@@ -231,6 +248,21 @@ private:
         *slot = {};
         slot->active = true;
         slot->sound = sound.load();
+
+        if (const auto* set = samples[std::clamp (slot->sound, 0, soundCount - 1)].load (std::memory_order_acquire))
+        {
+            if (const auto* zone = set->note (midi, vel, noteCount++))
+            {
+                const double ratio = std::pow (2.0, ((double) midi - (double) zone->rootKey) / 12.0 + (double) zone->tuneCents / 1200.0);
+                slot->sampled = true;
+                slot->gate = std::max<int64_t> (1, gateSamples);
+                slot->vel = vel;
+                slot->playerRelease = set->releaseSeconds;
+                slot->player.start (zone, ratio, rate, 1.0f, std::clamp (((float) midi - 60.0f) / 36.0f, -0.5f, 0.5f) * 0.6f);
+                return;
+            }
+        }
+
         slot->freq = 440.0f * std::pow (2.0f, ((float) midi - 69.0f) / 12.0f);
         slot->gate = std::max<int64_t> (1, gateSamples);
         slot->vel = vel;
@@ -309,6 +341,18 @@ private:
         {
             if (! v.active) continue;
 
+            if (v.sampled)
+            {
+                if (v.age >= v.gate) v.player.release (v.playerRelease, rate);
+                float a = 0.0f, b = 0.0f;
+                v.player.add (a, b);
+                ++v.age;
+                if (! v.player.active()) v.active = false;
+                outL += a * v.vel * gain * sampleBoost;
+                outR += b * v.vel * gain * sampleBoost;
+                continue;
+            }
+
             const float t = (float) v.age * dt;
             const float held = (float) v.gate * dt;
             const float off = t > held ? t - held : 0.0f;          // how long since the key was let go
@@ -359,36 +403,41 @@ private:
 
                     for (int k = 0; k < 6; ++k)
                     {
-                        v.ph[k] += v.freq * bars[k] * vib * dt;
+                        v.ph[k] += v.freq * bars[k] * (1.0f + 0.0004f * (float) k) * vib * dt;      // tone wheels are never quite in tune with each other
                         sum += fastSin (v.ph[k]) * lvls[k];
                     }
 
+                    v.ph[6] += v.freq * 3.0f * dt;
+                    const float percussion = fastSin (v.ph[6]) * std::exp (-t * 14.0f) * 0.55f;      // the key-click "percussion" of a tonewheel organ
                     const float click = t < 0.006f ? noise() * 0.12f * (1.0f - t / 0.006f) : 0.0f;
-                    s = (sum * 0.32f + click) * env;
+                    const float leslie = 1.0f + 0.07f * fastSin (t * 6.6f);  // the rotating speaker's slow beat
+                    s = ((sum + percussion) * 0.3f + click) * env * leslie;
                     if (off > 0.05f) v.active = false;
                     break;
                 }
                 case Pad:
                 default:
                 {
-                    const float attack = std::min (1.0f, t * 3.0f);
-                    const float release = off > 0.0f ? std::exp (-off * 4.5f) : 1.0f;
-                    v.ph[0] += v.freq * 0.997f * dt;
-                    v.ph[1] += v.freq * 1.003f * dt;
+                    const float attack = std::min (1.0f, t * 1.6f);
+                    const float release = off > 0.0f ? std::exp (-off * 3.2f) : 1.0f;
+                    v.ph[0] += v.freq * 0.994f * dt;
+                    v.ph[1] += v.freq * 1.006f * dt;
                     v.ph[2] += v.freq * 0.5f * dt;
+                    v.ph[3] += v.freq * 1.0f * dt;
                     v.ph[0] -= std::floor (v.ph[0]);
                     v.ph[1] -= std::floor (v.ph[1]);
                     v.ph[2] -= std::floor (v.ph[2]);
-                    const float saw = (v.ph[0] * 2.0f - 1.0f) + (v.ph[1] * 2.0f - 1.0f);
-                    const float cutoff = std::min (0.30f, 2.0f * 3.14159265f * (1100.0f + 900.0f * std::min (1.0f, t * 0.8f)) * dt);
-                    v.lp += cutoff * (saw * 0.5f - v.lp);
-                    s = (v.lp * 0.8f + fastSin (v.ph[2]) * 0.35f) * attack * release;
+                    v.ph[3] -= std::floor (v.ph[3]);
+                    const float saw = (v.ph[0] * 2.0f - 1.0f) + (v.ph[1] * 2.0f - 1.0f) + (v.ph[3] * 2.0f - 1.0f) * 0.6f;
+                    const float cutoff = std::min (0.30f, 2.0f * 3.14159265f * (800.0f + 1500.0f * std::min (1.0f, t * 0.5f)) * dt);
+                    v.lp += cutoff * (saw * 0.4f - v.lp);
+                    s = (v.lp * 0.8f + fastSin (v.ph[2]) * 0.3f) * attack * release * 0.6f;
                     if (release < 1.0e-3f) v.active = false;
                     break;
                 }
             }
 
-            for (int k = 0; k < 6; ++k) v.ph[k] -= std::floor (v.ph[k]);
+            for (int k = 0; k < 8; ++k) v.ph[k] -= std::floor (v.ph[k]);
             ++v.age;
             s *= v.vel * gain;
             outL += s * (1.0f - std::max (0.0f, v.pan));
@@ -402,6 +451,8 @@ private:
     std::atomic<bool> enabled { false };
     std::atomic<int> sound { Rhodes }, styleIndex { 0 }, keyRoot { 0 }, progressionIndex { 0 };
     std::atomic<float> level { 2.5f };
+    std::atomic<const SampleSet*> samples[soundCount] {};
+    int noteCount = 0;
     std::atomic<int> chords[maxBars] {};
     double rate = 48000.0, stepLen = 7200.0, nextTrigger = 0.0;
     int64_t nextStep = 0;

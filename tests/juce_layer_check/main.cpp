@@ -11,6 +11,7 @@
 #include "FactoryPresets.h"
 #include "dsp/fx/Doubler.h"
 #include "RecorderSession.h"
+#include "RecorderSounds.h"
 #include "Normalize.h"
 #include "Video/CameraFeed.h"
 #include "Video/CameraControls.h"
@@ -391,6 +392,66 @@ void checkRecorder()
         check (takePeak < 1.0e-4f, "and not in the take the Record button made");
         takeFile.deleteFile();
         takeFile.getSiblingFile (takeFile.getFileNameWithoutExtension() + " (clean guitar).wav").deleteFile();
+
+        // The recorded instruments are built into the program, decode, and are given to the drums and keys when the recorder opens.
+        {
+            auto& sounds = amp::RecorderSounds::instance();
+            const auto* kick = sounds.find ("kick");
+            const auto* piano = sounds.find ("piano");
+            check (sounds.load() && kick != nullptr && piano != nullptr && sounds.find ("wurlitzer") != nullptr, "the recorded drum and keys sounds are built into the program and decode");
+            check (kick != nullptr && kick->layers == 3 && kick->roundRobins == 2 && (int) kick->zones.size() == 6 && kick->zones[0].frames() > 10000, "the kick has three velocity layers of two recordings each");
+            check (piano != nullptr && piano->zones.size() >= 12 && piano->zones[0].frames() > 100000 && std::abs (piano->zones[0].rate - 44100.0) < 1.0, "the piano has a recording every few notes, at 44.1 kHz");
+            bool every = true;
+            for (int slot = 0; slot < amp::fx::Drums::kitSlots; ++slot) every = every && rec.drums().hasKit (slot);
+            check (every && rec.keys().hasSamples (amp::fx::Keys::Piano) && rec.keys().hasSamples (amp::fx::Keys::Rhodes) && ! rec.keys().hasSamples (amp::fx::Keys::Organ),
+                   "opening the recorder gives every drum its recording and the piano and electric piano theirs (the organ and pad stay synthesised)");
+        }
+
+        // How loud the backing is at the level it starts at: under a guitar through an amp (which sits around -20 dBFS RMS), not on top of it.
+        {
+            auto& sounds = amp::RecorderSounds::instance();
+            const double sr = 48000.0, beat = sr * 60.0 / 100.0;
+            const int n = (int) (beat * 4 * 8);
+            const auto rmsDb = [] (const std::vector<float>& v) { double e = 0; for (float x : v) e += (double) x * x; return 10.0 * std::log10 (e / (double) v.size() + 1.0e-20); };
+            bool drumsOk = true, keysOk = true;
+            double lowest = 0.0, highest = -200.0, klow = 0.0, khigh = -200.0;
+
+            for (int pattern : { 0, 1, 4, 6 })
+            {
+                amp::fx::Drums d;
+                d.prepare (sr);
+                d.setOn (true); d.setPattern (pattern);
+                d.setKit (amp::fx::Drums::Kick, sounds.find ("kick")); d.setKit (amp::fx::Drums::Snare, sounds.find ("snare"));
+                d.setKit (amp::fx::Drums::HatClosed, sounds.find ("hatc")); d.setKit (amp::fx::Drums::HatOpen, sounds.find ("hato"));
+                d.setKit (amp::fx::Drums::Tom, sounds.find ("tom1")); d.setKit (amp::fx::Drums::TomLow, sounds.find ("tom2"));
+                d.setKit (amp::fx::Drums::Ride, sounds.find ("ride")); d.setKit (amp::fx::Drums::Crash, sounds.find ("crash"));
+                d.locate (0, beat);
+                std::vector<float> o ((size_t) n);
+                for (int i = 0; i < n; ++i) { float l = 0, r = 0; d.tick (i, l, r); o[(size_t) i] = 0.5f * (l + r); }
+                const double db = rmsDb (o);
+                std::printf ("   (measured) drums, pattern %d, at their starting level: %.1f dBFS RMS\n", pattern, db);
+                lowest = std::min (lowest, db); highest = std::max (highest, db);
+                drumsOk = drumsOk && db > -38.0 && db < -24.0;
+            }
+
+            for (int sound : { (int) amp::fx::Keys::Piano, (int) amp::fx::Keys::Rhodes, (int) amp::fx::Keys::Organ, (int) amp::fx::Keys::Pad })
+            {
+                amp::fx::Keys k;
+                k.prepare (sr);
+                k.setOn (true); k.setSound (sound); k.fillProgression (0, 0);
+                k.setSamples (amp::fx::Keys::Piano, sounds.find ("piano")); k.setSamples (amp::fx::Keys::Rhodes, sounds.find ("wurlitzer"));
+                k.locate (0, beat);
+                std::vector<float> o ((size_t) n);
+                for (int i = 0; i < n; ++i) { float l = 0, r = 0; k.tick (i, l, r); o[(size_t) i] = 0.5f * (l + r); }
+                const double db = rmsDb (o);
+                std::printf ("   (measured) keys, %s, at their starting level: %.1f dBFS RMS\n", amp::fx::Keys::soundName (sound), db);
+                klow = std::min (klow, db); khigh = std::max (khigh, db);
+                keysOk = keysOk && db > -42.0 && db < -26.0;
+            }
+
+            check (drumsOk, "the drums at their starting level sit well under a guitar (between -38 and -24 dBFS RMS)");
+            check (keysOk, "and so do the keys, whichever sound (between -42 and -26 dBFS RMS)");
+        }
 
         // The backing drums play through the real processor, and their settings are kept with the session.
         rec.command (amp::fx::Multitrack::Stop);

@@ -1,4 +1,5 @@
 #include "PluginProcessor.h"
+#include "RecorderSounds.h"
 #include "NamLibrary.h"
 
 #include <cstring>
@@ -2341,7 +2342,11 @@ bool AmpProcessor::openRecorder()
     if (multitrackRateOff || rate <= 0.0)
         return false;
 
-    return multitrack.isReady() || multitrack.allocate (rate, 120.0);
+    if (! (multitrack.isReady() || multitrack.allocate (rate, 120.0)))
+        return false;
+
+    amp::RecorderSounds::instance().attach (multitrack);      // the drums and keys play recorded instruments (their synthesised sounds if these can't be read)
+    return true;
 }
 
 juce::File AmpProcessor::recordingFolder()

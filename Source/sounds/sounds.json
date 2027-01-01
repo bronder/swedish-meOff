@@ -1,0 +1,845 @@
+{
+ "rate": 44100,
+ "sets": {
+  "piano": {
+   "layers": 1,
+   "roundRobins": 1,
+   "release": 0.35,
+   "zones": [
+    {
+     "file": "piano_00",
+     "layer": 0,
+     "rr": 0,
+     "root": 46,
+     "lo": 45,
+     "hi": 47,
+     "tune": 0.0,
+     "gainDb": -3.3
+    },
+    {
+     "file": "piano_01",
+     "layer": 0,
+     "rr": 0,
+     "root": 69,
+     "lo": 68,
+     "hi": 71,
+     "tune": 0.0,
+     "gainDb": -3.3
+    },
+    {
+     "file": "piano_02",
+     "layer": 0,
+     "rr": 0,
+     "root": 59,
+     "lo": 58,
+     "hi": 60,
+     "tune": 0.0,
+     "gainDb": -3.3
+    },
+    {
+     "file": "piano_03",
+     "layer": 0,
+     "rr": 0,
+     "root": 25,
+     "lo": 0,
+     "hi": 27,
+     "tune": 0.0,
+     "gainDb": -3.3
+    },
+    {
+     "file": "piano_04",
+     "layer": 0,
+     "rr": 0,
+     "root": 73,
+     "lo": 72,
+     "hi": 74,
+     "tune": 0.0,
+     "gainDb": -3.3
+    },
+    {
+     "file": "piano_05",
+     "layer": 0,
+     "rr": 0,
+     "root": 36,
+     "lo": 33,
+     "hi": 38,
+     "tune": 0.0,
+     "gainDb": -3.3
+    },
+    {
+     "file": "piano_06",
+     "layer": 0,
+     "rr": 0,
+     "root": 48,
+     "lo": 48,
+     "hi": 50,
+     "tune": 0.0,
+     "gainDb": -3.3
+    },
+    {
+     "file": "piano_07",
+     "layer": 0,
+     "rr": 0,
+     "root": 84,
+     "lo": 82,
+     "hi": 127,
+     "tune": 0.0,
+     "gainDb": -3.3
+    },
+    {
+     "file": "piano_08",
+     "layer": 0,
+     "rr": 0,
+     "root": 62,
+     "lo": 61,
+     "hi": 63,
+     "tune": 0.0,
+     "gainDb": -3.3
+    },
+    {
+     "file": "piano_09",
+     "layer": 0,
+     "rr": 0,
+     "root": 40,
+     "lo": 39,
+     "hi": 41,
+     "tune": 0.0,
+     "gainDb": -3.3
+    },
+    {
+     "file": "piano_10",
+     "layer": 0,
+     "rr": 0,
+     "root": 52,
+     "lo": 51,
+     "hi": 53,
+     "tune": 0.0,
+     "gainDb": -3.3
+    },
+    {
+     "file": "piano_11",
+     "layer": 0,
+     "rr": 0,
+     "root": 76,
+     "lo": 75,
+     "hi": 77,
+     "tune": 0.0,
+     "gainDb": -3.3
+    },
+    {
+     "file": "piano_12",
+     "layer": 0,
+     "rr": 0,
+     "root": 29,
+     "lo": 28,
+     "hi": 32,
+     "tune": 0.0,
+     "gainDb": -3.3
+    },
+    {
+     "file": "piano_13",
+     "layer": 0,
+     "rr": 0,
+     "root": 65,
+     "lo": 64,
+     "hi": 67,
+     "tune": 0.0,
+     "gainDb": -3.3
+    },
+    {
+     "file": "piano_14",
+     "layer": 0,
+     "rr": 0,
+     "root": 43,
+     "lo": 42,
+     "hi": 44,
+     "tune": 0.0,
+     "gainDb": -3.3
+    },
+    {
+     "file": "piano_15",
+     "layer": 0,
+     "rr": 0,
+     "root": 55,
+     "lo": 54,
+     "hi": 57,
+     "tune": 0.0,
+     "gainDb": -3.3
+    },
+    {
+     "file": "piano_16",
+     "layer": 0,
+     "rr": 0,
+     "root": 79,
+     "lo": 78,
+     "hi": 81,
+     "tune": 0.0,
+     "gainDb": -3.3
+    }
+   ]
+  },
+  "wurlitzer": {
+   "layers": 2,
+   "roundRobins": 1,
+   "release": 0.25,
+   "zones": [
+    {
+     "file": "wurlitzer_00",
+     "layer": 0,
+     "rr": 0,
+     "root": 33,
+     "lo": 33,
+     "hi": 35,
+     "tune": -5.0,
+     "gainDb": -11.27
+    },
+    {
+     "file": "wurlitzer_01",
+     "layer": 0,
+     "rr": 0,
+     "root": 40,
+     "lo": 36,
+     "hi": 41,
+     "tune": -4.0,
+     "gainDb": -11.67
+    },
+    {
+     "file": "wurlitzer_02",
+     "layer": 0,
+     "rr": 0,
+     "root": 45,
+     "lo": 42,
+     "hi": 47,
+     "tune": -2.0,
+     "gainDb": -12.17
+    },
+    {
+     "file": "wurlitzer_03",
+     "layer": 0,
+     "rr": 0,
+     "root": 51,
+     "lo": 48,
+     "hi": 53,
+     "tune": -9.0,
+     "gainDb": -12.57
+    },
+    {
+     "file": "wurlitzer_04",
+     "layer": 0,
+     "rr": 0,
+     "root": 56,
+     "lo": 54,
+     "hi": 59,
+     "tune": -8.0,
+     "gainDb": -12.77
+    },
+    {
+     "file": "wurlitzer_05",
+     "layer": 0,
+     "rr": 0,
+     "root": 61,
+     "lo": 60,
+     "hi": 62,
+     "tune": 4.0,
+     "gainDb": -12.77
+    },
+    {
+     "file": "wurlitzer_06",
+     "layer": 0,
+     "rr": 0,
+     "root": 66,
+     "lo": 63,
+     "hi": 68,
+     "tune": 7.0,
+     "gainDb": -12.87
+    },
+    {
+     "file": "wurlitzer_07",
+     "layer": 0,
+     "rr": 0,
+     "root": 71,
+     "lo": 69,
+     "hi": 71,
+     "tune": -5.0,
+     "gainDb": -12.67
+    },
+    {
+     "file": "wurlitzer_08",
+     "layer": 0,
+     "rr": 0,
+     "root": 73,
+     "lo": 72,
+     "hi": 74,
+     "tune": 3.0,
+     "gainDb": -12.87
+    },
+    {
+     "file": "wurlitzer_09",
+     "layer": 0,
+     "rr": 0,
+     "root": 79,
+     "lo": 75,
+     "hi": 80,
+     "tune": -8.0,
+     "gainDb": -12.87
+    },
+    {
+     "file": "wurlitzer_10",
+     "layer": 0,
+     "rr": 0,
+     "root": 85,
+     "lo": 81,
+     "hi": 89,
+     "tune": 6.0,
+     "gainDb": -13.07
+    },
+    {
+     "file": "wurlitzer_11",
+     "layer": 0,
+     "rr": 0,
+     "root": 92,
+     "lo": 90,
+     "hi": 96,
+     "tune": 2.0,
+     "gainDb": -13.17
+    },
+    {
+     "file": "wurlitzer_12",
+     "layer": 1,
+     "rr": 0,
+     "root": 33,
+     "lo": 33,
+     "hi": 35,
+     "tune": -5.0,
+     "gainDb": -12.17
+    },
+    {
+     "file": "wurlitzer_13",
+     "layer": 1,
+     "rr": 0,
+     "root": 36,
+     "lo": 36,
+     "hi": 38,
+     "tune": -7.0,
+     "gainDb": -12.47
+    },
+    {
+     "file": "wurlitzer_14",
+     "layer": 1,
+     "rr": 0,
+     "root": 41,
+     "lo": 39,
+     "hi": 44,
+     "tune": -6.0,
+     "gainDb": -12.17
+    },
+    {
+     "file": "wurlitzer_15",
+     "layer": 1,
+     "rr": 0,
+     "root": 47,
+     "lo": 45,
+     "hi": 50,
+     "tune": -8.0,
+     "gainDb": -12.47
+    },
+    {
+     "file": "wurlitzer_16",
+     "layer": 1,
+     "rr": 0,
+     "root": 52,
+     "lo": 51,
+     "hi": 53,
+     "tune": -4.0,
+     "gainDb": -12.17
+    },
+    {
+     "file": "wurlitzer_17",
+     "layer": 1,
+     "rr": 0,
+     "root": 56,
+     "lo": 54,
+     "hi": 59,
+     "tune": -11.0,
+     "gainDb": -12.27
+    },
+    {
+     "file": "wurlitzer_18",
+     "layer": 1,
+     "rr": 0,
+     "root": 61,
+     "lo": 60,
+     "hi": 65,
+     "tune": -2.0,
+     "gainDb": -12.27
+    },
+    {
+     "file": "wurlitzer_19",
+     "layer": 1,
+     "rr": 0,
+     "root": 68,
+     "lo": 66,
+     "hi": 71,
+     "tune": 0.0,
+     "gainDb": -12.47
+    },
+    {
+     "file": "wurlitzer_20",
+     "layer": 1,
+     "rr": 0,
+     "root": 73,
+     "lo": 72,
+     "hi": 77,
+     "tune": 3.0,
+     "gainDb": -13.47
+    },
+    {
+     "file": "wurlitzer_21",
+     "layer": 1,
+     "rr": 0,
+     "root": 79,
+     "lo": 78,
+     "hi": 80,
+     "tune": -7.0,
+     "gainDb": -13.37
+    },
+    {
+     "file": "wurlitzer_22",
+     "layer": 1,
+     "rr": 0,
+     "root": 85,
+     "lo": 81,
+     "hi": 89,
+     "tune": 0.0,
+     "gainDb": -13.37
+    },
+    {
+     "file": "wurlitzer_23",
+     "layer": 1,
+     "rr": 0,
+     "root": 92,
+     "lo": 90,
+     "hi": 96,
+     "tune": 0.0,
+     "gainDb": -13.37
+    }
+   ]
+  },
+  "kick": {
+   "layers": 3,
+   "roundRobins": 2,
+   "release": 0.0,
+   "zones": [
+    {
+     "file": "drum_kick_00",
+     "layer": 0,
+     "rr": 0,
+     "root": 60,
+     "lo": 0,
+     "hi": 127,
+     "tune": 0.0,
+     "gainDb": 5.39
+    },
+    {
+     "file": "drum_kick_01",
+     "layer": 1,
+     "rr": 0,
+     "root": 60,
+     "lo": 0,
+     "hi": 127,
+     "tune": 0.0,
+     "gainDb": 5.39
+    },
+    {
+     "file": "drum_kick_02",
+     "layer": 2,
+     "rr": 0,
+     "root": 60,
+     "lo": 0,
+     "hi": 127,
+     "tune": 0.0,
+     "gainDb": 5.39
+    },
+    {
+     "file": "drum_kick_03",
+     "layer": 0,
+     "rr": 1,
+     "root": 60,
+     "lo": 0,
+     "hi": 127,
+     "tune": 0.0,
+     "gainDb": 5.39
+    },
+    {
+     "file": "drum_kick_04",
+     "layer": 1,
+     "rr": 1,
+     "root": 60,
+     "lo": 0,
+     "hi": 127,
+     "tune": 0.0,
+     "gainDb": 5.39
+    },
+    {
+     "file": "drum_kick_05",
+     "layer": 2,
+     "rr": 1,
+     "root": 60,
+     "lo": 0,
+     "hi": 127,
+     "tune": 0.0,
+     "gainDb": 5.39
+    }
+   ]
+  },
+  "snare": {
+   "layers": 3,
+   "roundRobins": 2,
+   "release": 0.0,
+   "zones": [
+    {
+     "file": "drum_snare_00",
+     "layer": 0,
+     "rr": 0,
+     "root": 60,
+     "lo": 0,
+     "hi": 127,
+     "tune": 0.0,
+     "gainDb": 5.39
+    },
+    {
+     "file": "drum_snare_01",
+     "layer": 1,
+     "rr": 0,
+     "root": 60,
+     "lo": 0,
+     "hi": 127,
+     "tune": 0.0,
+     "gainDb": 5.39
+    },
+    {
+     "file": "drum_snare_02",
+     "layer": 2,
+     "rr": 0,
+     "root": 60,
+     "lo": 0,
+     "hi": 127,
+     "tune": 0.0,
+     "gainDb": 5.39
+    },
+    {
+     "file": "drum_snare_03",
+     "layer": 0,
+     "rr": 1,
+     "root": 60,
+     "lo": 0,
+     "hi": 127,
+     "tune": 0.0,
+     "gainDb": 5.39
+    },
+    {
+     "file": "drum_snare_04",
+     "layer": 1,
+     "rr": 1,
+     "root": 60,
+     "lo": 0,
+     "hi": 127,
+     "tune": 0.0,
+     "gainDb": 5.39
+    },
+    {
+     "file": "drum_snare_05",
+     "layer": 2,
+     "rr": 1,
+     "root": 60,
+     "lo": 0,
+     "hi": 127,
+     "tune": 0.0,
+     "gainDb": 5.39
+    }
+   ]
+  },
+  "hatc": {
+   "layers": 3,
+   "roundRobins": 2,
+   "release": 0.0,
+   "zones": [
+    {
+     "file": "drum_hatc_00",
+     "layer": 0,
+     "rr": 0,
+     "root": 60,
+     "lo": 0,
+     "hi": 127,
+     "tune": 0.0,
+     "gainDb": 5.39
+    },
+    {
+     "file": "drum_hatc_01",
+     "layer": 1,
+     "rr": 0,
+     "root": 60,
+     "lo": 0,
+     "hi": 127,
+     "tune": 0.0,
+     "gainDb": 5.39
+    },
+    {
+     "file": "drum_hatc_02",
+     "layer": 2,
+     "rr": 0,
+     "root": 60,
+     "lo": 0,
+     "hi": 127,
+     "tune": 0.0,
+     "gainDb": 5.39
+    },
+    {
+     "file": "drum_hatc_03",
+     "layer": 0,
+     "rr": 1,
+     "root": 60,
+     "lo": 0,
+     "hi": 127,
+     "tune": 0.0,
+     "gainDb": 5.39
+    },
+    {
+     "file": "drum_hatc_04",
+     "layer": 1,
+     "rr": 1,
+     "root": 60,
+     "lo": 0,
+     "hi": 127,
+     "tune": 0.0,
+     "gainDb": 5.39
+    },
+    {
+     "file": "drum_hatc_05",
+     "layer": 2,
+     "rr": 1,
+     "root": 60,
+     "lo": 0,
+     "hi": 127,
+     "tune": 0.0,
+     "gainDb": 5.39
+    }
+   ]
+  },
+  "hato": {
+   "layers": 2,
+   "roundRobins": 2,
+   "release": 0.0,
+   "zones": [
+    {
+     "file": "drum_hato_00",
+     "layer": 0,
+     "rr": 0,
+     "root": 60,
+     "lo": 0,
+     "hi": 127,
+     "tune": 0.0,
+     "gainDb": 5.39
+    },
+    {
+     "file": "drum_hato_01",
+     "layer": 1,
+     "rr": 0,
+     "root": 60,
+     "lo": 0,
+     "hi": 127,
+     "tune": 0.0,
+     "gainDb": 5.39
+    },
+    {
+     "file": "drum_hato_02",
+     "layer": 0,
+     "rr": 1,
+     "root": 60,
+     "lo": 0,
+     "hi": 127,
+     "tune": 0.0,
+     "gainDb": 5.39
+    },
+    {
+     "file": "drum_hato_03",
+     "layer": 1,
+     "rr": 1,
+     "root": 60,
+     "lo": 0,
+     "hi": 127,
+     "tune": 0.0,
+     "gainDb": 5.39
+    }
+   ]
+  },
+  "tom1": {
+   "layers": 3,
+   "roundRobins": 1,
+   "release": 0.0,
+   "zones": [
+    {
+     "file": "drum_tom1_00",
+     "layer": 0,
+     "rr": 0,
+     "root": 60,
+     "lo": 0,
+     "hi": 127,
+     "tune": 0.0,
+     "gainDb": 5.39
+    },
+    {
+     "file": "drum_tom1_01",
+     "layer": 1,
+     "rr": 0,
+     "root": 60,
+     "lo": 0,
+     "hi": 127,
+     "tune": 0.0,
+     "gainDb": 5.39
+    },
+    {
+     "file": "drum_tom1_02",
+     "layer": 2,
+     "rr": 0,
+     "root": 60,
+     "lo": 0,
+     "hi": 127,
+     "tune": 0.0,
+     "gainDb": 5.39
+    }
+   ]
+  },
+  "tom2": {
+   "layers": 3,
+   "roundRobins": 1,
+   "release": 0.0,
+   "zones": [
+    {
+     "file": "drum_tom2_00",
+     "layer": 0,
+     "rr": 0,
+     "root": 60,
+     "lo": 0,
+     "hi": 127,
+     "tune": 0.0,
+     "gainDb": 5.39
+    },
+    {
+     "file": "drum_tom2_01",
+     "layer": 1,
+     "rr": 0,
+     "root": 60,
+     "lo": 0,
+     "hi": 127,
+     "tune": 0.0,
+     "gainDb": 5.39
+    },
+    {
+     "file": "drum_tom2_02",
+     "layer": 2,
+     "rr": 0,
+     "root": 60,
+     "lo": 0,
+     "hi": 127,
+     "tune": 0.0,
+     "gainDb": 5.39
+    }
+   ]
+  },
+  "ride": {
+   "layers": 2,
+   "roundRobins": 2,
+   "release": 0.0,
+   "zones": [
+    {
+     "file": "drum_ride_00",
+     "layer": 0,
+     "rr": 0,
+     "root": 60,
+     "lo": 0,
+     "hi": 127,
+     "tune": 0.0,
+     "gainDb": 5.39
+    },
+    {
+     "file": "drum_ride_01",
+     "layer": 1,
+     "rr": 0,
+     "root": 60,
+     "lo": 0,
+     "hi": 127,
+     "tune": 0.0,
+     "gainDb": 5.39
+    },
+    {
+     "file": "drum_ride_02",
+     "layer": 0,
+     "rr": 1,
+     "root": 60,
+     "lo": 0,
+     "hi": 127,
+     "tune": 0.0,
+     "gainDb": 5.39
+    },
+    {
+     "file": "drum_ride_03",
+     "layer": 1,
+     "rr": 1,
+     "root": 60,
+     "lo": 0,
+     "hi": 127,
+     "tune": 0.0,
+     "gainDb": 5.39
+    }
+   ]
+  },
+  "crash": {
+   "layers": 2,
+   "roundRobins": 2,
+   "release": 0.0,
+   "zones": [
+    {
+     "file": "drum_crash_00",
+     "layer": 0,
+     "rr": 0,
+     "root": 60,
+     "lo": 0,
+     "hi": 127,
+     "tune": 0.0,
+     "gainDb": 5.39
+    },
+    {
+     "file": "drum_crash_01",
+     "layer": 1,
+     "rr": 0,
+     "root": 60,
+     "lo": 0,
+     "hi": 127,
+     "tune": 0.0,
+     "gainDb": 5.39
+    },
+    {
+     "file": "drum_crash_02",
+     "layer": 0,
+     "rr": 1,
+     "root": 60,
+     "lo": 0,
+     "hi": 127,
+     "tune": 0.0,
+     "gainDb": 5.39
+    },
+    {
+     "file": "drum_crash_03",
+     "layer": 1,
+     "rr": 1,
+     "root": 60,
+     "lo": 0,
+     "hi": 127,
+     "tune": 0.0,
+     "gainDb": 5.39
+    }
+   ]
+  }
+ }
+}
