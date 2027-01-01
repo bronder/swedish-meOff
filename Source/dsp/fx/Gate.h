@@ -2,7 +2,7 @@
 
    How it listens: a peak follower (instant attack, 8 ms fall) on the loudest channel. The gate opens when that
    level passes the threshold and shuts again only when it has fallen 6 dB below it and stayed there for the hold
-   time (40 ms), so a note dying away near the threshold does not flutter. When it shuts it fades at a steady rate
+   time (the Hold knob: 40 ms as it always was; 10 ms to 160 ms), so a note dying away near the threshold does not flutter. When it shuts it fades at a steady rate
    in dB (release = the time it takes to fall 60 dB), so a decaying note is faded, not chopped. It opens in about
    half a millisecond (time constant 0.15 ms), so the pick's attack is kept. No look-ahead, so no latency.
 
@@ -18,6 +18,7 @@ struct GateParams
     float threshold = 0.35f;   // 0..1: where it opens, -75 dBFS at 0 to -30 dBFS at 1 (0.5 = -52.5 dB)
     float release   = 0.40f;   // 0..1: 30 ms * 40^release for the fall of 60 dB (0.4 = about 130 ms, 1 = 1.2 s)
     float depth     = 0.70f;   // 0..1: how far down when shut, 12 dB at 0 to 80 dB at 1
+    float hold      = 0.50f;   // 0..1: how long it stays open once the level is below the close line, 10 ms at 0, 40 ms at 0.5 (as it always was), 160 ms at 1
 };
 
 class Gate
@@ -56,6 +57,7 @@ public:
         const double releaseSeconds = 0.03 * std::pow (40.0, (double) clamp01 (p.release));
         fallPerSample = (float) std::pow (10.0, -60.0 / 20.0 / (rate * releaseSeconds));
         range.setTarget (12.0f + 68.0f * clamp01 (p.depth));
+        holdSamples = (int) (rate * 0.04 * std::pow (4.0, ((double) clamp01 (p.hold) - 0.5) * 2.0));   // exactly 0.04 s at 0.5
     }
 
     void process (float* const* ch, int numChannels, int numSamples)

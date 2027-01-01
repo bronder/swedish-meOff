@@ -1465,7 +1465,7 @@ void AmpProcessor::processBlockInner (juce::AudioBuffer<float>& buffer, juce::Mi
         switch (b)
         {
             case blocks::Gate:
-                gate.setParams ({ knobValue (blocks::Gate, 0), knobValue (blocks::Gate, 1), knobValue (blocks::Gate, 2) });
+                gate.setParams ({ knobValue (blocks::Gate, 0), knobValue (blocks::Gate, 1), knobValue (blocks::Gate, 2), knobValue (blocks::Gate, 3) });
                 runEffect (slots[b], gate, blockOn (blocks::Gate), channels, active, numSamples);
                 break;
 

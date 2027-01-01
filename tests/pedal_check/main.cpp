@@ -1053,6 +1053,14 @@ int main (int argc, char** argv)
         check (std::abs (high0 - high10) < 0.8, "and leaves a 1 kHz note's repeats within 0.8 dB (" + juce::String (high0 - high10, 2) + ")");
     }
 
+    std::cout << "Gate Hold\n";
+    {
+        auto p = std::make_unique<AmpProcessor>(); p->setPlayConfigDetails (1, 2, 48000.0, 256); p->prepareToPlay (48000.0, 256);
+        check (std::abs (param (*p, "gate.hold") - 5.0f) < 0.01f, "Gate Hold starts at 5 (the 40 ms it always was)");
+        std::cout << "   " << blocks::info (blocks::Gate).numKnobs << " gate knobs\n";
+        check (blocks::info (blocks::Gate).numKnobs == 4 && juce::String (blocks::info (blocks::Gate).knobs[3].id) == "gate.hold", "Hold is the gate's fourth knob");
+    }
+
     std::cout << "Preset search\n";
     {
         std::vector<ui::PresetRow> rows { { "Favourites", 0, true }, { "Clean Sparkle", 2001, false }, { "Yours", 0, true }, { "Clean Sparkle", 1, false }, { "Lead Sing", 2, false }, { "Big Lead", 3, false },
@@ -1467,6 +1475,11 @@ int main (int argc, char** argv)
         amp->selectBlock (blocks::Trem);
         settle (400);
         save (*editor, folder.getChildFile ("trem_page_1100.png"), 1.0f);
+        amp->closeOverlay();
+        setParam (processor, "gate.on", 1.0f);
+        amp->selectBlock (blocks::Gate);
+        settle (400);
+        save (*editor, folder.getChildFile ("gate_page_1100.png"), 1.0f);
         amp->closeOverlay();
         setParam (processor, "trem.pan", 0.0f);
         setParam (processor, "trem.on", 0.0f);

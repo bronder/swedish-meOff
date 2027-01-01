@@ -45,6 +45,7 @@ Checked against master and the other worktrees on 2026-12-29: none of these exis
 | Delay Wobble (how far the Analog echo time drifts, like worn tape) | 4 | 4 | 5 | 13 | **Done in round 33** |
 | Reverb Low cut (the room is not fed the low end) | 3 | 5 | 5 | 13 | **Done in round 34** |
 | Delay Low cut (the repeats lose their low end) | 3 | 5 | 5 | 13 | **Done in round 35** |
+| Gate Hold (how long it waits before closing) | 3 | 5 | 5 | 13 | **Done in round 36** |
 
 ## Round log
 
@@ -874,6 +875,18 @@ The model window after Browse TONE3000 now has a tick box per model (Tick all / 
 **Tests.** `tests/delay_lowcut_check.cpp` (44.1, 48, 96 kHz, 21 checks): 0 equals the default and is independent of block size; a 100 Hz tail falls from -45.8 to -93.6 dB at 10 and a 3 kHz tail moves by 0.02 dB; 5 is in between; the dry note is unchanged; turning it up in the middle of the repeats makes no step over 0.0041. The old delay pins still pass with no change to their numbers (`delay_wobble_check` hash 15797911695329913746, `delay_duck_check`, `fx_tests`), which is the bit-for-bit claim at 0. `pedal_check` "Delay Low cut" through the real processor (a short burst of 82 Hz versus 1 kHz at 0 and 10: the low tail falls 11 dB, the 1 kHz tail moves 0.3 dB); the layer check passes; the delay page picture at 1100 wide was looked at.
 
 **Not verified.** Nothing was heard and the knob was not turned in a running window. No clips this round (the effect is a plain highpass in the loop; the tail numbers say what it does). The CPU cost was not measured separately: the filter was already running and only its cutoff changes, so it is the same cost as before. The Mac build was not compiled.
+
+**Next.** Play along bar counter, or the output limiter.
+
+### Round 36: Gate Hold (2027-01-01)
+
+**Why this one.** The gate's 40 ms hold was fixed. A lead player wants it longer so a ringing note is not chopped, a chug player wants it shorter (V3 C5 S5).
+
+**Shipped.** A **Hold** knob in the Gate's MORE CONTROLS (fourth knob, `gate.hold`, appended), 0 to 10, starting at 5: 10 ms at 0, 40 ms at 5 (exactly as it was), 160 ms at 10 (40 ms x 4^((k/10 - 0.5) x 2)). The open and close lines, the attack and the fade are not changed. Saved with the rig and page presets; a rig from before loads 5. Readout in ms; blurb updated.
+
+**Tests.** `tests/gate_hold_check.cpp` (44.1, 48, 96 kHz, 18 checks): **the output at the default is bit for bit what the gate made before the knob** (three hashes taken with the old header from git before the change: 11664915199000449881, 2569083086043644410, 12259813081357199660); block size makes no difference; after a note, the gate reports shut 30.0 ms later at Hold 5 than at 0 and 120.0 ms later at 10 than at 5 (51.4, 81.4, 201.4 ms after the note in all three rates). `pedal_check` "Gate Hold": starts at 5 and is the fourth knob. The page picture at 1100 wide was looked at (Hold sits under MORE CONTROLS). The layer check passes. No CPU change (one integer is worked out when a knob moves).
+
+**Not verified.** Nothing was heard and the knob was not turned in a running window. No clips this round. The Mac build was not compiled.
 
 **Next.** Play along bar counter, or the output limiter.
 
