@@ -45,7 +45,7 @@ int main()
     check (fromString (toString (moved (d, Trem, Comp))) == moved (d, Trem, Comp) && isValid (moved (d, Trem, Comp)), "a moved tremolo survives saving and loading (40 bits)");
     check (indexOf (moved (d, Trem, Amp), Trem) == indexOf (moved (d, Trem, Amp), Amp) - 1, "the tremolo can sit right before the amp");
     check (moved (d, Trem, -1)[Count - 1] == Trem, "the tremolo can go to the very end");
-    check (info (Trem).numKnobs == 3 && std::string (info (Trem).knobs[0].id) == "trem.rate" && std::string (info (Trem).onId) == "trem.on", "its parameter ids are trem.on, trem.rate, trem.depth, trem.shape");
+    check (info (Trem).numKnobs == 4 && std::string (info (Trem).knobs[0].id) == "trem.rate" && std::string (info (Trem).knobs[3].id) == "trem.pan" && std::string (info (Trem).onId) == "trem.on", "its parameter ids are trem.on, trem.rate, trem.depth, trem.shape, trem.pan");
 
     // The modulation block (chorus, flanger, phaser): after the tremolo and before the delay by default.
     check (indexOf (d, Chorus) == indexOf (d, Trem) + 1 && indexOf (d, Flanger) == indexOf (d, Chorus) + 1 && indexOf (d, Mod) == indexOf (d, Flanger) + 1 && indexOf (d, Mod) == indexOf (d, Delay) - 1,

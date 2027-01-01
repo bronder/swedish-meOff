@@ -272,6 +272,99 @@ int main (int argc, char** argv)
         check (c10 < -0.5, "Pan 10 through the rig: one side swells while the other dips (correlation " + juce::String (c10, 3) + ")");
     }
 
+    std::cout << "Board CPU (one core, 48 kHz, 64-sample blocks, stereo out)\n";
+    {
+        // Seconds of work per second of audio, as a percent of one core, through the real processor with a guitar-like signal in.
+        const auto cost = [] (const std::vector<int>& on, bool nam, bool shimmer, int* outBlocks = nullptr)
+        {
+            AmpProcessor p;
+            p.setPlayConfigDetails (1, 2, 48000.0, 64);
+            p.prepareToPlay (48000.0, 64);
+
+            for (int b = 0; b < blocks::Count; ++b)
+                if (blocks::table[b].onId != nullptr && b != blocks::Cab)
+                    setParam (p, blocks::table[b].onId, 0.0f);
+
+            for (int b : on)
+                setParam (p, blocks::table[b].onId, 1.0f);
+
+            if (shimmer)
+                setParam (p, "reverb.shimmer", 6.0f);
+
+            setParam (p, "channel", 1.0f);
+            setParam (p, "gain2", 6.0f);
+
+            if (nam)
+            {
+                setParam (p, "amp.source2", 1.0f);
+                p.loadNamProfile (1, juce::File (NAM_EXAMPLES).getChildFile ("A2.nam"));
+
+                for (int i = 0; i < 600 && p.nam.status (1).loading; ++i)
+                    juce::Thread::sleep (50);
+
+                p.prepareToPlay (48000.0, 64);
+
+                for (int i = 0; i < 600 && p.nam.status (1).loading; ++i)
+                    juce::Thread::sleep (50);
+            }
+
+            (void) outBlocks;
+            juce::Random rnd (5);
+            const int total = 48000 * 6 / 64, warm = 48000 / 64;
+            int n = 0;
+            double ticks = 0.0;
+
+            for (int b = 0; b < total; ++b)
+            {
+                juce::AudioBuffer<float> buf (2, 64);
+                buf.clear();
+
+                for (int i = 0; i < 64; ++i, ++n)
+                    buf.setSample (0, i, 0.15f * std::sin ((float) n * 0.0614f) * (0.6f + 0.4f * std::sin ((float) n * 0.0003f)) + 0.02f * std::sin ((float) n * 0.37f) + 0.01f * (rnd.nextFloat() - 0.5f));
+
+                juce::MidiBuffer m;
+                const auto t0 = juce::Time::getHighResolutionTicks();
+                p.processBlock (buf, m);
+
+                if (b >= warm)
+                    ticks += (double) (juce::Time::getHighResolutionTicks() - t0);
+            }
+
+            return 100.0 * juce::Time::highResolutionTicksToSeconds ((juce::int64) ticks) / ((double) (total - warm) * 64.0 / 48000.0);
+        };
+
+        const auto best = [&] (const std::vector<int>& on, bool nam, bool shimmer) { return std::min (cost (on, nam, shimmer), cost (on, nam, shimmer)); };   // the quieter of two runs: other programs only ever add
+        const double base = best ({}, false, false);
+        std::cout << "      amp channel 2 and the built-in cabinet alone: " << juce::String (base, 2) << "%\n";
+        std::vector<std::pair<double, juce::String>> each;
+        std::vector<int> all;
+        const bool perBlock = juce::SystemStats::getEnvironmentVariable ("SHRED_BOARD_CPU", {}).isNotEmpty();   // one run each of the twenty blocks: a few minutes, so only on request
+
+        for (int b = 0; b < blocks::Count; ++b)
+        {
+            if (b == blocks::Amp || b == blocks::Cab || ! blocks::table[b].ready)
+                continue;
+
+            all.push_back (b);
+
+            if (perBlock)
+                each.push_back ({ cost ({ b }, false, false) - base, juce::String (blocks::table[b].name) });
+        }
+
+        std::sort (each.begin(), each.end(), [] (const auto& a, const auto& b) { return a.first > b.first; });
+
+        for (const auto& e : each)
+            std::cout << "      " << e.second.paddedRight (' ', 16) << juce::String (e.first, 2) << "% more\n";
+
+        const double full = best (all, false, false), fullShimmer = best (all, false, true);
+        std::cout << "      every block on: " << juce::String (full, 2) << "%; with the reverb's shimmer up: " << juce::String (fullShimmer, 2) << "%\n";
+        const double withNam = best (all, true, true);
+        std::cout << "      every block on, the reverb's shimmer up, and a NAM profile (A2) in place of the preamp: " << juce::String (withNam, 2) << "%\n";
+        const double namOctave = best ({ blocks::Octave }, true, false);
+        std::cout << "      a NAM profile (A2) with the Octave on: " << juce::String (namOctave, 2) << "%\n";
+        check (full < 45.0 && withNam < 55.0, "the full board stays inside one core (" + juce::String (full, 1) + "%; with a profile " + juce::String (withNam, 1) + "%)");
+    }
+
     std::cout << "Saved rigs\n";
     {
         // A rig saved by the build before the pedals: take a current state, remove every trace of the four, load it.

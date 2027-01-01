@@ -156,12 +156,18 @@ private:
     float g = 0.0f, a = 0.5f, s = 0.0f;
 };
 
+constexpr int roundUp8 (int n) { return (n + 7) & ~7; }
+
 /** Polyphase FIR oversampler.
 
     One 257-tap Kaiser-windowed sinc lowpass is used in both directions, so
     the pair delays by 256 high-rate samples. That is a whole number of host
     samples at both factors, which lets the latency be reported exactly.
-*/
+
+    Speed: the history is kept newest-first in a mirrored buffer, so every filter is one dot product over two contiguous
+    arrays (no index masking in the loop), done with eight independent running sums instead of one chain of dependent adds.
+    The sums come out in a different order than a single running sum would, so the result differs from the plain loop by
+    rounding (about 1e-7 of full scale); nothing else changed. */
 class Oversampler
 {
 public:
@@ -178,6 +184,7 @@ public:
         const double cutoff   = 0.5 / (double) L; // host-rate Nyquist, in high-rate cycles per sample
         const double normalise = 1.0 / besselI0 (beta);
         double sum = 0.0;
+        std::array<float, numTaps> taps {};
 
         for (int i = 0; i < numTaps; ++i)
         {
@@ -191,6 +198,22 @@ public:
 
         for (auto& t : taps)
             t = (float) (t / sum);   // unity DC gain
+
+        // The whole filter (for the way down) and its L phases (for the way up), each padded with zeros to a multiple of eight.
+        tapsDown.fill (0.0f);
+        tapsUp.fill (0.0f);
+
+        for (int i = 0; i < numTaps; ++i)
+            tapsDown[(size_t) i] = taps[(size_t) i];
+
+        upLength = roundUp8 ((numTaps + L - 1) / L);
+
+        for (int k = 0; k < L; ++k)
+            for (int m = 0; m < upLength; ++m)
+            {
+                const int j = k + m * L;
+                tapsUp[(size_t) (k * maxUpLength + m)] = j < numTaps ? taps[(size_t) j] : 0.0f;
+            }
 
         reset();
     }
@@ -210,20 +233,13 @@ public:
     inline void upsample (int channel, float x, float* out)
     {
         auto& h = history[(size_t) channel];
-        const int pos = historyPos[(size_t) channel];
+        const int pos = (historyPos[(size_t) channel] - 1) & historyMask;   // the newest sample sits at pos, older ones after it
         h[(size_t) pos] = x;
+        h[(size_t) (pos + historySize)] = x;
+        historyPos[(size_t) channel] = pos;
 
         for (int k = 0; k < L; ++k)
-        {
-            float sum = 0.0f;
-
-            for (int j = k; j < numTaps; j += L)
-                sum += taps[(size_t) j] * h[(size_t) ((pos + historySize - (j - k) / L) & historyMask)];
-
-            out[k] = (float) L * sum;
-        }
-
-        historyPos[(size_t) channel] = (pos + 1) & historyMask;
+            out[k] = (float) L * dot (tapsUp.data() + k * maxUpLength, h.data() + pos, upLength);
     }
 
     /** Feeds high-rate sample k (0..getFactor()-1) of the frame started by the
@@ -232,26 +248,39 @@ public:
     inline bool push (int channel, int k, float x, float& result)
     {
         auto& r = ring[(size_t) channel];
-        const int pos = ringPos[(size_t) channel];
+        const int pos = (ringPos[(size_t) channel] - 1) & ringMask;
         r[(size_t) pos] = x;
+        r[(size_t) (pos + ringSize)] = x;
+        ringPos[(size_t) channel] = pos;
 
         const bool ready = (k == 0);
 
         if (ready)
-        {
-            float sum = 0.0f;
+            result = dot (tapsDown.data(), r.data() + pos, paddedTaps);
 
-            for (int j = 0; j < numTaps; ++j)
-                sum += taps[(size_t) j] * r[(size_t) ((pos + ringSize - j) & ringMask)];
-
-            result = sum;
-        }
-
-        ringPos[(size_t) channel] = (pos + 1) & ringMask;
         return ready;
     }
 
 private:
+    static inline float dot (const float* a, const float* b, int n)
+    {
+        float s0 = 0.0f, s1 = 0.0f, s2 = 0.0f, s3 = 0.0f, s4 = 0.0f, s5 = 0.0f, s6 = 0.0f, s7 = 0.0f;
+
+        for (int i = 0; i < n; i += 8)
+        {
+            s0 += a[i]     * b[i];
+            s1 += a[i + 1] * b[i + 1];
+            s2 += a[i + 2] * b[i + 2];
+            s3 += a[i + 3] * b[i + 3];
+            s4 += a[i + 4] * b[i + 4];
+            s5 += a[i + 5] * b[i + 5];
+            s6 += a[i + 6] * b[i + 6];
+            s7 += a[i + 7] * b[i + 7];
+        }
+
+        return ((s0 + s4) + (s1 + s5)) + ((s2 + s6) + (s3 + s7));
+    }
+
     static double besselI0 (double x)
     {
         double sum = 1.0, term = 1.0;
@@ -269,12 +298,16 @@ private:
     static constexpr int historyMask  = historySize - 1;
     static constexpr int ringSize     = 512;
     static constexpr int ringMask     = ringSize - 1;
+    static constexpr int paddedTaps   = roundUp8 (numTaps);
+    static constexpr int maxUpLength  = roundUp8 ((numTaps + 1) / 2);   // the longest phase (factor 2)
 
-    std::array<float, numTaps> taps {};
-    std::array<std::array<float, historySize>, maxChannels> history {};
-    std::array<std::array<float, ringSize>,    maxChannels> ring {};
+    std::array<float, paddedTaps> tapsDown {};
+    std::array<float, maxFactor * maxUpLength> tapsUp {};
+    std::array<std::array<float, 2 * historySize>, maxChannels> history {};
+    std::array<std::array<float, 2 * ringSize>,    maxChannels> ring {};
     std::array<int, maxChannels> historyPos {}, ringPos {};
     int L = 4;
+    int upLength = 0;
 };
 
 struct StageDesign

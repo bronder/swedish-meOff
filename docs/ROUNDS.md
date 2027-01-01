@@ -33,6 +33,7 @@ Checked against master and the other worktrees on 2026-12-29: none of these exis
 | Metronome extras: silent-bar "drop-out" practice, subdivisions (eighths, triplets), a loop of N bars with count-in | 4 | 4 | 4 | 12 | **Silent bars and subdivisions done in round 5**; the loop of N bars with count-in is left |
 | Tap tempo from the keyboard or a MIDI note (works with the trainer, the delay and Record) | 3 | 4 | 4 | 11 | **MIDI tap done in round 9** (CC 31; the keyboard key is left) |
 
+| CPU with a full board (measure every pedal through the real processor; make the dearest part cheaper) | 4 | 3 | 5 | 12 | **Done in round 16** (oversampler filter rewritten: whole board 54% to 30% of a core; the reverb's convolution, Octave and Fuzz are next) |
 | Tremolo extras: lock to the DAW's bar position, ~~a stereo auto-pan mode~~ (done in round 15), a tap for the rate | 2 | 4 | 4 | 10 | Round 3 left it free-running and centred on purpose; the host's position is already read for tempo |
 
 | Chain strip: a block library or "+" menu so unused blocks can be hidden from the strip | 3 | 3 | 3 | 9 | Only worth it once the two-row strip fills up (about 16 blocks) |
@@ -496,3 +497,23 @@ The model window after Browse TONE3000 now has a tick box per model (Tick all / 
 **Not verified.** Nobody has heard it. In a mono host the effect is a plain tremolo (by design). Not listened to on speakers. The Mac build was not compiled.
 
 **Next.** Preset browser with search and favourites.
+
+### Round 16: CPU with a full board (2027-01-01)
+
+**Why this one.** Nobody had measured the whole board. With every pedal on, a laptop on a small buffer is the place a glitch would come from, and the more pedals the app gets, the worse it gets (V4 C3 S5). A measurement first, then fix what it points at.
+
+**Measured (before).** Through the real processor, 48 kHz, 64-sample blocks, stereo out, one core of a Ryzen 7 7800X3D (MSVC build): the amp's channel 2 and cabinet alone 11.6%; with every pedal on 54.1%; with the reverb's shimmer up 55.6%; with a NAM profile (A2) in place of the preamp 56.4%; a NAM profile with the Octave 22.2%. Per pedal, on top of the amp: Reverb 7.3%, Fuzz 5.6%, Gnaw 4.9%, Octave 4.7%, Lemon 4.5%, Gilt 4.4%, Jade 4.1%, Drive 3.2%, Harmonizer 2.5%; the rest under 1%.
+
+**Shipped.** The cost was one piece of code: the oversampler that every drive, the fuzz and the amp use had a 257-tap filter in each direction, done as one long chain of dependent adds with an index mask on every tap. It is now one dot product over two contiguous arrays (the history is kept newest-first in a mirrored buffer, the taps are split by phase and padded), with eight running sums. Nothing else changed: same taps, same latency, same factors, same bypass. The answer differs from the old loop only by rounding.
+
+**Measured (after).** Same machine, same run: amp and cabinet alone 8.2% (was 11.6%); every pedal on 30.1% (was 54.1%); with shimmer 31.0% (was 55.6%); with a NAM profile 37.2% (was 56.4%); NAM with the Octave 17.7% (was 22.2%). Per pedal: Reverb 5.1%, Octave 3.2%, Fuzz 3.1%, Gnaw 2.4%, Lemon 1.8%, Gilt 1.4%, Jade 1.3%, Harmonizer 1.1%, Drive 0.7%.
+
+**Tests.** `dsp_tests` keeps the old plain loop as a reference and holds the new oversampler to it at 2x, 4x and 8x, stereo, on noise through a tanh: the largest difference is 8.3e-07 of full scale going up and 8.3e-07 coming down (about -122 dB), and both hand back a host sample at the same moments; the existing impulse, passband, stopband and latency checks pass unchanged. `fx_tests`, `chain_tests`, `midi_tests`, `eq7_check`, `multitrack_tests`, `pitch_check`, `sustain_check`, `predelay_check`, `delay_duck_check`, `wah_check`, `pedal_check` and the layer check pass. `pedal_check` gained a Board CPU section (four runs, best of two, a guard that the whole board stays under 45% and under 55% with a profile; set `SHRED_BOARD_CPU=1` for the per-pedal list, a few minutes more). Fixed on the way: `chain_tests` still expected three Tremolo knobs after round 15 (it now expects four).
+
+**Listening clips.** None: the output is the same to 1e-6, so there is nothing new to hear. Scott can listen to any earlier clip folder and find the drive pedals unchanged.
+
+**Learned.** The slow part was not the maths but a single running sum: each add waits for the last (about four cycles), so 514 multiplies per sample per channel ran at a quarter of what the core can do. Eight independent sums is the whole fix. Timing on this machine moves by a few percent between runs (the first Wah figure was 0.8% and later 0.1%), so small numbers in the per-pedal list are noise; the totals are best of two.
+
+**Not verified.** Not measured on a laptop or at 96 kHz, and not with a 1024-sample buffer. The reverb's convolution (5.1% alone) is now the dearest pedal and was not touched. The Mac build was not compiled (the new loop is plain C++ with no intrinsics, so it should compile, and NEON or SSE may turn it into vector code by itself).
+
+**Next.** The reverb's convolution (shorter partitions or a cheaper tail), the Octave filter bank, and a CPU readout in the top bar.

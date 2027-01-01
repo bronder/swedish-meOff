@@ -122,6 +122,104 @@ amp::Params unityVolume (amp::Params p = {})
 }
 
 //----------------------------------------------------------------------------------------------------------------
+// The plain one-sum-at-a-time version of the oversampler (what the plugin used until round 16), kept here as the reference the fast one is held to.
+struct PlainOversampler
+{
+    static constexpr int numTaps = 257, delay = 128, historySize = 256, ringSize = 512;
+    std::vector<float> taps = std::vector<float> (numTaps), history = std::vector<float> (2 * historySize), ring = std::vector<float> (2 * ringSize);
+    int L = 4, hp[2] = { 0, 0 }, rp[2] = { 0, 0 };
+
+    static double i0 (double x) { double sum = 1.0, term = 1.0; for (int k = 1; k < 60; ++k) { term *= (x * 0.5) / k; sum += term * term; } return sum; }
+
+    void prepare (int factor)
+    {
+        L = factor;
+        const double beta = 9.4, cutoff = 0.5 / L, norm = 1.0 / i0 (beta);
+        double sum = 0.0;
+        for (int i = 0; i < numTaps; ++i)
+        {
+            const double m = i - delay, r = m / delay, w = i0 (beta * std::sqrt (1.0 - r * r)) * norm;
+            const double sinc = m == 0.0 ? 2.0 * cutoff : std::sin (amp::twoPi * cutoff * m) / (amp::pi * m);
+            taps[(size_t) i] = (float) (sinc * w);
+            sum += taps[(size_t) i];
+        }
+        for (auto& t : taps) t = (float) (t / sum);
+    }
+
+    void upsample (int ch, float x, float* out)
+    {
+        float* h = history.data() + ch * historySize;
+        const int pos = hp[ch];
+        h[pos] = x;
+        for (int k = 0; k < L; ++k)
+        {
+            float sum = 0.0f;
+            for (int j = k; j < numTaps; j += L) sum += taps[(size_t) j] * h[(pos + historySize - (j - k) / L) & (historySize - 1)];
+            out[k] = (float) L * sum;
+        }
+        hp[ch] = (pos + 1) & (historySize - 1);
+    }
+
+    bool push (int ch, int k, float x, float& result)
+    {
+        float* r = ring.data() + ch * ringSize;
+        const int pos = rp[ch];
+        r[pos] = x;
+        if (k == 0)
+        {
+            float sum = 0.0f;
+            for (int j = 0; j < numTaps; ++j) sum += taps[(size_t) j] * r[(pos + ringSize - j) & (ringSize - 1)];
+            result = sum;
+        }
+        rp[ch] = (pos + 1) & (ringSize - 1);
+        return k == 0;
+    }
+};
+
+void testOversamplerMatchesPlain()
+{
+    std::printf ("Oversampler against the plain reference\n");
+
+    for (int factor : { 2, 4, 8 })
+    {
+        amp::detail::Oversampler fast;
+        PlainOversampler plain;
+        fast.prepare (factor);
+        plain.prepare (factor);
+        std::mt19937 rng (7);
+        std::uniform_real_distribution<float> noise (-1.0f, 1.0f);
+        double worstUp = 0.0, worstDown = 0.0, peak = 0.0;
+
+        for (int i = 0; i < 40000; ++i)
+            for (int ch = 0; ch < 2; ++ch)
+            {
+                const float x = 0.5f * std::sin (0.07f * (float) i + (float) ch) + 0.3f * noise (rng);
+                float a[amp::detail::Oversampler::maxFactor], b[amp::detail::Oversampler::maxFactor];
+                fast.upsample (ch, x, a);
+                plain.upsample (ch, x, b);
+
+                for (int k = 0; k < factor; ++k)
+                {
+                    worstUp = std::max (worstUp, (double) std::abs (a[k] - b[k]));
+                    float ra = 0.0f, rb = 0.0f;
+                    const bool fa = fast.push (ch, k, std::tanh (2.0f * a[k]), ra);
+                    const bool fb = plain.push (ch, k, std::tanh (2.0f * b[k]), rb);
+                    check (fa == fb, "both hand back a host sample at the same moments");
+
+                    if (fa)
+                    {
+                        worstDown = std::max (worstDown, (double) std::abs (ra - rb));
+                        peak = std::max (peak, (double) std::abs (rb));
+                    }
+                }
+            }
+
+        std::printf ("  %dx: largest difference up %.2e, down (through a tanh) %.2e, against a peak of %.2f\n", factor, worstUp, worstDown, peak);
+        check (worstUp < 1.0e-5 && worstDown < 1.0e-5, "the fast oversampler matches the plain one to rounding (1e-5 of full scale)");
+    }
+}
+
+//----------------------------------------------------------------------------------------------------------------
 void testOversampler()
 {
     std::printf ("Oversampler\n");
@@ -915,6 +1013,7 @@ void testExternalStage()
 int main()
 {
     testOversampler();
+    testOversamplerMatchesPlain();
     testFilters();
     testGainStaging();
     testDriveChannelTone();
