@@ -149,7 +149,7 @@ rig, as files in `AmpSim/Presets`.
 - **Reverb** is the small room after the cabinet. **Room** is how much, **Decay**, **Size**
   and **Tone** shape it; at 5 each it is the room the amp was voiced with, and Room at 0
   takes it out of the signal path altogether. **Pre-delay** (0 to 10, 0 to 120 ms, starts at 0 which is the room as it was) holds the room back so the dry note speaks first; it
-  sits under MORE CONTROLS on the page, and moving it glides (about 0.1 s) rather than clicks.
+  sits under MORE CONTROLS on the page, and moving it glides (about 0.1 s) rather than clicks. **Low cut** (also under MORE CONTROLS; 0 to 10, starts at 0 which is the room as it was, bit for bit) is a highpass on what the room hears: 1 is 64 Hz and each step up is 1.27 times the last, 566 Hz at 10 (second order, 3 dB down at the named frequency). The dry guitar is untouched; only the reverb tail loses its low end, so a low E does not turn the room to mud. Turning it back to 0 glides the cutoff down and then takes the filter out of the path.
 
 Settings, the chain order and the chosen IRs are saved with the plugin's state. Parameter
 names belong to the block (`drive.drive`, `delay.time`, `room`), not to its place in the

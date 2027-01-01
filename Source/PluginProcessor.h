@@ -26,6 +26,7 @@
 #include "dsp/fx/Wah.h"
 #include "dsp/fx/Sustain.h"
 #include "dsp/fx/PreDelay.h"
+#include "dsp/fx/LowCut.h"
 #include "dsp/fx/EqMeter.h"
 #include "dsp/fx/Doubler.h"
 #include "dsp/fx/InputLevel.h"
@@ -475,6 +476,7 @@ private:
     juce::AudioBuffer<float> roomWet;
     juce::SmoothedValue<float> roomLevel;         // wet gain; 0 means the room is bypassed
     bool roomRunning = false;
+    amp::fx::ReverbLowCut roomLowCut[2];          // after the pre-delay: the room is not fed the low end (0 = a wire)
     amp::fx::PreDelay roomPreDelay[2];            // in front of the room: the dry note speaks before the room answers (0 = a wire)
     amp::fx::ShimmerVoice shimmerVoiceFx[2];      // the redesigned shimmer (voicings 1 to 3)
     std::atomic<int> shimmerVoicing { 3 };        // 0 is the first Shimmer, kept for comparison; 1 Glass, 2 Pad, 3 Dream

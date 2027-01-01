@@ -1017,6 +1017,7 @@ void AmpProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     roomWet.setSize (2, maxBlock);
     roomWet.clear();
     for (auto& pd : roomPreDelay) pd.prepare (sampleRate);
+    for (auto& lc : roomLowCut) lc.prepare (sampleRate);
     roomLevel.reset (sampleRate, 0.02);
     roomLevel.setCurrentAndTargetValue (0.0f);
     roomRunning = false;
@@ -1979,6 +1980,7 @@ void AmpProcessor::processReverb (float* const* channels, int numChannels, int n
         {
             room.reset();
             for (auto& pd : roomPreDelay) pd.reset();
+            for (auto& lc : roomLowCut) lc.reset();
             roomRunning = true;
         }
 
@@ -1995,6 +1997,19 @@ void AmpProcessor::processReverb (float* const* channels, int numChannels, int n
 
                 if (roomPreDelay[channel].active())
                     roomPreDelay[channel].process (roomWet.getWritePointer (channel), numSamples);
+            }
+        }
+
+        // Low cut: the room is not fed the low end (0 to 10, 64 Hz to 564 Hz; at 0 the copy is untouched).
+        {
+            const float cutKnob = apvts.getRawParameterValue ("reverb.lowcut")->load();
+
+            for (int channel = 0; channel < numChannels && channel < 2; ++channel)
+            {
+                roomLowCut[channel].setKnob (cutKnob);
+
+                if (roomLowCut[channel].active())
+                    roomLowCut[channel].process (roomWet.getWritePointer (channel), numSamples);
             }
         }
 

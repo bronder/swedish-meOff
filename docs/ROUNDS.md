@@ -43,6 +43,7 @@ Checked against master and the other worktrees on 2026-12-29: none of these exis
 | Set level (listen to the raw guitar and set the Input knob so the peak lands where the rig was voiced) | 4 | 4 | 5 | 13 | **Done in round 31** |
 | Play along: practice keys (skip back and forward, Space, Home) | 4 | 5 | 5 | 14 | **Done in round 32** |
 | Delay Wobble (how far the Analog echo time drifts, like worn tape) | 4 | 4 | 5 | 13 | **Done in round 33** |
+| Reverb Low cut (the room is not fed the low end) | 3 | 5 | 5 | 13 | **Done in round 34** |
 
 ## Round log
 
@@ -844,4 +845,22 @@ The model window after Browse TONE3000 now has a tick box per model (Tick all / 
 **Not verified.** Nothing was heard. The knob was not turned by hand in a running window. The Mac build was not compiled.
 
 **Next.** A bar counter and a count-in for Play along, or a reverb low cut.
+
+### Round 34: Reverb Low cut (2027-01-01)
+
+**Why this one.** A low note into a hall or a plate turns the tail to mud, and the only fix was the Tone knob, which darkens everything. A highpass on what the room hears is the usual answer (V3 C5 S5).
+
+**Shipped.** A **Low cut** knob in the Reverb's MORE CONTROLS (beside Pre-delay), 0 to 10, starting at 0. 0 is off and the room is bit for bit what it was; 1 is 64 Hz, each step up is 1.27 times the last, 566 Hz at 10; second-order highpass (`Source/dsp/fx/LowCut.h`), per channel, on the copy the room is fed, after the Pre-delay and before the shimmer loop. The dry sound is untouched. The cutoff glides in pitch when the knob moves (a quarter of the way each block) and, going back to 0, glides to 20 Hz and then leaves the signal path. The first block after a start begins where the knob is. Saved with the rig, the page preset and the plugin state; a rig from before has no Low cut and loads 0. Page blurb and a "Hz" readout added.
+
+**Tests.** `tests/lowcut_check.cpp` (44.1, 48, 96 kHz, 36 checks): 0 is not in the path and the samples are equal bit for bit; 64 Hz at 1, 566 Hz at 10; at knob 5 (168 Hz) the gain is -3.0 dB at 168 Hz, -25.0 dB at 40 Hz, 0.00 dB at 1 kHz and 4 kHz; knob 10 is 3 dB down at 566 Hz; blocks of 1, 64 and 997 settle to the same gain to 1e-6; turning 8 to 0 makes no step bigger than 0.03 to 0.06 (the tone's own step is 0.06) and ends exact; a +30 dB step stays finite. `pedal_check` "Reverb Low cut" (through the real processor, reverb Room 10): starts at 0; the tail of an 82 Hz note falls by more than 6 dB at Low cut 10 and a 1 kHz note's tail by under 0.8 dB. The page picture was looked at at 1200 and 1100 wide; the JUCE layer check passes.
+
+**CPU.** 0.063% of a core (stereo, 48 kHz, blocks of 64), and nothing at 0.
+
+**Listening clips.** `C:\Users\scott\AmpSim\LowCutClips` (`tools/lowcut_clips`): 1 off, 2 to 5 a hall at Low cut 0, 3, 5, 8, 6 and 7 the room at 0 and 5, 8 and 9 the plate at 0 and 5; one shared gain of +10.9 dB for the set, within 0.6 dB of each other. The clips use the tool's own copy of the room convolution (as the Pre-delay clips did), so they compare against each other, not against the app.
+
+**Learned.** The clips tool and the processor must share the filter's header, not copies of it: the first version of the clips tool had its own line for the filter and was wrong by a step in the knob labels.
+
+**Not verified.** Nothing was heard. The knob was not turned by hand in a running window. The shimmer feed also loses the low end when Low cut is up (it takes the room's input); that was not listened to. The Mac build was not compiled.
+
+**Next.** Compressor Blend back on the page, or the Play along bar counter.
 
