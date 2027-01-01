@@ -1,4 +1,4 @@
-/* LowCut -- a highpass in front of the reverb (round 34): the room is not fed the low end, so the tail stays clear of mud. 0 is exactly no filter. */
+/* LowCut -- a highpass with a knob (round 34, in front of the reverb so the tail stays clear of mud; round 37, on the chorus's effect). 0 is exactly no filter. */
 #pragma once
 #include "../AmpDSP.h"
 #include <algorithm>
@@ -56,6 +56,9 @@ public:
 
     /** True while the filter is in the signal path (so the caller can skip the pass when the knob is at 0). */
     bool active() const { return target > 0.0f || hz > 20.5f; }
+
+    /** One sample (for a caller that works a sample at a time). Only call it while active(). */
+    float processSample (float x) { return filter.process (x); }
 
     /** In place. When not active() nothing touches the samples. */
     void process (float* x, int n)

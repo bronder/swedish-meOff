@@ -1500,7 +1500,7 @@ void AmpProcessor::processBlockInner (juce::AudioBuffer<float>& buffer, juce::Mi
             {
                 const float hz = modulationSyncHz (1);
                 modulationHz[1].store (hz > 0.0f ? hz : amp::fx::modulationRateHz (knobValue (blocks::Chorus, 0)));
-                chorus.setParams ({ knobValue (blocks::Chorus, 0), knobValue (blocks::Chorus, 1), knobValue (blocks::Chorus, 2), (int) amp::fx::ModMode::Chorus, -1.0f, 0.0f, knobValue (blocks::Chorus, 3), hz });
+                chorus.setParams ({ knobValue (blocks::Chorus, 0), knobValue (blocks::Chorus, 1), knobValue (blocks::Chorus, 2), (int) amp::fx::ModMode::Chorus, -1.0f, 0.0f, knobValue (blocks::Chorus, 3), hz, knobValue (blocks::Chorus, 4) });
                 runEffect (slots[b], chorus, blockOn (blocks::Chorus), channels, active, numSamples);
                 break;
             }

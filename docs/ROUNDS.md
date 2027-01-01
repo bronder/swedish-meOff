@@ -46,6 +46,7 @@ Checked against master and the other worktrees on 2026-12-29: none of these exis
 | Reverb Low cut (the room is not fed the low end) | 3 | 5 | 5 | 13 | **Done in round 34** |
 | Delay Low cut (the repeats lose their low end) | 3 | 5 | 5 | 13 | **Done in round 35** |
 | Gate Hold (how long it waits before closing) | 3 | 5 | 5 | 13 | **Done in round 36** |
+| Chorus Low cut (the copy loses its low end) | 3 | 5 | 5 | 13 | **Done in round 37** |
 
 ## Round log
 
@@ -887,6 +888,18 @@ The model window after Browse TONE3000 now has a tick box per model (Tick all / 
 **Tests.** `tests/gate_hold_check.cpp` (44.1, 48, 96 kHz, 18 checks): **the output at the default is bit for bit what the gate made before the knob** (three hashes taken with the old header from git before the change: 11664915199000449881, 2569083086043644410, 12259813081357199660); block size makes no difference; after a note, the gate reports shut 30.0 ms later at Hold 5 than at 0 and 120.0 ms later at 10 than at 5 (51.4, 81.4, 201.4 ms after the note in all three rates). `pedal_check` "Gate Hold": starts at 5 and is the fourth knob. The page picture at 1100 wide was looked at (Hold sits under MORE CONTROLS). The layer check passes. No CPU change (one integer is worked out when a knob moves).
 
 **Not verified.** Nothing was heard and the knob was not turned in a running window. No clips this round. The Mac build was not compiled.
+
+**Next.** Play along bar counter, or the output limiter.
+
+### Round 37: Chorus Low cut (2027-01-01)
+
+**Why this one.** A chorus on a low chord makes the low end wobble and thick; pedals deal with it by filtering the copy (V3 C5 S5).
+
+**Shipped.** A **Low cut** knob in the Chorus's MORE CONTROLS (`chorus.lowcut`, appended), 0 to 10, starting at 0. It is a highpass on the chorused copy only, before it is mixed under the dry: off at 0 (the chorus exactly as it was), 64 Hz at 1 up to 566 Hz at 10 (the same map as the Reverb's Low cut, and the same filter class: `ReverbLowCut` got a one-sample call). The dry sound is never filtered. It glides when turned and leaves the path when it is back at 0. Saved with the rig and page presets; a rig from before loads 0. The same `ModulationParams` field is there for the Flanger and Phaser but they do not show the knob (left for another round).
+
+**Tests.** `tests/chorus_lowcut_check.cpp` (44.1, 48, 96 kHz, 24 checks): **at the default the output of all three modes (chorus, flanger, phaser) is bit for bit what it was** (six hashes taken with the old header from git); block size makes no difference at 0; at mix 10 an 82 Hz tone loses 2.6 dB (the effect half of it) and a 3 kHz tone moves 0.08 dB; at mix 0 the knob changes nothing; turning it from 10 to 0 in the middle of a note makes no step beyond twice the tone's own. `lowcut_check` (36) and `fx_tests` still pass. `pedal_check` "Chorus Low cut" through the real processor (82 Hz at mix 10 falls to within 0.15 dB of the dry half, 6.02 dB under the no-chorus level; 3 kHz moves 0.27 dB). The layer check passes. The chorus page picture at 1100 wide was looked at (Low cut sits beside Width).
+
+**Not verified.** Nothing was heard and the knob was not turned in a running window. The chorus page's "gain by pitch" picture does not show the Low cut (it draws the copy's comb as it was). No clips this round, and no CPU measurement (one filter per side, only while the knob is up, about the same as the reverb's 0.06%). The Mac build was not compiled.
 
 **Next.** Play along bar counter, or the output limiter.
 

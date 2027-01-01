@@ -1061,6 +1061,36 @@ int main (int argc, char** argv)
         check (blocks::info (blocks::Gate).numKnobs == 4 && juce::String (blocks::info (blocks::Gate).knobs[3].id) == "gate.hold", "Hold is the gate's fourth knob");
     }
 
+    std::cout << "Chorus Low cut\n";
+    {
+        const auto fresh = [] { auto p = std::make_unique<AmpProcessor>(); p->setPlayConfigDetails (1, 2, 48000.0, 256); p->prepareToPlay (48000.0, 256); return p; };
+        const auto levelDb = [&] (float lowcut, float hz, float mix = 10.0f)
+        {
+            auto p = fresh();
+            setParam (*p, "chorus.on", 1.0f); setParam (*p, "chorus.mix", mix); setParam (*p, "chorus.lowcut", lowcut);
+            juce::MidiBuffer midi;
+            double e = 0.0; long count = 0;
+            for (int b = 0; b < 120; ++b)
+            {
+                juce::AudioBuffer<float> buf (2, 256);
+                buf.clear();
+                for (int i = 0; i < 256; ++i) buf.setSample (0, i, 0.2f * std::sin (6.2831853f * hz * (float) (b * 256 + i) / 48000.0f));
+                p->processBlock (buf, midi);
+                if (b >= 60) for (int i = 0; i < 256; ++i) { e += (double) buf.getSample (0, i) * buf.getSample (0, i); ++count; }
+            }
+            return 10.0 * std::log10 (std::max (e / (double) count, 1.0e-20));
+        };
+        auto p = fresh();
+        check (param (*p, "chorus.lowcut") < 0.05f, "Chorus Low cut starts at 0");
+        const double low0 = levelDb (0.0f, 82.0f), low10 = levelDb (10.0f, 82.0f), high0 = levelDb (0.0f, 3000.0f), high10 = levelDb (10.0f, 3000.0f);
+        std::cout << "   82 Hz: Low cut 0 " << low0 << " dB, 10 " << low10 << " dB; 3 kHz: " << high0 << " dB, " << high10 << " dB\n";
+        // Mix 10 is half dry, half the copy. With the copy cut away at 82 Hz what is left is the dry half: 6.02 dB under the sound with no chorus at all.
+        const double base = levelDb (0.0f, 82.0f, 0.0f);
+        std::cout << "   82 Hz with no chorus " << base << " dB\n";
+        check (std::abs (low10 - (base - 6.02)) < 1.0, "Chorus Low cut 10 leaves only the dry half of a low E (" + juce::String (low10 - (base - 6.02), 2) + " dB off)");
+        check (std::abs (high0 - high10) < 0.5, "and leaves 3 kHz within 0.5 dB (" + juce::String (high0 - high10, 2) + ")");
+    }
+
     std::cout << "Preset search\n";
     {
         std::vector<ui::PresetRow> rows { { "Favourites", 0, true }, { "Clean Sparkle", 2001, false }, { "Yours", 0, true }, { "Clean Sparkle", 1, false }, { "Lead Sing", 2, false }, { "Big Lead", 3, false },

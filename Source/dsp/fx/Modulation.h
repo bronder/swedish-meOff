@@ -17,6 +17,7 @@
    Changing the Mode crossfades the old and new effect over 30 ms; the new one starts from silence, so there is no click. Rate, depth and
    mix are smoothed (20 ms). No latency, no allocation on the audio thread (the delay lines are sized in prepare). */
 #pragma once
+#include "LowCut.h"
 #include <algorithm>
 #include <atomic>
 #include <cmath>
@@ -40,6 +41,7 @@ struct ModulationParams
     float manual = 0.0f;    // 0..1: the flanger's starting delay, 0.5 ms (0, as it always was) up to 3.5 ms
     float width = 0.5f;     // 0..1: how far the right channel's sweep runs behind the left's, 0 = together (no width) through 0.5 = a quarter of a cycle (as it always was) to 1 = half a cycle (opposite)
     float hz = 0.0f;        // above 0: cycles a second, in place of rate (tempo mode)
+    float lowCut = 0.0f;    // 0..1: a highpass on the effect only (the dry is not touched): off at 0, 64 Hz at 0.1, 566 Hz at 1 (the reverb's Low cut map); keeps the swirl off the low strings
 };
 
 inline float modulationRateHz (float rate01) { return 0.1f * std::pow (80.0f, clamp01 (rate01)); }
@@ -121,6 +123,7 @@ public:
             for (int m = 0; m < 2; ++m)
                 line[m][c].assign ((size_t) lineSize, 0.0f);
 
+        for (auto& w : wetCut) w.prepare (rate);
         rateSm.setup (rate);
         depthSm.setup (rate);
         mixSm.setup (rate);
@@ -144,6 +147,7 @@ public:
             feedback[0][c] = feedback[1][c] = phaserFeedback[c] = 0.0f;
         }
 
+        for (auto& w : wetCut) w.reset();
         writePos = 0;
         phase = 0.0f;
         mode = current = params.mode;
@@ -184,6 +188,11 @@ public:
 
         const float fadeStep = 1.0f / (float) std::max (1.0, rate * 0.030);
 
+        for (int c = 0; c < n; ++c)
+            wetCut[(size_t) c].setKnob (10.0f * clamp01 (params.lowCut));
+
+        const bool cutting = wetCut[0].active() || (n > 1 && wetCut[1].active());
+
         for (int i = 0; i < numSamples; ++i)
         {
             phase += rateSm.next();
@@ -206,6 +215,9 @@ public:
 
                 if (fading)
                     wet = renderMode (mode, c, x, lfo, depth) * (1.0f - fade) + wet * fade;
+
+                if (cutting)
+                    wet = wetCut[(size_t) c].processSample (wet);
 
                 const float w = 0.5f * mix;
                 ch[c][i] = mix <= 0.0f ? x : x * (1.0f - w) + wet * w;
@@ -305,6 +317,7 @@ private:
     float feedback[2][maxChannels] {};
     float stage[maxChannels][4] {};
     float phaserFeedback[maxChannels] {};
+    ReverbLowCut wetCut[maxChannels];
     float phase = 0.0f;
     int mode = 0, current = 0;
     float fade = 1.0f;
