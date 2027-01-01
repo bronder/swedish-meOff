@@ -17,7 +17,7 @@ Checked against master and the other worktrees on 2026-12-29: none of these exis
 | --- | --- | --- | --- | --- | --- |
 | Speed trainer (the metronome steps its tempo up every N bars) | 4 | 5 | 5 | 14 | **Done in round 2** (the loop-of-bars part is the next idea below) |
 | Tremolo (depth, rate, wave shape, tempo sync) | 3 | 5 | 5 | 13 | **Done in round 3** (the extras are the next idea below) |
-| Factory presets (clean, crunch, lead, rhythm, with the gate set for each) | 4 | 4 | 4 | 12 | **Done in round 7** (nine; Scott's ears decide which to keep and how to voice them) |
+| Factory presets (clean, crunch, lead, rhythm, with the gate set for each) | 4 | 4 | 4 | 12 | **Done in round 7** (nine; Scott's ears decide which to keep and how to voice them); **seven more in round 13** for the newer pedals |
 | Chorus (then phaser, flanger on the same modulated delay) | 3 | 4 | 4 | 11 | **Done in round 8** (one block with a Mode box; tempo sync and a stereo-width control are the extras) |
 | Wah (pedal position, auto-wah by pick strength) | 4 | 4 | 3 | 11 | **Done in round 10** (Pedal, Peak, Auto, Level; CC 11 is the expression pedal, CC 42 switches it; heard by nobody yet) |
 | Undo / redo and A/B compare of the whole rig | 4 | 4 | 3 | 11 | **Done in round 6** (the slots and history are not saved with a session; saving them is the next slice) |
@@ -440,3 +440,23 @@ The model window after Browse TONE3000 now has a tick box per model (Tick all / 
 **Not verified.** By ear, in a DAW; the clips' wet level is approximate. The Mac build was not compiled.
 
 **Next.** Factory presets for the pedals added since round 7 (wah, octave, harmonizer, Duck, Pre-delay), so a new player hears them.
+
+### Round 13: Factory presets for the newer pedals (2027-01-01)
+
+**Why this one.** Seven pedals and controls arrived after the first nine factory presets (Wah, Octave, Harmonizer, Fuzz, Jade, Chorus, Duck, Pre-delay, shimmer), and a new player can only hear them by building a rig. A preset is the fastest way to hear a pedal (V4 C4 S4).
+
+**Shipped.** Seven presets appended to the list, so the first nine and MIDI program changes 0 to 8 are unchanged (9 to 15 are new): **Cocked Wah** (wah parked at 5.5, Peak 6, a slow compressor and a short echo), **Ducked Echo Lead** (the Singing Lead recipe with Delay Duck 6.5 and Reverb Pre-delay 3), **Octave Fuzz** (an octave below a fuzz on a lightly driven channel 2), **Twin Harmony** (a third above in A, single notes), **Chorus Clean**, **Jade Crunch** (Jade into a clean amp) and **Bloom Pad** (shimmer in a big room after a 48 ms pre-delay). Each switches off everything it does not name, uses the built-in cabinet and the default order, and leaves the input, output and metronome alone, like the others. The README and the MIDI header say 16 presets and program change 0 to 15.
+
+**Level match.** Tuned with cab level (2.4 dB a step) on the newest clean take through the real processor: the seven new ones are -29.46 to -29.65 dB RMS (within 0.2 dB of each other); the first nine, left alone, are -28.0 to -31.4 dB. On the stand-in phrase the span of all sixteen is 5.70 dB, the same as before (the check allows 6). Every preset is finite, never clips, and none has a harsh top (fizziest is still Wall Of Gain, -22.2 dB).
+
+**Tests.** The layer check's factory section runs the new ones through every existing check (names unique, ids real, values in range, loads leave the rest on defaults, order and cabinet, Undo, silent in silent out, +32 dB finite, level span, fizz): all checks pass. `midi_tests`, `fx_tests`, `chain_tests` pass.
+
+**CPU.** A preset adds no processing of its own.
+
+**Listening clips.** `C:\Users\scott\AmpSim\FactoryClips` now holds all sixteen presets on the same take with one shared gain (the layer check writes them when `SHRED_DRY_WAV` and `SHRED_FACTORY_CLIPS` are set).
+
+**Learned.** Compressor makeup makes the clean presets louder than they look: Chorus Clean without the compressor was 8 dB under Clean Shimmer. A cab level step is 2.4 dB, so one measuring run and one correction land within 0.2 dB. A layer-check run is about 5 minutes; set both environment variables in the same command as the run (they do not carry over between shell calls).
+
+**Not verified.** Nobody has heard them; the voicings are starting points. The Harmonizer preset needs single notes. The Mac build was not compiled.
+
+**Next.** Preset browser with search and favourites, now that there are sixteen.

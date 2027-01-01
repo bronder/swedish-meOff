@@ -82,6 +82,52 @@ inline const std::vector<Preset>& presets()
           { { "channel", 0 }, { "gain1", 3.0f }, { "volume1", 8.0f }, { "bass", 4.5f }, { "mid", 4.5f }, { "treble", 6.5f }, { "presence", 6.0f },
             { "trem.on", 1 }, { "trem.rate", 6.5f }, { "trem.depth", 6.5f }, { "trem.shape", 3.0f },
             { "reverb.decay", 6.5f }, { "reverb.size", 6.0f }, { "cab.level", 9.3f }, { "room", 6.0f } } },
+
+        // Round 13: one for each pedal added since the first nine, so a new player hears them. They come after the first nine, so MIDI program change 0 to 8 is unchanged (9 to 15 are the new ones).
+        { "Cocked Wah", "A wah parked half way for a vocal, nasal lead tone; rock it with an expression pedal on MIDI control change 11",
+          { { "channel", 1 }, { "gain2", 5.2f }, { "volume2", 6.0f }, { "bass", 4.8f }, { "mid", 5.5f }, { "treble", 4.5f }, { "presence", 4.2f },
+            { "wah.on", 1 }, { "wah.pedal", 5.5f }, { "wah.peak", 6.0f }, { "wah.auto", 0.0f }, { "wah.level", 5.0f },
+            { "comp.on", 1 }, { "comp.sustain", 3.5f }, { "comp.level", 5.0f }, { "comp.attack", 10.0f }, { "comp.blend", 8.0f },
+            { "delay.on", 1 }, { "delay.time", 5.2f }, { "delay.feedback", 2.8f }, { "delay.mix", 2.2f }, { "delay.tone", 4.0f }, { "delay.pingpong", 0 },
+            { "cab.level", 6.6f }, { "room", 4.0f } } },
+
+        { "Ducked Echo Lead", "A singing lead whose echoes stay under the note and bloom in the gaps (Duck) after a short pre-delay",
+          { { "channel", 1 }, { "gain2", 5.8f }, { "volume2", 5.5f }, { "bass", 5.0f }, { "mid", 6.5f }, { "treble", 4.5f }, { "presence", 4.0f },
+            { "comp.on", 1 }, { "comp.sustain", 5.5f }, { "comp.level", 5.0f }, { "comp.attack", 10.0f }, { "comp.blend", 8.0f },
+            { "boost.on", 1 }, { "boost.level", 4.0f }, { "boost.tone", 4.5f }, { "boost.bass", 5.0f }, { "boost.out", 7.0f },
+            { "delay.on", 1 }, { "delay.time", 6.0f }, { "delay.feedback", 5.0f }, { "delay.mix", 4.5f }, { "delay.tone", 3.8f }, { "delay.duck", 6.5f }, { "delay.pingpong", 0 },
+            { "reverb.decay", 6.0f }, { "reverb.size", 5.5f }, { "reverb.tone", 4.5f }, { "reverb.predelay", 3.0f }, { "cab.level", 5.8f }, { "room", 5.5f } } },
+
+        { "Octave Fuzz", "Fat and vintage: a fuzz with an octave below it on a lightly driven amp",
+          { { "channel", 1 }, { "gain2", 3.0f }, { "volume2", 8.0f }, { "bass", 4.5f }, { "mid", 5.5f }, { "treble", 4.5f }, { "presence", 4.0f },
+            { "octave.on", 1 }, { "octave.down", 5.5f }, { "octave.up", 0.0f }, { "octave.dry", 7.5f }, { "octave.tone", 5.0f },
+            { "fuzz.on", 1 }, { "fuzz.fuzz", 6.0f }, { "fuzz.tone", 5.0f }, { "fuzz.level", 6.5f },
+            { "cab.level", 6.8f }, { "room", 3.0f } } },
+
+        { "Twin Harmony", "A second voice a third above in the key and scale set on the pedal (A): single notes only, it is silent on chords",
+          { { "channel", 1 }, { "gain2", 5.0f }, { "volume2", 6.0f }, { "bass", 5.0f }, { "mid", 6.0f }, { "treble", 4.5f }, { "presence", 4.0f },
+            { "harmonizer.on", 1 }, { "harmonizer.key", 8.1818f }, { "harmonizer.scale", 2.0f }, { "harmonizer.interval", 4.2857f }, { "harmonizer.harmony", 5.0f }, { "harmonizer.tone", 6.0f },
+            { "comp.on", 1 }, { "comp.sustain", 4.0f }, { "comp.level", 5.0f }, { "comp.attack", 10.0f }, { "comp.blend", 8.0f },
+            { "delay.on", 1 }, { "delay.time", 5.0f }, { "delay.feedback", 2.5f }, { "delay.mix", 2.0f }, { "delay.tone", 4.0f }, { "delay.pingpong", 0 },
+            { "cab.level", 6.2f }, { "room", 4.5f } } },
+
+        { "Chorus Clean", "A shimmering clean with a slow chorus, for arpeggios and ballads",
+          { { "channel", 0 }, { "gain1", 2.5f }, { "volume1", 8.0f }, { "bass", 4.8f }, { "mid", 4.8f }, { "treble", 5.5f }, { "presence", 5.0f },
+            { "comp.on", 1 }, { "comp.sustain", 3.0f }, { "comp.level", 5.0f }, { "comp.attack", 10.0f }, { "comp.blend", 7.0f },
+            { "chorus.on", 1 }, { "chorus.rate", 3.0f }, { "chorus.depth", 5.0f }, { "chorus.mix", 5.5f },
+            { "reverb.decay", 6.0f }, { "reverb.size", 5.5f }, { "cab.level", 6.6f }, { "room", 5.0f } } },
+
+        { "Jade Crunch", "A green mid-hump overdrive into a clean amp: pushes the front of the amp without fizz",
+          { { "channel", 0 }, { "gain1", 3.5f }, { "volume1", 8.0f }, { "bass", 5.0f }, { "mid", 5.5f }, { "treble", 4.8f }, { "presence", 4.5f },
+            { "jade.on", 1 }, { "jade.drive", 5.0f }, { "jade.tone", 5.0f }, { "jade.level", 5.0f },
+            { "delay.on", 1 }, { "delay.time", 2.6f }, { "delay.feedback", 1.5f }, { "delay.mix", 1.8f }, { "delay.tone", 4.5f }, { "delay.pingpong", 0 },
+            { "cab.level", 6.6f }, { "room", 3.5f } } },
+
+        { "Bloom Pad", "A slow clean that blooms: shimmer in a big room after a long pre-delay, for swells and pads",
+          { { "channel", 0 }, { "gain1", 2.0f }, { "volume1", 7.5f }, { "bass", 5.0f }, { "mid", 4.8f }, { "treble", 5.2f }, { "presence", 4.8f },
+            { "comp.on", 1 }, { "comp.sustain", 4.0f }, { "comp.level", 5.0f }, { "comp.attack", 10.0f }, { "comp.blend", 7.0f },
+            { "reverb.decay", 8.0f }, { "reverb.size", 7.0f }, { "reverb.tone", 4.0f }, { "reverb.shimmer", 4.0f }, { "reverb.shdelay", 3.0f }, { "reverb.shswell", 6.0f },
+            { "reverb.shtone", 5.0f }, { "reverb.shlow", 3.0f }, { "reverb.predelay", 4.0f }, { "cab.level", 5.8f }, { "room", 7.0f } } },
     };
 
     return all;

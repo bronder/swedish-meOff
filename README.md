@@ -21,9 +21,9 @@ the size is remembered in `AmpSim/window.txt`; a window saved by an older build 
 bar trim the level going in and out, with a level ladder each.
 
 The bar under the presets has **Record**, **Tuner** (mutes the output while open) and **Metronome**.
-The **Whole rig** preset list ends with nine **Factory** presets (under their own heading): Clean Shimmer, Warm Blues, Edge Of Breakup, Tight Rhythm, Singing Lead, Creamy Solo,
-Wall Of Gain, Open Space and Surf Tremolo. They are starting points aimed at sustain, a clear pick attack and smooth mids without a thin or fizzy top, and they are level-matched to each other
-(within 0.2 dB on a real dry take). They use the built-in cabinet and the default order of the blocks, switch off everything they do not use, and leave your Input and Output levels and the
+The **Whole rig** preset list ends with sixteen **Factory** presets (under their own heading): Clean Shimmer, Warm Blues, Edge Of Breakup, Tight Rhythm, Singing Lead, Creamy Solo,
+Wall Of Gain, Open Space and Surf Tremolo, then seven that show the newer pedals: Cocked Wah, Ducked Echo Lead (Delay Duck and a Reverb Pre-delay), Octave Fuzz, Twin Harmony, Chorus Clean, Jade Crunch and Bloom Pad (shimmer). They are starting points aimed at sustain, a clear pick attack and smooth mids without a thin or fizzy top, and they are level-matched to each other
+(on a real dry take the first nine sit within 3.4 dB of each other and the seven new ones within 0.2 dB of -29.5 dB). They use the built-in cabinet and the default order of the blocks, switch off everything they do not use, and leave your Input and Output levels and the
 metronome alone. They cannot be deleted; tweak one and the list reads "(edited)"; **Save** under any name makes a preset of your own (a name the same as a factory one is just yours). Undo takes a load back.
 
 At the right end of the same bar are **Undo** and **Redo** (also Ctrl+Z and Ctrl+Y, or Ctrl+Shift+Z) and the **A** / **B** compare slots. Undo steps back through
@@ -102,7 +102,7 @@ rig, as files in `AmpSim/Presets`.
   The page draws the gain by pitch with the sweep where it is now. It is not locked to a tempo (a free-running sweep).
 - **MIDI** (the **MIDI** button in the tools bar) is a fixed map for a footswitch board or a keyboard's buttons, the same in the standalone app (pick the MIDI input in its audio settings) and in a DAW (send a MIDI track to the plugin):
   **control change 20 to 30 and 32 to 42** switches a block on or off on a press (value 64 or more; letting go does nothing): 20 Comp, 21 Boost, 22 Drive, 24 Cabinet, 25 EQ, 26 Delay, 27 Reverb, 28 Gate, 29 Tremolo, 30 Mod
-  (23 is the amp, which has no switch), then 32 Chorus, 33 Flanger, 34 Jade, 35 Lemon, 36 Gilt, 37 Gnaw, 38 Fuzz, 39 Octave, 40 Harmonizer, 41 Contour, 42 Wah; **control change 11** is the expression pedal for the Wah's Pedal knob (every value counts, not just a press); **control change 31** taps the tempo (the Metronome's and the Delay's tempo follow the average of the last five taps, 40 to 240 BPM); **program change 0 to 8** loads the factory presets in the order of the list.
+  (23 is the amp, which has no switch), then 32 Chorus, 33 Flanger, 34 Jade, 35 Lemon, 36 Gilt, 37 Gnaw, 38 Fuzz, 39 Octave, 40 Harmonizer, 41 Contour, 42 Wah; **control change 11** is the expression pedal for the Wah's Pedal knob (every value counts, not just a press); **control change 31** taps the tempo (the Metronome's and the Delay's tempo follow the average of the last five taps, 40 to 240 BPM); **program change 0 to 15** loads the factory presets in the order of the list.
   The **MIDI channel** (Any, or 1 to 16) is chosen on the page and saved with the session but never with a rig, a factory preset or an Undo step. Notes and everything else are ignored and the audio is untouched. The page shows the last message and what it did.
   It works with the editor closed. The plugin now declares MIDI input, so a host may show a MIDI input for it.
 - **Metronome** (the **Metronome** button in the tools bar) has **Tempo**, **Beats in a bar**, **Click level**, **Tap** and an accent on beat 1.

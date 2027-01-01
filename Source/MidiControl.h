@@ -8,7 +8,7 @@
                                 28 Gate, 29 Tremolo, 30 Phaser, then 32 Chorus, 33 Flanger, 34 Jade, 35 Lemon, 36 Gilt, 37 Gnaw, 38 Fuzz, 39 Octave, 40 Harmonizer, 41 Contour and 42 Wah. Releasing (a value under 64) does nothing, so a momentary footswitch toggles once.
       Control change 11         moves the Wah pedal (the standard expression-pedal control): 0 is heel down, 127 toe down, any value, followed smoothly.
       Control change 31         press taps the tempo: the Metronome's tempo and the Delay's tempo follow (the average of the last five taps).
-      Program change 0 to 8     loads the factory preset with that number (in the order they are listed).
+      Program change 0 to 15    loads the factory preset with that number (in the order they are listed).
 
     A MIDI channel can be chosen (0 = any, 1 to 16). Everything else is ignored, so notes played into the plugin do nothing.
 */
