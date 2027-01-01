@@ -100,25 +100,25 @@ void write (const Stereo& s, const juce::File& file)
     std::cout << "wrote " << file.getFullPathName() << "\n";
 }
 
-/** Brings a set of clips to the loudness of the first, then down together if any would clip. */
+/** Brings a set of clips to the loudness of the first. */
 void levelMatch (std::vector<Stereo*> clips, size_t playing)
 {
     const double target = rms (*clips[0], 0, playing);
 
     for (auto* c : clips)
-    {
-        const double g = target / std::max (1.0e-9, rms (*c, 0, playing));
-        scale (*c, g);
-    }
+        scale (*c, target / std::max (1.0e-9, rms (*c, 0, playing)));
+}
 
+/** Turns a whole set up or down together (so they stay level-matched) until the loudest peak is at -0.9 dBFS: a comfortable volume to listen at. */
+void normaliseTogether (std::vector<Stereo*> clips)
+{
     float worst = 0.0f;
 
     for (auto* c : clips)
         worst = std::max (worst, peak (*c));
 
-    if (worst > 0.9f)
-        for (auto* c : clips)
-            scale (*c, 0.9 / worst);
+    for (auto* c : clips)
+        scale (*c, 0.9 / std::max (1.0e-9f, worst));
 }
 
 /** The ten seconds with the most phrases (a note or chord after a pause), so the tails can be heard in the gaps. */
@@ -240,6 +240,7 @@ int main (int argc, char** argv)
     levelMatch ({ &current, &tgSame, &tgDefault }, playing);
     const double reference = rms (current, 0, playing) / std::max (1.0e-9, rms (dryRef, 0, playing));
     scale (dryRef, reference);
+    normaliseTogether ({ &dryRef, &current, &tgSame, &tgDefault });
     write (dryRef,   folder.getChildFile ("00 dry amp, no effect (for reference).wav"));
     write (current,  folder.getChildFile ("spring 1 - current spring (this app).wav"));
     write (tgSame,   folder.getChildFile ("spring 2 - ToneGrid spring, same decay (0.8 s).wav"));
@@ -270,6 +271,7 @@ int main (int argc, char** argv)
     auto dryForDoubler = dry;
     levelMatch ({ &ours, &tg }, playing);
     scale (dryForDoubler, rms (ours, 0, playing) / std::max (1.0e-9, rms (dryForDoubler, 0, playing)));
+    normaliseTogether ({ &dryForDoubler, &ours, &tg });
     write (dryForDoubler, folder.getChildFile ("00 dry amp, no doubler (for reference).wav"));
     write (ours, folder.getChildFile ("doubler 1 - current doubler (this app), 15 ms.wav"));
     write (tg,   folder.getChildFile ("doubler 2 - ToneGrid doubler, 15 ms.wav"));
