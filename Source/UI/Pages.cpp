@@ -3907,6 +3907,21 @@ CabPage::CabPage (AmpProcessor& p)
         addAndMakeVisible (list);
     }
 
+    for (auto* list : { &irList1, &irList2 })
+        list->searchHint = "Type to find a cabinet file";
+
+    for (auto* list : { &irList1, &irList2 })
+        list->favouriteIds = [this]
+        {
+            std::vector<int> ids;
+
+            for (int i = 0; i < irFiles.size(); ++i)
+                if (processor.isFavouritePreset (-2, irFiles[i].getFullPathName()))
+                    ids.push_back (firstFileId + i);
+
+            return ids;
+        };
+
     irList1.onChange = [this] { irListChanged (0); };
     irList2.onChange = [this] { irListChanged (1); };
 
@@ -4318,9 +4333,18 @@ void CabPage::showIrMenu (int slot)
     for (int k = 0; k < 5; ++k)
         menu.addItem (k + 1, actions[k]->getButtonText(), actions[k]->isEnabled());
 
-    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&moreIr[slot]), [actions] (int result)
+    // Favourites: the chosen file, starred or not (it is listed first when the list opens).
+    const int selectedFile = (slot == 0 ? irList1 : irList2).getSelectedId() - firstFileId;
+    const bool hasFile = selectedFile >= 0 && selectedFile < irFiles.size();
+    const bool starred = hasFile && processor.isFavouritePreset (-2, irFiles[selectedFile].getFullPathName());
+    menu.addSeparator();
+    menu.addItem (10, starred ? "Remove from favourites" : "Add to favourites", hasFile);
+
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&moreIr[slot]), [this, actions, hasFile, starred, selectedFile] (int result)
     {
-        if (result > 0)
+        if (result == 10 && hasFile)
+            processor.setFavouritePreset (-2, irFiles[selectedFile].getFullPathName(), ! starred);
+        else if (result > 0)
             actions[result - 1]->onClick();
     });
 }
@@ -5147,6 +5171,11 @@ void PresetSearch::type (const juce::String& query)
     listBox.repaint();
 }
 
+void PresetSearch::setHint (const juce::String& text)
+{
+    editor.setTextToShowWhenEmpty (text, fd::creamDim());
+}
+
 void PresetSearch::pickSelected()
 {
     choose (listBox.getSelectedRow());
@@ -5228,6 +5257,23 @@ void PresetSearch::textEditorEscapeKeyPressed (juce::TextEditor&)
         box->dismiss();
 }
 
+std::vector<PresetRow> withFavouriteSection (std::vector<PresetRow> rows, const std::vector<int>& favourites)
+{
+    std::vector<PresetRow> top { { "Favourites", 0, true } };
+
+    for (int id : favourites)
+        for (const auto& r : rows)
+            if (! r.heading && r.id == id)
+                top.push_back (r);
+
+    if (top.size() == 1)
+        return rows;
+
+    top.push_back ({ "All", 0, true });
+    top.insert (top.end(), rows.begin(), rows.end());
+    return top;
+}
+
 void SearchableCombo::showPopup()
 {
     std::vector<PresetRow> rows;
@@ -5246,12 +5292,16 @@ void SearchableCombo::showPopup()
     if (rows.empty())
         return;
 
+    if (favouriteIds != nullptr)
+        rows = withFavouriteSection (std::move (rows), favouriteIds());
+
     juce::Component::SafePointer<SearchableCombo> self (this);
     auto content = std::make_unique<PresetSearch> (std::move (rows), getSelectedId(), [self] (int id)
     {
         if (self != nullptr)
             self->setSelectedId (id, juce::sendNotificationSync);
     });
+    content->setHint (searchHint);
     content->setSize (juce::jmax (getWidth(), 300), 360);
     juce::CallOutBox::launchAsynchronously (std::move (content), getScreenBounds(), nullptr);
 }

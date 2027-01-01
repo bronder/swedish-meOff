@@ -125,6 +125,8 @@ rig, as files in `AmpSim/Presets`.
 - **Cab** has two IR slots (the drop-down lists the audio files in `AmpSim/IRs` in your
   home folder, `C:\Users\<you>\AmpSim\IRs`; made on first run, and new files appear
   within a couple of seconds). Slot 1 starts on the built-in cabinet; slot 2 starts empty.
+  Click a list to **search** it (type words from the file name; Up, Down, Enter, Esc). The **...** menu beside each list
+  has **Add to favourites** for the file it is on: starred files are listed first, under a Favourites heading, and are kept in `AmpSim/Presets/favourites.txt`.
   **Add...** copies IR files (one or several) into that folder and uses the first, so they keep
   working when the network drive or stick they came from is offline; an existing file of the same
   name is never overwritten (the copy gets a number). **Load...** uses a file where it is.

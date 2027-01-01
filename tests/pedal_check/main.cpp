@@ -422,6 +422,26 @@ int main (int argc, char** argv)
             p->applyMidiActions();
             check (p->currentRigPreset() == b, "and control change 45 to the previous one (" + p->getLastMidiText() + ")");
 
+            // Cabinet IR favourites live in the same file under their own key and do not show up among the presets.
+            const juce::String irA = "C:/ir/Vintage 4x12.wav", irB = "C:/ir/Modern 2x12.wav";
+            p->setFavouritePreset (-2, irA, true);
+            p->setFavouritePreset (-2, irB, true);
+            check (p->isFavouritePreset (-2, irA) && p->isFavouritePreset (-2, irB) && ! p->isFavouritePreset (-1, irA) && p->favouritePresets (-1) == favs,
+                   "two IR files are marked, and the rig favourites are untouched");
+            check (fresh()->isFavouritePreset (-2, irA), "a second processor finds the marked IR (kept in the file)");
+            check (p->stepRigPreset (1).ok && p->currentRigPreset() == a, "stepping presets ignores the IR favourites");
+            p->setFavouritePreset (-2, irA, false);
+            check (! p->isFavouritePreset (-2, irA) && p->isFavouritePreset (-2, irB), "unmarking one IR leaves the other");
+            p->setFavouritePreset (-2, irB, false);
+
+            std::vector<ui::PresetRow> irRows { { "Built-in cabinet", 1, false }, { "Vintage 4x12", 2, false }, { "Modern 2x12", 3, false }, { "Room", 4, false } };
+            const auto withFavs = ui::withFavouriteSection (irRows, { 4, 2 });
+            check (withFavs.size() == irRows.size() + 4 && withFavs[0].heading && withFavs[0].text == "Favourites" && withFavs[1].id == 4 && withFavs[2].id == 2
+                       && withFavs[3].heading && withFavs[3].text == "All" && withFavs[4].id == 1,
+                   "the IR list opens with the starred files first, in the order marked, then the whole list");
+            check (ui::withFavouriteSection (irRows, {}).size() == irRows.size() && ui::withFavouriteSection (irRows, { 99 }).size() == irRows.size(), "with no favourites (or none that are listed) the list is as it was");
+            check (ui::filterPresetRows (withFavs, "vintage").size() == 4, "a search keeps the file in both sections, with their headings");
+
             p->setFavouritePreset (-1, a, false);
             p->setFavouritePreset (-1, b, false);
             p->setFavouritePreset (-1, "no such preset anywhere", false);
@@ -563,6 +583,33 @@ int main (int argc, char** argv)
         check (picked == -1, "with no match, Enter loads nothing");
         search.type ("lead");
         save (search, folder.getChildFile ("preset_search.png"), 1.0f);
+    }
+
+    std::cout << "IR search\n";
+    {
+        // The Cab page's two impulse-response lists open as the same search box as the preset list.
+        ui::CabPage cab (processor);
+        cab.setSize (1100, 600);
+        int searchable = 0, plain = 0;
+        std::function<void (juce::Component&)> walk = [&] (juce::Component& c)
+        {
+            for (auto* child : c.getChildren())
+            {
+                if (dynamic_cast<ui::SearchableCombo*> (child) != nullptr)
+                    ++searchable;
+                else if (dynamic_cast<juce::ComboBox*> (child) != nullptr && child->getTitle().startsWith ("Cabinet IR"))
+                    ++plain;
+
+                walk (*child);
+            }
+        };
+        walk (cab);
+        check (searchable >= 2 && plain == 0, "both cabinet IR lists are searchable (" + juce::String (searchable) + " found)");
+        std::vector<ui::PresetRow> irRows { { "Built-in cabinet", 2, false }, { "Vintage 4x12 SM57 close", 3, false }, { "Modern 2x12 ribbon", 4, false }, { "Room mic", 5, false }, { "Vintage 1x12 open back", 6, false } };
+        ui::PresetSearch popup (ui::withFavouriteSection (irRows, { 6, 3 }), 3, [] (int) {});
+        popup.setHint ("Type to find a cabinet file");
+        popup.setSize (340, 300);
+        save (popup, folder.getChildFile ("ir_search.png"), 1.0f);
     }
 
     std::cout << "Modulation Width\n";

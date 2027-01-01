@@ -324,6 +324,31 @@ private:
 };
 
 /** The cabinet: two IR slots, their blend, and the voicing after them. */
+/** One line of the preset list as the search shows it: a heading (Favourites, Yours, Factory) or a preset with the list id the bar loads it by. */
+struct PresetRow
+{
+    juce::String text;
+    int id = 0;
+    bool heading = false;
+};
+
+/** The rows with a "Favourites" section on top holding the rows whose ids are given (in that order), and the whole list after an "All" heading;
+    the rows unchanged when none of the ids is in the list. */
+std::vector<PresetRow> withFavouriteSection (std::vector<PresetRow> rows, const std::vector<int>& favouriteIds);
+
+/** A drop-down whose list opens as a PresetSearch instead of a plain menu. */
+class SearchableCombo : public juce::ComboBox
+{
+public:
+    void showPopup() override;
+
+    /** Optional: the ids of the entries to list first, under a "Favourites" heading (the whole list follows under "All"). */
+    std::function<std::vector<int>()> favouriteIds;
+
+    /** What the empty search box says. */
+    juce::String searchHint { "Type to find a preset" };
+};
+
 class CabPage : public Page,
                 public juce::FileDragAndDropTarget,
                 private juce::ChangeListener,
@@ -373,7 +398,7 @@ private:
     juce::Label irStatus;
     std::unique_ptr<juce::DocumentWindow> manager;
     juce::TextButton loadIr1 { "Load..." }, builtinIr { "Built-in" }, loadIr2 { "Load..." }, clearIr2 { "Clear" }, addIr1 { "Add..." }, addIr2 { "Add..." };
-    juce::ComboBox irList1, irList2;
+    SearchableCombo irList1, irList2;   // type to find an impulse response by name
     std::vector<std::unique_ptr<fd::Knob>> knobs;
     juce::Rectangle<float> curveGlass;
     juce::Array<juce::File> irFiles;   // what the lists offer, in order; item ids are index + firstFileId
@@ -493,14 +518,6 @@ private:
 };
 
 /** A preset picker: a list, Save and Delete. For the whole rig (block -1) or one block (setBlock changes which). */
-/** One line of the preset list as the search shows it: a heading (Favourites, Yours, Factory) or a preset with the list id the bar loads it by. */
-struct PresetRow
-{
-    juce::String text;
-    int id = 0;
-    bool heading = false;
-};
-
 /** The rows whose text holds every word of the query (any case, any order); a heading stays only if something under it does. An empty query keeps everything. */
 std::vector<PresetRow> filterPresetRows (const std::vector<PresetRow>& rows, const juce::String& query);
 
@@ -519,6 +536,7 @@ public:
     int shownRows() const { return (int) rows.size(); }
     void type (const juce::String& query);       // what the user typing does (the checks use it)
     void pickSelected();                          // Enter
+    void setHint (const juce::String& text);      // what the empty search box says
 
 private:
     int getNumRows() override { return (int) rows.size(); }
@@ -541,13 +559,6 @@ private:
     std::function<void (int)> pick;
     Editor editor;
     juce::ListBox listBox { {}, this };
-};
-
-/** A drop-down whose list opens as a PresetSearch instead of a plain menu. */
-class SearchableCombo : public juce::ComboBox
-{
-public:
-    void showPopup() override;
 };
 
 class PresetBar : public juce::Component,

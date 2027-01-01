@@ -2337,7 +2337,8 @@ juce::File favouritesFile()
     return juce::File::getSpecialLocation (juce::File::userHomeDirectory).getChildFile ("AmpSim").getChildFile ("Presets").getChildFile ("favourites.txt");
 }
 
-juce::String favouriteKey (int block) { return block < 0 ? juce::String ("rig") : juce::String (blocks::info (block).key); }
+// Block -1 is the whole-rig list; -2 is the cabinet impulse responses (the name is the file's full path).
+juce::String favouriteKey (int block) { return block == -2 ? juce::String ("ir") : block < 0 ? juce::String ("rig") : juce::String (blocks::info (block).key); }
 
 juce::StringArray readFavourites (int block)
 {

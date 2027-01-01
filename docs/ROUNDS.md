@@ -21,8 +21,8 @@ Checked against master and the other worktrees on 2026-12-29: none of these exis
 | Chorus (then phaser, flanger on the same modulated delay) | 3 | 4 | 4 | 11 | **Done in round 8** (one block with a Mode box; the stereo-width control is done in round 23, tempo sync is left) |
 | Wah (pedal position, auto-wah by pick strength) | 4 | 4 | 3 | 11 | **Done in round 10** (Pedal, Peak, Auto, Level; CC 11 is the expression pedal, CC 42 switches it; heard by nobody yet) |
 | Undo / redo and A/B compare of the whole rig | 4 | 4 | 3 | 11 | **Done in round 6** (the slots and history are not saved with a session; saving them is the next slice) |
-| Preset browser with favourites and search (blocks and rigs) | 3 | 4 | 3 | 10 | **Favourites and next/previous done in round 17** (Fav, the arrows, MIDI CC 44 and 45); search is the part left |
-| IR favourites and search | 3 | 4 | 3 | 10 | The IR library window exists |
+| Preset browser with favourites and search (blocks and rigs) | 3 | 4 | 3 | 10 | **Favourites and next/previous done in round 17** (Fav, the arrows, MIDI CC 44 and 45); search done in round 22 |
+| IR favourites and search | 3 | 4 | 3 | 10 | **Done in round 26** (type to find a file; starred files list first) |
 | Play-along track with slow-down and loop | 5 | 3 | 2 | 10 | Needs time-stretch without a new library (or a licence check) |
 | MIDI footswitch control (switch blocks, tap tempo, next preset) | 4 | 3 | 3 | 10 | **Done in round 9** as a fixed map (learn mode, next/previous preset and A/B are left) |
 | Looper | 4 | 3 | 2 | 9 | **Done** as the four-track recorder (`claude/project-thread-gchm5u`, commit 83775ce) |
@@ -37,7 +37,7 @@ Checked against master and the other worktrees on 2026-12-29: none of these exis
 | Tremolo extras: lock to the DAW's bar position, ~~a stereo auto-pan mode~~ (done in round 15), a tap for the rate | 2 | 4 | 4 | 10 | Round 3 left it free-running and centred on purpose; the host's position is already read for tempo |
 
 | Chain strip: a block library or "+" menu so unused blocks can be hidden from the strip | 3 | 3 | 3 | 9 | Only worth it once the two-row strip fills up (about 16 blocks) |
-| Chain strip: a short signal-flow readout on hover (what this block does to the sound) | 2 | 4 | 4 | 10 | Tooltips today say only "switch on or off" |
+| Chain strip: a short signal-flow readout on hover (what this block does to the sound) | 2 | 4 | 4 | 10 | **Already there** (found in round 26): hovering a pedal on the board puts a line on what it does, and how to open, move and switch it, in the status line under the board; `ChainStrip` is no longer used by the window |
 | Delay ducking (the repeats dip while you play and swell back in the gaps) | 3 | 4 | 4 | 11 | **Done in round 11** (Duck knob; a separate Bloom time or a sidechain from the dry guitar are the next ideas) |
 | Reverb pre-delay | 3 | 4 | 5 | 12 | **Done in round 12** (Pre-delay knob, 0 to 120 ms) |
 
@@ -683,4 +683,22 @@ The model window after Browse TONE3000 now has a tick box per model (Tick all / 
 **Not verified.** Nobody has listened to types 1 and 4 at small Sizes for the 5 ms later start. Reported latency to a host is unchanged (the room is a parallel wet path). The Mac build was not compiled. CPU on the user's own machine under real load was not measured.
 
 **Next.** Hover help, MIDI learn, recorder play-along.
+
+### Round 26: Search and favourites for the cabinet files (2027-01-01)
+
+**Why this one.** The Cab page's two IR lists are plain menus, which stop being usable with a few dozen impulse responses (V3 C4 S3). The search box from round 22 and the favourites file from round 17 were both waiting to be reused. (I had planned hover help for the pedals first; it turned out to be built already, so that row is corrected instead.)
+
+**Shipped.** Both IR drop-downs now open as the search box ("Type to find a cabinet file"): type any words of the file name, Up and Down, Enter, Esc. A file can be starred from the "..." menu beside each list (Add to favourites / Remove from favourites, for the file that list is on); starred files are listed first under a **Favourites** heading, in the order they were marked, and the whole list follows under **All**. They are kept in `AmpSim/Presets/favourites.txt` on lines of their own (`ir|<full path>`), so the preset favourites, the arrows and MIDI control change 44 and 45 do not see them, and the old builds ignore them.
+
+**Tests.** `pedal_check`: two IR files marked, rig favourites untouched, a second processor finds the mark, preset stepping ignores the IR lines, unmarking one leaves the other; the list with a Favourites section on top (order, the All heading, unchanged when there are none or none are listed); a search keeps a file under both headings; both Cab page lists are searchable (found by walking the page). The layer check passes. The popup picture `ir_search.png` was looked at.
+
+**CPU.** None (interface only).
+
+**Listening clips.** None.
+
+**Learned.** The favourites file already had a key per list, so a new key needed one line in its key function and nothing else. Rows of the popup that appear twice (a favourite and its place in the list) work because the search filters on the text, not the id.
+
+**Not verified.** The "..." menu item and the real drop-down were not clicked by hand in a running window (the popup was tested as a component and the list as data). The hit on a missing file (listed as "(missing)") when starred was not tried.
+
+**Next.** MIDI learn, tempo sync for Chorus/Flanger/Phaser, recorder play-along.
 
