@@ -130,6 +130,13 @@ RecorderPanel::RecorderPanel (AmpProcessor& p) : processor (p), rec (p.recorder(
     undoButton.setTooltip ("Give back the track as it was before the last recording (press again to redo)");
     mixButton.setTooltip ("Save the four tracks, as levelled, as one WAV file in AmpSim/Recordings");
 
+    clickBar = std::make_unique<LevelBar>();
+    clickBar->value = 7.0f;
+    clickBar->onChange = [this] (float v) { rec.setClickVolume (v); markDirty(); };
+    clickBar->setTooltip ("How loud the click is (the count-in and the click while playing). You hear it; it is never in a recording, a take or the saved mix. "
+                          "Double-click for 7. The Record window and the Metronome page have their own.");
+    addAndMakeVisible (*clickBar);
+
     for (auto* b : { &loopButton, &countInButton, &clickButton })
     {
         b->setClickingTogglesState (true);
@@ -307,6 +314,8 @@ void RecorderPanel::ensureOpen()
         countInButton.setToggleState (s.countIn, juce::dontSendNotification);
         clickButton.setToggleState (s.clickDuring, juce::dontSendNotification);
         nudgeMs = s.nudgeMs;
+        rec.setClickVolume (s.clickVolume);
+        clickBar->value = s.clickVolume;
 
         for (int t = 0; t < numTracks; ++t)
         {
@@ -355,6 +364,7 @@ void RecorderPanel::saveNow()
     s.countIn = countInButton.getToggleState();
     s.clickDuring = clickButton.getToggleState();
     s.nudgeMs = nudgeMs;
+    s.clickVolume = rec.getClickVolume();
 
     for (int t = 0; t < numTracks; ++t)
     {
@@ -561,6 +571,7 @@ void RecorderPanel::resized()
     x += 14.0f;
     put (undoButton, 72);
     put (mixButton, 106);
+    clickBar->setBounds (1026, 18, 110, 32);
 
     const auto step = [] (juce::Component& c, int x0) { c.setBounds (x0, 54, 176, 66); };
     step (*tempoStep, 14);
@@ -611,6 +622,10 @@ void RecorderPanel::paint (juce::Graphics& g)
         g.drawText ("Count-in", timeArea, juce::Justification::centredLeft, false);
     else
         g.drawText (clockText ((double) rec.getPosition() / rate), timeArea, juce::Justification::centredLeft, false);
+
+    g.setColour (fd::creamDim());
+    g.setFont (fd::font (fd::Face::SemiBold, 11.5f));
+    g.drawText ("Click volume  " + juce::String (rec.getClickVolume(), 1), juce::Rectangle<float> (1026.0f, 3.0f, 112.0f, 16.0f), juce::Justification::centredLeft, false);
 
     // What the sync is: the device's own figure, plus the nudge.
     g.setColour (fd::creamDim());

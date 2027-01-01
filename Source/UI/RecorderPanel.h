@@ -49,7 +49,7 @@ private:
     juce::TextButton rewindButton { "|<" }, stopButton { "Stop" }, playButton { "Play" }, recordButton { "Record" },
                      loopButton { "Loop" }, countInButton { "Count-in" }, clickButton { "Click" }, undoButton { "Undo" }, mixButton { "Save mix" };
     juce::TextButton armButton[4], muteButton[4], soloButton[4], clearButton[4];
-    std::unique_ptr<LevelBar> level[4];
+    std::unique_ptr<LevelBar> level[4], clickBar;
     std::unique_ptr<Stepper> tempoStep;
     std::unique_ptr<Step> barsStep, loopFromStep, loopToStep, nudgeStep;
 

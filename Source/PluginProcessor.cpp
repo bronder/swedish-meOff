@@ -814,7 +814,7 @@ void AmpProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     tuner.prepare (sampleRate, maxBlock);
     metronome.prepare (sampleRate, maxBlock, 2);
     doubler.prepare (sampleRate, maxBlock);
-    multitrack.prepare (sampleRate);
+    multitrack.prepare (sampleRate, maxBlock);
     multitrackRateOff = multitrack.isReady() && std::abs (multitrack.sampleRate() - sampleRate) > 0.5;
     nam.prepare (sampleRate, maxBlock);
     tunerMute.reset (sampleRate, 0.03);
@@ -1356,7 +1356,7 @@ void AmpProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuf
     // The four-track recorder records what is heard here (after the output level) and plays the other tracks and its click on top, so a
     // Record-button take includes them.
     if (! multitrackRateOff)
-        multitrack.process (buffer.getArrayOfWritePointers(), numChannels, numSamples, clickVolume.load() * 0.1f);
+        multitrack.process (buffer.getArrayOfWritePointers(), numChannels, numSamples);
 
     // A count-in clicks the metronome (not recorded) and starts the take, to the sample, on the beat after the last click.
     int captureFrom = 0;
@@ -1464,6 +1464,10 @@ void AmpProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuf
         metro.level = clickVolume.load() * 0.1f;   // the recording click's own volume, changeable at any moment
     metronome.setParams (metro);
     metronome.process (buffer.getArrayOfWritePointers(), numChannels, numSamples);
+
+    // The recorder's click, added where the metronome's is: after a take has copied the output, so it is never in one.
+    if (! multitrackRateOff)
+        multitrack.addClick (buffer.getArrayOfWritePointers(), numChannels, numSamples);
 
     float peak = 0.0f;
 

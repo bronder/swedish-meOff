@@ -16,6 +16,7 @@ struct Settings
     bool loop = false;
     int loopStart = 0, loopEnd = 8;     // bars, 0-based, end exclusive
     bool countIn = true, clickDuring = true;
+    float clickVolume = 7.0f;           // the recorder's own click, 0..10
     float nudgeMs = 0.0f;               // the player's own correction on top of what the audio device reports
     float levels[amp::fx::Multitrack::tracks] { 7.0f, 7.0f, 7.0f, 7.0f };
     bool mutes[amp::fx::Multitrack::tracks] {};
