@@ -416,6 +416,33 @@ void checkRecorder()
         recorder::load (rec, drumBack);
         check (drumBack.drumsOn && drumBack.drumPattern == 3 && drumBack.drumFill == 4 && std::abs (drumBack.drumSwing - 0.2f) < 1.0e-4f && std::abs (drumBack.drumLevel - 8.0f) < 1.0e-4f,
                "the drum settings come back with the session");
+        // The backing keys play through the real processor, and their chords are kept with the session.
+        rec.drums().setOn (false);
+        rec.keys().fillProgression (9, 0);
+        rec.keys().setChord (1, amp::fx::Keys::code (2, 3));
+        rec.keys().setOn (true);
+        rec.command (amp::fx::Multitrack::Rewind);
+        runBlocks (blockSize, [] (int) { return 0.0f; });
+        rec.command (amp::fx::Multitrack::Play);
+        const auto keysOut = runBlocks (spb * 2, [] (int) { return 0.0f; });
+        rec.command (amp::fx::Multitrack::Stop);
+        float keysPeak = 0.0f;
+        for (float v : keysOut) keysPeak = std::max (keysPeak, std::abs (v));
+        check (keysPeak > 0.02f, "the backing keys are on the output while the song plays");
+        recorder::Settings keysSettings;
+        keysSettings.keysOn = true;
+        keysSettings.keysSound = 2;
+        keysSettings.keysStyle = 5;
+        keysSettings.keysKey = 9;
+        keysSettings.keysProgression = 0;
+        keysSettings.keysLevel = 7.5f;
+        for (int b = 0; b < amp::fx::Keys::maxBars; ++b) keysSettings.chords[b] = rec.keys().getChord (b);
+        recorder::save (rec, keysSettings);
+        recorder::Settings keysBack;
+        recorder::load (rec, keysBack);
+        check (keysBack.keysOn && keysBack.keysSound == 2 && keysBack.keysStyle == 5 && keysBack.keysKey == 9 && std::abs (keysBack.keysLevel - 7.5f) < 1.0e-4f
+                   && keysBack.chords[0] == amp::fx::Keys::code (9, 0) && keysBack.chords[1] == amp::fx::Keys::code (2, 3),
+               "the keys, and the chord of every bar, come back with the session");
         recorder::folder().deleteRecursively();
     }
 

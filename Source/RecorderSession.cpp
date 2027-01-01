@@ -74,6 +74,17 @@ juce::String save (const Multitrack& m, const Settings& s)
     xml.setAttribute ("drumFill", s.drumFill);
     xml.setAttribute ("drumSwing", (double) s.drumSwing);
     xml.setAttribute ("drumLevel", (double) s.drumLevel);
+    xml.setAttribute ("keysOn", s.keysOn);
+    xml.setAttribute ("keysSound", s.keysSound);
+    xml.setAttribute ("keysStyle", s.keysStyle);
+    xml.setAttribute ("keysKey", s.keysKey);
+    xml.setAttribute ("keysProgression", s.keysProgression);
+    xml.setAttribute ("keysLevel", (double) s.keysLevel);
+    {
+        juce::StringArray list;
+        for (int b = 0; b < amp::fx::Keys::maxBars; ++b) list.add (juce::String (s.chords[b]));
+        xml.setAttribute ("chords", list.joinIntoString (","));
+    }
     xml.setAttribute ("rate", m.sampleRate());
 
     for (int t = 0; t < Multitrack::tracks; ++t)
@@ -106,6 +117,21 @@ bool load (Multitrack& m, Settings& s)
     s.drumFill = juce::jlimit (0, 16, xml->getIntAttribute ("drumFill", 0));
     s.drumSwing = (float) xml->getDoubleAttribute ("drumSwing", 0.0);
     s.drumLevel = (float) xml->getDoubleAttribute ("drumLevel", 6.0);
+    s.keysOn = xml->getBoolAttribute ("keysOn", false);
+    s.keysSound = juce::jlimit (0, amp::fx::Keys::soundCount - 1, xml->getIntAttribute ("keysSound", 1));
+    s.keysStyle = juce::jlimit (0, amp::fx::Keys::styleCount - 1, xml->getIntAttribute ("keysStyle", 0));
+    s.keysKey = juce::jlimit (0, 11, xml->getIntAttribute ("keysKey", 0));
+    s.keysProgression = juce::jlimit (0, amp::fx::Keys::progressionCount - 1, xml->getIntAttribute ("keysProgression", 0));
+    s.keysLevel = (float) xml->getDoubleAttribute ("keysLevel", 6.0);
+    {
+        // A session saved before the keys existed has no chords: write the chosen progression.
+        amp::fx::Keys fresh;
+        fresh.fillProgression (s.keysKey, s.keysProgression);
+        juce::StringArray list;
+        list.addTokens (xml->getStringAttribute ("chords"), ",", "");
+        for (int b = 0; b < amp::fx::Keys::maxBars; ++b)
+            s.chords[b] = b < list.size() ? juce::jlimit (0, 96, list[b].getIntValue()) : fresh.getChord (b);
+    }
 
     for (int t = 0; t < Multitrack::tracks; ++t)
     {
@@ -192,6 +218,25 @@ juce::String exportMix (const Multitrack& m, const Settings& s, const juce::File
 
         for (int i = 0; i < frames; ++i)
             drums.tick (i, l[i], r[i]);
+
+        any = true;
+    }
+
+    if (s.keysOn)
+    {
+        amp::fx::Keys keys;
+        keys.prepare (m.sampleRate());
+        keys.setOn (true);
+        keys.setSound (s.keysSound);
+        keys.setStyle (s.keysStyle);
+        keys.setLevel (s.keysLevel);
+        for (int b = 0; b < amp::fx::Keys::maxBars; ++b) keys.setChord (b, s.chords[b]);
+        keys.locate (0, barSamples / (double) Multitrack::beatsPerBar);
+        float* l = mix.getWritePointer (0);
+        float* r = mix.getWritePointer (1);
+
+        for (int i = 0; i < frames; ++i)
+            keys.tick (i, l[i], r[i]);
 
         any = true;
     }

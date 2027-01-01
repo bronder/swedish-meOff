@@ -28,6 +28,7 @@
 #include <vector>
 
 #include "Drums.h"
+#include "Keys.h"
 
 namespace amp::fx
 {
@@ -74,6 +75,10 @@ public:
     /** The backing drums: their settings are atomics, so they can be changed at any time; they follow the song position. */
     Drums& drums() { return drumKit; }
     const Drums& drums() const { return drumKit; }
+
+    /** The backing keyboard: chords for every bar, played from the song position. */
+    Keys& keys() { return keysPlayer; }
+    const Keys& keys() const { return keysPlayer; }
     double sampleRate() const { return rate; }
     int64_t capacityFrames() const { return capacity; }
 
@@ -189,6 +194,7 @@ public:
     void prepare (double sampleRate, int maxBlock = 2048)
     {
         drumKit.prepare (sampleRate);
+        keysPlayer.prepare (sampleRate);
         clickBuffer.assign ((size_t) std::max (1, maxBlock), 0.0f);
         (void) sampleRate;   // the memory is sized for the rate it was allocated at; the processor decides whether the recorder may open
         clickPhase = 0.0; clickAmp = 0.0f;
@@ -290,6 +296,7 @@ public:
             }
 
             drumKit.tick (p, mixL, mixR);     // after the recording above, so they are never on a track
+            keysPlayer.tick (p, mixL, mixR);
 
             if ((double) p >= nextBeat && clickOn.load (std::memory_order_relaxed))
                 trigger (beatIndexAt (nextBeat) % beatsPerBar == 0);
@@ -313,6 +320,7 @@ public:
                 wrappedOnce = true;
                 resyncBeat();
                 drumKit.locate (pos, samplesPerBeat);
+                keysPlayer.locate (pos, samplesPerBeat);
             }
             else if (! loopActive && pos >= songEnd)
             {
@@ -416,6 +424,8 @@ private:
         resyncBeat();
         drumKit.reset();
         drumKit.locate (pos, samplesPerBeat);
+        keysPlayer.reset();
+        keysPlayer.locate (pos, samplesPerBeat);
     }
 
     void resyncBeat() { nextBeat = std::ceil (((double) pos - 0.5) / samplesPerBeat) * samplesPerBeat; }
@@ -427,6 +437,7 @@ private:
         recordingNow.store (false);
         running.store (false);
         drumKit.reset();
+        keysPlayer.reset();
         for (int t = 0; t < tracks; ++t) ++trackVersion[t];
         clickAmp = 0.0f;
     }
@@ -465,6 +476,7 @@ private:
     std::atomic<float> tempo { 100.0f }, runTempo { 100.0f }, clickVol { 7.0f };
     std::vector<float> clickBuffer;
     Drums drumKit;
+    Keys keysPlayer;
     std::atomic<int> bars { 8 }, loopStartBar { 0 }, loopEndBar { 8 }, latency { 0 }, armed { -1 };
     std::atomic<bool> loopOn { false }, countInOn { true }, clickOn { true }, running { false }, recordingNow { false };
     std::atomic<float> trackLevel[tracks] { { 7.0f }, { 7.0f }, { 7.0f }, { 7.0f } };
