@@ -26,7 +26,7 @@ Checked against master and the other worktrees on 2026-12-29: none of these exis
 | Play-along track with slow-down and loop | 5 | 3 | 2 | 10 | Needs time-stretch without a new library (or a licence check) |
 | MIDI footswitch control (switch blocks, tap tempo, next preset) | 4 | 3 | 3 | 10 | **Done in round 9** as a fixed map (learn mode, next/previous preset and A/B are left) |
 | Looper | 4 | 3 | 2 | 9 | **Done** as the four-track recorder (`claude/project-thread-gchm5u`, commit 83775ce) |
-| Sustain without more gain (a sustainer: compressor into gentle saturation with a release that blooms) | 5 | 2 | 2 | 9 | The sound goal; needs clips for Scott to choose from, so it is a listening round |
+| ~~Sustain without more gain (a sustainer: compressor into gentle saturation with a release that blooms)~~ | 5 | 2 | 2 | 9 | Done in round 14 (Sustainer pedal) |
 | More drive types / amp voices | 4 | 2 | 2 | 8 | **Drives done** (Jade, Lemon, Gilt, Gnaw, Fuzz: `claude/project-thread-jmgnxq`, commits 8aebe58 and 43e5207); amp voices are left, and want Scott's ears |
 | Harmonizer (fixed intervals) | 3 | 2 | 2 | 7 | **Done** with Octave (`claude/project-thread-6baui8`, commit 43e5207; Octave re-done as a filter bank in 0eff0d5) |
 | Noise gate | 4 | 5 | 5 | 14 | **Done in round 1** |
@@ -460,3 +460,21 @@ The model window after Browse TONE3000 now has a tick box per model (Tick all / 
 **Not verified.** Nobody has heard them; the voicings are starting points. The Harmonizer preset needs single notes. The Mac build was not compiled.
 
 **Next.** Preset browser with search and favourites, now that there are sixteen.
+
+### Round 14: Sustainer pedal (2027-01-01)
+
+**Why this one.** Scott plays lead and wants a smooth, singing, sustaining sound. Comp and Boost can hold a note but they change the tone or add grit; a sustainer that only lifts the tail is the direct answer (V5 C2 S2).
+
+**Shipped.** A new block, **Sustainer** (Tone group, off and off the board, + button, MIDI CC 43), with Sustain, Tone, Bloom and Level. The design: a peak follower (3 ms up, 25 ms down) sets a gain that brings a fading note up toward -14 dBFS at a slope of 1 to 12:1 (capped at 6 to 30 dB of lift), smoothed in dB (8 ms down, Bloom up: 0.1 to 1.5 s), then a gentle tanh saturation (softer at higher Sustain) and a low-pass. Hiss under -60 dBFS is lifted far less. Level is matched so the phrase loudness stays within 1.1 dB at every Sustain. 3D pedal art (deep blue), a page with a gain-against-level curve and a live dot, and a chain, strip and Add-menu entry. Saved rigs that lack it load with it off.
+
+**Tests.** `tests/sustain_check.cpp`, 32 checks at 44.1, 48 and 96 kHz: Sustain 0 is a wire (+0.01 dB); phrase loudness within 1.10 dB; a 16 dB/s note falls 30.4 dB untouched and 5.5 dB at Sustain 10; Bloom 0 falls 5.7 dB and Bloom 10 falls 13.9 dB; the pick gets through; -80 dBFS hiss comes out near -92; silence stays silence; the page curve matches a steady note within 0.11 dB; blocks of 1, 64 and 997 are identical; finite at +32 dBFS at the extremes; stereo matches mono. `midi_tests` (CC 43), `chain_tests` (23 blocks), `pedal_check` (CC 43 toggles it; through the whole rig a 20 dB/s dying note falls 15.2 dB off and 5.1 dB on) and the layer check pass. Pictures looked at at 1200 and 1100 wide.
+
+**CPU.** 0.28% of one core at 44.1 kHz, 0.30% at 48 kHz, 0.61% at 96 kHz (the amp's channel 2 alone is 8.1%, 9.7%, 12.7%).
+
+**Listening clips.** `C:\Users\scott\AmpSim\SustainClips`: ten clips on the newest clean take (off, Sustain 3, 5, 7, 10, Bloom 0 and 10, Tone 2, and a clean amp with and without it), one shared gain of +10.8 dB. Against the off clip the Sustain clips are +1.5 to +2.5 dB in level, which is mostly the lifted tails.
+
+**Learned.** Saturation depth tied to Sustain colours Sustain 0 if it is too deep, so the knee is a = 1 - 0.7 Sustain. The reference level (-14 dBFS) matters more than the ratio for how alive the tail sounds. A body colour that is too light renders white in Blender; use a deep one.
+
+**Not verified.** Nobody has heard it; Sustain 7 to 10 on a very high-gain channel may be too much and the Tone default may want to be darker. Not run with a NAM profile in front. The Mac build was not compiled.
+
+**Next.** Preset browser with search and favourites.

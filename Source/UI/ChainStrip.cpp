@@ -29,6 +29,7 @@ juce::Colour tint (int b)
         case blocks::Harmonizer: return juce::Colour (0xffc2375c);
         case blocks::Contour: return juce::Colour (0xff5a6b7c);
         case blocks::Wah:    return juce::Colour (0xffd9503c);
+        case blocks::Sustain: return juce::Colour (0xffe0a33a);
         case blocks::Trem:   return juce::Colour (0xff9d2a50);
         case blocks::Mod:    return juce::Colour (0xff2a9d99);
         case blocks::Chorus: return juce::Colour (0xff2a7fa8);

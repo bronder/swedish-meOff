@@ -533,7 +533,7 @@ AmpProcessor::AmpProcessor()
     }
 
     // The four extra drive pedals start off the board (a rig saved without them gets the same on load).
-    for (int b : { (int) blocks::Jade, (int) blocks::Lemon, (int) blocks::Gilt, (int) blocks::Gnaw, (int) blocks::Fuzz, (int) blocks::Octave, (int) blocks::Harmonizer, (int) blocks::Contour, (int) blocks::Wah })
+    for (int b : { (int) blocks::Jade, (int) blocks::Lemon, (int) blocks::Gilt, (int) blocks::Gnaw, (int) blocks::Fuzz, (int) blocks::Octave, (int) blocks::Harmonizer, (int) blocks::Contour, (int) blocks::Wah, (int) blocks::Sustain })
         setBlockHidden (b, true);
 
     modMode = apvts.getRawParameterValue ("mod.mode");
@@ -854,6 +854,7 @@ void AmpProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     harmonizer.prepare (sampleRate, maxBlock, 2);
     contour.prepare (sampleRate, maxBlock, 2);
     wah.prepare (sampleRate, maxBlock, 2);
+    sustainer.prepare (sampleRate, maxBlock, 2);
     eq.prepare (sampleRate, maxBlock, 2);
     delay.prepare (sampleRate, maxBlock, 2);
 
@@ -886,6 +887,7 @@ void AmpProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     slots[blocks::Harmonizer].latency = harmonizer.getLatencySamples();
     slots[blocks::Contour].latency = contour.getLatencySamples();
     slots[blocks::Wah].latency = wah.getLatencySamples();
+    slots[blocks::Sustain].latency = sustainer.getLatencySamples();
     slots[blocks::Eq].latency    = eq.getLatencySamples();
     slots[blocks::Delay].latency = delay.getLatencySamples();
 
@@ -1004,6 +1006,7 @@ void AmpProcessor::resetEffects()
     harmonizer.reset();
     contour.reset();
     wah.reset();
+    sustainer.reset();
     eq.reset();
     delay.reset();
     doubler.reset();
@@ -1263,6 +1266,13 @@ void AmpProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuf
                 wah.setParams ({ knobValue (blocks::Wah, 0), knobValue (blocks::Wah, 1), knobValue (blocks::Wah, 2), knobValue (blocks::Wah, 3) });
                 runEffect (slots[b], wah, blockOn (blocks::Wah), channels, active, numSamples);
                 wahPosition.store (wah.currentPosition());
+                break;
+
+            case blocks::Sustain:   // sustain, tone, bloom, level
+                sustainer.setParams ({ knobValue (blocks::Sustain, 0), knobValue (blocks::Sustain, 1), knobValue (blocks::Sustain, 2), knobValue (blocks::Sustain, 3) });
+                runEffect (slots[b], sustainer, blockOn (blocks::Sustain), channels, active, numSamples);
+                sustainLevelDb.store (sustainer.currentLevelDb());
+                sustainGainDb.store (sustainer.currentGainDb());
                 break;
 
             case blocks::Contour:   // the seven sliders, then Level
@@ -1889,7 +1899,7 @@ void AmpProcessor::applyState (const juce::ValueTree& loaded)
                 withId->setValueNotifyingHost (withId->getDefaultValue());
 
     // A rig saved before the four extra drive pedals existed keeps them off the board.
-    for (int b : { (int) blocks::Jade, (int) blocks::Lemon, (int) blocks::Gilt, (int) blocks::Gnaw, (int) blocks::Fuzz, (int) blocks::Octave, (int) blocks::Harmonizer, (int) blocks::Contour, (int) blocks::Wah })
+    for (int b : { (int) blocks::Jade, (int) blocks::Lemon, (int) blocks::Gilt, (int) blocks::Gnaw, (int) blocks::Fuzz, (int) blocks::Octave, (int) blocks::Harmonizer, (int) blocks::Contour, (int) blocks::Wah, (int) blocks::Sustain })
         if (! saved.contains (blocks::info (b).onId))
             setBlockHidden (b, true);
 

@@ -451,7 +451,30 @@ def wah(w, h):
     return im
 
 
-MAKERS = {'wah': wah, 'contour': contour, 'fuzz': fuzz, 'octave': octave, 'harmonizer': harmonizer, 'jade': jade, 'lemon': lemon, 'gilt': gilt, 'gnaw': gnaw, 'drive': drive, 'gate': gate, 'comp': comp, 'boost': boost, 'trem': trem, 'chorus': chorus, 'flanger': flanger, 'mod': phaser, 'delay': delay, 'reverb': reverb}
+def sustain(w, h):
+    im = canvas(w, h); d = ImageDraw.Draw(im)
+    ink = C(0.92, 0.95, 1.0, 0.85); faint = C(0.92, 0.95, 1.0, 0.30); amber = C(1.0, 0.78, 0.30, 0.95)
+    # two dying notes between the knobs and the footswitch: the bottom one falls away, the top one is held level (that is what the pedal does)
+    base = 222
+    for k, (y0, col, width, held) in enumerate(((base, faint, 1.6, False), (base, amber, 2.6, True))):
+        pts_ = []
+        n = 220
+        for i in range(n + 1):
+            t = i / n
+            env = 1.0 - 0.80 * t if not held else 1.0 - 0.10 * t
+            pts_.append((18 + t * (w - 36), y0 + math.sin(t * math.pi * 2 * 9) * 15 * env * (1.0 if held else 1.0)))
+        thick(d, pts_, width, col)
+    label(d, (20, base + 24), 'HELD', 8, amber)
+    label(d, (w - 20 - 24, base + 24), 'FADE', 8, ink)
+    # a short level line either side of the knobs, like a VU scale
+    for i in range(6):
+        y = 46 + i * 15
+        thick(d, [(14, y), (30 if i % 2 == 0 else 24, y)], 1.4, faint)
+        thick(d, [(w - 14, y), (w - (30 if i % 2 == 0 else 24), y)], 1.4, faint)
+    return im
+
+
+MAKERS = {'sustain': sustain, 'wah': wah, 'contour': contour, 'fuzz': fuzz, 'octave': octave, 'harmonizer': harmonizer, 'jade': jade, 'lemon': lemon, 'gilt': gilt, 'gnaw': gnaw, 'drive': drive, 'gate': gate, 'comp': comp, 'boost': boost, 'trem': trem, 'chorus': chorus, 'flanger': flanger, 'mod': phaser, 'delay': delay, 'reverb': reverb}
 
 
 def make(kind, w, h, outdir, margin=9.0, radius=16.0):

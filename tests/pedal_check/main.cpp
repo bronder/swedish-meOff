@@ -12,7 +12,7 @@ namespace
 int failures = 0;
 void check (bool ok, const juce::String& what) { std::cout << (ok ? "   ok    " : "   FAIL  ") << what << '\n'; failures += ok ? 0 : 1; }
 void settle (int ms = 150) { juce::MessageManager::getInstance()->runDispatchLoopUntil (ms); }
-const int newBlocks[] = { blocks::Jade, blocks::Lemon, blocks::Gilt, blocks::Gnaw, blocks::Fuzz, blocks::Octave, blocks::Harmonizer, blocks::Contour, blocks::Wah };
+const int newBlocks[] = { blocks::Jade, blocks::Lemon, blocks::Gilt, blocks::Gnaw, blocks::Fuzz, blocks::Octave, blocks::Harmonizer, blocks::Contour, blocks::Wah, blocks::Sustain };
 
 void save (juce::Component& c, const juce::File& file, float scale)
 {
@@ -96,13 +96,13 @@ int main (int argc, char** argv)
             run (processor, 20);
         }
 
-        for (const char* id : { "drive.on", "jade.on", "lemon.on", "gilt.on", "gnaw.on", "fuzz.on", "octave.on", "harmonizer.on", "contour.on", "wah.on" })
+        for (const char* id : { "drive.on", "jade.on", "lemon.on", "gilt.on", "gnaw.on", "fuzz.on", "octave.on", "harmonizer.on", "contour.on", "wah.on", "sustain.on" })
             setParam (processor, id, 1.0f);
 
         const auto all = run (processor, 200);
         check (all.second && all.first < 4.0f, "all five drives, the octave, the harmonizer, the contour EQ and the wah on at once: finite (peak " + juce::String (all.first, 3) + ")");
 
-        for (const char* id : { "drive.on", "jade.on", "lemon.on", "gilt.on", "gnaw.on", "fuzz.on", "octave.on", "harmonizer.on", "contour.on", "wah.on" })
+        for (const char* id : { "drive.on", "jade.on", "lemon.on", "gilt.on", "gnaw.on", "fuzz.on", "octave.on", "harmonizer.on", "contour.on", "wah.on", "sustain.on" })
             setParam (processor, id, 0.0f);
 
         run (processor, 20);
@@ -169,6 +169,62 @@ int main (int argc, char** argv)
         check (alone.getWahPosition() < 0.01f, "Auto back at 0 leaves the filter at the Pedal setting (position " + juce::String (alone.getWahPosition(), 2) + ")");
     }
 
+    std::cout << "Sustainer\n";
+    {
+        // CC 43 switches it on and off (the chain's control change map goes on by one).
+        juce::MidiBuffer midi;
+        midi.addEvent (juce::MidiMessage::controllerEvent (1, 43, 127), 0);
+        const float before = param (processor, "sustain.on");
+        run (processor, 2, midi);
+        settle (200);
+        check (std::abs (param (processor, "sustain.on") - (1.0f - before)) < 0.5f, "CC 43 switches the Sustainer");
+        juce::MidiBuffer again;
+        again.addEvent (juce::MidiMessage::controllerEvent (1, 43, 127), 0);
+        run (processor, 2, again);
+        settle (200);
+        check (std::abs (param (processor, "sustain.on") - before) < 0.5f, "and a second press switches it back");
+
+        // A note dying at 20 dB a second through the whole rig: with the Sustainer at 10 the tail is held up.
+        const auto tail = [] (bool sustainOn)
+        {
+            AmpProcessor p;
+            p.setPlayConfigDetails (1, 2, 48000.0, 256);
+            p.prepareToPlay (48000.0, 256);
+            setParam (p, "sustain.on", sustainOn ? 1.0f : 0.0f);
+            setParam (p, "sustain.sustain", 10.0f);
+            setParam (p, "channel", 0.0f);
+            setParam (p, "gain1", 0.0f);
+            double early = 0.0, late = 0.0;
+            int n = 0;
+
+            for (int b = 0; b < 190; ++b)
+            {
+                juce::AudioBuffer<float> buf (2, 256);
+                buf.clear();
+
+                for (int i = 0; i < 256; ++i, ++n)
+                {
+                    const double t = (double) n / 48000.0;
+                    buf.setSample (0, i, (float) (0.3 * std::pow (10.0, -20.0 * t / 20.0) * std::sin (6.2831853 * 220.0 * t)));
+                }
+
+                juce::MidiBuffer m;
+                p.processBlock (buf, m);
+
+                for (int i = 0; i < 256; ++i)
+                {
+                    const double v = 0.5 * ((double) buf.getSample (0, i) + (double) buf.getSample (1, i));
+                    if (b >= 20 && b < 30) early += v * v;
+                    if (b >= 170 && b < 180) late += v * v;
+                }
+            }
+
+            return 10.0 * std::log10 ((late + 1.0e-20) / (early + 1.0e-20));
+        };
+        const double off = tail (false), on = tail (true);
+        check (on > off + 8.0, "a note dying at 20 dB a second through the whole rig falls " + juce::String (-off, 1) + " dB without the Sustainer and " + juce::String (-on, 1) + " dB with it at 10");
+    }
+
     std::cout << "Saved rigs\n";
     {
         // A rig saved by the build before the pedals: take a current state, remove every trace of the four, load it.
@@ -183,7 +239,7 @@ int main (int argc, char** argv)
             {
                 const auto id = xml->getChildElement (i)->getStringAttribute ("id");
 
-                if (id.startsWith ("jade.") || id.startsWith ("lemon.") || id.startsWith ("gilt.") || id.startsWith ("gnaw.") || id.startsWith ("fuzz.") || id.startsWith ("octave.") || id.startsWith ("harmonizer.") || id.startsWith ("contour.") || id.startsWith ("wah."))
+                if (id.startsWith ("sustain.") || id.startsWith ("jade.") || id.startsWith ("lemon.") || id.startsWith ("gilt.") || id.startsWith ("gnaw.") || id.startsWith ("fuzz.") || id.startsWith ("octave.") || id.startsWith ("harmonizer.") || id.startsWith ("contour.") || id.startsWith ("wah."))
                     xml->removeChildElement (xml->getChildElement (i), true);
             }
 
@@ -244,7 +300,7 @@ int main (int argc, char** argv)
         editor->resized();
         settle();
 
-        for (int b : { (int) blocks::Gate, (int) blocks::Comp, (int) blocks::Boost, (int) blocks::Drive, (int) blocks::Jade, (int) blocks::Lemon, (int) blocks::Gilt, (int) blocks::Gnaw, (int) blocks::Fuzz, (int) blocks::Octave, (int) blocks::Harmonizer, (int) blocks::Contour, (int) blocks::Wah })
+        for (int b : { (int) blocks::Gate, (int) blocks::Comp, (int) blocks::Boost, (int) blocks::Drive, (int) blocks::Jade, (int) blocks::Lemon, (int) blocks::Gilt, (int) blocks::Gnaw, (int) blocks::Fuzz, (int) blocks::Octave, (int) blocks::Harmonizer, (int) blocks::Contour, (int) blocks::Wah, (int) blocks::Sustain })
         {
             processor.setBlockHidden (b, false);
             setParam (processor, blocks::info (b).onId, 1.0f);
@@ -295,6 +351,20 @@ int main (int argc, char** argv)
         save (*editor, folder.getChildFile ("reverb_page_1100.png"), 1.0f);
         amp->closeOverlay();
         setParam (processor, "reverb.predelay", 0.0f);
+        editor->setSize (1200, 1200 * ui::fd::gridHeight / ui::fd::gridWidth);
+        editor->resized();
+        settle (400);
+
+        // the sustainer's page at the smallest size, with Sustain at 8
+        setParam (processor, "sustain.sustain", 8.0f);
+        editor->setSize (1100, 1100 * ui::fd::gridHeight / ui::fd::gridWidth);
+        editor->resized();
+        settle (400);
+        amp->selectBlock (blocks::Sustain);
+        settle (400);
+        save (*editor, folder.getChildFile ("sustain_page_1100.png"), 1.0f);
+        amp->closeOverlay();
+        setParam (processor, "sustain.sustain", 5.0f);
         editor->setSize (1200, 1200 * ui::fd::gridHeight / ui::fd::gridWidth);
         editor->resized();
         settle (400);

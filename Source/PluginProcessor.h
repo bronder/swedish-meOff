@@ -23,6 +23,7 @@
 #include "dsp/fx/Eq10.h"
 #include "dsp/fx/Eq7.h"
 #include "dsp/fx/Wah.h"
+#include "dsp/fx/Sustain.h"
 #include "dsp/fx/PreDelay.h"
 #include "dsp/fx/EqMeter.h"
 #include "dsp/fx/Doubler.h"
@@ -117,6 +118,9 @@ public:
     float getTremoloHz() const    { return tremoloHz.load(); }
     /** Where the wah's filter sits now, 0 (heel) to 1 (toe): the Pedal knob plus whatever Auto adds (for the page). */
     float getWahPosition() const  { return wahPosition.load(); }
+    /** The sustainer's live numbers, for its page: the level it hears and the gain it applies, in dB. */
+    float getSustainLevelDb() const { return sustainLevelDb.load(); }
+    float getSustainGainDb() const  { return sustainGainDb.load(); }
 
     // The modulation block's sweep position (0..1), for its page.
     float getModulationPhase (int block = blocks::Mod) const { return block == blocks::Chorus ? chorus.getPhase() : block == blocks::Flanger ? flanger.getPhase() : modulation.getPhase(); }
@@ -357,6 +361,7 @@ private:
     std::atomic<float>* modMode = nullptr;
     std::atomic<float> tremoloHz { 0.0f };
     std::atomic<float> wahPosition { 0.5f };
+    std::atomic<float> sustainLevelDb { -120.0f }, sustainGainDb { 0.0f };
     std::atomic<float> midiWahPedal { -1.0f };   // the expression pedal's last position (0..1) waiting for the message thread; negative when none
     std::atomic<float>* tremSync = nullptr, * tremHost = nullptr, * tremDivision = nullptr;
     amp::fx::Compressor compressor;
@@ -371,6 +376,7 @@ private:
     amp::fx::Harmonizer harmonizer;
     amp::fx::Eq7 contour;
     amp::fx::Wah wah;
+    amp::fx::Sustain sustainer;
     amp::fx::Eq10 eq;
     amp::fx::Delay delay;
     FxSlot slots[blocks::Count];

@@ -164,15 +164,16 @@ inline bool loadDry (int argc, char** argv, std::vector<float>& seg, double defa
     return true;
 }
 
-/** Amp drive channel (gain 6) into the built-in cabinet, in place, mono. */
-inline void throughRig (std::vector<float>& x)
+/** The amp (drive channel at gain 6 unless told otherwise) into the built-in cabinet, in place, mono. */
+inline void throughRig (std::vector<float>& x, float channel = 1.0f, float gain = 0.60f)
 {
     amp::detail::FirFilter cab;
     cab.prepare (amp::makeDefaultCabImpulse (rate));
     amp::Amp a;
     a.prepare (rate, block);
     amp::Params p;
-    p.channel = 1.0f;  p.gain2 = 0.60f;  p.volume2 = 0.75f;
+    p.channel = channel;
+    if (channel < 0.5f) { p.gain1 = gain; p.volume1 = 0.75f; } else { p.gain2 = gain; p.volume2 = 0.75f; }
     for (size_t i = 0; i < x.size(); i += block)
     {
         float* ch[1] = { x.data() + i };

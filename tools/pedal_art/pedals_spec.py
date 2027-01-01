@@ -125,4 +125,10 @@ PEDALS = [
          knobs=[(125, 92, 62), (52, 176, 44), (125, 176, 44), (198, 176, 44)],
          jacks=150, subtitle=('FILTER WAH', (125, 410), 11),
          foot=(125, 324, 40), footart=3, lamp=(125, 282, 6), lampstyle='round', led=(1.0, 0.18, 0.08)),
+    dict(block='Sustain', modern=True, graphic=True, wear=0.2, art='pedal_sustain', w=230, h=376, finish='satin', color=(0.010, 0.045, 0.11), radius=16, lip=0, lipcolor=None, screws=False,
+         font=3, size=30, spacing=0.14, caps=True, name=(115, 342), align=0, ink=(0.92, 0.95, 1.0),
+         knob=1, pointer=0, pointer_ink=(0.03, 0.04, 0.08), label_ink=(0.92, 0.95, 1.0),
+         knobs=[(62, 84, 46), (168, 84, 46), (62, 162, 46), (168, 162, 46)],
+         jacks=150, subtitle=('SUSTAINER', (115, 364), 11),
+         foot=(115, 298, 40), footart=3, lamp=(115, 252, 6), lampstyle='round', led=(1.0, 0.18, 0.08)),
 ]
