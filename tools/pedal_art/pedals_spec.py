@@ -113,4 +113,10 @@ PEDALS = [
          knobs=[(48, 100, 46), (125, 100, 46), (202, 100, 46), (86, 184, 46), (164, 184, 46)],
          jacks=150, subtitle=('TWIN LEAD HARMONY', (125, 410), 11),
          foot=(125, 324, 40), footart=3, lamp=(125, 282, 6), lampstyle='round', led=(1.0, 0.18, 0.08)),
+    dict(block='Contour', modern=True, graphic=True, wear=0.2, art='pedal_contour', w=310, h=400, finish='satin', color=(0.045, 0.062, 0.085), radius=16, lip=0, lipcolor=None, screws=False,
+         font=3, size=30, spacing=0.14, caps=True, name=(155, 368), align=0, ink=(0.90, 0.94, 0.97),
+         knob=0, pointer=0, pointer_ink=(1, 1, 1), label_ink=(0.90, 0.94, 0.97),
+         knobs=[], faders=[(36 + 34 * i, 150, 160) for i in range(8)],
+         jacks=150, subtitle=('SEVEN BAND EQUALIZER', (155, 390), 11),
+         foot=(155, 322, 40), footart=3, lamp=(155, 276, 6), lampstyle='round', led=(1.0, 0.18, 0.08)),
 ]

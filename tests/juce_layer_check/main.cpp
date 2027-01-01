@@ -391,6 +391,31 @@ void checkRecorder()
         check (takePeak < 1.0e-4f, "and not in the take the Record button made");
         takeFile.deleteFile();
         takeFile.getSiblingFile (takeFile.getFileNameWithoutExtension() + " (clean guitar).wav").deleteFile();
+
+        // The backing drums play through the real processor, and their settings are kept with the session.
+        rec.command (amp::fx::Multitrack::Stop);
+        rec.setClickDuring (false);
+        rec.drums().setPattern (6);
+        rec.drums().setOn (true);
+        rec.command (amp::fx::Multitrack::Rewind);
+        runBlocks (blockSize, [] (int) { return 0.0f; });
+        rec.command (amp::fx::Multitrack::Play);
+        const auto drumming = runBlocks (spb * 2, [] (int) { return 0.0f; });
+        rec.command (amp::fx::Multitrack::Stop);
+        float drumPeak = 0.0f;
+        for (float v : drumming) drumPeak = std::max (drumPeak, std::abs (v));
+        check (drumPeak > 0.05f, "the backing drums are on the output while the song plays");
+        recorder::Settings drumSettings;
+        drumSettings.drumsOn = true;
+        drumSettings.drumPattern = 3;
+        drumSettings.drumFill = 4;
+        drumSettings.drumSwing = 0.2f;
+        drumSettings.drumLevel = 8.0f;
+        recorder::save (rec, drumSettings);
+        recorder::Settings drumBack;
+        recorder::load (rec, drumBack);
+        check (drumBack.drumsOn && drumBack.drumPattern == 3 && drumBack.drumFill == 4 && std::abs (drumBack.drumSwing - 0.2f) < 1.0e-4f && std::abs (drumBack.drumLevel - 8.0f) < 1.0e-4f,
+               "the drum settings come back with the session");
         recorder::folder().deleteRecursively();
     }
 

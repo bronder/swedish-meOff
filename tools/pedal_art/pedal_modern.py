@@ -34,6 +34,10 @@ def build_modern(s):
             tm = new_mat('ticks', s['ticks'], rough=0.5)
             for i in range(11):
                 tick(kx, ky, kd / 2 + 8.5, -math.radians(135) + math.radians(270) * i / 10, tm, zface, length=5.2 if i % 5 == 0 else 3.4, thick=1.5)
+    # the sliders of the seven-band EQ: a narrow groove in a chrome rim, with the printed scale beside it (the cap is drawn live)
+    for (fx, fy, fl) in s.get('faders', []):
+        rbox('sliderrim', fx - 5.2, fy - fl / 2 - 3.5, fx + 5.2, fy + fl / 2 + 3.5, zface - 1.6, 3.0, MAT['chrome'], bevel=2.2, seg=4)
+        rbox('slidergroove', fx - 2.2, fy - fl / 2, fx + 2.2, fy + fl / 2, zface - 2.2, 4.0, MAT['dark'], bevel=1.0)
     lx, ly, lr = s['lamp']
     for (qx, qy, qr) in [(lx, ly, lr)] + ([s['lamp2']] if s.get('lamp2') else []):
         cylinder('lampwell', P(qx, qy, zface - 0.8), qr + 4.6, 2.0, 'y', MAT['dark'], seg=48)

@@ -21,6 +21,7 @@
 #include "dsp/fx/Pedals.h"
 #include "dsp/fx/Pitch.h"
 #include "dsp/fx/Eq10.h"
+#include "dsp/fx/Eq7.h"
 #include "dsp/fx/EqMeter.h"
 #include "dsp/fx/Doubler.h"
 #include "dsp/fx/Shimmer.h"
@@ -362,6 +363,7 @@ private:
     amp::fx::Fuzz fuzz;
     amp::fx::Octave octave;
     amp::fx::Harmonizer harmonizer;
+    amp::fx::Eq7 contour;
     amp::fx::Eq10 eq;
     amp::fx::Delay delay;
     FxSlot slots[blocks::Count];
@@ -373,8 +375,12 @@ private:
     std::atomic<float>* doublerOn = nullptr, * doublerMs = nullptr;
     juce::SmoothedValue<float> inputGain { 1.0f }, outputGain { 1.0f };
 
-    std::atomic<std::uint64_t> chainPacked { 0 };      // the order the user wants
-    std::uint64_t activePacked = 0;                    // the order the audio is running; follows after a short fade
+    std::atomic<std::uint64_t> chainPacked { 0 };      // counts the orders published; the order the user wants is in orderRing at this count
+    std::array<blocks::Order, 64> orderRing {};
+    juce::CriticalSection orderLock;                   // one writer at a time (never taken on the audio thread)
+    std::uint64_t activePacked = 0;                    // the count of the order the audio is running; follows after a short fade
+    blocks::Order activeOrder {};
+    void publishOrder (const blocks::Order&);
     bool orderFadingOut = false;
     juce::SmoothedValue<float> orderGain;
     std::atomic<float> inputPeak { 0.0f }, outputPeak { 0.0f };

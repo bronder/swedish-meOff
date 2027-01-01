@@ -13,7 +13,7 @@ int main()
     const Order d = defaultOrder();
 
     check (isValid (d), "default order is valid");
-    check (unpack (pack (d)) == d, "pack/unpack round trip");
+    check (fromString (toString (d)) == d, "save/load round trip");
     check (fromString (toString (d)) == d, "string round trip");
     check (fromString ("") == d, "empty text gives the default");
     check (fromString ("garbage,more") == d, "unreadable text gives the default");
@@ -31,7 +31,7 @@ int main()
     const Order before = fromString ("comp,boost,drive,amp,cab,eq,delay,reverb");
     check (before[0] == Gate && indexOf (before, Comp) == 1, "an order saved before the gate gains it at the front, the rest unchanged");
     check (info (Gate).onId != nullptr && ! info (Gate).defaultOn, "the gate starts off");
-    check (unpack (pack (moved (d, Gate, Delay))) == moved (d, Gate, Delay), "a moved gate survives pack/unpack (36 bits)");
+    check (fromString (toString (moved (d, Gate, Delay))) == moved (d, Gate, Delay), "a moved gate survives saving and loading (36 bits)");
     check (indexOf (moved (d, Gate, Amp), Gate) == indexOf (moved (d, Gate, Amp), Amp) - 1, "the gate can sit right before the amp");
     check (moved (d, Gate, -1)[Count - 1] == Gate, "the gate can go to the very end");
 
@@ -42,7 +42,7 @@ int main()
     const Order movedEq = fromString ("gate,comp,boost,drive,amp,cab,delay,reverb,eq");
     check (indexOf (movedEq, Trem) == indexOf (movedEq, Eq) + 1 && isValid (movedEq), "if the EQ was dragged away, the missing tremolo lands just after it (its default neighbour)");
     check (info (Trem).onId != nullptr && ! info (Trem).defaultOn && info (Trem).movable, "the tremolo starts off and can be dragged");
-    check (unpack (pack (moved (d, Trem, Comp))) == moved (d, Trem, Comp) && isValid (moved (d, Trem, Comp)), "a moved tremolo survives pack/unpack (40 bits)");
+    check (fromString (toString (moved (d, Trem, Comp))) == moved (d, Trem, Comp) && isValid (moved (d, Trem, Comp)), "a moved tremolo survives saving and loading (40 bits)");
     check (indexOf (moved (d, Trem, Amp), Trem) == indexOf (moved (d, Trem, Amp), Amp) - 1, "the tremolo can sit right before the amp");
     check (moved (d, Trem, -1)[Count - 1] == Trem, "the tremolo can go to the very end");
     check (info (Trem).numKnobs == 3 && std::string (info (Trem).knobs[0].id) == "trem.rate" && std::string (info (Trem).onId) == "trem.on", "its parameter ids are trem.on, trem.rate, trem.depth, trem.shape");
@@ -53,14 +53,14 @@ int main()
     const Order beforeMod = fromString ("gate,comp,boost,drive,amp,cab,eq,trem,delay,reverb");
     check (beforeMod == d, "an order saved before the modulation block gains it between the tremolo and the delay, the rest unchanged");
     check (info (Mod).onId != nullptr && ! info (Mod).defaultOn && info (Mod).movable, "the modulation block starts off and can be dragged");
-    check (unpack (pack (moved (d, Mod, Comp))) == moved (d, Mod, Comp) && isValid (moved (d, Mod, Comp)), "a moved modulation block survives pack/unpack (44 bits)");
+    check (fromString (toString (moved (d, Mod, Comp))) == moved (d, Mod, Comp) && isValid (moved (d, Mod, Comp)), "a moved modulation block survives saving and loading (44 bits)");
     check (indexOf (moved (d, Mod, Amp), Mod) == indexOf (moved (d, Mod, Amp), Amp) - 1, "the modulation block can sit right before the amp");
     check (moved (d, Mod, -1)[Count - 1] == Mod, "the modulation block can go to the very end");
     check (info (Mod).numKnobs == 4 && std::string (info (Mod).knobs[0].id) == "mod.rate" && std::string (info (Mod).knobs[2].id) == "mod.mix" && std::string (info (Mod).knobs[3].id) == "mod.feedback" && std::string (info (Mod).onId) == "mod.on",
            "the phaser keeps its ids (mod.on, mod.rate, mod.depth, mod.mix) and gains mod.feedback");
     check (info (Chorus).numKnobs == 3 && std::string (info (Chorus).onId) == "chorus.on" && info (Flanger).numKnobs == 5 && std::string (info (Flanger).knobs[3].id) == "flanger.manual" && std::string (info (Flanger).knobs[4].id) == "flanger.feedback",
            "the chorus has rate, depth, mix; the flanger adds manual and feedback");
-    check (Count == 20 && Mod == 10 && Chorus == 11 && Flanger == 12 && Jade == 13 && Gnaw == 16 && Fuzz == 17 && Octave == 18 && Harmonizer == 19, "the modulation block takes the next id after the tremolo, so no earlier block's id changed");
+    check (Count == 21 && Mod == 10 && Chorus == 11 && Flanger == 12 && Jade == 13 && Gnaw == 16 && Fuzz == 17 && Octave == 18 && Harmonizer == 19 && Contour == 20, "the modulation block takes the next id after the tremolo, so no earlier block's id changed");
 
     const Order eqFirst = moved (d, Eq, Comp);
     check (indexOf (eqFirst, Eq) == indexOf (eqFirst, Comp) - 1 && isValid (eqFirst), "EQ can be dragged in front of the compressor");
