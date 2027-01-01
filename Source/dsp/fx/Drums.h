@@ -294,7 +294,7 @@ private:
     std::atomic<bool> enabled { false };
     std::atomic<int> patternIndex { 0 }, fillEvery { 0 }, shownStep { 0 };
     std::atomic<bool> shownFill { false };
-    std::atomic<float> level { 6.0f }, swing { 0.0f };
+    std::atomic<float> level { 2.5f }, swing { 0.0f };
 
     // audio thread
     double stepLen = 7200.0, nextTrigger = 0.0;

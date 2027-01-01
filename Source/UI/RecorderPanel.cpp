@@ -78,6 +78,7 @@ class RecorderPanel::LevelBar : public juce::Component,
 public:
     std::function<void (float)> onChange;
     float value = 7.0f;
+    float resetValue = 7.0f;
 
     void paint (juce::Graphics& g) override
     {
@@ -96,7 +97,7 @@ public:
 
     void mouseDown (const juce::MouseEvent& e) override { set (e); }
     void mouseDrag (const juce::MouseEvent& e) override { set (e); }
-    void mouseDoubleClick (const juce::MouseEvent&) override { value = 7.0f; if (onChange) onChange (value); repaint(); }
+    void mouseDoubleClick (const juce::MouseEvent&) override { value = resetValue; if (onChange) onChange (value); repaint(); }
     void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails& w) override
     {
         value = juce::jlimit (0.0f, 10.0f, value + w.deltaY * 2.0f);
@@ -262,9 +263,10 @@ RecorderPanel::RecorderPanel (AmpProcessor& p) : processor (p), rec (p.recorder(
     };
 
     drumLevelBar = std::make_unique<LevelBar>();
-    drumLevelBar->value = 6.0f;
+    drumLevelBar->value = 2.5f;
+    drumLevelBar->resetValue = 2.5f;
     drumLevelBar->onChange = [this] (float v) { rec.drums().setLevel (v); markDirty(); };
-    drumLevelBar->setTooltip ("How loud the drums are (double-click for the middle)");
+    drumLevelBar->setTooltip ("How loud the drums are (double-click for the starting level)");
 
     for (auto* c : std::initializer_list<juce::Component*> { &drumsButton, &drumPatternBox, &drumFillBox, &drumSwingBox, drumLevelBar.get() })
         addAndMakeVisible (*c);
@@ -302,9 +304,10 @@ RecorderPanel::RecorderPanel (AmpProcessor& p) : processor (p), rec (p.recorder(
     keysStyleBox.onChange = [this] { rec.keys().setStyle (juce::jmax (0, keysStyleBox.getSelectedId() - 1)); markDirty(); };
 
     keysLevelBar = std::make_unique<LevelBar>();
-    keysLevelBar->value = 6.0f;
+    keysLevelBar->value = 2.5f;
+    keysLevelBar->resetValue = 2.5f;
     keysLevelBar->onChange = [this] (float v) { rec.keys().setLevel (v); markDirty(); };
-    keysLevelBar->setTooltip ("How loud the keys are (double-click for the middle)");
+    keysLevelBar->setTooltip ("How loud the keys are (double-click for the starting level)");
 
     for (auto* c : std::initializer_list<juce::Component*> { &keysButton, &keysSoundBox, &keysKeyBox, &keysProgressionBox, &keysStyleBox, keysLevelBar.get() })
         addAndMakeVisible (*c);
@@ -792,22 +795,25 @@ void RecorderPanel::resized()
 
     rulerArea = { laneLeft, 132.0f, laneRight - laneLeft, 20.0f };
     // The backing strips (drums and keys) sit between the ruler and the four tracks.
-    const float backingTop = 156.0f, stripHeight = 74.0f, keysTop = backingTop + stripHeight + 4.0f;
+    const float backingTop = 156.0f, stripHeight = 96.0f, keysTop = backingTop + stripHeight + 4.0f;
     backingHead = { 0.0f, backingTop, laneLeft - 6.0f, stripHeight };
     backingLane = { laneLeft, backingTop, laneRight - laneLeft, stripHeight };
     keysHead = { 0.0f, keysTop, laneLeft - 6.0f, stripHeight };
     keysLane = { laneLeft, keysTop, laneRight - laneLeft, stripHeight };
-    drumsButton.setBounds (12, (int) backingTop + 4, 66, 22);
-    drumPatternBox.setBounds (84, (int) backingTop + 4, 144, 22);
-    drumFillBox.setBounds (12, (int) backingTop + 28, 108, 22);
-    drumSwingBox.setBounds (124, (int) backingTop + 28, 104, 22);
-    drumLevelBar->setBounds (52, (int) backingTop + 52, 176, 20);
-    keysButton.setBounds (12, (int) keysTop + 4, 56, 22);
-    keysSoundBox.setBounds (72, (int) keysTop + 4, 156, 22);
-    keysKeyBox.setBounds (12, (int) keysTop + 28, 58, 22);
-    keysProgressionBox.setBounds (74, (int) keysTop + 28, 154, 22);
-    keysStyleBox.setBounds (12, (int) keysTop + 52, 126, 20);
-    keysLevelBar->setBounds (142, (int) keysTop + 52, 86, 20);
+    // Three rows of 26 in each head, captions drawn in the gaps the boxes leave (see drawBacking and drawKeys).
+    const int r1 = (int) backingTop + 7, r2 = (int) backingTop + 36, r3 = (int) backingTop + 65, h = 26;
+    drumsButton.setBounds (12, r1, 70, h);
+    drumPatternBox.setBounds (90, r1, 244, h);
+    drumFillBox.setBounds (46, r2, 118, h);
+    drumSwingBox.setBounds (214, r2, 120, h);
+    drumLevelBar->setBounds (54, r3, 280, h);
+    const int k1 = (int) keysTop + 7, k2 = (int) keysTop + 36, k3 = (int) keysTop + 65;
+    keysButton.setBounds (12, k1, 70, h);
+    keysSoundBox.setBounds (90, k1, 244, h);
+    keysKeyBox.setBounds (44, k2, 62, h);
+    keysProgressionBox.setBounds (160, k2, 174, h);
+    keysStyleBox.setBounds (50, k3, 130, h);
+    keysLevelBar->setBounds (230, k3, 104, h);
 
     firstTrackTop = keysTop + stripHeight + 6.0f;
     trackHeight = ((float) getHeight() - firstTrackTop - 3.0f * 6.0f) / 4.0f;
@@ -815,11 +821,11 @@ void RecorderPanel::resized()
     for (int t = 0; t < numTracks; ++t)
     {
         const float top = firstTrackTop + (float) t * (trackHeight + 6.0f);
-        armButton[t].setBounds (38, (int) top + 4, 56, 28);
-        muteButton[t].setBounds (98, (int) top + 4, 32, 28);
-        soloButton[t].setBounds (134, (int) top + 4, 32, 28);
-        clearButton[t].setBounds (172, (int) top + 6, 56, 24);
-        level[t]->setBounds (12, (int) (top + trackHeight) - 30, 150, 26);
+        armButton[t].setBounds (44, (int) top + 4, 64, 28);
+        muteButton[t].setBounds (114, (int) top + 4, 36, 28);
+        soloButton[t].setBounds (156, (int) top + 4, 36, 28);
+        clearButton[t].setBounds (274, (int) top + 6, 60, 24);
+        level[t]->setBounds (12, (int) (top + trackHeight) - 30, 224, 26);
     }
 }
 
@@ -934,7 +940,7 @@ void RecorderPanel::paint (juce::Graphics& g)
 
         // A meter under the level.
         const float m = juce::jlimit (0.0f, 1.0f, (juce::Decibels::gainToDecibels (meterShown[t], -60.0f) + 60.0f) / 60.0f);
-        const juce::Rectangle<float> meter (170.0f, top + trackHeight - 20.0f, 58.0f, 6.0f);
+        const juce::Rectangle<float> meter (246.0f, top + trackHeight - 20.0f, 88.0f, 6.0f);
         g.setColour (juce::Colour (0xff1d170c));
         g.fillRoundedRectangle (meter, 3.0f);
         g.setColour (m > 0.95f ? recRed : juce::Colour (0xff3ee67a));
@@ -972,6 +978,14 @@ void RecorderPanel::paint (juce::Graphics& g)
     g.fillPath (head);
 }
 
+/** A small dim word to the left of a control in a strip's head. */
+static void caption (juce::Graphics& g, const juce::String& text, float x, float y, float w)
+{
+    g.setColour (fd::creamDim());
+    g.setFont (fd::font (fd::Face::SemiBold, 11.5f));
+    g.drawText (text, juce::Rectangle<float> (x, y, w, 26.0f), juce::Justification::centredLeft, false);
+}
+
 void RecorderPanel::drawBacking (juce::Graphics& g, float barW)
 {
     const bool on = rec.drums().getOn();
@@ -986,7 +1000,9 @@ void RecorderPanel::drawBacking (juce::Graphics& g, float barW)
 
     g.setColour (fd::creamDim());
     g.setFont (fd::font (fd::Face::SemiBold, 11.5f));
-    g.drawText ("Level", juce::Rectangle<float> (12.0f, backingHead.getBottom() - 22.0f, 40.0f, 20.0f), juce::Justification::centredLeft, false);
+    caption (g, "Fill", 12.0f, backingHead.getY() + 36.0f, 32.0f);
+    caption (g, "Swing", 170.0f, backingHead.getY() + 36.0f, 42.0f);
+    caption (g, "Level", 12.0f, backingHead.getY() + 65.0f, 40.0f);
 
     // What the drummer will play, bar by bar: hats at the top, snare, kick at the bottom; fill bars and the crash after them marked.
     g.saveState();
@@ -1065,6 +1081,13 @@ void RecorderPanel::drawKeys (juce::Graphics& g, float barW)
     g.setColour (fd::gold().withAlpha (0.35f));
     g.drawRoundedRectangle (keysHead.reduced (0.5f), 8.0f, 1.0f);
     g.drawRoundedRectangle (keysLane.reduced (0.5f), 8.0f, 1.0f);
+
+    g.setColour (fd::creamDim());
+    g.setFont (fd::font (fd::Face::SemiBold, 11.5f));
+    caption (g, "Key", 12.0f, keysHead.getY() + 36.0f, 30.0f);
+    caption (g, "Chords", 112.0f, keysHead.getY() + 36.0f, 46.0f);
+    caption (g, "Style", 12.0f, keysHead.getY() + 65.0f, 36.0f);
+    caption (g, "Level", 188.0f, keysHead.getY() + 65.0f, 40.0f);
 
     g.saveState();
     g.reduceClipRegion (keysLane.toNearestInt().reduced (2));

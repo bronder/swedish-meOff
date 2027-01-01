@@ -69,6 +69,7 @@ juce::String save (const Multitrack& m, const Settings& s)
     xml.setAttribute ("click", s.clickDuring);
     xml.setAttribute ("nudgeMs", (double) s.nudgeMs);
     xml.setAttribute ("clickVolume", (double) s.clickVolume);
+    xml.setAttribute ("backingLevels", 2);   // 2: drums and keys start at a quarter of the bar
     xml.setAttribute ("drumsOn", s.drumsOn);
     xml.setAttribute ("drumPattern", s.drumPattern);
     xml.setAttribute ("drumFill", s.drumFill);
@@ -116,13 +117,20 @@ bool load (Multitrack& m, Settings& s)
     s.drumPattern = juce::jlimit (0, amp::fx::Drums::patternCount - 1, xml->getIntAttribute ("drumPattern", 0));
     s.drumFill = juce::jlimit (0, 16, xml->getIntAttribute ("drumFill", 0));
     s.drumSwing = (float) xml->getDoubleAttribute ("drumSwing", 0.0);
-    s.drumLevel = (float) xml->getDoubleAttribute ("drumLevel", 6.0);
+    s.drumLevel = (float) xml->getDoubleAttribute ("drumLevel", 2.5);
     s.keysOn = xml->getBoolAttribute ("keysOn", false);
     s.keysSound = juce::jlimit (0, amp::fx::Keys::soundCount - 1, xml->getIntAttribute ("keysSound", 1));
     s.keysStyle = juce::jlimit (0, amp::fx::Keys::styleCount - 1, xml->getIntAttribute ("keysStyle", 0));
     s.keysKey = juce::jlimit (0, 11, xml->getIntAttribute ("keysKey", 0));
     s.keysProgression = juce::jlimit (0, amp::fx::Keys::progressionCount - 1, xml->getIntAttribute ("keysProgression", 0));
-    s.keysLevel = (float) xml->getDoubleAttribute ("keysLevel", 6.0);
+    s.keysLevel = (float) xml->getDoubleAttribute ("keysLevel", 2.5);
+
+    // A session saved before the levels started at a quarter of the bar still holds the old default of 6: start those at the new one.
+    if (! xml->hasAttribute ("backingLevels"))
+    {
+        if (s.drumLevel == 6.0f) s.drumLevel = 2.5f;
+        if (s.keysLevel == 6.0f) s.keysLevel = 2.5f;
+    }
     {
         // A session saved before the keys existed has no chords: write the chosen progression.
         amp::fx::Keys fresh;

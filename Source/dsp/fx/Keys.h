@@ -401,7 +401,7 @@ private:
 
     std::atomic<bool> enabled { false };
     std::atomic<int> sound { Rhodes }, styleIndex { 0 }, keyRoot { 0 }, progressionIndex { 0 };
-    std::atomic<float> level { 6.0f };
+    std::atomic<float> level { 2.5f };
     std::atomic<int> chords[maxBars] {};
     double rate = 48000.0, stepLen = 7200.0, nextTrigger = 0.0;
     int64_t nextStep = 0;

@@ -3,6 +3,7 @@
 namespace
 {
 constexpr int designWidth = ui::fd::gridWidth, designHeight = ui::fd::gridHeight;
+constexpr int recorderPanelHeight = 664;   // taller than the other tools: the drums and keys strips sit above the four tracks
 constexpr int minWidth = 1100, maxWidth = 3000;
 constexpr int inset = ui::fd::gridInset;
 
@@ -256,7 +257,7 @@ void AmpEditor::showInOverlay (juce::Component* page, const juce::String& title,
     shownPage = page;
     selected = block;
     overlay.title = block >= 0 ? juce::String() : title;   // a block's page has its own heading
-    page->setBounds (Overlay::panel);
+    page->setBounds (page == &recorderPanel ? Overlay::panel.withHeight (recorderPanelHeight) : Overlay::panel);
     overlay.setVisible (true);
     overlay.toFront (false);
     overlay.repaint();
@@ -543,5 +544,5 @@ void AmpEditor::resized()
     metronomePanel.setBounds (Overlay::panel);
     midiPanel.setBounds (Overlay::panel);
     playAlongPanel.setBounds (Overlay::panel);
-    recorderPanel.setBounds (Overlay::panel);
+    recorderPanel.setBounds (Overlay::panel.withHeight (recorderPanelHeight));   // taller than the other tools: the drums and keys strips sit above the four tracks
 }

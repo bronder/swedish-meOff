@@ -78,7 +78,7 @@ private:
     float nudgeMs = 0.0f;
     int loopFrom = 0, loopTo = 4;     // bars, 0-based, end exclusive
     juce::Rectangle<float> transportArea, rulerArea, timeArea, backingHead, backingLane, keysHead, keysLane;
-    float laneLeft = 240.0f, laneRight = 1136.0f, firstTrackTop = 160.0f, trackHeight = 100.0f;
+    float laneLeft = 350.0f, laneRight = 1136.0f, firstTrackTop = 160.0f, trackHeight = 100.0f;
     bool draggingSeek = false;
 };
 }
