@@ -590,3 +590,21 @@ The model window after Browse TONE3000 now has a tick box per model (Tick all / 
 
 **Next.** Preset search, hover help, or MIDI learn.
 
+### Round 21: Swell on the Sustainer (2027-01-01)
+
+**Why this one.** Scott plays leads and wants a smooth, singing, sustaining sound; a picked note always starts with an edge, and the classic way to take it away and make the guitar sound bowed is a slow-gear volume swell, which the board did not have (V4 C2 S3). It sits naturally beside the Sustainer, which already holds the note once it has started.
+
+**Shipped.** A fifth knob on the Sustainer, **Swell** (0 to 10, default 0 = off, under MORE CONTROLS; saved three ways like every knob). An onset detector (a quick level follower, 0.3 ms up and 10 ms down, against a slow average of the level, 0.1 s, which restarts at the note's own level once a note is found) finds each newly picked note: quick level at least 4 dB over the average and louder than -48 dBFS, and at least 80 ms since the last. The note's start is then faded in with a raised cosine over 0.05 s (Swell just above 0) to 0.8 s (Swell 10, exponentially in between). The audio goes through a 3 ms delay ahead of the gain so that the detector sees the pick before it is heard. The delay is there whatever Swell is (so the latency reported to the host does not change when Swell does): the Sustainer is now 3 ms behind you (132, 144 and 288 samples at 44.1, 48 and 96 kHz), and the page text says so. The Sustainer page's caption was shortened so it does not run into MORE CONTROLS.
+
+**Tests.** `sustain_check` (40 checks, 8 new): on the phrase, the first 8 ms of every one of the eight notes are 47 to 53 dB down on the same note with Swell 0 (Swell 5, 0.2 s), and 300 to 400 ms in they are within 0.0 dB of it; a held tone that changes pitch without a new onset, a held low E for 4 s and a held note with a 5 Hz, 3 dB wobble are all within 0.00 dB of Swell 0 from the first second on; -80 dBFS hiss is unchanged; the look-ahead is 132, 144 and 288 samples; blocks of 1, 64 and 997 samples give identical output with Swell on. `pedal_check` on the whole rig: with Swell 10, 0.1 to 0.4 s into a note it is 10.6 dB below Swell 0, and after 1.6 s it is the same (0.0 dB). All the earlier Sustainer checks pass with the delay in. The layer check, `fx_tests`, `chain_tests` and `midi_tests` pass.
+
+**CPU.** The Sustainer is now 0.31% of a core at 44.1 kHz, 0.34% at 48 kHz and 0.67% at 96 kHz (was 0.28% at 44.1 kHz).
+
+**Listening clips.** `C:\Users\scott\AmpSim\SwellClips`: your own clean take through the Sustainer (Sustain 7, Bloom 7) into the drive channel and cabinet, with Swell off, 2, 4, 6, 8 and 10, and the dry rig first, one shared gain. Listen to 4 and 6 for a bowed attack that is still playable.
+
+**Learned.** A first detector on the 3 ms envelope missed most of the onsets in the phrase (only 1 to 3 of 8 were taken away) because it had already risen to the note's level only after the pick had gone through; a separate quick follower (0.3 ms) gets all of them, and resetting the slow average at each onset stopped it from re-triggering 80 ms later on a loud held note. The whole-rig test first looked as if the rig did not pass the note for 0.4 s: the output of a processor that has just started rises slowly from silence in this test, the same with Swell on or off, so the two are compared window by window.
+
+**Not verified.** Not played with a real guitar in real time: the detector's 4 dB threshold is tuned on one phrase, a held-note wobble and the synthetic cases above, so a very soft note picked while a loud one still rings may not swell (it simply behaves as Swell 0). Mac build not compiled.
+
+**Next.** Preset search, hover help, MIDI learn.
+

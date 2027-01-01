@@ -187,6 +187,69 @@ int main()
         check (l == mono, "in stereo the louder side gets exactly the gain it would alone (one linked detector)");
     }
 
+    // Swell: each picked note fades in; a pitch change with no new onset and hiss are left alone; the delay is the look-ahead, whatever Swell is.
+    {
+        const double fs = 48000.0;
+        const auto ph = phrase (fs);
+        SustainParams off; off.sustain = 0.0f;
+        SustainParams sw = off; sw.swell = 0.5f;      // 0.2 s
+        const auto a = run (ph, off, fs, 64), b = run (ph, sw, fs, 64);
+        const size_t look = (size_t) std::lround (0.003 * fs);
+        std::printf ("  swell: note onsets, the first 8 ms and the 300 to 400 ms window against Swell 0 (dB):");
+        double worstEarly = -999.0, worstLate = 0.0;
+
+        for (int note = 0; note < 8; ++note)
+        {
+            const size_t on = (size_t) (note * 0.9 * fs) + look;
+            const double early = rmsDb (b, on, on + (size_t) (0.008 * fs)) - rmsDb (a, on, on + (size_t) (0.008 * fs));
+            const double late = rmsDb (b, on + (size_t) (0.3 * fs), on + (size_t) (0.4 * fs)) - rmsDb (a, on + (size_t) (0.3 * fs), on + (size_t) (0.4 * fs));
+            std::printf (" %.1f/%.1f", early, late);
+            worstEarly = std::max (worstEarly, early);
+            worstLate = std::max (worstLate, std::abs (late));
+        }
+
+        std::printf ("\n");
+        check (worstEarly < -16.0, "with Swell 5 the first 8 ms of every note are at least 16 dB down on the same note with Swell 0");
+        check (worstLate < 1.6, "300 to 400 ms into the note (1.5 times the swell time) it is within 1.6 dB of Swell 0's");
+
+        // A held tone that changes pitch without a new onset: nothing to swell.
+        std::vector<float> legato ((size_t) (2.0 * fs));
+        for (size_t i = 0; i < legato.size(); ++i)
+            legato[i] = 0.2f * (float) std::sin (6.2831853 * (i < legato.size() / 2 ? 220.0 : 277.2) * (double) i / fs);
+        const auto la = run (legato, off, fs, 64), lb = run (legato, sw, fs, 64);
+        const size_t mid = legato.size() / 2;
+        const double change = rmsDb (lb, mid + 200, mid + 2400) - rmsDb (la, mid + 200, mid + 2400);
+        std::printf ("  swell: a held tone changing pitch: %.2f dB against Swell 0 in the 45 ms after the change\n", change);
+        check (std::abs (change) < 0.5, "a pitch change with no new onset is not swelled");
+
+        // A held low note and a held note with a 5 Hz wobble of about 3 dB (vibrato through a pickup) do not restart the swell after the first second.
+        for (int kind = 0; kind < 2; ++kind)
+        {
+            std::vector<float> held ((size_t) (4.0 * fs));
+            for (size_t i = 0; i < held.size(); ++i)
+            {
+                const double t = (double) i / fs;
+                held[i] = (float) (0.25 * (kind == 0 ? 1.0 : 1.0 + 0.2 * std::sin (6.2831853 * 5.0 * t)) * std::sin (6.2831853 * (kind == 0 ? 82.41 : 196.0) * t));
+            }
+            const auto ea = run (held, off, fs, 64), eb = run (held, sw, fs, 64);
+            const double d = rmsDb (eb, (size_t) (1.0 * fs), (size_t) (4.0 * fs)) - rmsDb (ea, (size_t) (1.0 * fs), (size_t) (4.0 * fs));
+            std::printf ("  swell: %s held for 4 s: %.2f dB against Swell 0 from 1 s on\n", kind == 0 ? "a low E" : "a note with 5 Hz wobble", d);
+            check (std::abs (d) < 0.2, kind == 0 ? "a held low note is not re-triggered" : "a wobbling held note is not re-triggered");
+        }
+
+        // Hiss at -80 dBFS is below the detector's floor.
+        std::vector<float> hiss ((size_t) fs); std::mt19937 rng (3); std::uniform_real_distribution<float> U (-1.0f, 1.0f);
+        for (auto& v : hiss) v = 0.0001f * U (rng);
+        const auto ha = run (hiss, off, fs, 64), hb = run (hiss, sw, fs, 64);
+        check (std::abs (rmsDb (hb, 20000, 40000) - rmsDb (ha, 20000, 40000)) < 0.1, "hiss is not swelled");
+
+        // Latency follows the sample rate, and blocks of any size give the same result.
+        Sustain l1, l2, l3; l1.prepare (44100.0, 64, 1); l2.prepare (48000.0, 64, 1); l3.prepare (96000.0, 64, 1);
+        check (l1.getLatencySamples() == 132 && l2.getLatencySamples() == 144 && l3.getLatencySamples() == 288, "the look-ahead is 3 ms: 132, 144 and 288 samples at 44.1, 48 and 96 kHz");
+        const auto c1 = run (ph, sw, fs, 1), c2 = run (ph, sw, fs, 997);
+        check (c1 == b && c2 == b, "with Swell, blocks of 1, 64 and 997 samples give identical output");
+    }
+
     std::printf (failures == 0 ? "\nAll %d checks passed.\n" : "\n%d check(s) FAILED.\n", failures == 0 ? passes : failures);
     return failures == 0 ? 0 : 1;
 }

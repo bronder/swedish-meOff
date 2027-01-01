@@ -109,8 +109,8 @@ inline constexpr Info table[Count] =
         { "contour.b5", "3.2k", 5.0f }, { "contour.b6", "6.4k", 5.0f }, { "contour.level", "Level", 5.0f } } },
     { "wah", "Wah", "Wah", "wah.on", true, false, true, 4,
       { { "wah.pedal", "Pedal", 5.0f }, { "wah.peak", "Peak", 5.0f }, { "wah.auto", "Auto", 0.0f }, { "wah.level", "Level", 5.0f } } },
-    { "sustain", "Sustainer", "Sustain", "sustain.on", true, false, true, 4,
-      { { "sustain.sustain", "Sustain", 5.0f }, { "sustain.tone", "Tone", 5.0f }, { "sustain.bloom", "Bloom", 5.0f }, { "sustain.level", "Level", 5.0f } } },
+    { "sustain", "Sustainer", "Sustain", "sustain.on", true, false, true, 5,
+      { { "sustain.sustain", "Sustain", 5.0f }, { "sustain.tone", "Tone", 5.0f }, { "sustain.bloom", "Bloom", 5.0f }, { "sustain.level", "Level", 5.0f }, { "sustain.swell", "Swell", 0.0f } } },
 };
 
 inline const Info& info (int id) { return table[id]; }

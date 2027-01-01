@@ -1251,7 +1251,7 @@ void PedalPage::paintSideText (juce::Graphics& g, juce::Rectangle<float> column,
             "A second voice in your key, for twin-guitar leads on single notes. Key and Scale say which notes are in, Interval how far from your note (a third above is a major or a minor third as the key needs, so it always fits). Harmony is how loud (5 is as loud as you), Tone how bright. It needs 5 to 30 ms to hear a new note (the lowest strings slowest), then follows bends and vibrato. On chords it falls silent, unless you turn up Chords (under More controls): then a chord is moved up or down by the key's own interval as a whole, 32 ms behind you.",
             "A seven-band equaliser with real sliders: 100, 200, 400 and 800 Hz, 1.6 and 3.2 kHz, and a shelf at 6.4 kHz that lifts or cuts everything above it. Each slider moves its band up or down by as much as 15 dB (the middle is flat), and Level is how loud the whole pedal is. Put it in front of the amp to shape what the amp hears, or after the cabinet to shape what comes out. With every slider in the middle it passes your sound through unchanged.",
             "A wah: a narrow filter that sweeps up and down your sound, heel to toe. Pedal is where the treadle sits (turn it, or send MIDI control change 11 from an expression pedal). Peak is how sharp the filter is, from a broad quack to a vocal cry. Auto lets how hard you pick open the filter by itself, from the Pedal setting up toward the toe; 0 leaves it to the pedal. Level is how loud (5 is as loud as with it off). Put it before the drives.",
-            "A sustainer: it keeps a note at one level as it dies away, so it sings, without the gain of a distortion. Sustain is how hard it holds (0 does nothing; at 10 a note that would fall 30 dB falls about 5), Tone darkens the top the gentle saturation adds, Bloom is how slowly the gain comes back up (short is a plain compressor, long lets the note swell), and Level is how loud it is (5 is as loud as with it off on a played phrase). The first 8 ms of a note get through before it clamps down, so the pick stays clear. Put it before the amp, after the compressor." };
+            "A sustainer: it keeps a note at one level as it dies away, so it sings, without the gain of a distortion. Sustain is how hard it holds (0 does nothing; at 10 a note that would fall 30 dB falls about 5), Tone darkens the top the gentle saturation adds, Bloom is how slowly the gain comes back up (short is a plain compressor, long lets the note swell), and Level is how loud it is (5 is as loud as with it off on a played phrase). The first 8 ms of a note get through before it clamps down, so the pick stays clear. Swell (under More controls) makes each picked note fade in, like a bowed one, over the time it shows; it is 3 ms behind you for that. Put it before the amp, after the compressor." };
 
         float y = column.getY() + 6.0f;
         g.setColour (juce::Colour (0xfff6dc8d));
@@ -1284,7 +1284,7 @@ void PedalPage::paintSideText (juce::Graphics& g, juce::Rectangle<float> column,
             "White dots: the notes of your key and scale. Orange dot below each: the note the harmony plays against it.",
             "How the pedal changes the sound across the pitches, low on the left to high on the right, at the slider settings now. The line is the sum of all seven sliders.",
             "The filter's gain by pitch, low on the left to high on the right, with the peak where the treadle is now (the gold dot). The faint lines are the heel and the toe.",
-            "How much gain the pedal adds to a note of each loudness (across), and where the note you are playing is now (the gold dot). The further the line falls to the right, the harder it holds; below -60 dB it turns down so hiss is not lifted." };
+            "Gain added at each loudness (across). Gold dot: your note now. Below -60 dB it falls, so hiss is not lifted." };
 
         g.setColour (body);
         drawWrapped (g, note[block], x, glass.getBottom() + 14.0f - 3.0f, maxW, bodyFont, lineH);
@@ -2456,6 +2456,9 @@ std::function<juce::String (double)> formatFor (const juce::String& id)
 
     if (id == "sustain.level")
         return [] (double v) { const double db = (v - 5.0) * 2.4; return (db > 0.05 ? "+" : "") + juce::String (db, 1) + " dB"; };
+
+    if (id == "sustain.swell")
+        return [] (double v) { return v < 0.05 ? juce::String ("off") : juce::String ((double) amp::fx::sustainSwellSeconds ((float) (v / 10.0)), 2) + " s"; };
 
     if (id == "harmonizer.key")
         return [] (double v) { return juce::String (amp::fx::pitch::keyNames[amp::fx::pitch::keyIndexOf ((float) (v / 10.0))]); };

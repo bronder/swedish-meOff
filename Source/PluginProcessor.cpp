@@ -1289,7 +1289,7 @@ void AmpProcessor::processBlockInner (juce::AudioBuffer<float>& buffer, juce::Mi
                 break;
 
             case blocks::Sustain:   // sustain, tone, bloom, level
-                sustainer.setParams ({ knobValue (blocks::Sustain, 0), knobValue (blocks::Sustain, 1), knobValue (blocks::Sustain, 2), knobValue (blocks::Sustain, 3) });
+                sustainer.setParams ({ knobValue (blocks::Sustain, 0), knobValue (blocks::Sustain, 1), knobValue (blocks::Sustain, 2), knobValue (blocks::Sustain, 3), knobValue (blocks::Sustain, 4) });
                 runEffect (slots[b], sustainer, blockOn (blocks::Sustain), channels, active, numSamples);
                 sustainLevelDb.store (sustainer.currentLevelDb());
                 sustainGainDb.store (sustainer.currentGainDb());

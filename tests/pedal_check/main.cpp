@@ -494,6 +494,48 @@ int main (int argc, char** argv)
         check (bar.shownCpuPercent() == 62, "the tool bar shows 62%");
     }
 
+    std::cout << "Sustainer Swell\n";
+    {
+        // Swell: the start of a note through the whole rig is taken away with Swell 10, and 0.4 s in it is on its way up.
+        {
+            const auto render = [] (float swell)
+            {
+                AmpProcessor p;
+                p.setPlayConfigDetails (1, 2, 48000.0, 256);
+                p.prepareToPlay (48000.0, 256);
+                setParam (p, "sustain.on", 1.0f);
+                setParam (p, "sustain.swell", swell);
+                std::vector<float> out;
+                int n = 0;
+
+                for (int b = 0; b < 400; ++b)
+                {
+                    juce::AudioBuffer<float> buf (2, 256);
+                    buf.clear();
+
+                    for (int i = 0; i < 256; ++i, ++n)
+                        if (n >= 48000)   // a second of silence (the rig settles), then a note
+                            buf.setSample (0, i, 0.3f * (float) std::sin (6.2831853 * 196.0 * n / 48000.0));
+
+                    juce::MidiBuffer m;
+                    p.processBlock (buf, m);
+
+                    for (int i = 0; i < 256; ++i)
+                        out.push_back (buf.getSample (0, i));
+                }
+
+                return out;
+            };
+            const auto off = render (0.0f), on = render (10.0f);
+            const auto energy = [] (const std::vector<float>& v, size_t a, size_t b) { double e = 0.0; for (size_t k = a; k < b && k < v.size(); ++k) e += (double) v[k] * v[k]; return e + 1.0e-30; };
+            // (The rig's own output comes up slowly from a cold start in this test, the same in both runs, so the two are compared window by window rather than against the input.)
+            const double earlyDb = 10.0 * std::log10 (energy (on, 48000 + 4800, 48000 + 19200) / energy (off, 48000 + 4800, 48000 + 19200));
+            const double lateDb = 10.0 * std::log10 (energy (on, 48000 + 76800, 48000 + 86400) / energy (off, 48000 + 76800, 48000 + 86400));
+            check (earlyDb < -8.0, "Swell 10 through the whole rig: 0.1 to 0.4 s into a note it is " + juce::String (earlyDb, 1) + " dB against Swell 0");
+            check (std::abs (lateDb) < 1.5, "and after 1.6 s (twice the swell time) it is within 1.5 dB of Swell 0 (" + juce::String (lateDb, 1) + " dB)");
+        }
+    }
+
     std::cout << "Saved rigs\n";
     {
         // A rig saved by the build before the pedals: take a current state, remove every trace of the four, load it.
