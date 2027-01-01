@@ -38,7 +38,7 @@ inline const std::vector<Preset>& presets()
           { { "channel", 0 }, { "gain1", 5.0f }, { "volume1", 8.5f }, { "bass", 5.5f }, { "mid", 6.0f }, { "treble", 4.5f }, { "presence", 4.0f },
             { "drive.on", 1 }, { "drive.drive", 3.0f }, { "drive.tone", 4.5f }, { "drive.level", 5.0f },
             { "delay.on", 1 }, { "delay.time", 2.4f }, { "delay.feedback", 1.5f }, { "delay.mix", 2.0f }, { "delay.tone", 4.5f }, { "delay.pingpong", 0 },
-            { "cab.level", 5.9f }, { "room", 4.5f } } },
+            { "cab.level", 6.4f }, { "room", 4.5f } } },
 
         { "Edge Of Breakup", "The amp just starting to growl: touch-sensitive, plenty of dynamics",
           { { "channel", 1 }, { "gain2", 3.5f }, { "volume2", 8.5f }, { "bass", 5.0f }, { "mid", 5.5f }, { "treble", 5.0f }, { "presence", 4.5f },
