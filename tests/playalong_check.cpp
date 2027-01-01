@@ -246,6 +246,31 @@ int main()
         check (std::abs (p.getPosition() - 9.0) < 0.01, "skip() moves the player's own position");
     }
 
+    std::printf ("Marking the loop with [ and ]\n");
+    {
+        const auto m = [] (double pos, double a, double b, bool start) { return PlayAlong::markLoop (pos, 12.0, a, b, start); };
+        auto r = m (3.0, 0.0, 12.0, true);
+        check (r.first == 3.0 && r.second == 12.0, "[ at 3 s with no loop: the loop is 3 s to the end");
+        r = m (8.0, 3.0, 12.0, false);
+        check (r.first == 3.0 && r.second == 8.0, "] at 8 s after that: 3 s to 8 s");
+        r = m (5.0, 3.0, 8.0, true);
+        check (r.first == 5.0 && r.second == 8.0, "[ at 5 s inside it: 5 s to 8 s");
+        r = m (9.0, 3.0, 8.0, true);
+        check (r.first == 9.0 && r.second == 12.0, "[ after the old end: the end goes to the track's end");
+        r = m (1.0, 3.0, 8.0, false);
+        check (r.first == 0.0 && r.second == 1.0, "] before the old start: the start goes to the track's start");
+        r = m (3.2, 3.0, 8.0, false);
+        check (r.first == 0.0 && r.second == 3.2, "] less than half a second after the start does not keep it");
+        r = m (20.0, 0.0, 12.0, true);
+        check (r.first == 12.0 && r.second == 12.0, "a position past the end is held to the track's length");
+        const double fs = 48000.0;
+        PlayAlong p; p.prepare (fs); p.setTrack (music (fs, 12.0));
+        std::vector<float> l (64), r2 (64); p.process (l.data(), r2.data(), 64);
+        const auto loop = PlayAlong::markLoop (4.0, p.getLength(), p.getLoopStart(), p.getLoopEnd(), true);
+        p.setLoop (true, loop.first, loop.second);
+        check (p.isLooping() && std::abs (p.getLoopStart() - 4.0) < 1e-9 && std::abs (p.getLoopEnd() - 12.0) < 0.01, "applied to the player it loops 4 s to the end");
+    }
+
     std::printf ("\n%d checks passed, %d failed\n", passes, failures);
     return failures == 0 ? 0 : 1;
 }

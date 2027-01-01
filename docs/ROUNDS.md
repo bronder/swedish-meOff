@@ -49,6 +49,7 @@ Checked against master and the other worktrees on 2026-12-29: none of these exis
 | Chorus Low cut (the copy loses its low end) | 3 | 5 | 5 | 13 | **Done in round 37** |
 | Output limiter (a safety ceiling at -1 dBFS) | 4 | 3 | 5 | 12 | **Done in round 38** |
 | Flanger and Phaser Low cut (same knob as the Chorus) | 3 | 5 | 5 | 13 | **Done in round 39** |
+| Play along [ and ] mark the loop | 3 | 4 | 5 | 12 | **Done in round 40** |
 
 ## Round log
 
@@ -928,4 +929,14 @@ The model window after Browse TONE3000 now has a tick box per model (Tick all / 
 **Not verified.** Nothing was heard; the knobs were not turned in a running window; the flanger and phaser pages' "gain by pitch" pictures do not show the Low cut. The Mac build was not compiled.
 
 **Next.** Play along bar counter.
+
+### Round 40: Play along [ and ] mark the loop (2027-01-01)
+
+**Why this one.** The only way to pick a passage to loop was to drag on the picture, which is awkward with a guitar in your hands. Round 32 gave the page keys for skipping; this adds the two that musicians' loopers use (V3 C4 S5).
+
+**Shipped.** While the Play along page is open, **[** sets the loop's start at the play position and **]** its end, and both switch Loop on (and the button follows). The end you did not press is kept if it still leaves at least half a second, otherwise it goes to the track's start (for `]`) or end (for `[`); a loop shorter than half a second is not made. Static `PlayAlong::markLoop` in `Source/dsp/fx/PlayAlong.h` holds the rule; the page's caption says so. Nothing changes without the keys.
+
+**Tests.** `playalong_check` now has 86 checks (8 new on `markLoop`: no loop then `[`, `]` after it, `[` inside, `[` after the old end, `]` before the old start, `]` under half a second after the start, a position past the end, and applied to the player). `pedal_check`: `[` and `]` through the page's key handler set 3 to the end, then 3 to 8, and the Loop button shows on. The layer check passes. Picture `playalong_skip.png` was made as before.
+
+**Not verified.** Nothing was heard and the keys were not pressed in a running window (the handler is driven directly, as for round 32). Other keyboard layouts where [ and ] need a modifier were not tried; the handler reads the typed character. Long tracks were not tried. The Mac build was not compiled.
 

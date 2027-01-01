@@ -5241,6 +5241,23 @@ bool PlayAlongPanel::handleKey (const juce::KeyPress& key)
     if (key.getKeyCode() == juce::KeyPress::leftKey)  { if (player.hasTrack()) player.skip (-step); return true; }
     if (key.getKeyCode() == juce::KeyPress::rightKey) { if (player.hasTrack()) player.skip (step);  return true; }
     if (key == juce::KeyPress::homeKey)      { rewindButton.onClick(); return true; }
+
+    if (key.getTextCharacter() == '[' || key.getTextCharacter() == ']')
+    {
+        if (! player.hasTrack())
+            return true;
+
+        const auto loop = amp::fx::PlayAlong::markLoop (player.getPosition(), player.getLength(), player.getLoopStart(), player.getLoopEnd(), key.getTextCharacter() == '[');
+
+        if (loop.second - loop.first >= 0.5)
+        {
+            player.setLoop (true, loop.first, loop.second);
+            loopButton.setToggleState (true, juce::dontSendNotification);
+            repaint();
+        }
+
+        return true;
+    }
     return false;
 }
 
@@ -5406,7 +5423,7 @@ void PlayAlongPanel::paint (juce::Graphics& g)
         g.fillRect (juce::Rectangle<float> (xOf (player.getPosition()) - 1.0f, waveArea.getY() - 6.0f, 2.0f, waveArea.getHeight() + 12.0f));
         g.setColour (fd::creamDim());
         g.setFont (fd::font (fd::Face::Medium, 12.0f));
-        g.drawText ("Drag across the picture to loop a passage. Click to move the play position. Space plays, Left and Right skip 5 s.", juce::Rectangle<float> (waveArea.getX(), waveArea.getBottom() + 12.0f, 700.0f, 18.0f), juce::Justification::centredLeft, false);
+        g.drawText ("Drag across the picture to loop a passage. Click to move the play position. Space plays, Left and Right skip 5 s, [ and ] mark the loop start and end.", juce::Rectangle<float> (waveArea.getX(), waveArea.getBottom() + 12.0f, 700.0f, 18.0f), juce::Justification::centredLeft, false);
 
         if (player.isLooping() || dragging)
         {
