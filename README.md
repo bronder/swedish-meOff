@@ -78,6 +78,11 @@ rig, as files in `AmpSim/Presets`.
   It takes about 5 ms to lock on a high note and up to about 30 ms on the low E (your own note is never delayed); a bend of up to a tone or so is followed in tune, a bigger step
   counts as a new note; a run of very short notes can get late or missing harmonies. MIDI control changes 38, 39, 40 switch them. `tests/pitch_check.cpp` checks the tuning and
   timing on synthetic notes and `tools/pitch_clips` checks it against, and renders level-matched clips from, a real dry recording (kept out of the repository).
+- **Contour** is a seven-band EQ pedal with real sliders on its face (off and off the board until you add it: the + button, under Tone). Its sliders sit at 100, 200, 400 and 800 Hz,
+  1.6 and 3.2 kHz as bells and 6.4 kHz as a high shelf, plus a Level slider, each moving plus or minus 15 dB (the centre is flat; with every slider centred it passes the sound through
+  unchanged, bit for bit). Those centres and that range are the familiar seven-band guitar EQ pedal's; the bell width (Q 1.2) was set by ear. Unlike the 10-band EQ page it is a
+  pedal: drag it anywhere in the chain, before the amp to shape what the amp hears or after the cabinet to shape what comes out. Its page draws the curve the sliders make. MIDI
+  control change 41 switches it. `tests/eq7_check.cpp` checks the gains and that the page's curve is the real response.
 - **Mod** (chorus, flanger, phaser: one block, picked with the **Mode** box) sits after the tremolo and before the delay (drag it anywhere). One slow sine sweep moves a copy of the sound
   (the right channel's sweep runs a quarter of a cycle behind the left's, so a stereo signal gets width). **Chorus** is the copy delayed 8 to 20 ms, which thickens the note; **Flanger** delays it 0.5 to 5 ms and feeds it back on
   itself (a fixed 50 percent), the jet-like comb; **Phaser** is four all-pass stages sweeping up from 300 Hz (up to 4.5 octaves) with a fixed 40 percent fed back, two moving notches. **Rate** runs 0.1 to 8 Hz, **Depth** is how far it

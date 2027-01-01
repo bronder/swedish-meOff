@@ -507,8 +507,10 @@ AmpProcessor::AmpProcessor()
                           .withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
       apvts (*this, nullptr, "Parameters", createParameterLayout())
 {
-    chainPacked.store (blocks::pack (blocks::defaultOrder()));
-    activePacked = chainPacked.load();
+    orderRing[0] = blocks::defaultOrder();
+    chainPacked.store (0);
+    activePacked = 0;
+    activeOrder = orderRing[0];
 
     for (int b = 0; b < blocks::Count; ++b)
     {
@@ -522,7 +524,7 @@ AmpProcessor::AmpProcessor()
     }
 
     // The four extra drive pedals start off the board (a rig saved without them gets the same on load).
-    for (int b : { (int) blocks::Jade, (int) blocks::Lemon, (int) blocks::Gilt, (int) blocks::Gnaw, (int) blocks::Fuzz, (int) blocks::Octave, (int) blocks::Harmonizer })
+    for (int b : { (int) blocks::Jade, (int) blocks::Lemon, (int) blocks::Gilt, (int) blocks::Gnaw, (int) blocks::Fuzz, (int) blocks::Octave, (int) blocks::Harmonizer, (int) blocks::Contour })
         setBlockHidden (b, true);
 
     modMode = apvts.getRawParameterValue ("mod.mode");
@@ -840,6 +842,7 @@ void AmpProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     fuzz.prepare (sampleRate, maxBlock, 2);
     octave.prepare (sampleRate, maxBlock, 2);
     harmonizer.prepare (sampleRate, maxBlock, 2);
+    contour.prepare (sampleRate, maxBlock, 2);
     eq.prepare (sampleRate, maxBlock, 2);
     delay.prepare (sampleRate, maxBlock, 2);
 
@@ -870,6 +873,7 @@ void AmpProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     slots[blocks::Fuzz].latency  = fuzz.getLatencySamples();
     slots[blocks::Octave].latency = octave.getLatencySamples();
     slots[blocks::Harmonizer].latency = harmonizer.getLatencySamples();
+    slots[blocks::Contour].latency = contour.getLatencySamples();
     slots[blocks::Eq].latency    = eq.getLatencySamples();
     slots[blocks::Delay].latency = delay.getLatencySamples();
 
@@ -878,6 +882,7 @@ void AmpProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     orderGain.setCurrentAndTargetValue (1.0f);
     orderFadingOut = false;
     activePacked = chainPacked.load();
+    activeOrder = orderRing[(size_t) (activePacked % orderRing.size())];
 
     // The oversampling filters delay the audio; tell the host so it can line it back up. The room adds none.
     setLatencySamples (engine.getLatencySamples() + cabSim.getLatencySamples() + gate.getLatencySamples() + tremolo.getLatencySamples() + modulation.getLatencySamples() + chorus.getLatencySamples() + flanger.getLatencySamples() + compressor.getLatencySamples()
@@ -985,6 +990,7 @@ void AmpProcessor::resetEffects()
     fuzz.reset();
     octave.reset();
     harmonizer.reset();
+    contour.reset();
     eq.reset();
     delay.reset();
     doubler.reset();
@@ -1140,7 +1146,7 @@ void AmpProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuf
         orderFadingOut = true;
     }
 
-    const auto order = blocks::unpack (activePacked);
+    const auto& order = activeOrder;
 
     for (int b : order)
     {
@@ -1235,6 +1241,19 @@ void AmpProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuf
                 runEffect (slots[b], harmonizer, blockOn (blocks::Harmonizer), channels, active, numSamples);
                 break;
 
+            case blocks::Contour:   // the seven sliders, then Level
+            {
+                amp::fx::Eq7Params contourParams;
+
+                for (int band = 0; band < amp::fx::eq7Bands; ++band)
+                    contourParams.band[band] = knobValue (blocks::Contour, band);
+
+                contourParams.level = knobValue (blocks::Contour, amp::fx::eq7Bands);
+                contour.setParams (contourParams);
+                runEffect (slots[b], contour, blockOn (blocks::Contour), channels, active, numSamples);
+                break;
+            }
+
             case blocks::Amp:
                 nam.blockBegin();
                 engine.process (channels, 1, numSamples, params, nam.stage (0), nam.stage (1));
@@ -1320,6 +1339,7 @@ void AmpProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuf
         if (orderFadingOut && ! orderGain.isSmoothing())
         {
             activePacked = chainPacked.load();
+            activeOrder = orderRing[(size_t) (activePacked % orderRing.size())];
             resetEffects();
             orderGain.setTargetValue (1.0f);
             orderFadingOut = false;
@@ -1827,7 +1847,7 @@ void AmpProcessor::applyState (const juce::ValueTree& loaded)
                 withId->setValueNotifyingHost (withId->getDefaultValue());
 
     // A rig saved before the four extra drive pedals existed keeps them off the board.
-    for (int b : { (int) blocks::Jade, (int) blocks::Lemon, (int) blocks::Gilt, (int) blocks::Gnaw, (int) blocks::Fuzz, (int) blocks::Octave, (int) blocks::Harmonizer })
+    for (int b : { (int) blocks::Jade, (int) blocks::Lemon, (int) blocks::Gilt, (int) blocks::Gnaw, (int) blocks::Fuzz, (int) blocks::Octave, (int) blocks::Harmonizer, (int) blocks::Contour })
         if (! saved.contains (blocks::info (b).onId))
             setBlockHidden (b, true);
 
@@ -1893,7 +1913,7 @@ void AmpProcessor::applyState (const juce::ValueTree& loaded)
     if (movedTo >= 0)
         order = blocks::moved (order, movedTo, blocks::Mod);
 
-    chainPacked.store (blocks::pack (order));
+    publishOrder (order);
     chainBroadcaster.sendChangeMessage();
 
     // The profiles the rig names: load them (or let go of the ones it no longer names).
@@ -2391,9 +2411,24 @@ void AmpProcessor::clearNamProfile (int channel)
         source->setValueNotifyingHost (0.0f);
 }
 
+/** Hands a new order to the audio thread. Each order goes in the next slot of a small ring and the counter that names the slot is published after it, so the audio thread
+    never sees half an order (there are more blocks than a single 64-bit number can rank). A slot is not reused until 64 changes later. */
+void AmpProcessor::publishOrder (const blocks::Order& order)
+{
+    const juce::ScopedLock lock (orderLock);
+    const auto current = chainPacked.load();
+
+    if (orderRing[(size_t) (current % orderRing.size())] == order)
+        return;
+
+    const auto next = current + 1;
+    orderRing[(size_t) (next % orderRing.size())] = order;
+    chainPacked.store (next);
+}
+
 blocks::Order AmpProcessor::getChainOrder() const
 {
-    return blocks::unpack (chainPacked.load());
+    return orderRing[(size_t) (chainPacked.load() % orderRing.size())];
 }
 
 void AmpProcessor::setChainOrder (const blocks::Order& order)
@@ -2402,7 +2437,7 @@ void AmpProcessor::setChainOrder (const blocks::Order& order)
         return;
 
     apvts.state.setProperty (chainOrderProperty, juce::String (blocks::toString (order)), nullptr);
-    chainPacked.store (blocks::pack (order));
+    publishOrder (order);
     chainBroadcaster.sendChangeMessage();
 }
 

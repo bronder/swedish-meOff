@@ -63,7 +63,7 @@ void drawGlass (juce::Graphics&, juce::Rectangle<float> area);
 void drawIcon (juce::Graphics&, const juce::String& name, juce::Point<float> centre, float size, juce::Colour);
 
 /** What a knob and its value window are drawn on: gold panels, black (top bar, EQ level), or a pedal (white, or red on the yellow Drive). */
-enum class Skin { Gold, Black, Pedal, PedalYellow, Amp, Nam, Sprite };
+enum class Skin { Gold, Black, Pedal, PedalYellow, Amp, Nam, Sprite, Fader };
 
 /** A recessed readout: a black window with gold digits (yellow with a white or red rim on a pedal). */
 void drawReadout (juce::Graphics&, juce::Rectangle<float> area, const juce::String& text, float fontPx, Skin skin = Skin::Gold);
@@ -99,7 +99,8 @@ public:
     void positionComboBoxText (juce::ComboBox&, juce::Label&) override;
     juce::Font getComboBoxFont (juce::ComboBox&) override;
     juce::Font getPopupMenuFont() override;
-    void drawPopupMenuBackground (juce::Graphics&, int width, int height) override;
+    void drawPopupMenuBackground (juce::Graphics&, int width, int height) override;
+
     void drawPopupMenuBackgroundWithOptions (juce::Graphics&, int width, int height, const juce::PopupMenu::Options&) override;
     void drawPopupMenuItemWithOptions (juce::Graphics&, const juce::Rectangle<int>& area, bool highlighted, const juce::PopupMenu::Item&, const juce::PopupMenu::Options&) override;
     void drawPopupMenuSectionHeaderWithOptions (juce::Graphics&, const juce::Rectangle<int>& area, const juce::String& name, const juce::PopupMenu::Options&) override;
@@ -125,6 +126,17 @@ public:
     /** Moves the name down, for knobs whose rings reach past their box. */
     void setLabelDrop (float px) { labelDrop = px; repaint(); }
     void setSkin (Skin s) { skin = s; repaint(); }
+    /** Turns this into a vertical slider on a pedal's face (the seven-band EQ): `setBox` is then the slot's length, and the slot is an eighth as wide. The well itself is in the pedal's picture;
+        this draws the cap that slides in it and the name under it. Click or drag anywhere on the slot. */
+    void setFader (juce::Colour capColour)
+    {
+        setSliderStyle (juce::Slider::LinearVertical);
+        setSliderSnapsToMousePosition (true);
+        faderCap = capColour;
+        skin = Skin::Fader;
+        repaint();
+    }
+
     void setLabelColour (juce::Colour c) { labelColour = c; hasLabelColour = true; }
     void setLabelScale (float s) { if (labelScale != s) { labelScale = s; repaint(); } }   // a smaller name when the pedal is drawn small
     /** A rendered knob (one of the pedals' sprites): the picture, a pointer drawn here (0 line, 1 dot, 2 wedge) so it turns with the value, and the name. */
@@ -143,6 +155,7 @@ private:
     bool xl = false, showLabel = true, showValue = true;
     float labelDrop = 0.0f;
     Skin skin = Skin::Gold;
+    juce::Colour faderCap = juce::Colour (0xffd8d9dc);
     juce::String spriteArt;
     float labelScale = 1.0f;
     int pointerKind = 0;

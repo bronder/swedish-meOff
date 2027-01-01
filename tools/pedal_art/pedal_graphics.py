@@ -3,7 +3,7 @@ The printed pictures on the pedals: one transparent PNG per pedal (4 pixels per 
 All original drawings. Usage: python pedal_graphics.py <outFolder>   (render_pedals.py calls make_all() itself.)
 """
 import math, os, random
-from PIL import Image, ImageDraw, ImageFilter
+from PIL import ImageFont, Image, ImageDraw, ImageFilter
 
 K = 4   # pixels per design unit
 
@@ -391,7 +391,41 @@ def harmonizer(w, h):
     return im
 
 
-MAKERS = {'fuzz': fuzz, 'octave': octave, 'harmonizer': harmonizer, 'jade': jade, 'lemon': lemon, 'gilt': gilt, 'gnaw': gnaw, 'drive': drive, 'gate': gate, 'comp': comp, 'boost': boost, 'trem': trem, 'chorus': chorus, 'flanger': flanger, 'mod': phaser, 'delay': delay, 'reverb': reverb}
+def label(d, xy, text, size, fill):
+    """Small printed text (design units), in a bold sans from the system."""
+    font = None
+    for name in ('C:/Windows/Fonts/arialbd.ttf', 'C:/Windows/Fonts/segoeuib.ttf', 'DejaVuSans-Bold.ttf'):
+        try:
+            font = ImageFont.truetype(name, int(size * K))
+            break
+        except OSError:
+            continue
+    d.text((xy[0] * K, xy[1] * K), text, font=font or ImageFont.load_default(), fill=fill)
+
+
+def contour(w, h):
+    im = canvas(w, h); d = ImageDraw.Draw(im)
+    silver = C(0.80, 0.86, 0.92, 0.80); faint = C(0.80, 0.86, 0.92, 0.26); teal = C(0.25, 0.85, 0.78, 0.9)
+    # the scale the seven sliders share: a line at +15, 0 and -15 dB right across the face, with the numbers in the margins
+    for y, txt in ((70, '+15'), (150, '0'), (230, '-15')):
+        thick(d, [(28, y), (w - 28, y)], 1.0 if y != 150 else 1.6, faint if y != 150 else silver)
+        for x in (11.5, w - 26.5):
+            label(d, (x + (5 if txt == '0' else 0), y - 5), txt, 8, silver)
+    # a gentle equaliser curve across the top of the face, with a dot over each slider
+    pts_ = []
+    for i in range(121):
+        t = i / 120
+        pts_.append((20 + t * (w - 40), 40 - math.sin(t * math.pi * 2.3 + 0.6) * 11 * (0.5 + 0.5 * math.sin(t * math.pi))))
+    thick(d, pts_, 2.2, teal)
+    for i in range(8):
+        x = 36 + 34 * i
+        t = (x - 20) / (w - 40)
+        y = 40 - math.sin(t * math.pi * 2.3 + 0.6) * 11 * (0.5 + 0.5 * math.sin(t * math.pi))
+        d.ellipse(((x - 2.6) * K, (y - 2.6) * K, (x + 2.6) * K, (y + 2.6) * K), fill=silver)
+    return im
+
+
+MAKERS = {'contour': contour, 'fuzz': fuzz, 'octave': octave, 'harmonizer': harmonizer, 'jade': jade, 'lemon': lemon, 'gilt': gilt, 'gnaw': gnaw, 'drive': drive, 'gate': gate, 'comp': comp, 'boost': boost, 'trem': trem, 'chorus': chorus, 'flanger': flanger, 'mod': phaser, 'delay': delay, 'reverb': reverb}
 
 
 def make(kind, w, h, outdir, margin=9.0, radius=16.0):

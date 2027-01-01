@@ -74,7 +74,7 @@ ArtInfo artInfo (const juce::String& name)
         { "pedal_gate", { 150, 336, 0, 0 } },      { "pedal_comp", { 172, 300, 0, 0 } },   { "pedal_boost", { 230, 330, 0, 0 } },  { "pedal_drive", { 206, 362, 0, 0 } },
         { "pedal_jade", { 206, 362, 0, 0 } },   { "pedal_lemon", { 206, 362, 0, 0 } },   { "pedal_gilt", { 206, 362, 0, 0 } },   { "pedal_gnaw", { 206, 362, 0, 0 } },
         { "pedal_fuzz", { 190, 360, 0, 0 } },   { "pedal_octave", { 230, 376, 0, 0 } },   { "pedal_harmonizer", { 250, 420, 0, 0 } },
-        { "pedal_fuzz_off", { 190, 360, 0, 0 } },   { "pedal_octave_off", { 230, 376, 0, 0 } },   { "pedal_harmonizer_off", { 250, 420, 0, 0 } },
+        { "pedal_contour", { 310, 400, 0, 0 } },   { "pedal_contour_off", { 310, 400, 0, 0 } },   { "pedal_fuzz_off", { 190, 360, 0, 0 } },   { "pedal_octave_off", { 230, 376, 0, 0 } },   { "pedal_harmonizer_off", { 250, 420, 0, 0 } },
         { "pedal_jade_off", { 206, 362, 0, 0 } },   { "pedal_lemon_off", { 206, 362, 0, 0 } },   { "pedal_gilt_off", { 206, 362, 0, 0 } },   { "pedal_gnaw_off", { 206, 362, 0, 0 } },
         { "pedal_mod", { 252, 352, 0, 0 } },   { "pedal_chorus", { 236, 330, 0, 0 } },   { "pedal_flanger", { 300, 360, 0, 0 } },       { "pedal_trem", { 218, 316, 0, 0 } },   { "pedal_delay", { 320, 400, 0, 0 } },  { "pedal_reverb", { 360, 400, 0, 0 } },
         { "pedal_gate_off", { 150, 336, 0, 0 } },  { "pedal_comp_off", { 172, 300, 0, 0 } }, { "pedal_boost_off", { 230, 330, 0, 0 } }, { "pedal_drive_off", { 206, 362, 0, 0 } },
@@ -644,6 +644,17 @@ Knob::Knob (juce::AudioProcessorValueTreeState& apvts, const juce::String& param
 void Knob::setBox (juce::Rectangle<float> box)
 {
     // Room round the knob for the glow and the shadow, and under it for the label and the value.
+    if (skin == Skin::Fader)
+    {
+        // `box` is the slot's length; the slot itself is a fifth as wide, with the room of a cap on each side, and the name under it.
+        const float length = box.getHeight(), capW = juce::jmax (10.0f, length * 0.12f);
+        const auto slot = juce::Rectangle<float> (capW, length).withCentre (box.getCentre());
+        const auto area = slot.expanded (capW * 0.8f, capW * 0.6f).withBottom (slot.getBottom() + capW * 0.6f + 34.0f);
+        setBounds (area.toNearestInt());
+        boxInside = slot.translated (-(float) getX(), -(float) getY());
+        return;
+    }
+
     const float m = juce::jmax (24.0f, box.getWidth() * 0.22f);
     const float below = (showLabel ? 24.0f : 0.0f) + (showValue ? 36.0f : 0.0f) + 8.0f;
     const auto bounds = juce::Rectangle<float> (box.getX() - m - 20.0f, box.getY() - m, box.getWidth() + 2.0f * m + 40.0f, box.getHeight() + 2.0f * m + below);
@@ -653,6 +664,9 @@ void Knob::setBox (juce::Rectangle<float> box)
 
 bool Knob::hitTest (int x, int y)
 {
+    if (skin == Skin::Fader)
+        return boxInside.expanded (boxInside.getWidth() * 0.7f, boxInside.getWidth() * 0.6f).withBottom (boxInside.getBottom() + boxInside.getWidth() * 0.6f + 30.0f).contains ((float) x, (float) y);
+
     const auto area = boxInside.expanded (6.0f).withBottom (boxInside.getBottom() + (showLabel ? 18.0f : 0.0f) + (showValue ? 26.0f : 0.0f));
     return area.contains ((float) x, (float) y);
 }
@@ -665,6 +679,50 @@ void Knob::paint (juce::Graphics& g)
     const float a0 = -juce::MathConstants<float>::pi * 0.75f, a1 = juce::MathConstants<float>::pi * 0.75f;
     const float angle = a0 + (a1 - a0) * (float) v;
     const bool pedal = skin == Skin::Pedal || skin == Skin::PedalYellow;
+
+    if (skin == Skin::Fader)
+    {
+        // The cap sliding in the pedal's slot: a shadow, a brushed-metal body with a lighter top edge, a dark ridge each side of a white line across the middle.
+        const float capW = boxInside.getWidth() * 1.5f, capH = capW * 0.62f;
+        const float travelTop = boxInside.getY() + capH * 0.5f + 1.0f, travelBottom = boxInside.getBottom() - capH * 0.5f - 1.0f;
+        const float cy = travelBottom - (float) v * (travelBottom - travelTop), cx = boxInside.getCentreX();
+        const auto cap = juce::Rectangle<float> (capW, capH).withCentre ({ cx, cy });
+
+        for (int i = 5; i >= 1; --i)
+        {
+            g.setColour (juce::Colours::black.withAlpha (0.10f));
+            g.fillRoundedRectangle (cap.expanded ((float) i * 0.8f).translated (capW * 0.06f, capH * 0.22f), 3.0f + (float) i);
+        }
+
+        g.setGradientFill (juce::ColourGradient (faderCap.brighter (0.35f), cap.getX(), cap.getY(), faderCap.darker (0.45f), cap.getX(), cap.getBottom(), false));
+        g.fillRoundedRectangle (cap, 3.0f);
+        g.setColour (juce::Colours::white.withAlpha (0.55f));
+        g.drawHorizontalLine ((int) cap.getY() + 1, cap.getX() + 3.0f, cap.getRight() - 3.0f);
+        g.setColour (juce::Colours::black.withAlpha (0.55f));
+        g.drawRoundedRectangle (cap, 3.0f, 0.9f);
+
+        for (float dy : { -0.26f, 0.26f })
+        {
+            g.setColour (juce::Colours::black.withAlpha (0.28f));
+            g.drawHorizontalLine ((int) (cy + dy * capH), cap.getX() + 3.0f, cap.getRight() - 3.0f);
+        }
+
+        g.setColour (juce::Colours::white);
+        g.fillRect (juce::Rectangle<float> (capW - 6.0f, juce::jmax (2.0f, capH * 0.09f)).withCentre ({ cx, cy }));
+
+        const float by = boxInside.getBottom() + capH * 0.5f + 6.0f;
+
+        if (isMouseOverOrDragging() || ! showLabel)
+            drawReadout (g, juce::Rectangle<float> (juce::jmax (52.0f, capW + 16.0f), 19.0f).withCentre ({ cx, by + 10.0f }), getTextFromValue (getValue()), 12.0f, Skin::Gold);
+        else
+        {
+            g.setColour (hasLabelColour ? labelColour : juce::Colours::white);
+            g.setFont (font (Face::Bold, 11.5f * labelScale, 0.06f));
+            g.drawText (labelText, juce::Rectangle<float> (cx - 26.0f, by, 52.0f, 17.0f * labelScale), juce::Justification::centred, false);
+        }
+
+        return;
+    }
 
     if (skin == Skin::Amp || skin == Skin::Nam)
     {

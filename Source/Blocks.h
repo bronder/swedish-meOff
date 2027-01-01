@@ -27,8 +27,9 @@ namespace blocks
 // Jade, Lemon, Gilt and Gnaw are the four extra drive pedals (a green mid-hump overdrive, a plain op-amp overdrive, a transparent overdrive and a
 // hard-clipping distortion); they start off the board and sit after Drive in the default order.
 // Fuzz, Octave and Harmonizer come after them (a two-transistor fuzz, an analog-style octave up and down, and a key-and-scale harmony voice). They start off
-// the board too. Octave and Harmonizer listen to one note, so they sit in front of the drives in the default order, where the guitar is still clean.
-enum Id : int { Comp, Boost, Drive, Amp, Cab, Eq, Delay, Reverb, Gate, Trem, Mod, Chorus, Flanger, Jade, Lemon, Gilt, Gnaw, Fuzz, Octave, Harmonizer, Count };
+// the board too. Contour is the seven-band EQ pedal (sliders at 100 Hz to 6.4 kHz and a Level slider, each +-15 dB); it works before or after the amp and starts off the board too.
+// Octave and Harmonizer listen to one note, so they sit in front of the drives in the default order, where the guitar is still clean.
+enum Id : int { Comp, Boost, Drive, Amp, Cab, Eq, Delay, Reverb, Gate, Trem, Mod, Chorus, Flanger, Jade, Lemon, Gilt, Gnaw, Fuzz, Octave, Harmonizer, Contour, Count };
 constexpr Id Phaser = Mod;
 
 constexpr int maxKnobs = 11;
@@ -101,13 +102,16 @@ inline constexpr Info table[Count] =
     { "harmonizer", "Harmonizer", "Harmony", "harmonizer.on", true, false, true, 5,
       { { "harmonizer.key", "Key", 8.1818f }, { "harmonizer.scale", "Scale", 2.0f }, { "harmonizer.interval", "Interval", 4.2857f },
         { "harmonizer.harmony", "Harmony", 5.0f }, { "harmonizer.tone", "Tone", 6.0f } } },
+    { "contour", "Contour", "Contour", "contour.on", true, false, true, 8,
+      { { "contour.b0", "100", 5.0f }, { "contour.b1", "200", 5.0f }, { "contour.b2", "400", 5.0f }, { "contour.b3", "800", 5.0f }, { "contour.b4", "1.6k", 5.0f },
+        { "contour.b5", "3.2k", 5.0f }, { "contour.b6", "6.4k", 5.0f }, { "contour.level", "Level", 5.0f } } },
 };
 
 inline const Info& info (int id) { return table[id]; }
 
 using Order = std::array<int, Count>;
 
-inline Order defaultOrder() { return { Gate, Comp, Octave, Harmonizer, Boost, Drive, Jade, Lemon, Gilt, Gnaw, Fuzz, Amp, Cab, Eq, Trem, Chorus, Flanger, Mod, Delay, Reverb }; }
+inline Order defaultOrder() { return { Gate, Comp, Octave, Harmonizer, Boost, Drive, Jade, Lemon, Gilt, Gnaw, Fuzz, Amp, Cab, Contour, Eq, Trem, Chorus, Flanger, Mod, Delay, Reverb }; }
 
 inline int indexOf (const Order& order, int block)
 {
@@ -132,54 +136,6 @@ inline bool isValid (const Order& order)
     }
 
     return indexOf (order, Amp) < indexOf (order, Cab);
-}
-
-/** The order as one number the audio thread can read atomically: its rank among all permutations (Lehmer code), which fits 64 bits up to 20 blocks. */
-inline std::uint64_t pack (const Order& order)
-{
-    std::uint64_t value = 0;
-
-    for (int i = 0; i < Count; ++i)
-    {
-        int smaller = 0;
-
-        for (int j = i + 1; j < Count; ++j)
-            if (order[(size_t) j] < order[(size_t) i])
-                ++smaller;
-
-        value = value * (std::uint64_t) (Count - i) + (std::uint64_t) smaller;
-    }
-
-    return value;
-}
-
-inline Order unpack (std::uint64_t value)
-{
-    int digit[Count] {};
-
-    for (int i = Count - 1; i >= 0; --i)
-    {
-        digit[i] = (int) (value % (std::uint64_t) (Count - i));
-        value /= (std::uint64_t) (Count - i);
-    }
-
-    std::array<bool, Count> used {};
-    Order order {};
-
-    for (int i = 0; i < Count; ++i)
-    {
-        int skip = digit[i];
-
-        for (int b = 0; b < Count; ++b)
-            if (! used[(size_t) b] && skip-- == 0)
-            {
-                order[(size_t) i] = b;
-                used[(size_t) b] = true;
-                break;
-            }
-    }
-
-    return order;
 }
 
 inline std::string toString (const Order& order)

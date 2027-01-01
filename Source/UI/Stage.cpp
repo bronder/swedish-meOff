@@ -24,6 +24,7 @@ juce::Colour pedalColour (int b)
         case blocks::Fuzz:   return juce::Colour (0xff7a3fc0);
         case blocks::Octave: return juce::Colour (0xffd9cfa8);
         case blocks::Harmonizer: return juce::Colour (0xffc2375c);
+        case blocks::Contour: return juce::Colour (0xff5a6b7c);
         case blocks::Trem:   return juce::Colour (0xffa84a6a);
         case blocks::Mod:    return juce::Colour (0xff33a7a0);
         case blocks::Chorus: return juce::Colour (0xffd8580c);
@@ -49,6 +50,7 @@ const char* blurbFor (int b)
         case blocks::Fuzz:   return "Fuzz: a two-transistor fuzz, thick and woolly. Fuzz is how hard it is driven, Tone closes the top, Level how loud (5 is matched to the pedal off).";
         case blocks::Octave: return "Octave: a note one octave below and one above, analog style. Down and Up mix each in, Dry is your own note, Tone darkens the two octaves. One note at a time.";
         case blocks::Harmonizer: return "Harmonizer: a second voice in the key you set, for twin-guitar leads. Key, Scale and Interval choose the notes, Harmony how loud, Tone how bright. One note at a time.";
+        case blocks::Contour: return "Contour: a seven-band EQ with real sliders, 100 Hz to 6.4 kHz (the top one is a shelf), each plus or minus 15 dB, and a Level slider. Works before the amp to shape what it hears, or after it to shape what comes out.";
         case blocks::Trem:   return "Tremolo: the level rising and falling. Rate is how fast, Depth how far.";
         case blocks::Mod:    return "Phaser: two moving notches sweep through the sound. Rate is how fast, Depth how far, Feedback how sharp.";
         case blocks::Chorus: return "Chorus: a slightly detuned copy thickens the note. Rate is how fast, Depth how far, Mix how much.";
@@ -946,6 +948,9 @@ public:
             {
                 knob.setSprite (knobSprite (spec->knobArt), spec->pointer, juce::Colour (spec->pointerInk));
                 knob.setLabelColour (juce::Colour (spec->labelInk));
+
+                if (block == blocks::Contour)
+                    knob.setFader (juce::Colour (0xffd8dade));   // the seven-band EQ has sliders, not knobs
             }
             else
                 knob.setSkin (block == blocks::Drive ? fd::Skin::PedalYellow : fd::Skin::Pedal);
@@ -2026,6 +2031,7 @@ void PedalBoard::showAddMenu (bool beforeAmp)
                           { blocks::Fuzz, "pedal_fuzz", "Thick two-transistor fuzz" } } },
         { "Pitch",      { { blocks::Octave, "pedal_octave", "Octave down and up, for single notes" },
                           { blocks::Harmonizer, "pedal_harmonizer", "Second voice in your key, for twin leads" } } },
+        { "Tone",       { { blocks::Contour, "pedal_contour", "Seven-band EQ with sliders, before or after the amp" } } },
         { "Modulation", { { blocks::Trem, "pedal_trem", "Tremolo, tempo-synced if you like" },
                           { blocks::Chorus, "pedal_chorus", "Thickens the sound with a slow wobble" },
                           { blocks::Flanger, "pedal_flanger", "Jet-plane sweep" },

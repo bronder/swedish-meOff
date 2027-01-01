@@ -880,6 +880,9 @@ PedalPage::PedalPage (AmpProcessor& p, int blockId)
             knobs.back()->setSprite (pedallook::knobSprite (spec->knobArt), spec->pointer, juce::Colour (spec->pointerInk));
             const bool onFace = std::find (faceKnobs.begin(), faceKnobs.end(), i) != faceKnobs.end();
             knobs.back()->setLabelColour (onFace ? juce::Colour (spec->labelInk) : fd::cream());
+
+            if (block == blocks::Contour)
+                knobs.back()->setFader (juce::Colour (0xffd8dade));   // sliders, not knobs
         }
         else
             knobs.back()->setSkin (block == blocks::Drive ? fd::Skin::PedalYellow : fd::Skin::Pedal);
@@ -1226,7 +1229,8 @@ void PedalPage::paintSideText (juce::Graphics& g, juce::Rectangle<float> column,
             "A hard-clipping distortion in the style of the classic black-box pedal: a lot of gain, a fast hard clip and a slow op-amp, so the top end falls as Distortion goes up. Filter closes the highs (all the way left is open, right is dark), Volume is the level (matched at 5).",
             "A thick, woolly two-transistor fuzz. Two stages each squash one side of the wave harder than the other, so it is fat and fizzy together. Fuzz is how hard it is driven (it cleans up when you turn your guitar down), Tone closes the top from fizzy to woolly, Level is how loud (matched at 5).",
             "An analog-style octave: one voice an octave below and one an octave above. The low voice counts your note's own cycles and divides by two (a rounded, steady sub), the high one rectifies the note (fuzzier, a little ring-modulator). Down and Up mix each in, Dry is your own note, Tone darkens the two octaves. One note at a time, the low voice best low on the neck: chords make it warble.",
-            "A second voice in your key, for twin-guitar leads on single notes. Key and Scale say which notes are in, Interval how far from your note (a third above is a major or a minor third as the key needs, so it always fits). Harmony is how loud (5 is as loud as you), Tone how bright. It needs 5 to 30 ms to hear a new note (the lowest strings slowest), then follows bends and vibrato. On chords it falls silent." };
+            "A second voice in your key, for twin-guitar leads on single notes. Key and Scale say which notes are in, Interval how far from your note (a third above is a major or a minor third as the key needs, so it always fits). Harmony is how loud (5 is as loud as you), Tone how bright. It needs 5 to 30 ms to hear a new note (the lowest strings slowest), then follows bends and vibrato. On chords it falls silent.",
+            "A seven-band equaliser with real sliders: 100, 200, 400 and 800 Hz, 1.6 and 3.2 kHz, and a shelf at 6.4 kHz that lifts or cuts everything above it. Each slider moves its band up or down by as much as 15 dB (the middle is flat), and Level is how loud the whole pedal is. Put it in front of the amp to shape what the amp hears, or after the cabinet to shape what comes out. With every slider in the middle it passes your sound through unchanged." };
 
         float y = column.getY() + 6.0f;
         g.setColour (juce::Colour (0xfff6dc8d));
@@ -1255,7 +1259,8 @@ void PedalPage::paintSideText (juce::Graphics& g, juce::Rectangle<float> column,
             "White is what you play. Orange is what comes out of the real model, at these knob settings.",
             "White is what you play. Orange is what comes out of the real model, at these knob settings.",
             "How loud each voice is: the note an octave below, your own note, and the note an octave above.",
-            "The white dots are the notes of your key and scale you might play; the orange dot below each is the note the harmony plays against it." };
+            "The white dots are the notes of your key and scale you might play; the orange dot below each is the note the harmony plays against it.",
+            "How the pedal changes the sound across the pitches, low on the left to high on the right, at the slider settings now. The line is the sum of all seven sliders." };
 
         g.setColour (body);
         drawWrapped (g, note[block], x, glass.getBottom() + 14.0f - 3.0f, maxW, bodyFont, lineH);
@@ -1301,7 +1306,7 @@ void PedalPage::paintPicture (juce::Graphics& g, juce::Rectangle<float> area)
     g.reduceClipRegion (area.reduced (3.0f).toNearestInt());
     g.setOrigin (area.getPosition().toInt());
 
-    static const char* caption[blocks::Count] = { "Input and output", "Input and output", "Input and output", "", "", "", "Repeats", "Decay", "Level, last 5 seconds", "Level over two cycles", "Gain by pitch, now", "Gain by pitch, now", "Gain by pitch, now", "Input and output", "Input and output", "Input and output", "Input and output", "Input and output", "Voices by pitch", "Your notes and the harmony" };
+    static const char* caption[blocks::Count] = { "Input and output", "Input and output", "Input and output", "", "", "", "Repeats", "Decay", "Level, last 5 seconds", "Level over two cycles", "Gain by pitch, now", "Gain by pitch, now", "Gain by pitch, now", "Input and output", "Input and output", "Input and output", "Input and output", "Input and output", "Voices by pitch", "Your notes and the harmony", "Gain by pitch, now" };
     g.setColour (fd::creamDim());
     g.setFont (fd::font (fd::Face::SemiBold, 12.5f));
     g.drawText (caption[block], juce::Rectangle<float> (16.0f, 8.0f, 200.0f, 20.0f), juce::Justification::centredLeft, false);
@@ -1569,6 +1574,62 @@ void PedalPage::paintPicture (juce::Graphics& g, juce::Rectangle<float> area)
         return;
     }
 
+    if (block == blocks::Contour)
+    {
+        // The pedal's gain by pitch (40 Hz to 16 kHz, plus and minus 15 dB), worked out from the sliders as they are now.
+        float db[amp::fx::eq7Bands];
+
+        for (int i = 0; i < amp::fx::eq7Bands; ++i)
+            db[i] = (float) ((knobValue (i) - 5.0) * 3.0);
+
+        const float left = px + 14.0f, width = pw - 28.0f, top = py + 22.0f, bottom = py + ph - 30.0f;
+        const auto yOf = [&] (double d) { return top + (float) (0.5 - d / 30.0) * (bottom - top); };
+        const auto xOf = [&] (double f) { return left + (float) ((std::log (f) - std::log (40.0)) / (std::log (16000.0) - std::log (40.0))) * width; };
+
+        for (double d : { -15.0, -7.5, 0.0, 7.5, 15.0 })
+        {
+            g.setColour (juce::Colours::white.withAlpha (d == 0.0 ? 0.22f : 0.07f));
+            g.drawHorizontalLine ((int) yOf (d), left, left + width);
+        }
+
+        g.setFont (fd::font (fd::Face::SemiBold, 11.0f));
+        g.setColour (fd::creamDim());
+
+        for (int i = 0; i < amp::fx::eq7Bands; ++i)
+        {
+            const double hz = (double) amp::fx::eq7CentreHz[i];
+            g.setColour (juce::Colours::white.withAlpha (0.07f));
+            g.drawVerticalLine ((int) xOf (hz), top, bottom);
+            g.setColour (fd::creamDim());
+            g.drawText (hz >= 1000.0 ? juce::String (hz / 1000.0, 1) + "k" : juce::String (juce::roundToInt (hz)), juce::Rectangle<float> (40.0f, 14.0f).withCentre (juce::Point<float> (xOf (hz), bottom + 14.0f)), juce::Justification::centred, false);
+        }
+
+        juce::Path curve;
+
+        for (int i = 0; i <= 200; ++i)
+        {
+            const double f = std::exp (std::log (40.0) + (std::log (16000.0) - std::log (40.0)) * i / 200.0);
+            const float x = left + width * (float) i / 200.0f, y = yOf (juce::jlimit (-15.0, 15.0, amp::fx::eq7ResponseDb (db, f)));
+
+            if (i == 0) curve.startNewSubPath (x, y);
+            else        curve.lineTo (x, y);
+        }
+
+        g.setColour (fd::ember().withAlpha (0.16f));
+        g.strokePath (curve, juce::PathStrokeType (7.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        g.setColour (fd::ember());
+        g.strokePath (curve, juce::PathStrokeType (2.4f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+
+        for (int i = 0; i < amp::fx::eq7Bands; ++i)   // a dot on the line at each slider's own pitch
+        {
+            const double hz = (double) amp::fx::eq7CentreHz[i];
+            g.setColour (juce::Colours::white);
+            g.fillEllipse (juce::Rectangle<float> (7.0f, 7.0f).withCentre (juce::Point<float> (xOf (hz), yOf (juce::jlimit (-15.0, 15.0, amp::fx::eq7ResponseDb (db, hz))))));
+        }
+
+        return;
+    }
+
     if (block == blocks::Harmonizer)
     {
         // The notes of the key and scale in two rows: the note you play (white) and the note the harmony plays against it (orange), joined by a line.
@@ -1685,7 +1746,7 @@ void PedalPage::paint (juce::Graphics& g)
     paintSideText (g, glass.withHeight (0.0f), true);
 
     // The enclosure, its jacks and its etched title.
-    static const char* art[blocks::Count] = { "pedal_comp", "pedal_boost", "pedal_drive", "", "", "", "pedal_delay", "pedal_reverb", "pedal_gate", "pedal_trem", "pedal_mod", "pedal_chorus", "pedal_flanger", "pedal_jade", "pedal_lemon", "pedal_gilt", "pedal_gnaw", "pedal_fuzz", "pedal_octave", "pedal_harmonizer" };
+    static const char* art[blocks::Count] = { "pedal_comp", "pedal_boost", "pedal_drive", "", "", "", "pedal_delay", "pedal_reverb", "pedal_gate", "pedal_trem", "pedal_mod", "pedal_chorus", "pedal_flanger", "pedal_jade", "pedal_lemon", "pedal_gilt", "pedal_gnaw", "pedal_fuzz", "pedal_octave", "pedal_harmonizer", "pedal_contour" };
     fd::drawArt (g, art[block], pedal);
 
     {
@@ -2161,6 +2222,9 @@ std::function<juce::String (double)> formatFor (const juce::String& id)
 
     if (id == "octave.dry")
         return [] (double v) { return juce::String (juce::roundToInt (v / 0.7 * 10.0)) + "%"; };
+
+    if (id == "contour.level" || id.startsWith ("contour.b"))
+        return [] (double v) { const double db = (v - 5.0) * 3.0; return (db > 0.05 ? "+" : "") + juce::String (db, 1) + " dB"; };
 
     if (id == "harmonizer.key")
         return [] (double v) { return juce::String (amp::fx::pitch::keyNames[amp::fx::pitch::keyIndexOf ((float) (v / 10.0))]); };
@@ -4851,7 +4915,7 @@ void MidiPanel::paint (juce::Graphics& g)
     line (row, y);
     y += 24.0f;
     row.clear();
-    row << "38  Fuzz      39  Octave      40  Harmonizer";
+    row << "38  Fuzz      39  Octave      40  Harmonizer      41  Contour";
     line (row, y);
     y += 24.0f;
     row.clear();
