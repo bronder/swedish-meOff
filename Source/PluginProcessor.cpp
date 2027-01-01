@@ -1129,8 +1129,7 @@ void AmpProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuf
         for (int n = 0; n < numSamples; ++n)
             peak = juce::jmax (peak, std::abs (channels[0][n]));
 
-        if (peak > inputPeak.load())
-            inputPeak.store (peak);
+        raisePeak (inputPeak, peak);
     }
 
     // A new order is swapped in under a short fade to silence, so moving a block never clicks.
@@ -1472,8 +1471,7 @@ void AmpProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuf
         for (int n = 0; n < numSamples; ++n)
             peak = juce::jmax (peak, std::abs (buffer.getReadPointer (channel)[n]));
 
-    if (peak > outputPeak.load())
-        outputPeak.store (peak);
+    raisePeak (outputPeak, peak);
 }
 
 // Passes the input through the slot's history, delayed by the effect's latency, into `out` (which may be the same

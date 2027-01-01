@@ -61,11 +61,22 @@ TopBar::TopBar (AmpProcessor& p)
 
 }
 
+juce::Rectangle<int> TopBar::laddersArea() const
+{
+    const int dx = getWidth() - 1200;   // the right-hand group sits at the right edge of a wider window
+    return { 792 + dx - 6, 22, (936 - 792) + 8 * 9 + 12, 28 };
+}
+
 void TopBar::setLevels (float input, float output)
 {
+    const int segments = 8;
+    const bool changed = juce::roundToInt (input * segments) != juce::roundToInt (inLevel * segments)
+                      || juce::roundToInt (output * segments) != juce::roundToInt (outLevel * segments);
     inLevel = input;
     outLevel = output;
-    repaint (780, 20, 240, 60);
+
+    if (changed)
+        repaint (laddersArea());   // only the ladders, and only when a segment lights or goes out
 }
 
 void TopBar::resized()
