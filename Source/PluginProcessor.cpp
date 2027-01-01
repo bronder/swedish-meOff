@@ -407,6 +407,15 @@ private:
 // Does what the audio thread queued from MIDI: switches blocks, taps the tempo, loads factory presets (message thread only).
 void AmpProcessor::applyMidiActions()
 {
+    if (const float pedal = midiWahPedal.exchange (-1.0f); pedal >= 0.0f)
+        if (auto* parameter = apvts.getParameter ("wah.pedal"))
+        {
+            if (std::abs (parameter->getValue() - pedal) > 1.0e-4f)
+                parameter->setValueNotifyingHost (pedal);
+
+            lastMidiResult = "CC 11 = " + juce::String (juce::roundToInt (pedal * 127.0f)) + ": Wah pedal " + juce::String (pedal * 10.0f, 1);
+        }
+
     while (midiFifo.getNumReady() > 0)
     {
         int start1, size1, start2, size2;
@@ -524,7 +533,7 @@ AmpProcessor::AmpProcessor()
     }
 
     // The four extra drive pedals start off the board (a rig saved without them gets the same on load).
-    for (int b : { (int) blocks::Jade, (int) blocks::Lemon, (int) blocks::Gilt, (int) blocks::Gnaw, (int) blocks::Fuzz, (int) blocks::Octave, (int) blocks::Harmonizer, (int) blocks::Contour })
+    for (int b : { (int) blocks::Jade, (int) blocks::Lemon, (int) blocks::Gilt, (int) blocks::Gnaw, (int) blocks::Fuzz, (int) blocks::Octave, (int) blocks::Harmonizer, (int) blocks::Contour, (int) blocks::Wah })
         setBlockHidden (b, true);
 
     modMode = apvts.getRawParameterValue ("mod.mode");
@@ -843,6 +852,7 @@ void AmpProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     octave.prepare (sampleRate, maxBlock, 2);
     harmonizer.prepare (sampleRate, maxBlock, 2);
     contour.prepare (sampleRate, maxBlock, 2);
+    wah.prepare (sampleRate, maxBlock, 2);
     eq.prepare (sampleRate, maxBlock, 2);
     delay.prepare (sampleRate, maxBlock, 2);
 
@@ -874,6 +884,7 @@ void AmpProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     slots[blocks::Octave].latency = octave.getLatencySamples();
     slots[blocks::Harmonizer].latency = harmonizer.getLatencySamples();
     slots[blocks::Contour].latency = contour.getLatencySamples();
+    slots[blocks::Wah].latency = wah.getLatencySamples();
     slots[blocks::Eq].latency    = eq.getLatencySamples();
     slots[blocks::Delay].latency = delay.getLatencySamples();
 
@@ -991,6 +1002,7 @@ void AmpProcessor::resetEffects()
     octave.reset();
     harmonizer.reset();
     contour.reset();
+    wah.reset();
     eq.reset();
     delay.reset();
     doubler.reset();
@@ -1039,6 +1051,12 @@ void AmpProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuf
 
             if (action.kind == midictl::Kind::None)
                 continue;
+
+            if (action.kind == midictl::Kind::Expression)   // continuous: only the last position matters, so it does not go through the queue
+            {
+                midiWahPedal.store (action.value);
+                continue;
+            }
 
             action.time = (midiClock + (double) metadata.samplePosition) / rate;
             int start1, size1, start2, size2;
@@ -1238,6 +1256,12 @@ void AmpProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuf
             case blocks::Harmonizer:   // key, scale, interval, harmony, tone
                 harmonizer.setParams ({ knobValue (blocks::Harmonizer, 0), knobValue (blocks::Harmonizer, 1), knobValue (blocks::Harmonizer, 2), knobValue (blocks::Harmonizer, 3), knobValue (blocks::Harmonizer, 4) });
                 runEffect (slots[b], harmonizer, blockOn (blocks::Harmonizer), channels, active, numSamples);
+                break;
+
+            case blocks::Wah:   // pedal, peak, auto, level
+                wah.setParams ({ knobValue (blocks::Wah, 0), knobValue (blocks::Wah, 1), knobValue (blocks::Wah, 2), knobValue (blocks::Wah, 3) });
+                runEffect (slots[b], wah, blockOn (blocks::Wah), channels, active, numSamples);
+                wahPosition.store (wah.currentPosition());
                 break;
 
             case blocks::Contour:   // the seven sliders, then Level
@@ -1849,7 +1873,7 @@ void AmpProcessor::applyState (const juce::ValueTree& loaded)
                 withId->setValueNotifyingHost (withId->getDefaultValue());
 
     // A rig saved before the four extra drive pedals existed keeps them off the board.
-    for (int b : { (int) blocks::Jade, (int) blocks::Lemon, (int) blocks::Gilt, (int) blocks::Gnaw, (int) blocks::Fuzz, (int) blocks::Octave, (int) blocks::Harmonizer, (int) blocks::Contour })
+    for (int b : { (int) blocks::Jade, (int) blocks::Lemon, (int) blocks::Gilt, (int) blocks::Gnaw, (int) blocks::Fuzz, (int) blocks::Octave, (int) blocks::Harmonizer, (int) blocks::Contour, (int) blocks::Wah })
         if (! saved.contains (blocks::info (b).onId))
             setBlockHidden (b, true);
 

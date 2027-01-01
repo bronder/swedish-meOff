@@ -92,6 +92,7 @@ inline std::vector<int> shownKnobs (int b)
         case blocks::Octave: return { 0, 1, 2, 3 };
         case blocks::Harmonizer: return { 0, 1, 2, 3, 4 };
         case blocks::Contour: return { 0, 1, 2, 3, 4, 5, 6, 7 };
+        case blocks::Wah:    return { 0, 1, 2, 3 };
         default:             return { 0, 1, 2 };
     }
 }

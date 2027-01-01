@@ -5,7 +5,8 @@
 
       Control change 20 to 30   press (value 64 or more) switches a block on or off, in the order the blocks were added:
                                 20 Comp, 21 Boost, 22 Drive, (23 is the amp, which has no switch), 24 Cabinet, 25 EQ, 26 Delay, 27 Reverb,
-                                28 Gate, 29 Tremolo, 30 Phaser, then 32 Chorus, 33 Flanger, 34 Jade, 35 Lemon, 36 Gilt, 37 Gnaw, 38 Fuzz, 39 Octave, 40 Harmonizer and 41 Contour. Releasing (a value under 64) does nothing, so a momentary footswitch toggles once.
+                                28 Gate, 29 Tremolo, 30 Phaser, then 32 Chorus, 33 Flanger, 34 Jade, 35 Lemon, 36 Gilt, 37 Gnaw, 38 Fuzz, 39 Octave, 40 Harmonizer, 41 Contour and 42 Wah. Releasing (a value under 64) does nothing, so a momentary footswitch toggles once.
+      Control change 11         moves the Wah pedal (the standard expression-pedal control): 0 is heel down, 127 toe down, any value, followed smoothly.
       Control change 31         press taps the tempo: the Metronome's tempo and the Delay's tempo follow (the average of the last five taps).
       Program change 0 to 8     loads the factory preset with that number (in the order they are listed).
 
@@ -19,16 +20,17 @@
 
 namespace midictl
 {
-enum class Kind { None, ToggleBlock, Tap, Preset };
+enum class Kind { None, ToggleBlock, Tap, Preset, Expression };
 
 struct Action
 {
     Kind kind = Kind::None;
     int index = 0;      // the block, or the program number
     double time = 0.0;  // seconds on the audio thread's clock (set by the caller; used by Tap)
+    float value = 0.0f; // Expression: the controller's position, 0..1
 };
 
-inline constexpr int firstBlockCc = 20, lastBlockCc = 30, tapCc = 31;
+inline constexpr int firstBlockCc = 20, lastBlockCc = 30, tapCc = 31, expressionCc = 11;
 
 /** Reads one three-byte message. `channel` is 0 for any, else 1 to 16. A two-byte message (program change) has d2 = 0. */
 inline Action parse (int status, int d1, int d2, int channel)
@@ -43,12 +45,19 @@ inline Action parse (int status, int d1, int d2, int channel)
 
     const int type = status & 0xf0;
 
+    if (type == 0xB0 && d1 == expressionCc)   // continuous: every value counts, not just a press
+    {
+        a.kind = Kind::Expression;
+        a.value = (float) std::max (0, std::min (127, d2)) / 127.0f;
+        return a;
+    }
+
     if (type == 0xB0 && d2 >= 64)
     {
         if (d1 >= firstBlockCc && d1 <= lastBlockCc)
             return { Kind::ToggleBlock, d1 - firstBlockCc, 0.0 };
 
-        if (d1 >= 32 && d1 <= 41 && d1 != tapCc)   // the chorus, the flanger (blocks 11 and 12), then Jade, Lemon, Gilt and Gnaw (13 to 16), then Fuzz, Octave and Harmonizer (17 to 19), then Contour (20), added after the tap
+        if (d1 >= 32 && d1 <= 42 && d1 != tapCc)   // the chorus, the flanger (blocks 11 and 12), then Jade, Lemon, Gilt and Gnaw (13 to 16), then Fuzz, Octave and Harmonizer (17 to 19), then Contour (20) and Wah (21), added after the tap
             return { Kind::ToggleBlock, 11 + (d1 - 32), 0.0 };
 
         if (d1 == tapCc)

@@ -60,7 +60,7 @@ int main()
            "the phaser keeps its ids (mod.on, mod.rate, mod.depth, mod.mix) and gains mod.feedback");
     check (info (Chorus).numKnobs == 3 && std::string (info (Chorus).onId) == "chorus.on" && info (Flanger).numKnobs == 5 && std::string (info (Flanger).knobs[3].id) == "flanger.manual" && std::string (info (Flanger).knobs[4].id) == "flanger.feedback",
            "the chorus has rate, depth, mix; the flanger adds manual and feedback");
-    check (Count == 21 && Mod == 10 && Chorus == 11 && Flanger == 12 && Jade == 13 && Gnaw == 16 && Fuzz == 17 && Octave == 18 && Harmonizer == 19 && Contour == 20, "the modulation block takes the next id after the tremolo, so no earlier block's id changed");
+    check (Count == 22 && Wah == 21 && Mod == 10 && Chorus == 11 && Flanger == 12 && Jade == 13 && Gnaw == 16 && Fuzz == 17 && Octave == 18 && Harmonizer == 19 && Contour == 20 && Wah == 21, "the modulation block takes the next id after the tremolo, so no earlier block's id changed");
 
     const Order eqFirst = moved (d, Eq, Comp);
     check (indexOf (eqFirst, Eq) == indexOf (eqFirst, Comp) - 1 && isValid (eqFirst), "EQ can be dragged in front of the compressor");

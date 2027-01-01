@@ -19,7 +19,7 @@ Checked against master and the other worktrees on 2026-12-29: none of these exis
 | Tremolo (depth, rate, wave shape, tempo sync) | 3 | 5 | 5 | 13 | **Done in round 3** (the extras are the next idea below) |
 | Factory presets (clean, crunch, lead, rhythm, with the gate set for each) | 4 | 4 | 4 | 12 | **Done in round 7** (nine; Scott's ears decide which to keep and how to voice them) |
 | Chorus (then phaser, flanger on the same modulated delay) | 3 | 4 | 4 | 11 | **Done in round 8** (one block with a Mode box; tempo sync and a stereo-width control are the extras) |
-| Wah (pedal position, auto-wah by pick strength) | 4 | 4 | 3 | 11 | **In progress (round 10, `claude/project-thread-l5ov72`)** Position wants a MIDI or mouse control to be useful |
+| Wah (pedal position, auto-wah by pick strength) | 4 | 4 | 3 | 11 | **Done in round 10** (Pedal, Peak, Auto, Level; CC 11 is the expression pedal, CC 42 switches it; heard by nobody yet) |
 | Undo / redo and A/B compare of the whole rig | 4 | 4 | 3 | 11 | **Done in round 6** (the slots and history are not saved with a session; saving them is the next slice) |
 | Preset browser with favourites and search (blocks and rigs) | 3 | 4 | 3 | 10 | The lists are plain drop-downs today |
 | IR favourites and search | 3 | 4 | 3 | 10 | The IR library window exists |
@@ -384,3 +384,23 @@ The Standalone and VST3 got most NAM model types dropped by the linker (WaveNet,
 
 ## TONE3000: download several models at once
 The model window after Browse TONE3000 now has a tick box per model (Tick all / Clear) instead of a single drop-down. Every ticked model is downloaded into the NAM library (one folder per tone, creator and licence kept); the first one is loaded into the channel in use, the rest are in the Library window.
+
+### Round 10: Wah (2026-12-31)
+
+**Why this one.** Highest score left after the rescore (V4 C4 S3 = 11, tied, and the only one that also makes the MIDI map from round 9 worth having: CC 11 is the classic expression pedal). The Backlog was rescored first: the Looper (done as the four-track recorder), the extra drives and the Harmonizer were already done on the front branch; two new rows were added (Delay ducking, Reverb pre-delay).
+
+**Shipped.** A Wah block (`Source/dsp/fx/Wah.h`, plain C++; block 21, off and off the board until added, under Tone in the Add menu). A zero-delay state-variable filter: the centre sweeps 350 Hz to 2.2 kHz with **Pedal**, **Peak** sets the Q (2 to 12), **Auto** sweeps the filter by pick strength (a follower, 2 ms attack, 150 ms release, -40 to -10 dBFS), **Level** is plus or minus 12 dB, and Level 5 is matched to the wah off on pink noise at every pedal position. The page draws the live response curve with the heel and toe ghosts, a gold dot for the position and the Auto reach. **MIDI:** control change 11 is a continuous expression pedal (last value in a block wins, channel filter applies, it moves the Pedal knob); CC 42 switches the Wah. The pedal has 3D art (`pedal_wah`, `pedal_wah_off`), a README Controls bullet, and is saved with the rig like every other block (Count is 22).
+
+**Also fixed.** Two stale checks in `tests/juce_layer_check`: they failed identically on the untouched front branch (1046fb5), so they are not from the wah. The IR-at-another-rate search window stopped at sample 1300 but the amp's click now peaks near 1314 (widened to 1500). The open-gate comparison started at 20 ms, but the gate's level step rings in the amp filters for tens of ms (error 2e-3 of peak at 10 ms, 6e-5 at 42 ms, 3e-5 at 100 ms); it now starts at 100 ms.
+
+**Tests.** `tests/wah_check.cpp` (new): 29 pass. Peak within 10% of the formula at 44.1, 48 and 96 kHz at pedal 0, 0.5, 1 (345, 874, 2173 Hz); loudness spread across the pedal travel 0.10 dB at Peak 5, 0.14 at Peak 2, 0.32 at Peak 9; blocks of 1, 64 and 997 give identical output; the page curve matches the measured filter (0.00 dB). `chain_tests`, `midi_tests` (CC 11 incl. channel filter, CC 42, CC 43 is not a control), `fx_tests`, `dsp_tests`, `eq7_check`, `multitrack_tests` pass; `pitch_check` passes. `pedal_check` (real processor, the pictures) 109 ok, 0 fail, incl. CC 11 driving the knob and the heel passing a 470 Hz note louder than the toe. JUCE layer check: all checks pass (839). Page pictures looked at at 1200 and 1100 wide; all 22 pedals fit the two-row board.
+
+**CPU (one core, 64-sample blocks).** 44.1 kHz: wah 0.13%, with Auto 0.19% (amp channel 2 is 8.5%). 48 kHz: 0.13% / 0.23%. 96 kHz: 0.34% / 0.48%.
+
+**Listening clips.** `C:\Users\scott\AmpSim\WahClips` (10 WAVs from a 10 s excerpt of the newest clean guitar take, through amp channel 2 gain 6 and the built-in cab, one shared gain). Level against "1 off": heel -1.7 dB, Pedal 3 +1.3, Pedal 5 +0.5, Pedal 7 +0.3, toe -0.1, Auto gentle +1.0, Auto full +0.6, rocking slow and fast +0.5. Made by `tools/wah_clips`; the files stay out of the repo.
+
+**Learned.** The amp's click delay has grown to about 1314 samples, so fixed windows around it go stale. A gate's level step rings in the amp filters for 40 to 100 ms. The Blender `ONLY` filter needs the block name (`Wah`) and the graphic must already exist. The `pitch_check` CPU check fails while a build is running (load, not a fault). The near-white first render needed a deeper red body.
+
+**Not verified.** Nobody has heard it by ear, in a DAW, or with a real expression pedal; the clip levels are measurements only. The Mac build was not compiled. The Release standalone was only started, not played.
+
+**Next.** Delay ducking (V3 C4 S4 = 11): the delay level dips while you play and blooms in the gaps, the natural follow-up to a block whose feel depends on what the pick does.

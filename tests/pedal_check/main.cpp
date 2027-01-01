@@ -1,4 +1,4 @@
-// Checks for the eight extra pedals (Jade, Lemon, Gilt, Gnaw, Fuzz, Octave, Harmonizer, Contour) in the whole plugin: saved rigs, the board, MIDI, Reset and Undo, audio, and pictures.
+// Checks for the nine extra pedals (Jade, Lemon, Gilt, Gnaw, Fuzz, Octave, Harmonizer, Contour, Wah) in the whole plugin: saved rigs, the board, MIDI, Reset and Undo, audio, and pictures.
 //   cmake -S tests/pedal_check -B build-pedal-check -G "Visual Studio 17 2022" -A x64 ; cmake --build build-pedal-check --config Release
 //   build-pedal-check/PedalCheck_artefacts/Release/PedalCheck.exe <output folder>
 #include "PluginEditor.h"
@@ -12,7 +12,7 @@ namespace
 int failures = 0;
 void check (bool ok, const juce::String& what) { std::cout << (ok ? "   ok    " : "   FAIL  ") << what << '\n'; failures += ok ? 0 : 1; }
 void settle (int ms = 150) { juce::MessageManager::getInstance()->runDispatchLoopUntil (ms); }
-const int newBlocks[] = { blocks::Jade, blocks::Lemon, blocks::Gilt, blocks::Gnaw, blocks::Fuzz, blocks::Octave, blocks::Harmonizer, blocks::Contour };
+const int newBlocks[] = { blocks::Jade, blocks::Lemon, blocks::Gilt, blocks::Gnaw, blocks::Fuzz, blocks::Octave, blocks::Harmonizer, blocks::Contour, blocks::Wah };
 
 void save (juce::Component& c, const juce::File& file, float scale)
 {
@@ -96,26 +96,77 @@ int main (int argc, char** argv)
             run (processor, 20);
         }
 
-        for (const char* id : { "drive.on", "jade.on", "lemon.on", "gilt.on", "gnaw.on", "fuzz.on", "octave.on", "harmonizer.on", "contour.on" })
+        for (const char* id : { "drive.on", "jade.on", "lemon.on", "gilt.on", "gnaw.on", "fuzz.on", "octave.on", "harmonizer.on", "contour.on", "wah.on" })
             setParam (processor, id, 1.0f);
 
         const auto all = run (processor, 200);
-        check (all.second && all.first < 4.0f, "all five drives, the octave, the harmonizer and the contour EQ on at once: finite (peak " + juce::String (all.first, 3) + ")");
+        check (all.second && all.first < 4.0f, "all five drives, the octave, the harmonizer, the contour EQ and the wah on at once: finite (peak " + juce::String (all.first, 3) + ")");
 
-        for (const char* id : { "drive.on", "jade.on", "lemon.on", "gilt.on", "gnaw.on", "fuzz.on", "octave.on", "harmonizer.on", "contour.on" })
+        for (const char* id : { "drive.on", "jade.on", "lemon.on", "gilt.on", "gnaw.on", "fuzz.on", "octave.on", "harmonizer.on", "contour.on", "wah.on" })
             setParam (processor, id, 0.0f);
 
         run (processor, 20);
     }
 
     std::cout << "MIDI\n";
-    for (int i = 0; i < 8; ++i)
+    for (int i = 0; i < 9; ++i)
     {
         juce::MidiBuffer midi;
         midi.addEvent (juce::MidiMessage::controllerEvent (1, 34 + i, 127), 0);
         run (processor, 2, midi);
         settle (200);
         check (param (processor, blocks::info (newBlocks[i]).onId) > 0.5f, "CC " + juce::String (34 + i) + " switches " + blocks::info (newBlocks[i]).name + " on");
+    }
+
+    std::cout << "Wah\n";
+    {
+        // CC 11 is the expression pedal: every value moves the Pedal knob (the last one wins), and the page's readout follows.
+        for (int v : { 0, 64, 127, 30 })
+        {
+            juce::MidiBuffer midi;
+            midi.addEvent (juce::MidiMessage::controllerEvent (1, 11, v), 0);
+            run (processor, 2, midi);
+            settle (200);
+            check (std::abs (param (processor, "wah.pedal") - (float) v / 127.0f * 10.0f) < 0.11f, "CC 11 = " + juce::String (v) + " moves Pedal to " + juce::String (param (processor, "wah.pedal"), 1));
+        }
+
+        {
+            juce::MidiBuffer midi;   // several messages in one block: the last one counts
+            for (int v : { 10, 50, 100 })
+                midi.addEvent (juce::MidiMessage::controllerEvent (1, 11, v), v);
+            run (processor, 2, midi);
+            settle (200);
+            check (std::abs (param (processor, "wah.pedal") - 100.0f / 127.0f * 10.0f) < 0.11f, "three CC 11 messages in one block: the last one wins");
+        }
+
+        {
+            juce::MidiBuffer midi;   // another MIDI channel than the one the plugin listens on (0 = any) is not filtered out here; a message on channel 2 still counts when listening to any
+            midi.addEvent (juce::MidiMessage::controllerEvent (2, 11, 127), 0);
+            run (processor, 2, midi);
+            settle (200);
+            check (param (processor, "wah.pedal") > 9.8f, "CC 11 on channel 2 counts while the plugin listens to any channel");
+        }
+
+        // The wah alone, in a fresh rig: the heel passes a 470 Hz note, the toe lets it through much less, and Auto opens a quiet-resting filter on a loud note.
+        AmpProcessor alone;
+        alone.setPlayConfigDetails (1, 2, 48000.0, 256);
+        alone.prepareToPlay (48000.0, 256);
+        setParam (alone, "wah.on", 1.0f);
+        setParam (alone, "wah.level", 5.0f);
+        setParam (alone, "wah.pedal", 0.0f);
+        run (alone, 60);
+        const float heel = run (alone, 100).first;
+        setParam (alone, "wah.pedal", 10.0f);
+        run (alone, 60);
+        const float toe = run (alone, 100).first;
+        check (heel > toe * 1.3f && toe > 0.0f, "Pedal at the heel lets a 470 Hz note through louder than the toe (peaks " + juce::String (heel, 3) + " and " + juce::String (toe, 3) + ")");
+        setParam (alone, "wah.pedal", 0.0f);
+        setParam (alone, "wah.auto", 10.0f);
+        run (alone, 60);
+        check (alone.getWahPosition() > 0.5f, "Auto 10 on a loud note opens the filter by itself (position " + juce::String (alone.getWahPosition(), 2) + ")");
+        setParam (alone, "wah.auto", 0.0f);
+        run (alone, 60);
+        check (alone.getWahPosition() < 0.01f, "Auto back at 0 leaves the filter at the Pedal setting (position " + juce::String (alone.getWahPosition(), 2) + ")");
     }
 
     std::cout << "Saved rigs\n";
@@ -132,7 +183,7 @@ int main (int argc, char** argv)
             {
                 const auto id = xml->getChildElement (i)->getStringAttribute ("id");
 
-                if (id.startsWith ("jade.") || id.startsWith ("lemon.") || id.startsWith ("gilt.") || id.startsWith ("gnaw.") || id.startsWith ("fuzz.") || id.startsWith ("octave.") || id.startsWith ("harmonizer.") || id.startsWith ("contour."))
+                if (id.startsWith ("jade.") || id.startsWith ("lemon.") || id.startsWith ("gilt.") || id.startsWith ("gnaw.") || id.startsWith ("fuzz.") || id.startsWith ("octave.") || id.startsWith ("harmonizer.") || id.startsWith ("contour.") || id.startsWith ("wah."))
                     xml->removeChildElement (xml->getChildElement (i), true);
             }
 
@@ -193,7 +244,7 @@ int main (int argc, char** argv)
         editor->resized();
         settle();
 
-        for (int b : { (int) blocks::Gate, (int) blocks::Comp, (int) blocks::Boost, (int) blocks::Drive, (int) blocks::Jade, (int) blocks::Lemon, (int) blocks::Gilt, (int) blocks::Gnaw, (int) blocks::Fuzz, (int) blocks::Octave, (int) blocks::Harmonizer, (int) blocks::Contour })
+        for (int b : { (int) blocks::Gate, (int) blocks::Comp, (int) blocks::Boost, (int) blocks::Drive, (int) blocks::Jade, (int) blocks::Lemon, (int) blocks::Gilt, (int) blocks::Gnaw, (int) blocks::Fuzz, (int) blocks::Octave, (int) blocks::Harmonizer, (int) blocks::Contour, (int) blocks::Wah })
         {
             processor.setBlockHidden (b, false);
             setParam (processor, blocks::info (b).onId, 1.0f);
@@ -211,6 +262,22 @@ int main (int argc, char** argv)
             save (*editor, folder.getChildFile (juce::String (blocks::info (b).shortName).toLowerCase() + "_page.png"), 1.0f);
             amp->closeOverlay();
         }
+
+        // the smallest window (1100 wide): the wah's page with Auto set, so the sweep bar shows
+        setParam (processor, "wah.auto", 6.0f);
+        setParam (processor, "wah.pedal", 2.0f);
+        editor->setSize (1100, 1100 * ui::fd::gridHeight / ui::fd::gridWidth);
+        editor->resized();
+        settle (400);
+        amp->selectBlock (blocks::Wah);
+        settle (400);
+        save (*editor, folder.getChildFile ("wah_page_1100.png"), 1.0f);
+        amp->closeOverlay();
+        setParam (processor, "wah.auto", 0.0f);
+        setParam (processor, "wah.pedal", 5.0f);
+        editor->setSize (1200, 1200 * ui::fd::gridHeight / ui::fd::gridWidth);
+        editor->resized();
+        settle (400);
 
         // everything on the board at once
         for (int b = 0; b < blocks::Count; ++b)

@@ -935,6 +935,9 @@ PedalPage::PedalPage (AmpProcessor& p, int blockId)
         addAndMakeVisible (divisionBox);
     }
 
+    if (block == blocks::Wah)
+        startTimerHz (30);   // the page draws where the filter is now, which moves with Auto and with MIDI
+
     if (block == blocks::Gate)
     {
         gateIn.fill (-120.0f);
@@ -1136,7 +1139,7 @@ void PedalPage::timerCallback()
         return;
     }
 
-    if (blocks::isModulation (block))
+    if (blocks::isModulation (block) || block == blocks::Wah)
     {
         repaint (glass.toNearestInt());
         return;
@@ -1246,7 +1249,8 @@ void PedalPage::paintSideText (juce::Graphics& g, juce::Rectangle<float> column,
             "A thick, woolly two-transistor fuzz. Two stages each squash one side of the wave harder than the other, so it is fat and fizzy together. Fuzz is how hard it is driven (it cleans up when you turn your guitar down), Tone closes the top from fizzy to woolly, Level is how loud (matched at 5).",
             "One voice an octave below and one an octave above, made without following a single note: a bank of narrow filters splits what you play and each piece is played at half (or double) its frequency, so a chord comes out as the chord an octave lower, a bend is followed at once and nothing locks onto the wrong note. Down and Up mix each in, Dry is your own note, Tone darkens the two octaves. About 2 ms of delay, which Dry shares so that they stay in step.",
             "A second voice in your key, for twin-guitar leads on single notes. Key and Scale say which notes are in, Interval how far from your note (a third above is a major or a minor third as the key needs, so it always fits). Harmony is how loud (5 is as loud as you), Tone how bright. It needs 5 to 30 ms to hear a new note (the lowest strings slowest), then follows bends and vibrato. On chords it falls silent.",
-            "A seven-band equaliser with real sliders: 100, 200, 400 and 800 Hz, 1.6 and 3.2 kHz, and a shelf at 6.4 kHz that lifts or cuts everything above it. Each slider moves its band up or down by as much as 15 dB (the middle is flat), and Level is how loud the whole pedal is. Put it in front of the amp to shape what the amp hears, or after the cabinet to shape what comes out. With every slider in the middle it passes your sound through unchanged." };
+            "A seven-band equaliser with real sliders: 100, 200, 400 and 800 Hz, 1.6 and 3.2 kHz, and a shelf at 6.4 kHz that lifts or cuts everything above it. Each slider moves its band up or down by as much as 15 dB (the middle is flat), and Level is how loud the whole pedal is. Put it in front of the amp to shape what the amp hears, or after the cabinet to shape what comes out. With every slider in the middle it passes your sound through unchanged.",
+            "A wah: a narrow filter that sweeps up and down your sound, heel to toe. Pedal is where the treadle sits (turn it, or send MIDI control change 11 from an expression pedal). Peak is how sharp the filter is, from a broad quack to a vocal cry. Auto lets how hard you pick open the filter by itself, from the Pedal setting up toward the toe; 0 leaves it to the pedal. Level is how loud (5 is as loud as with it off). Put it before the drives." };
 
         float y = column.getY() + 6.0f;
         g.setColour (juce::Colour (0xfff6dc8d));
@@ -1276,7 +1280,8 @@ void PedalPage::paintSideText (juce::Graphics& g, juce::Rectangle<float> column,
             "White is what you play. Orange is what comes out of the real model, at these knob settings.",
             "How loud each voice is: the note an octave below, your own note, and the note an octave above.",
             "The white dots are the notes of your key and scale you might play; the orange dot below each is the note the harmony plays against it.",
-            "How the pedal changes the sound across the pitches, low on the left to high on the right, at the slider settings now. The line is the sum of all seven sliders." };
+            "How the pedal changes the sound across the pitches, low on the left to high on the right, at the slider settings now. The line is the sum of all seven sliders.",
+            "The filter's gain by pitch, low on the left to high on the right, with the peak where the treadle is now (the gold dot). The faint lines are the heel and the toe." };
 
         g.setColour (body);
         drawWrapped (g, note[block], x, glass.getBottom() + 14.0f - 3.0f, maxW, bodyFont, lineH);
@@ -1322,7 +1327,7 @@ void PedalPage::paintPicture (juce::Graphics& g, juce::Rectangle<float> area)
     g.reduceClipRegion (area.reduced (3.0f).toNearestInt());
     g.setOrigin (area.getPosition().toInt());
 
-    static const char* caption[blocks::Count] = { "Input and output", "Input and output", "Input and output", "", "", "", "Repeats", "Decay", "Level, last 5 seconds", "Level over two cycles", "Gain by pitch, now", "Gain by pitch, now", "Gain by pitch, now", "Input and output", "Input and output", "Input and output", "Input and output", "Input and output", "Voices by pitch", "Your notes and the harmony", "Gain by pitch, now" };
+    static const char* caption[blocks::Count] = { "Input and output", "Input and output", "Input and output", "", "", "", "Repeats", "Decay", "Level, last 5 seconds", "Level over two cycles", "Gain by pitch, now", "Gain by pitch, now", "Gain by pitch, now", "Input and output", "Input and output", "Input and output", "Input and output", "Input and output", "Voices by pitch", "Your notes and the harmony", "Gain by pitch, now", "Gain by pitch, now" };
     g.setColour (fd::creamDim());
     g.setFont (fd::font (fd::Face::SemiBold, 12.5f));
     g.drawText (caption[block], juce::Rectangle<float> (16.0f, 8.0f, 200.0f, 20.0f), juce::Justification::centredLeft, false);
@@ -1590,6 +1595,92 @@ void PedalPage::paintPicture (juce::Graphics& g, juce::Rectangle<float> area)
         return;
     }
 
+    if (block == blocks::Wah)
+    {
+        // The filter's gain by pitch (80 Hz to 8 kHz), as worked out from the same numbers the filter runs on: the heel and the toe faint, where the treadle is now bright.
+        const bool on = foot->getToggleState();
+        const float rest = (float) knobValue (0) / 10.0f, peak = (float) knobValue (1) / 10.0f, autoAmount = (float) knobValue (2) / 10.0f;
+        const float shown = on ? processor.getWahPosition() : rest;
+        const float left = px + 14.0f, width = pw - 28.0f, top = py + 22.0f, bottom = py + ph - 30.0f;
+        const auto yOf = [&] (double db) { return top + (float) juce::jlimit (0.0, 1.0, (15.0 - db) / 45.0) * (bottom - top); };   // +15 dB at the top, -30 dB at the bottom
+        const auto xOf = [&] (double hz) { return left + (float) ((std::log (hz) - std::log (80.0)) / (std::log (8000.0) - std::log (80.0))) * width; };
+        const auto dbAt = [&] (float position, double hz) { return amp::fx::wahResponseDb (position, peak, hz) + 20.0 * std::log10 ((double) amp::fx::Wah::matchGain (position)); };
+        const auto curveFor = [&] (float position)
+        {
+            juce::Path curve;
+
+            for (int i = 0; i <= 200; ++i)
+            {
+                const double hz = 80.0 * std::pow (100.0, (double) i / 200.0);
+                const float x = left + width * (float) i / 200.0f, y = yOf (dbAt (position, hz));
+
+                if (i == 0) curve.startNewSubPath (x, y);
+                else        curve.lineTo (x, y);
+            }
+
+            return curve;
+        };
+
+        for (double d : { 12.0, 0.0, -12.0, -24.0 })
+        {
+            g.setColour (juce::Colours::white.withAlpha (d == 0.0 ? 0.2f : 0.07f));
+            g.drawHorizontalLine ((int) yOf (d), left, left + width);
+        }
+
+        g.setFont (fd::font (fd::Face::SemiBold, 11.0f));
+
+        for (double hz : { 100.0, 300.0, 1000.0, 3000.0 })
+        {
+            g.setColour (juce::Colours::white.withAlpha (0.07f));
+            g.drawVerticalLine ((int) xOf (hz), top, bottom);
+            g.setColour (fd::creamDim());
+            g.drawText (hz >= 1000.0 ? juce::String (hz / 1000.0, 0) + "k" : juce::String (juce::roundToInt (hz)), juce::Rectangle<float> (40.0f, 14.0f).withCentre (juce::Point<float> (xOf (hz), bottom + 14.0f)), juce::Justification::centred, false);
+        }
+
+        for (float ghost : { 0.0f, 1.0f })
+        {
+            g.setColour (juce::Colours::white.withAlpha (0.16f));
+            g.strokePath (curveFor (ghost), juce::PathStrokeType (1.3f, juce::PathStrokeType::curved));
+        }
+
+        if (autoAmount > 0.001f && rest < 0.999f)   // the way a hard pick can open it: from the rest position to the toe
+        {
+            g.setColour (fd::gold().withAlpha (0.10f + 0.20f * autoAmount));
+            g.fillRoundedRectangle (juce::Rectangle<float> (xOf (amp::fx::wahCentreHz (rest)), bottom - 5.0f, xOf (amp::fx::wahCentreHz (rest + (1.0f - rest) * autoAmount)) - xOf (amp::fx::wahCentreHz (rest)), 5.0f), 2.5f);
+        }
+
+        const auto now = curveFor (shown);
+        g.setColour (fd::ember().withAlpha (on ? 0.16f : 0.05f));
+        g.strokePath (now, juce::PathStrokeType (7.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+
+        if (on)
+            g.setColour (fd::ember());
+        else
+            g.setColour (juce::Colours::white.withAlpha (0.4f));
+
+        g.strokePath (now, juce::PathStrokeType (2.4f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+
+        const double centre = (double) amp::fx::wahCentreHz (shown);
+        const juce::Point<float> dot (xOf (centre), yOf (dbAt (shown, centre)));
+        g.setColour (fd::gold().withAlpha (0.3f));
+        g.fillEllipse (juce::Rectangle<float> (16.0f, 16.0f).withCentre (dot));
+        g.setColour (fd::goldHi());
+        g.fillEllipse (juce::Rectangle<float> (8.0f, 8.0f).withCentre (dot));
+        g.setFont (fd::font (fd::Face::SemiBold, 12.5f));
+        g.setColour (fd::goldHi());
+        g.drawText (centre >= 1000.0 ? juce::String (centre / 1000.0, 2) + " kHz" : juce::String (juce::roundToInt (centre)) + " Hz",
+                    juce::Rectangle<float> (left + width - 100.0f, py - 38.0f, 96.0f, 18.0f), juce::Justification::centredRight, false);
+
+        if (! on)
+        {
+            g.setColour (fd::creamDim());
+            g.setFont (fd::font (fd::Face::SemiBold, 13.0f));
+            g.drawText ("Wah is off", juce::Rectangle<float> (left, top + 4.0f, width, 20.0f), juce::Justification::centred, false);
+        }
+
+        return;
+    }
+
     if (block == blocks::Contour)
     {
         // The pedal's gain by pitch (40 Hz to 16 kHz, plus and minus 15 dB), worked out from the sliders as they are now.
@@ -1762,7 +1853,7 @@ void PedalPage::paint (juce::Graphics& g)
     paintSideText (g, glass.withHeight (0.0f), true);
 
     // The enclosure, its jacks and its etched title.
-    static const char* art[blocks::Count] = { "pedal_comp", "pedal_boost", "pedal_drive", "", "", "", "pedal_delay", "pedal_reverb", "pedal_gate", "pedal_trem", "pedal_mod", "pedal_chorus", "pedal_flanger", "pedal_jade", "pedal_lemon", "pedal_gilt", "pedal_gnaw", "pedal_fuzz", "pedal_octave", "pedal_harmonizer", "pedal_contour" };
+    static const char* art[blocks::Count] = { "pedal_comp", "pedal_boost", "pedal_drive", "", "", "", "pedal_delay", "pedal_reverb", "pedal_gate", "pedal_trem", "pedal_mod", "pedal_chorus", "pedal_flanger", "pedal_jade", "pedal_lemon", "pedal_gilt", "pedal_gnaw", "pedal_fuzz", "pedal_octave", "pedal_harmonizer", "pedal_contour", "pedal_wah" };
     fd::drawArt (g, art[block], pedal);
 
     {
@@ -2241,6 +2332,19 @@ std::function<juce::String (double)> formatFor (const juce::String& id)
 
     if (id == "contour.level" || id.startsWith ("contour.b"))
         return [] (double v) { const double db = (v - 5.0) * 3.0; return (db > 0.05 ? "+" : "") + juce::String (db, 1) + " dB"; };
+
+    if (id == "wah.pedal")
+        return [] (double v) { const double hz = (double) amp::fx::wahCentreHz ((float) (v / 10.0));
+                               return hz >= 1000.0 ? juce::String (hz / 1000.0, 2) + " kHz" : juce::String (juce::roundToInt (hz)) + " Hz"; };
+
+    if (id == "wah.peak")
+        return [] (double v) { return "Q " + juce::String ((double) amp::fx::wahQ ((float) (v / 10.0)), 1); };
+
+    if (id == "wah.auto")
+        return [] (double v) { return v < 0.05 ? juce::String ("off") : juce::String (juce::roundToInt (v * 10.0)) + "%"; };
+
+    if (id == "wah.level")
+        return [] (double v) { const double db = (v - 5.0) * 2.4; return (db > 0.05 ? "+" : "") + juce::String (db, 1) + " dB"; };
 
     if (id == "harmonizer.key")
         return [] (double v) { return juce::String (amp::fx::pitch::keyNames[amp::fx::pitch::keyIndexOf ((float) (v / 10.0))]); };
@@ -5117,7 +5221,7 @@ void MidiPanel::paint (juce::Graphics& g)
     };
 
     float y = mapArea.getY() + 16.0f;
-    heading ("Control change 20 to 30 and 32 to 37: press to switch a block on or off", y);
+    heading ("Control change 20 to 30 and 32 to 42: press to switch a block on or off", y);
     y += 28.0f;
     juce::String row;
 
@@ -5142,12 +5246,16 @@ void MidiPanel::paint (juce::Graphics& g)
     line (row, y);
     y += 24.0f;
     row.clear();
-    row << "38  Fuzz      39  Octave      40  Harmonizer      41  Contour";
+    row << "38  Fuzz      39  Octave      40  Harmonizer      41  Contour      42  Wah";
     line (row, y);
     y += 24.0f;
     row.clear();
 
     line ("A value of 64 or more counts as a press; letting go does nothing, so a footswitch that sends 127 and then 0 switches once.", y);
+    y += 40.0f;
+    heading ("Control change 11: the wah pedal", y);
+    y += 28.0f;
+    line ("An expression pedal moves the Wah's Pedal knob, heel (0) to toe (127), and the knob on its page follows. Switch the Wah on with control change 42.", y);
     y += 40.0f;
     heading ("Control change 31: tap the tempo", y);
     y += 28.0f;

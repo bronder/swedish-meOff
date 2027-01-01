@@ -25,6 +25,7 @@ juce::Colour pedalColour (int b)
         case blocks::Octave: return juce::Colour (0xffd9cfa8);
         case blocks::Harmonizer: return juce::Colour (0xffc2375c);
         case blocks::Contour: return juce::Colour (0xff5a6b7c);
+        case blocks::Wah:    return juce::Colour (0xffd9503c);
         case blocks::Trem:   return juce::Colour (0xffa84a6a);
         case blocks::Mod:    return juce::Colour (0xff33a7a0);
         case blocks::Chorus: return juce::Colour (0xffd8580c);
@@ -51,6 +52,7 @@ const char* blurbFor (int b)
         case blocks::Octave: return "Octave: one octave below and one above, chords included. Down and Up mix each in, Dry is your own note, Tone darkens the two octaves. About 2 ms of delay.";
         case blocks::Harmonizer: return "Harmonizer: a second voice in the key you set, for twin-guitar leads. Key, Scale and Interval choose the notes, Harmony how loud, Tone how bright. One note at a time.";
         case blocks::Contour: return "Contour: a seven-band EQ with real sliders, 100 Hz to 6.4 kHz (the top one is a shelf), each plus or minus 15 dB, and a Level slider. Works before the amp to shape what it hears, or after it to shape what comes out.";
+        case blocks::Wah:    return "Wah: a filter that sweeps up and down the sound. Pedal is where the foot is (a MIDI expression pedal on CC 11 moves it too), Peak how sharp, Auto lets a harder pick open it by itself, Level how loud (5 is as loud as with it off).";
         case blocks::Trem:   return "Tremolo: the level rising and falling. Rate is how fast, Depth how far.";
         case blocks::Mod:    return "Phaser: two moving notches sweep through the sound. Rate is how fast, Depth how far, Feedback how sharp.";
         case blocks::Chorus: return "Chorus: a slightly detuned copy thickens the note. Rate is how fast, Depth how far, Mix how much.";
@@ -2031,7 +2033,8 @@ void PedalBoard::showAddMenu (bool beforeAmp)
                           { blocks::Fuzz, "pedal_fuzz", "Thick two-transistor fuzz" } } },
         { "Pitch",      { { blocks::Octave, "pedal_octave", "Octave down and up, for single notes" },
                           { blocks::Harmonizer, "pedal_harmonizer", "Second voice in your key, for twin leads" } } },
-        { "Tone",       { { blocks::Contour, "pedal_contour", "Seven-band EQ with sliders, before or after the amp" } } },
+        { "Tone",       { { blocks::Contour, "pedal_contour", "Seven-band EQ with sliders, before or after the amp" },
+                          { blocks::Wah, "pedal_wah", "Wah: moved by the knob, a MIDI expression pedal or how hard you pick" } } },
         { "Modulation", { { blocks::Trem, "pedal_trem", "Tremolo, tempo-synced if you like" },
                           { blocks::Chorus, "pedal_chorus", "Thickens the sound with a slow wobble" },
                           { blocks::Flanger, "pedal_flanger", "Jet-plane sweep" },

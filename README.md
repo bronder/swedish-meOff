@@ -83,6 +83,17 @@ rig, as files in `AmpSim/Presets`.
   unchanged, bit for bit). Those centres and that range are the familiar seven-band guitar EQ pedal's; the bell width (Q 1.2) was set by ear. Unlike the 10-band EQ page it is a
   pedal: drag it anywhere in the chain, before the amp to shape what the amp hears or after the cabinet to shape what comes out. Its page draws the curve the sliders make. MIDI
   control change 41 switches it. `tests/eq7_check.cpp` checks the gains and that the page's curve is the real response.
+- **Wah** is a filter pedal (off and off the board until you add it: the + button, under Tone). A narrow, resonant band-pass filter sweeps up and down your sound: **Pedal** is where
+  the treadle sits, from heel (0, centre 350 Hz) to toe (10, 2.2 kHz), moving in equal musical steps; **Peak** is how sharp the filter is (Q 2 at 0, a broad quack, to Q 12 at 10, a vocal cry; 5 is
+  about Q 4.9); **Auto** lets how hard you pick open the filter by itself, from wherever Pedal sits up toward the toe (a level from -40 to -10 dBFS at the wah's input is the whole
+  range; the follower takes about 2 ms to attack and 150 ms to let go; 0 is a plain manual wah and the input level changes nothing, 10 is the whole distance, and at Pedal 10 there is nothing left
+  to sweep); **Level** runs -12 to +12 dB, and at 5 the wah comes out about as loud as it went in, wherever the pedal is (within 1 dB on guitar-like noise). A little of the unfiltered low end
+  leaks through, as on a real pedal. The pedal can be moved by hand, by an **expression pedal on MIDI control change 11** (0 is heel, 127 is toe, any value; the knob on the page follows it, and the
+  last value in a block wins), or by Auto. It works in front of the drives (its default place, after Octave and Harmonizer) or anywhere else you drag it. Switched on it costs no latency; the Pedal, Peak, Auto and
+  Level moves are smoothed over 20 ms, so rocking it does not click. The page draws the filter's gain by pitch, with a gold dot where the peak is now (it follows Auto and MIDI), the heel and toe
+  faint, and a bar under the curve for how far Auto can open it. Saved with the rig, as a page preset and in the plugin state; starts off, at Pedal 5, Peak 5, Auto 0, Level 5. MIDI control change 42 switches it.
+  `tests/wah_check.cpp` checks where the peak sits at 44.1, 48 and 96 kHz, the Q, the loudness over the whole travel, Auto, block-size independence and that the page's curve is the real filter;
+  `tools/wah_clips` renders level-matched clips from a real dry recording (kept out of the repository).
 - **Mod** (chorus, flanger, phaser: one block, picked with the **Mode** box) sits after the tremolo and before the delay (drag it anywhere). One slow sine sweep moves a copy of the sound
   (the right channel's sweep runs a quarter of a cycle behind the left's, so a stereo signal gets width). **Chorus** is the copy delayed 8 to 20 ms, which thickens the note; **Flanger** delays it 0.5 to 5 ms and feeds it back on
   itself (a fixed 50 percent), the jet-like comb; **Phaser** is four all-pass stages sweeping up from 300 Hz (up to 4.5 octaves) with a fixed 40 percent fed back, two moving notches. **Rate** runs 0.1 to 8 Hz, **Depth** is how far it
@@ -90,8 +101,8 @@ rig, as files in `AmpSim/Presets`.
   2 to 3 dB). Mix 0 passes the sound bit for bit; changing the Mode fades from the old effect to the new over 30 ms. No latency, saved with the rig, as a page preset and in the plugin state, starts off and in Chorus.
   The page draws the gain by pitch with the sweep where it is now. It is not locked to a tempo (a free-running sweep).
 - **MIDI** (the **MIDI** button in the tools bar) is a fixed map for a footswitch board or a keyboard's buttons, the same in the standalone app (pick the MIDI input in its audio settings) and in a DAW (send a MIDI track to the plugin):
-  **control change 20 to 30** switches a block on or off on a press (value 64 or more; letting go does nothing): 20 Comp, 21 Boost, 22 Drive, 24 Cabinet, 25 EQ, 26 Delay, 27 Reverb, 28 Gate, 29 Tremolo, 30 Mod
-  (23 is the amp, which has no switch); **control change 31** taps the tempo (the Metronome's and the Delay's tempo follow the average of the last five taps, 40 to 240 BPM); **program change 0 to 8** loads the factory presets in the order of the list.
+  **control change 20 to 30 and 32 to 42** switches a block on or off on a press (value 64 or more; letting go does nothing): 20 Comp, 21 Boost, 22 Drive, 24 Cabinet, 25 EQ, 26 Delay, 27 Reverb, 28 Gate, 29 Tremolo, 30 Mod
+  (23 is the amp, which has no switch), then 32 Chorus, 33 Flanger, 34 Jade, 35 Lemon, 36 Gilt, 37 Gnaw, 38 Fuzz, 39 Octave, 40 Harmonizer, 41 Contour, 42 Wah; **control change 11** is the expression pedal for the Wah's Pedal knob (every value counts, not just a press); **control change 31** taps the tempo (the Metronome's and the Delay's tempo follow the average of the last five taps, 40 to 240 BPM); **program change 0 to 8** loads the factory presets in the order of the list.
   The **MIDI channel** (Any, or 1 to 16) is chosen on the page and saved with the session but never with a rig, a factory preset or an Undo step. Notes and everything else are ignored and the audio is untouched. The page shows the last message and what it did.
   It works with the editor closed. The plugin now declares MIDI input, so a host may show a MIDI input for it.
 - **Metronome** (the **Metronome** button in the tools bar) has **Tempo**, **Beats in a bar**, **Click level**, **Tap** and an accent on beat 1.

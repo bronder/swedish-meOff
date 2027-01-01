@@ -45,6 +45,7 @@ inline juce::Colour pedalBody (int block)
         case blocks::Octave: return juce::Colour (0xffcfc49a);   // cream
         case blocks::Harmonizer: return juce::Colour (0xff9a2a55);   // wine red
         case blocks::Contour: return juce::Colour (0xff3b4654);   // graphite
+        case blocks::Wah:    return juce::Colour (0xff8a2a1e);   // brick red
         case blocks::Delay:  return juce::Colour (0xff2f7a56);   // bottle green
         case blocks::Reverb: return juce::Colour (0xff6a4aa0);   // violet
         case blocks::Trem:   return juce::Colour (0xffa84a6a);   // rose

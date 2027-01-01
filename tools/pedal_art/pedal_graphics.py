@@ -425,7 +425,33 @@ def contour(w, h):
     return im
 
 
-MAKERS = {'contour': contour, 'fuzz': fuzz, 'octave': octave, 'harmonizer': harmonizer, 'jade': jade, 'lemon': lemon, 'gilt': gilt, 'gnaw': gnaw, 'drive': drive, 'gate': gate, 'comp': comp, 'boost': boost, 'trem': trem, 'chorus': chorus, 'flanger': flanger, 'mod': phaser, 'delay': delay, 'reverb': reverb}
+def wah(w, h):
+    im = canvas(w, h); d = ImageDraw.Draw(im)
+    ink = C(0.99, 0.92, 0.80, 0.85); faint = C(0.99, 0.92, 0.80, 0.30); red = C(1.0, 0.84, 0.34, 0.95)
+    # the treadle's travel: a line for the pitch of the filter (low on the left, high on the right) and the peak of the filter sitting at five places along it
+    base = 252
+    thick(d, [(22, base), (w - 22, base)], 1.4, ink)
+    for i in range(11):
+        x = 22 + i * (w - 44) / 10
+        thick(d, [(x, base), (x, base + (6 if i % 5 == 0 else 3.5))], 1.2, ink)
+    for k in range(5):
+        cx = 40 + k * (w - 80) / 4
+        pts_ = []
+        for i in range(81):
+            t = (i - 40) / 40.0
+            pts_.append((cx + t * 34, base - 2 - 30 * math.exp(-(t * 3.2) ** 2)))
+        thick(d, pts_, 2.6 if k == 3 else 1.5, red if k == 3 else faint)
+    label(d, (20, base + 12), 'HEEL', 8, ink)
+    label(d, (w - 20 - 24, base + 12), 'TOE', 8, ink)
+    # a rocker's ribs either side of the big knob
+    for i in range(7):
+        y = 50 + i * 9
+        thick(d, [(16, y), (40, y)], 1.6, faint)
+        thick(d, [(w - 40, y), (w - 16, y)], 1.6, faint)
+    return im
+
+
+MAKERS = {'wah': wah, 'contour': contour, 'fuzz': fuzz, 'octave': octave, 'harmonizer': harmonizer, 'jade': jade, 'lemon': lemon, 'gilt': gilt, 'gnaw': gnaw, 'drive': drive, 'gate': gate, 'comp': comp, 'boost': boost, 'trem': trem, 'chorus': chorus, 'flanger': flanger, 'mod': phaser, 'delay': delay, 'reverb': reverb}
 
 
 def make(kind, w, h, outdir, margin=9.0, radius=16.0):

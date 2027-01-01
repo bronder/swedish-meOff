@@ -119,4 +119,10 @@ PEDALS = [
          knobs=[], faders=[(36 + 34 * i, 150, 160) for i in range(8)],
          jacks=150, subtitle=('SEVEN BAND EQUALIZER', (155, 390), 11),
          foot=(155, 322, 40), footart=3, lamp=(155, 276, 6), lampstyle='round', led=(1.0, 0.18, 0.08)),
+    dict(block='Wah', modern=True, graphic=True, wear=0.2, art='pedal_wah', w=250, h=420, finish='satin', color=(0.36, 0.045, 0.03), radius=16, lip=0, lipcolor=None, screws=False,
+         font=3, size=34, spacing=0.16, caps=True, name=(125, 378), align=0, ink=(0.99, 0.93, 0.84),
+         knob=1, pointer=0, pointer_ink=(0.05, 0.03, 0.03), label_ink=(0.99, 0.93, 0.84),
+         knobs=[(125, 92, 62), (52, 176, 44), (125, 176, 44), (198, 176, 44)],
+         jacks=150, subtitle=('FILTER WAH', (125, 410), 11),
+         foot=(125, 324, 40), footart=3, lamp=(125, 282, 6), lampstyle='round', led=(1.0, 0.18, 0.08)),
 ]

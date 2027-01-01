@@ -28,8 +28,9 @@ namespace blocks
 // hard-clipping distortion); they start off the board and sit after Drive in the default order.
 // Fuzz, Octave and Harmonizer come after them (a two-transistor fuzz, an analog-style octave up and down, and a key-and-scale harmony voice). They start off
 // the board too. Contour is the seven-band EQ pedal (sliders at 100 Hz to 6.4 kHz and a Level slider, each +-15 dB); it works before or after the amp and starts off the board too.
+// Wah is the filter pedal swept by the Pedal knob, by MIDI control change 11 (an expression pedal) or by how hard you pick (Auto); it sits before the drives, after the pitch pedals, and starts off the board too.
 // Octave and Harmonizer listen to one note, so they sit in front of the drives in the default order, where the guitar is still clean.
-enum Id : int { Comp, Boost, Drive, Amp, Cab, Eq, Delay, Reverb, Gate, Trem, Mod, Chorus, Flanger, Jade, Lemon, Gilt, Gnaw, Fuzz, Octave, Harmonizer, Contour, Count };
+enum Id : int { Comp, Boost, Drive, Amp, Cab, Eq, Delay, Reverb, Gate, Trem, Mod, Chorus, Flanger, Jade, Lemon, Gilt, Gnaw, Fuzz, Octave, Harmonizer, Contour, Wah, Count };
 constexpr Id Phaser = Mod;
 
 constexpr int maxKnobs = 11;
@@ -105,13 +106,15 @@ inline constexpr Info table[Count] =
     { "contour", "Contour", "Contour", "contour.on", true, false, true, 8,
       { { "contour.b0", "100", 5.0f }, { "contour.b1", "200", 5.0f }, { "contour.b2", "400", 5.0f }, { "contour.b3", "800", 5.0f }, { "contour.b4", "1.6k", 5.0f },
         { "contour.b5", "3.2k", 5.0f }, { "contour.b6", "6.4k", 5.0f }, { "contour.level", "Level", 5.0f } } },
+    { "wah", "Wah", "Wah", "wah.on", true, false, true, 4,
+      { { "wah.pedal", "Pedal", 5.0f }, { "wah.peak", "Peak", 5.0f }, { "wah.auto", "Auto", 0.0f }, { "wah.level", "Level", 5.0f } } },
 };
 
 inline const Info& info (int id) { return table[id]; }
 
 using Order = std::array<int, Count>;
 
-inline Order defaultOrder() { return { Gate, Comp, Octave, Harmonizer, Boost, Drive, Jade, Lemon, Gilt, Gnaw, Fuzz, Amp, Cab, Contour, Eq, Trem, Chorus, Flanger, Mod, Delay, Reverb }; }
+inline Order defaultOrder() { return { Gate, Comp, Octave, Harmonizer, Wah, Boost, Drive, Jade, Lemon, Gilt, Gnaw, Fuzz, Amp, Cab, Contour, Eq, Trem, Chorus, Flanger, Mod, Delay, Reverb }; }
 
 inline int indexOf (const Order& order, int block)
 {
@@ -257,7 +260,7 @@ inline bool isDrivePedal (int b) { return b == Jade || b == Lemon || b == Gilt |
 inline bool isPitchPedal (int b) { return b == Octave || b == Harmonizer; }
 
 /** Is this kind of block usually found before the amp (gate, compressor, boost, drive)? */
-inline bool isBeforeKind (int b) { return b == Gate || b == Comp || b == Boost || b == Drive || isDrivePedal (b) || isPitchPedal (b); }
+inline bool isBeforeKind (int b) { return b == Gate || b == Comp || b == Boost || b == Drive || b == Wah || isDrivePedal (b) || isPitchPedal (b); }
 
 /** Tidy up: before-the-amp kinds go in front of the amp, everything else goes after the cabinet, each group keeping its own order. */
 inline Order tidied (const Order& order)
