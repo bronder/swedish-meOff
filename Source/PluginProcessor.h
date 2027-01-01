@@ -215,6 +215,19 @@ public:
     int getMidiMessageCount() const { return midiCount.load(); }
     juce::String getLastMidiText() const;       // what the last control did: "CC 20 = 127: Compressor on", for the MIDI page
     juce::String getLastMidiMessage() const;    // the last message of any kind: "CC 20 = 127"
+
+    // MIDI learn: pick what to teach (a control number from MidiControl.h's list), then move a control on the device; the next control change it sends does that job from then on.
+    // The table is kept in a file (midiMapFile) shared by every copy of the plugin on the computer.
+    struct MidiTarget { int cc; juce::String label; };
+    static std::vector<MidiTarget> midiTargets();             // everything that can be taught, in the order the MIDI page lists them
+    static juce::String midiTargetLabel (int cc);             // "Wah on or off", "Tap tempo", ...
+    static juce::File midiMapFile();
+    void startMidiLearn (int targetCc);
+    void cancelMidiLearn() { learnTarget.store (-1); }
+    int getMidiLearnTarget() const { return learnTarget.load(); }
+    std::vector<std::pair<int, int>> getMidiMappings() const;   // (the number your device sends, what it does), in number order
+    void clearMidiMap();
+    void clearMidiMapping (int incoming);
     void flushRigHistory (bool force = false); // makes a pending change a step (the editor's timer does this; tests call it directly)
     void resetRigHistory();                    // forget all steps and slots: the rig as it is now is the start
     juce::ChangeBroadcaster historyBroadcaster; // steps or the slot changed
@@ -459,6 +472,11 @@ private:
     double midiClock = 0.0;                        // samples seen by processBlock, the clock the taps are stamped with
     std::atomic<int> midiCount { 0 }, midiLastStatus { 0 }, midiLastD1 { 0 }, midiLastD2 { 0 };
     std::atomic<float>* midiChannel = nullptr;
+    midictl::CcRemap ccRemap;
+    std::atomic<int> learnTarget { -1 }, learnedFrom { -1 };
+    std::atomic<bool> learnDone { false };
+    void loadMidiMap();
+    void saveMidiMap() const;
     midictl::TapTempo midiTap;
     midictl::TapTempo keyTap;
     void processBlockInner (juce::AudioBuffer<float>&, juce::MidiBuffer&);

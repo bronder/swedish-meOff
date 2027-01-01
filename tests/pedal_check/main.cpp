@@ -556,6 +556,114 @@ int main (int argc, char** argv)
         }
     }
 
+    std::cout << "MIDI learn\n";
+    {
+        const auto mapFile = AmpProcessor::midiMapFile();
+        const auto backup = mapFile.existsAsFile() ? mapFile.loadFileAsString() : juce::String();
+        const bool hadFile = mapFile.existsAsFile();
+        mapFile.deleteFile();
+
+        const auto fresh = [] { auto p = std::make_unique<AmpProcessor>(); p->setPlayConfigDetails (1, 2, 48000.0, 256); p->prepareToPlay (48000.0, 256); return p; };
+        const auto cc = [] (int channel, int number, int value) { juce::MidiBuffer b; b.addEvent (juce::MidiMessage::controllerEvent (channel, number, value), 0); return b; };
+        {
+            auto p = fresh();
+            const auto wahOn = [&] { return param (*p, "wah.on") > 0.5f; };
+            check (! wahOn() && p->getMidiMappings().empty(), "nothing is taught to begin with");
+
+            // Teach CC 70 to switch the Wah.
+            p->startMidiLearn (42);
+            check (p->getMidiLearnTarget() == 42 && p->getLastMidiText().contains ("Learning") && p->getLastMidiText().contains ("Wah on or off"), "learning says what it waits for: " + p->getLastMidiText());
+            run (*p, 2, cc (1, 70, 127));
+            p->applyMidiActions();
+            check (p->getMidiLearnTarget() < 0 && ! wahOn(), "the control that teaches it is not also a press");
+            const auto maps = p->getMidiMappings();
+            check (maps.size() == 1 && maps[0].first == 70 && maps[0].second == 42, "CC 70 now stands for CC 42");
+            check (p->getLastMidiText().contains ("CC 70 now does this") && p->getLastMidiText().contains ("Wah on or off"), "and the page says so: " + p->getLastMidiText());
+            check (mapFile.existsAsFile(), "the table is kept in a file");
+
+            run (*p, 2, cc (1, 70, 127));
+            p->applyMidiActions();
+            check (wahOn(), "CC 70 now switches the Wah on (" + p->getLastMidiText() + ")");
+            run (*p, 2, cc (1, 70, 0));
+            p->applyMidiActions();
+            check (wahOn(), "letting go does nothing");
+            run (*p, 2, cc (1, 70, 127));
+            p->applyMidiActions();
+            check (! wahOn(), "and a second press switches it off");
+            run (*p, 2, cc (1, 42, 127));
+            p->applyMidiActions();
+            check (wahOn(), "the number it always was (CC 42) still works too");
+            run (*p, 2, cc (1, 42, 127));
+            p->applyMidiActions();
+
+            run (*p, 2, cc (1, 20, 127));
+            p->applyMidiActions();
+            check (param (*p, "comp.on") > 0.5f, "other numbers are as they were (CC 20 switches the Compressor)");
+            run (*p, 2, cc (1, 20, 127));
+            p->applyMidiActions();
+
+            check (fresh()->getMidiMappings() == maps, "a second processor finds the same table (it is kept in the file)");
+
+            // Teaching the same job again lets the old number go.
+            p->startMidiLearn (42);
+            run (*p, 2, cc (1, 71, 127));
+            p->applyMidiActions();
+            run (*p, 2, cc (1, 70, 127));
+            p->applyMidiActions();
+            check (! wahOn() && p->getMidiMappings().size() == 1, "teaching the Wah switch a second number releases the first");
+            run (*p, 2, cc (1, 71, 127));
+            p->applyMidiActions();
+            check (wahOn(), "and the new one works");
+            run (*p, 2, cc (1, 71, 127));
+            p->applyMidiActions();
+
+            // A continuous job: the Wah pedal, any value completes the teaching, then the whole travel is followed.
+            p->startMidiLearn (11);
+            run (*p, 2, cc (1, 74, 3));
+            p->applyMidiActions();
+            check (p->getMidiLearnTarget() < 0 && p->getMidiMappings().size() == 2, "a pedal is taught by moving it (any value)");
+            run (*p, 2, cc (1, 74, 127));
+            p->applyMidiActions();
+            check (std::abs (param (*p, "wah.pedal") - 10.0f) < 0.05f, "CC 74 now moves the Wah's Pedal knob (" + juce::String (param (*p, "wah.pedal"), 2) + ")");
+
+            // A switch is not taught by a release, or by another channel; cancelling leaves the table alone.
+            p->startMidiLearn (45);
+            run (*p, 2, cc (1, 80, 0));
+            p->applyMidiActions();
+            check (p->getMidiLearnTarget() == 45 && p->getMidiMappings().size() == 2, "a value under 64 (a release) does not teach a switch");
+            setParam (*p, "midi.channel", 2.0f);
+            run (*p, 2, cc (1, 80, 127));
+            p->applyMidiActions();
+            check (p->getMidiLearnTarget() == 45 && p->getMidiMappings().size() == 2, "nor does a message on another channel than the one listened to");
+            run (*p, 2, cc (2, 80, 127));
+            p->applyMidiActions();
+            check (p->getMidiLearnTarget() < 0 && p->getMidiMappings().size() == 3, "but the right channel does");
+            setParam (*p, "midi.channel", 0.0f);
+            p->startMidiLearn (44);
+            p->cancelMidiLearn();
+            run (*p, 2, cc (1, 81, 127));
+            p->applyMidiActions();
+            check (p->getMidiMappings().size() == 3, "cancel: the next control teaches nothing");
+
+            p->clearMidiMapping (80);
+            check (p->getMidiMappings().size() == 2, "one mapping can be forgotten");
+            p->clearMidiMap();
+            check (p->getMidiMappings().empty() && ! mapFile.existsAsFile() && fresh()->getMidiMappings().empty(), "Clear forgets them all, and the file goes");
+            run (*p, 2, cc (1, 71, 127));
+            p->applyMidiActions();
+            check (! wahOn(), "a cleared number does nothing again");
+
+            const auto targets = AmpProcessor::midiTargets();
+            bool named = targets.size() >= 25;
+            for (const auto& t : targets) named = named && t.label.isNotEmpty() && ! t.label.startsWith ("CC ");
+            check (named, "every job that can be taught has a name (" + juce::String ((int) targets.size()) + " of them)");
+        }
+
+        mapFile.deleteFile();
+        if (hadFile)
+            mapFile.replaceWithText (backup);
+    }
+
     std::cout << "Preset search\n";
     {
         std::vector<ui::PresetRow> rows { { "Favourites", 0, true }, { "Clean Sparkle", 2001, false }, { "Yours", 0, true }, { "Clean Sparkle", 1, false }, { "Lead Sing", 2, false }, { "Big Lead", 3, false },
@@ -940,6 +1048,53 @@ int main (int argc, char** argv)
         amp->openTool (3);
         settle (400);
         save (*editor, folder.getChildFile ("midi_page.png"), 1.0f);
+
+        // waiting for a control to teach (the page says so and the button becomes Cancel), and the list the button opens, with two jobs already taught
+        {
+            const auto mapFile = AmpProcessor::midiMapFile();
+            const bool hadFile = mapFile.existsAsFile();
+            const auto backup = hadFile ? mapFile.loadFileAsString() : juce::String();
+            processor.clearMidiMap();
+            processor.startMidiLearn (42);
+            settle (500);
+            save (*editor, folder.getChildFile ("midi_learn.png"), 1.0f);
+            processor.cancelMidiLearn();
+
+            juce::MidiBuffer taught;
+            processor.startMidiLearn (31);
+            taught.addEvent (juce::MidiMessage::controllerEvent (1, 64, 127), 0);
+            run (processor, 2, taught);
+            processor.applyMidiActions();
+            processor.startMidiLearn (45);
+            juce::MidiBuffer taught2;
+            taught2.addEvent (juce::MidiMessage::controllerEvent (1, 66, 127), 0);
+            run (processor, 2, taught2);
+            processor.applyMidiActions();
+            std::vector<ui::PresetRow> rows;
+            const auto maps = processor.getMidiMappings();
+
+            for (const auto& target : AmpProcessor::midiTargets())
+            {
+                juce::String text = target.label;
+
+                for (const auto& [from, to] : maps)
+                    if (to == target.cc)
+                        text << "   (your CC " << from << ")";
+
+                rows.push_back ({ text, target.cc, false });
+            }
+
+            ui::PresetSearch learnList (rows, 0, [] (int) {});
+            learnList.setHint ("Type to find what to teach");
+            learnList.setSize (360, 380);
+            save (learnList, folder.getChildFile ("midi_learn_list.png"), 1.0f);
+
+            processor.clearMidiMap();
+            mapFile.deleteFile();
+            if (hadFile)
+                mapFile.replaceWithText (backup);
+        }
+
         amp->closeOverlay();
 
         // the sustainer's page at the smallest size, with Sustain at 8

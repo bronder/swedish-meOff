@@ -407,6 +407,13 @@ private:
 // Does what the audio thread queued from MIDI: switches blocks, taps the tempo, loads factory presets (message thread only).
 void AmpProcessor::applyMidiActions()
 {
+    if (learnDone.exchange (false))
+    {
+        saveMidiMap();
+        const int from = learnedFrom.load();
+        lastMidiResult = "CC " + juce::String (from) + " now does this: " + midiTargetLabel (ccRemap.target (from) >= 0 ? ccRemap.target (from) : from);
+    }
+
     if (const float pedal = midiWahPedal.exchange (-1.0f); pedal >= 0.0f)
         if (auto* parameter = apvts.getParameter ("wah.pedal"))
         {
@@ -482,6 +489,9 @@ void AmpProcessor::applyMidiActions()
 
 juce::String AmpProcessor::getLastMidiText() const
 {
+    if (const int target = learnTarget.load(); target >= 0)
+        return "Learning: move a control on your device now, it will do \"" + midiTargetLabel (target) + "\"";
+
     if (midiCount.load() == 0)
         return "Nothing received yet";
 
@@ -515,12 +525,98 @@ void AmpProcessor::flushRigHistory (bool force) { if (rigHistory != nullptr) rig
 void AmpProcessor::resetRigHistory() { if (rigHistory != nullptr) rigHistory->reset(); }
 
 //==============================================================================
+// MIDI learn ---------------------------------------------------------------------------------------
+std::vector<AmpProcessor::MidiTarget> AmpProcessor::midiTargets()
+{
+    std::vector<MidiTarget> list;
+
+    for (int cc = 0; cc < 128; ++cc)
+        if (midictl::isTarget (cc))
+            list.push_back ({ cc, midiTargetLabel (cc) });
+
+    return list;
+}
+
+juce::String AmpProcessor::midiTargetLabel (int cc)
+{
+    if (cc == midictl::expressionCc) return "Wah pedal (a continuous control)";
+    if (cc == midictl::tapCc)        return "Tap tempo";
+    if (cc == 44)                    return "Next preset";
+    if (cc == 45)                    return "Previous preset";
+
+    const int block = midictl::blockForCc (cc);
+    return block >= 0 && block < blocks::Count ? juce::String (blocks::info (block).name) + " on or off" : "CC " + juce::String (cc);
+}
+
+juce::File AmpProcessor::midiMapFile()
+{
+    return juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory).getChildFile ("shred-meOff").getChildFile ("midi-map.txt");
+}
+
+void AmpProcessor::startMidiLearn (int targetCc)
+{
+    if (midictl::isTarget (targetCc))
+        learnTarget.store (targetCc);
+}
+
+std::vector<std::pair<int, int>> AmpProcessor::getMidiMappings() const
+{
+    std::vector<std::pair<int, int>> list;
+
+    for (int cc = 0; cc < 128; ++cc)
+        if (const int t = ccRemap.target (cc); t >= 0)
+            list.push_back ({ cc, t });
+
+    return list;
+}
+
+void AmpProcessor::clearMidiMap()
+{
+    ccRemap.clear();
+    saveMidiMap();
+}
+
+void AmpProcessor::clearMidiMapping (int incoming)
+{
+    ccRemap.clearOne (incoming);
+    saveMidiMap();
+}
+
+void AmpProcessor::saveMidiMap() const
+{
+    juce::String text;
+
+    for (const auto& [from, to] : getMidiMappings())
+        text << from << " " << to << "\n";
+
+    const auto file = midiMapFile();
+
+    if (text.isEmpty())
+        file.deleteFile();
+    else if (file.getParentDirectory().createDirectory())
+        file.replaceWithText (text);
+}
+
+void AmpProcessor::loadMidiMap()
+{
+    ccRemap.clear();
+
+    for (const auto& line : juce::StringArray::fromLines (midiMapFile().loadFileAsString()))
+    {
+        const auto parts = juce::StringArray::fromTokens (line, " ", "");
+
+        if (parts.size() == 2)
+            ccRemap.set (parts[0].getIntValue(), parts[1].getIntValue());
+    }
+}
+
 AmpProcessor::AmpProcessor()
     : AudioProcessor (BusesProperties()
                           .withInput ("Input", juce::AudioChannelSet::mono(), true)
                           .withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
       apvts (*this, nullptr, "Parameters", createParameterLayout())
 {
+    loadMidiMap();
     orderRing[0] = blocks::defaultOrder();
     chainPacked.store (0);
     activePacked = 0;
@@ -1100,7 +1196,31 @@ void AmpProcessor::processBlockInner (juce::AudioBuffer<float>& buffer, juce::Mi
             if (length < 2)
                 continue;
 
-            auto action = midictl::parse (data[0], data[1], length > 2 ? data[2] : 0, channel);
+            int d1 = data[1];
+            const int d2 = length > 2 ? data[2] : 0;
+
+            if ((data[0] & 0xf0) == 0xB0)   // MIDI learn: the next control change (on the channel we listen to) is taught to do the chosen job; afterwards a taught number is read as the one it stands for
+            {
+                const int target = learnTarget.load();
+                const bool heard = channel == 0 || (data[0] & 0x0f) + 1 == channel;
+
+                if (target >= 0 && heard && (target == midictl::expressionCc || d2 >= 64))
+                {
+                    ccRemap.set (d1, target);
+                    learnedFrom.store (d1);
+                    learnTarget.store (-1);
+                    learnDone.store (true);
+                    midiCount.fetch_add (1);
+                    midiLastStatus.store (data[0]);
+                    midiLastD1.store (data[1]);
+                    midiLastD2.store (d2);
+                    continue;
+                }
+
+                d1 = ccRemap.map (d1);
+            }
+
+            auto action = midictl::parse (data[0], d1, d2, channel);
             midiCount.fetch_add (1);
             midiLastStatus.store (data[0]);
             midiLastD1.store (data[1]);

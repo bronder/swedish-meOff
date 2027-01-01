@@ -11,12 +11,16 @@
       Control change 44 / 45    press steps to the next / previous preset (the favourites if you have marked any, else your own presets and then the factory ones).
       Program change 0 to 15    loads the factory preset with that number (in the order they are listed).
 
+    MIDI learn: any control change your own controller sends can be made to do any of the controls above (CcRemap): the audio thread
+    turns the incoming number into the one above before reading it, so everything else stays as it is.
+
     A MIDI channel can be chosen (0 = any, 1 to 16). Everything else is ignored, so notes played into the plugin do nothing.
 */
 #pragma once
 
 #include <algorithm>
 #include <cmath>
+#include <atomic>
 #include <deque>
 
 namespace midictl
@@ -32,6 +36,50 @@ struct Action
 };
 
 inline constexpr int firstBlockCc = 20, lastBlockCc = 30, tapCc = 31, expressionCc = 11;
+
+/** The control numbers a controller can be taught to send: the block switches (not 23), the wah pedal, tap tempo, next and previous preset. */
+inline bool isTarget (int cc)
+{
+    return (cc >= firstBlockCc && cc <= lastBlockCc && cc != 23) || (cc >= 32 && cc <= 43) || cc == expressionCc || cc == tapCc || cc == 44 || cc == 45;
+}
+
+/** Which block a switch number belongs to (an index into the blocks), or -1. */
+inline int blockForCc (int cc)
+{
+    if (cc >= firstBlockCc && cc <= lastBlockCc && cc != 23) return cc - firstBlockCc;
+    if (cc >= 32 && cc <= 43)                               return 11 + (cc - 32);
+    return -1;
+}
+
+/** "Control 70 does what control 42 does": a table of 128, readable on the audio thread while the message thread changes it. A number with no entry does its own job. */
+class CcRemap
+{
+public:
+    CcRemap() { clear(); }
+
+    int map (int cc) const { const int t = cc >= 0 && cc < 128 ? to[cc].load (std::memory_order_relaxed) : -1; return t >= 0 ? t : cc; }
+    int target (int cc) const { return cc >= 0 && cc < 128 ? to[cc].load (std::memory_order_relaxed) : -1; }
+
+    /** Makes `incoming` do what `target` does. Only one number does it: an earlier one for the same target is let go. */
+    void set (int incoming, int target)
+    {
+        if (incoming < 0 || incoming > 127 || ! isTarget (target))
+            return;
+
+        for (int i = 0; i < 128; ++i)
+            if (to[i].load() == target)
+                to[i].store (-1);
+
+        if (incoming != target)
+            to[incoming].store (target);
+    }
+
+    void clearOne (int incoming) { if (incoming >= 0 && incoming < 128) to[incoming].store (-1); }
+    void clear() { for (auto& t : to) t.store (-1); }
+
+private:
+    std::atomic<int> to[128];
+};
 
 /** Reads one three-byte message. `channel` is 0 for any, else 1 to 16. A two-byte message (program change) has d2 = 0. */
 inline Action parse (int status, int d1, int d2, int channel)

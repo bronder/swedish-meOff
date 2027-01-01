@@ -509,9 +509,11 @@ public:
 
 private:
     void timerCallback() override;
+    void chooseLearnTarget();
 
     AmpProcessor& processor;
     std::unique_ptr<Stepper> channelStepper;
+    juce::TextButton learnButton { "Learn..." }, clearButton { "Clear mine" };   // teach a control on your own device to do one of the jobs below
     juce::Rectangle<float> glass, mapArea;
     juce::String shownMessage, shownResult;
     int shownCount = -1;

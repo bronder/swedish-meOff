@@ -24,7 +24,7 @@ Checked against master and the other worktrees on 2026-12-29: none of these exis
 | Preset browser with favourites and search (blocks and rigs) | 3 | 4 | 3 | 10 | **Favourites and next/previous done in round 17** (Fav, the arrows, MIDI CC 44 and 45); search done in round 22 |
 | IR favourites and search | 3 | 4 | 3 | 10 | **Done in round 26** (type to find a file; starred files list first) |
 | Play-along track with slow-down and loop | 5 | 3 | 2 | 10 | Needs time-stretch without a new library (or a licence check) |
-| MIDI footswitch control (switch blocks, tap tempo, next preset) | 4 | 3 | 3 | 10 | **Done in round 9** as a fixed map (learn mode, next/previous preset and A/B are left) |
+| MIDI footswitch control (switch blocks, tap tempo, next preset) | 4 | 3 | 3 | 10 | **Done in round 9** as a fixed map; next/previous preset in round 17, **learn mode in round 28** (A/B is left) |
 | Looper | 4 | 3 | 2 | 9 | **Done** as the four-track recorder (`claude/project-thread-gchm5u`, commit 83775ce) |
 | ~~Sustain without more gain (a sustainer: compressor into gentle saturation with a release that blooms)~~ | 5 | 2 | 2 | 9 | Done in round 14 (Sustainer pedal) |
 | More drive types / amp voices | 4 | 2 | 2 | 8 | **Drives done** (Jade, Lemon, Gilt, Gnaw, Fuzz: `claude/project-thread-jmgnxq`, commits 8aebe58 and 43e5207); amp voices are left, and want Scott's ears |
@@ -719,4 +719,22 @@ The model window after Browse TONE3000 now has a tick box per model (Tick all / 
 **Not verified.** Host tempo from a real DAW (the standalone app has none; the check covers Host on with no host tempo falling back to the Metronome). Whether "1 bar" is the right default length, and whether a 4/4 bar is right for a song in 3/4 (the lengths are in quarter notes). The Mac build was not compiled.
 
 **Next.** MIDI learn, recorder play-along, Metronome loop of N bars.
+
+### Round 28: MIDI learn (2027-01-01)
+
+**Why this one.** The MIDI map was fixed to numbers that a footswitch board or a keyboard may not be able to send (most controllers have a handful of their own). Learn lets the player's own numbers do the jobs (V4 C3 S3; the backlog row said "learn mode is left" since round 9).
+
+**Shipped.** **Learn...** and **Clear mine** sit in the MIDI page's top box. Learn opens the searchable list of the 26 jobs that can be taught (each block's switch except the amp, the Wah pedal, tap tempo, next and previous preset; a job already taught shows "(your CC n)"); pick one, the box says "Learning: move a control on your device now, it will do ...", and the next control change on the channel being listened to (a press of 64 or more for a switch, any value for the pedal) is taught; the button reads Cancel while it waits. The audio thread turns a taught number into the one it stands for before the existing parser reads it (`midictl::CcRemap`, a table of 128 atomics), so nothing else in the MIDI path changed; a number with no entry does what it always did. Teaching a job again releases the earlier number. The table is kept in `shred-meOff/midi-map.txt` under the application data folder, not in the AmpSim folder, not in a rig or a session, and loaded by every processor on start; Clear removes the file.
+
+**Tests.** `pedal_check` "MIDI learn" (24 checks, with the user's file backed up and restored): the waiting text; the teaching control is not also a press; CC 70 then switches the Wah on and off and a release does nothing; the old number still works; other numbers are as they were; a second processor finds the table in the file; teaching the job a second number lets the first go; a pedal is taught by any value and then moves the knob across its whole travel; a value under 64 and another channel do not teach a switch, the right channel does; cancel; one mapping forgotten; Clear removes everything and the file; every one of the 26 jobs has a name. `midi_tests` and the layer check pass. Pictures looked at: the page, the page while waiting (Cancel), and the list.
+
+**CPU.** A table lookup per control change message; nothing per sample.
+
+**Listening clips.** None.
+
+**Learned.** The existing parser took numbers, not jobs, so translating the number first made the whole feature a table and two lines in the audio thread. The learning check has to sit before the lookup, or a number already taught could never be taught a new job.
+
+**Not verified.** No physical controller or footswitch was connected (messages were sent as MIDI buffers through the real processor, as the existing MIDI checks do). The Learn button and its list were not clicked by hand in a running window (the list was tested as a component, the page as a picture). The page at 1100 wide was not looked at (it scales from 1200). The file is shared by all copies of the plugin, which two instances in one DAW would both read only at start.
+
+**Next.** Recorder play-along, Metronome loop of N bars, Delay extras.
 

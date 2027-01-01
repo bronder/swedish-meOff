@@ -5697,15 +5697,58 @@ MidiPanel::MidiPanel (AmpProcessor& p) : processor (p)
     channelStepper = std::make_unique<Stepper> (p.apvts, "midi.channel", "MIDI channel", [] (int v) { return v == 0 ? juce::String ("Any") : juce::String (v); });
     channelStepper->setTooltip ("Which MIDI channel the controls listen on. Any hears all sixteen.");
     addAndMakeVisible (*channelStepper);
+
+    learnButton.setTooltip ("MIDI learn: choose what to teach, then move a control on your device. Press again while it is waiting to cancel.");
+    learnButton.onClick = [this]
+    {
+        if (processor.getMidiLearnTarget() >= 0)
+            processor.cancelMidiLearn();
+        else
+            chooseLearnTarget();
+    };
+    clearButton.setTooltip ("Forget everything you have taught: the controls go back to the numbers listed below.");
+    clearButton.onClick = [this] { processor.clearMidiMap(); repaint(); };
+    addAndMakeVisible (learnButton);
+    addAndMakeVisible (clearButton);
     startTimerHz (10);
 }
 
 MidiPanel::~MidiPanel() { stopTimer(); }
 
+void MidiPanel::chooseLearnTarget()
+{
+    std::vector<PresetRow> rows;
+    const auto mappings = processor.getMidiMappings();
+
+    for (const auto& target : AmpProcessor::midiTargets())
+    {
+        juce::String text = target.label;
+
+        for (const auto& [from, to] : mappings)
+            if (to == target.cc)
+                text << "   (your CC " << from << ")";
+
+        rows.push_back ({ text, target.cc, false });
+    }
+
+    juce::Component::SafePointer<MidiPanel> self (this);
+    auto content = std::make_unique<PresetSearch> (std::move (rows), 0, [self] (int cc)
+    {
+        if (self != nullptr)
+            self->processor.startMidiLearn (cc);
+    });
+    content->setHint ("Type to find what to teach");
+    content->setSize (360, 380);
+    juce::CallOutBox::launchAsynchronously (std::move (content), learnButton.getScreenBounds(), nullptr);
+}
+
 void MidiPanel::timerCallback()
 {
     const int count = processor.getMidiMessageCount();
     const auto message = processor.getLastMidiMessage(), result = processor.getLastMidiText();
+
+    learnButton.setButtonText (processor.getMidiLearnTarget() >= 0 ? "Cancel" : "Learn...");
+    clearButton.setEnabled (! processor.getMidiMappings().empty());
 
     if (count != shownCount || message != shownMessage || result != shownResult)
     {
@@ -5721,6 +5764,8 @@ void MidiPanel::resized()
     glass = { 44.0f, 28.0f, 1056.0f, 110.0f };
     mapArea = { 44.0f, 156.0f, 1056.0f, 454.0f };
     channelStepper->setBounds (juce::Rectangle<float> (886.0f, 50.0f, 190.0f, 66.0f).toNearestInt());
+    learnButton.setBounds (juce::Rectangle<float> (640.0f, 64.0f, 110.0f, 34.0f).toNearestInt());
+    clearButton.setBounds (juce::Rectangle<float> (758.0f, 64.0f, 110.0f, 34.0f).toNearestInt());
 }
 
 void MidiPanel::paint (juce::Graphics& g)
@@ -5826,5 +5871,7 @@ void MidiPanel::paint (juce::Graphics& g)
     g.setFont (fd::font (fd::Face::Medium, 13.5f));
     g.drawText ("In the standalone app pick your MIDI input in the app's audio settings; in a DAW send a MIDI track to the plugin. Notes and other messages are ignored.",
                 juce::Rectangle<float> (mapArea.getX() + 24.0f, y, 1010.0f, 40.0f), juce::Justification::topLeft, true);
+    g.drawText ("Learn... teaches a control on your own device any of these jobs (it moves to that number); Clear mine forgets what you taught.",
+                juce::Rectangle<float> (mapArea.getX() + 24.0f, y + 18.0f, 1010.0f, 22.0f), juce::Justification::topLeft, true);
 }
 }
