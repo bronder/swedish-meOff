@@ -493,6 +493,63 @@ private:
 };
 
 /** A preset picker: a list, Save and Delete. For the whole rig (block -1) or one block (setBlock changes which). */
+/** One line of the preset list as the search shows it: a heading (Favourites, Yours, Factory) or a preset with the list id the bar loads it by. */
+struct PresetRow
+{
+    juce::String text;
+    int id = 0;
+    bool heading = false;
+};
+
+/** The rows whose text holds every word of the query (any case, any order); a heading stays only if something under it does. An empty query keeps everything. */
+std::vector<PresetRow> filterPresetRows (const std::vector<PresetRow>& rows, const juce::String& query);
+
+/** The search box and the list under it, as they appear when the preset list is clicked: typing narrows the list, Up and Down move, Enter (or a click) loads, Escape closes. */
+class PresetSearch : public juce::Component,
+                     private juce::ListBoxModel,
+                     private juce::TextEditor::Listener
+{
+public:
+    PresetSearch (std::vector<PresetRow> allRows, int selectedId, std::function<void (int)> onPick);
+
+    void resized() override;
+    void paint (juce::Graphics&) override;
+    void parentHierarchyChanged() override;
+
+    int shownRows() const { return (int) rows.size(); }
+    void type (const juce::String& query);       // what the user typing does (the checks use it)
+    void pickSelected();                          // Enter
+
+private:
+    int getNumRows() override { return (int) rows.size(); }
+    void paintListBoxItem (int row, juce::Graphics&, int width, int height, bool selected) override;
+    void listBoxItemClicked (int row, const juce::MouseEvent&) override;
+    void textEditorTextChanged (juce::TextEditor&) override;
+    void textEditorReturnKeyPressed (juce::TextEditor&) override;
+    void textEditorEscapeKeyPressed (juce::TextEditor&) override;
+    void move (int by);
+    void choose (int row);
+
+    struct Editor : public juce::TextEditor
+    {
+        std::function<void (int)> onMove;
+        bool keyPressed (const juce::KeyPress&) override;
+    };
+
+    std::vector<PresetRow> all, rows;
+    int current = 0;
+    std::function<void (int)> pick;
+    Editor editor;
+    juce::ListBox listBox { {}, this };
+};
+
+/** A drop-down whose list opens as a PresetSearch instead of a plain menu. */
+class SearchableCombo : public juce::ComboBox
+{
+public:
+    void showPopup() override;
+};
+
 class PresetBar : public juce::Component,
                   private juce::Timer
 {
@@ -521,7 +578,7 @@ private:
     AmpProcessor& processor;
     int block;
     juce::String captionText;
-    juce::ComboBox list;
+    SearchableCombo list;
     juce::TextButton saveButton { "Save" }, deleteButton { "Delete" }, favButton { "Fav" }, prevButton { "<" }, nextButton { ">" };
     juce::StringArray shownFavourites;     // what the Favourites section of the list holds, by list id - favouriteIdBase
     bool filling = false;

@@ -5040,6 +5040,219 @@ void showMessage (const juce::String& text)
 }
 }
 
+//==============================================================================
+std::vector<PresetRow> filterPresetRows (const std::vector<PresetRow>& rows, const juce::String& query)
+{
+    const auto words = juce::StringArray::fromTokens (query.trim().toLowerCase(), " ", "");
+    std::vector<PresetRow> out;
+
+    for (const auto& row : rows)
+    {
+        if (row.heading)
+        {
+            out.push_back (row);
+            continue;
+        }
+
+        const auto text = row.text.toLowerCase();
+        bool all = true;
+
+        for (const auto& word : words)
+            all = all && text.contains (word);
+
+        if (all)
+            out.push_back (row);
+    }
+
+    // A heading with nothing under it goes.
+    std::vector<PresetRow> kept;
+
+    for (size_t i = 0; i < out.size(); ++i)
+        if (! out[i].heading || (i + 1 < out.size() && ! out[i + 1].heading))
+            kept.push_back (out[i]);
+
+    return kept;
+}
+
+bool PresetSearch::Editor::keyPressed (const juce::KeyPress& key)
+{
+    if (key == juce::KeyPress::downKey)  { if (onMove) onMove (1);  return true; }
+    if (key == juce::KeyPress::upKey)    { if (onMove) onMove (-1); return true; }
+    return juce::TextEditor::keyPressed (key);
+}
+
+PresetSearch::PresetSearch (std::vector<PresetRow> allRows, int selectedId, std::function<void (int)> onPick)
+    : all (std::move (allRows)), current (selectedId), pick (std::move (onPick))
+{
+    editor.setTextToShowWhenEmpty ("Type to find a preset", fd::creamDim());
+    editor.setFont (fd::font (fd::Face::Medium, 15.0f));
+    editor.setColour (juce::TextEditor::backgroundColourId, juce::Colour (0xff0d0d0e));
+    editor.setColour (juce::TextEditor::textColourId, fd::cream());
+    editor.setColour (juce::TextEditor::outlineColourId, fd::goldLo());
+    editor.setColour (juce::TextEditor::focusedOutlineColourId, fd::gold());
+    editor.setIndents (10, 7);
+    editor.addListener (this);
+    editor.onMove = [this] (int by) { move (by); };
+    addAndMakeVisible (editor);
+
+    listBox.setRowHeight (30);
+    listBox.setColour (juce::ListBox::backgroundColourId, juce::Colour (0xff141416));
+    listBox.setColour (juce::ListBox::outlineColourId, juce::Colours::transparentBlack);
+    addAndMakeVisible (listBox);
+    type ({});
+}
+
+void PresetSearch::parentHierarchyChanged()
+{
+    if (isShowing())
+        editor.grabKeyboardFocus();
+}
+
+void PresetSearch::resized()
+{
+    auto area = getLocalBounds().reduced (8);
+    editor.setBounds (area.removeFromTop (34));
+    area.removeFromTop (6);
+    listBox.setBounds (area);
+}
+
+void PresetSearch::paint (juce::Graphics& g)
+{
+    g.fillAll (juce::Colour (0xff141416));
+}
+
+void PresetSearch::type (const juce::String& query)
+{
+    rows = filterPresetRows (all, query);
+    listBox.updateContent();
+    int first = -1, at = -1;
+
+    for (int i = 0; i < (int) rows.size(); ++i)
+    {
+        if (! rows[(size_t) i].heading && first < 0) first = i;
+        if (! rows[(size_t) i].heading && rows[(size_t) i].id == current && at < 0) at = i;
+    }
+
+    // With nothing typed the list opens on the preset that is loaded; with a word typed, on the first match.
+    const int row = query.trim().isEmpty() && at >= 0 ? at : first;
+
+    if (row >= 0)
+        listBox.selectRow (row);
+    else
+        listBox.deselectAllRows();
+
+    listBox.repaint();
+}
+
+void PresetSearch::pickSelected()
+{
+    choose (listBox.getSelectedRow());
+}
+
+void PresetSearch::choose (int row)
+{
+    if (row < 0 || row >= (int) rows.size() || rows[(size_t) row].heading)
+        return;
+
+    const int id = rows[(size_t) row].id;
+
+    if (auto* box = findParentComponentOfClass<juce::CallOutBox>())
+        box->dismiss();
+
+    if (pick)
+        pick (id);
+}
+
+void PresetSearch::move (int by)
+{
+    int row = listBox.getSelectedRow();
+
+    do
+        row += by;
+    while (row >= 0 && row < (int) rows.size() && rows[(size_t) row].heading);
+
+    if (row >= 0 && row < (int) rows.size())
+    {
+        listBox.selectRow (row);
+        listBox.scrollToEnsureRowIsOnscreen (row);
+    }
+}
+
+void PresetSearch::paintListBoxItem (int row, juce::Graphics& g, int width, int height, bool selected)
+{
+    if (row < 0 || row >= (int) rows.size())
+        return;
+
+    const auto& r = rows[(size_t) row];
+
+    if (r.heading)
+    {
+        g.setFont (fd::font (fd::Face::Bold, 11.0f, 0.12f));
+        g.setColour (fd::creamDim());
+        g.drawText (r.text.toUpperCase(), 10, 0, width - 20, height, juce::Justification::bottomLeft, false);
+        return;
+    }
+
+    if (selected)
+    {
+        g.setColour (fd::gold().withAlpha (0.22f));
+        g.fillRoundedRectangle (2.0f, 1.0f, (float) width - 4.0f, (float) height - 2.0f, 5.0f);
+    }
+
+    g.setFont (fd::font (fd::Face::Medium, 15.0f));
+    g.setColour (r.id == current ? fd::goldHi() : fd::cream());
+    g.drawText (r.text, 12, 0, width - 24, height, juce::Justification::centredLeft, true);
+}
+
+void PresetSearch::listBoxItemClicked (int row, const juce::MouseEvent&)
+{
+    choose (row);
+}
+
+void PresetSearch::textEditorTextChanged (juce::TextEditor& e)
+{
+    type (e.getText());
+}
+
+void PresetSearch::textEditorReturnKeyPressed (juce::TextEditor&)
+{
+    pickSelected();
+}
+
+void PresetSearch::textEditorEscapeKeyPressed (juce::TextEditor&)
+{
+    if (auto* box = findParentComponentOfClass<juce::CallOutBox>())
+        box->dismiss();
+}
+
+void SearchableCombo::showPopup()
+{
+    std::vector<PresetRow> rows;
+
+    for (int i = 0; i < getNumItems(); ++i)
+    {
+        const int id = getItemId (i);
+        const auto text = getItemText (i);
+
+        if (id > 0)
+            rows.push_back ({ text, id, false });
+        else if (text.isNotEmpty())
+            rows.push_back ({ text, 0, true });   // a section heading (a separator has no text)
+    }
+
+    if (rows.empty())
+        return;
+
+    juce::Component::SafePointer<SearchableCombo> self (this);
+    auto content = std::make_unique<PresetSearch> (std::move (rows), getSelectedId(), [self] (int id)
+    {
+        if (self != nullptr)
+            self->setSelectedId (id, juce::sendNotificationSync);
+    });
+    content->setSize (juce::jmax (getWidth(), 300), 360);
+    juce::CallOutBox::launchAsynchronously (std::move (content), getScreenBounds(), nullptr);
+}
+
 PresetBar::PresetBar (AmpProcessor& p, int blockId, const juce::String& caption)
     : processor (p), block (blockId), captionText (caption)
 {

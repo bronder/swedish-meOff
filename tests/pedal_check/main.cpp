@@ -536,6 +536,35 @@ int main (int argc, char** argv)
         }
     }
 
+    std::cout << "Preset search\n";
+    {
+        std::vector<ui::PresetRow> rows { { "Favourites", 0, true }, { "Clean Sparkle", 2001, false }, { "Yours", 0, true }, { "Clean Sparkle", 1, false }, { "Lead Sing", 2, false }, { "Big Lead", 3, false },
+                                          { "Factory", 0, true }, { "Clean Jangle", 1000, false }, { "Creamy Lead", 1001, false }, { "Solo Hall", 1002, false } };
+        check (ui::filterPresetRows (rows, "").size() == rows.size(), "an empty search keeps every row");
+        const auto lead = ui::filterPresetRows (rows, "lead");
+        check (lead.size() == 5 && lead[0].text == "Yours" && lead[1].text == "Lead Sing" && lead[2].text == "Big Lead" && lead[3].text == "Factory" && lead[4].text == "Creamy Lead", "\"lead\" keeps the three leads and the headings they sit under, and drops the favourites heading");
+        check (ui::filterPresetRows (rows, "LEAD lea").size() == 5 && ui::filterPresetRows (rows, "big  lead").size() == 2, "any case, several words (all of them must be in the name), extra spaces do not matter");
+        check (ui::filterPresetRows (rows, "cl sp").size() == 4 && ui::filterPresetRows (rows, "zzz").empty(), "\"cl sp\" finds both Clean Sparkles (with their two headings); nothing matches zzz");
+
+        int picked = -1;
+        ui::PresetSearch search (rows, 2, [&] (int id) { picked = id; });
+        search.setSize (300, 360);
+        check (search.shownRows() == 10, "the box opens with the whole list");
+        search.type ("lead");
+        search.pickSelected();
+        check (picked == 2, "after typing lead, Enter loads the first match (id " + juce::String (picked) + ")");
+        picked = -1;
+        search.type ("");
+        search.pickSelected();
+        check (picked == 2, "with nothing typed, Enter picks the preset the list is on");
+        picked = -1;
+        search.type ("zzz");
+        search.pickSelected();
+        check (picked == -1, "with no match, Enter loads nothing");
+        search.type ("lead");
+        save (search, folder.getChildFile ("preset_search.png"), 1.0f);
+    }
+
     std::cout << "Saved rigs\n";
     {
         // A rig saved by the build before the pedals: take a current state, remove every trace of the four, load it.

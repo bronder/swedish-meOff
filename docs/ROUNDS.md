@@ -608,3 +608,21 @@ The model window after Browse TONE3000 now has a tick box per model (Tick all / 
 
 **Next.** Preset search, hover help, MIDI learn.
 
+### Round 22: preset search (2027-01-01)
+
+**Why this one.** The rig list now holds the 16 factory presets, a Favourites section and whatever Scott saves; a long drop-down menu is slow to read on stage or while playing (V3 C2 S1). The same list is on every pedal's page.
+
+**Shipped.** Clicking a preset list opens `PresetSearch` in a call-out instead of the plain menu (`SearchableCombo::showPopup`): a text box with the list under it. Every word typed must be in the name (any case, any order); headings stay only over matches; the first match is selected and Up and Down move over the presets (not the headings); Enter or a click loads through the list's own change handling (so favourites, factory presets, the "edited" state and the undo history behave exactly as before); Escape closes. With nothing typed it opens on the loaded preset, shown in gold. Nothing in the list, the Fav and step buttons or the MIDI steps changed.
+
+**Tests.** `pedal_check`: an empty search keeps all 10 test rows; "lead" keeps the three leads with the two headings they sit under and drops the third; "LEAD lea" and "big  lead" (any case, repeated spaces); "cl sp" finds both Clean Sparkles with their two headings and "zzz" finds nothing; the box opens on the whole list; after typing lead, Enter loads the first match; with nothing typed Enter picks the loaded preset; with no match Enter loads nothing. The picture of the box (looked at) is in `preset_search.png`. The layer check passes.
+
+**CPU.** None on the audio thread.
+
+**Listening clips.** None: no sound change.
+
+**Learned.** `juce::ComboBox::showPopup` is virtual, so the bar's whole loading logic can stay as it was; only the way an item is chosen changed.
+
+**Not verified.** The pop-up was drawn and driven from code (the box, the filter, Enter), not clicked with a mouse in the running window, so the call-out's arrow and position at the window edge have not been seen, and keyboard focus inside the call-out has not been tried in a plug-in host. Not seen at 1100 wide (it is a separate small box of fixed size). Mac build not compiled.
+
+**Next.** Hover help, MIDI learn, recorder play-along.
+
