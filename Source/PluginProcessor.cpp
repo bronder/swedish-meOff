@@ -1262,8 +1262,8 @@ void AmpProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuf
                 runEffect (slots[b], octave, blockOn (blocks::Octave), channels, active, numSamples);
                 break;
 
-            case blocks::Harmonizer:   // key, scale, interval, harmony, tone
-                harmonizer.setParams ({ knobValue (blocks::Harmonizer, 0), knobValue (blocks::Harmonizer, 1), knobValue (blocks::Harmonizer, 2), knobValue (blocks::Harmonizer, 3), knobValue (blocks::Harmonizer, 4) });
+            case blocks::Harmonizer:   // key, scale, interval, harmony, tone, chords
+                harmonizer.setParams ({ knobValue (blocks::Harmonizer, 0), knobValue (blocks::Harmonizer, 1), knobValue (blocks::Harmonizer, 2), knobValue (blocks::Harmonizer, 3), knobValue (blocks::Harmonizer, 4), knobValue (blocks::Harmonizer, 5) });
                 runEffect (slots[b], harmonizer, blockOn (blocks::Harmonizer), channels, active, numSamples);
                 break;
 

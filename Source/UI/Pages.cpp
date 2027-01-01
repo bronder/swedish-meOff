@@ -1248,7 +1248,7 @@ void PedalPage::paintSideText (juce::Graphics& g, juce::Rectangle<float> column,
             "A hard-clipping distortion in the style of the classic black-box pedal: a lot of gain, a fast hard clip and a slow op-amp, so the top end falls as Distortion goes up. Filter closes the highs (all the way left is open, right is dark), Volume is the level (matched at 5).",
             "A thick, woolly two-transistor fuzz. Two stages each squash one side of the wave harder than the other, so it is fat and fizzy together. Fuzz is how hard it is driven (it cleans up when you turn your guitar down), Tone closes the top from fizzy to woolly, Level is how loud (matched at 5).",
             "One voice an octave below and one an octave above, made without following a single note: a bank of narrow filters splits what you play and each piece is played at half (or double) its frequency, so a chord comes out as the chord an octave lower, a bend is followed at once and nothing locks onto the wrong note. Down and Up mix each in, Dry is your own note, Tone darkens the two octaves. About 2 ms of delay, which Dry shares so that they stay in step.",
-            "A second voice in your key, for twin-guitar leads on single notes. Key and Scale say which notes are in, Interval how far from your note (a third above is a major or a minor third as the key needs, so it always fits). Harmony is how loud (5 is as loud as you), Tone how bright. It needs 5 to 30 ms to hear a new note (the lowest strings slowest), then follows bends and vibrato. On chords it falls silent.",
+            "A second voice in your key, for twin-guitar leads on single notes. Key and Scale say which notes are in, Interval how far from your note (a third above is a major or a minor third as the key needs, so it always fits). Harmony is how loud (5 is as loud as you), Tone how bright. It needs 5 to 30 ms to hear a new note (the lowest strings slowest), then follows bends and vibrato. On chords it falls silent, unless you turn up Chords (under More controls): then a chord is moved up or down by the key's own interval as a whole, 32 ms behind you.",
             "A seven-band equaliser with real sliders: 100, 200, 400 and 800 Hz, 1.6 and 3.2 kHz, and a shelf at 6.4 kHz that lifts or cuts everything above it. Each slider moves its band up or down by as much as 15 dB (the middle is flat), and Level is how loud the whole pedal is. Put it in front of the amp to shape what the amp hears, or after the cabinet to shape what comes out. With every slider in the middle it passes your sound through unchanged.",
             "A wah: a narrow filter that sweeps up and down your sound, heel to toe. Pedal is where the treadle sits (turn it, or send MIDI control change 11 from an expression pedal). Peak is how sharp the filter is, from a broad quack to a vocal cry. Auto lets how hard you pick open the filter by itself, from the Pedal setting up toward the toe; 0 leaves it to the pedal. Level is how loud (5 is as loud as with it off). Put it before the drives.",
             "A sustainer: it keeps a note at one level as it dies away, so it sings, without the gain of a distortion. Sustain is how hard it holds (0 does nothing; at 10 a note that would fall 30 dB falls about 5), Tone darkens the top the gentle saturation adds, Bloom is how slowly the gain comes back up (short is a plain compressor, long lets the note swell), and Level is how loud it is (5 is as loud as with it off on a played phrase). The first 8 ms of a note get through before it clamps down, so the pick stays clear. Put it before the amp, after the compressor." };
@@ -1279,8 +1279,9 @@ void PedalPage::paintSideText (juce::Graphics& g, juce::Rectangle<float> column,
             "White is what you play. Orange is what comes out of the real model, at these knob settings.",
             "White is what you play. Orange is what comes out of the real model, at these knob settings.",
             "White is what you play. Orange is what comes out of the real model, at these knob settings.",
+            "White is what you play. Orange is what comes out of the real model, at these knob settings.",
             "How loud each voice is: the note an octave below, your own note, and the note an octave above.",
-            "The white dots are the notes of your key and scale you might play; the orange dot below each is the note the harmony plays against it.",
+            "White dots: the notes of your key and scale. Orange dot below each: the note the harmony plays against it.",
             "How the pedal changes the sound across the pitches, low on the left to high on the right, at the slider settings now. The line is the sum of all seven sliders.",
             "The filter's gain by pitch, low on the left to high on the right, with the peak where the treadle is now (the gold dot). The faint lines are the heel and the toe.",
             "How much gain the pedal adds to a note of each loudness (across), and where the note you are playing is now (the gold dot). The further the line falls to the right, the harder it holds; below -60 dB it turns down so hiss is not lifted." };
@@ -2467,6 +2468,9 @@ std::function<juce::String (double)> formatFor (const juce::String& id)
 
     if (id == "harmonizer.harmony")
         return [] (double v) { return v < 0.05 ? juce::String ("off") : juce::String (juce::roundToInt (v * 20.0)) + "%"; };
+
+    if (id == "harmonizer.chords")
+        return [] (double v) { return v < 0.05 ? juce::String ("off") : juce::String (juce::roundToInt (v * 10.0)) + "%"; };
 
     if (id == "harmonizer.tone")
         return [] (double v) { const double hz = 1200.0 * std::pow (8.0, v / 10.0);

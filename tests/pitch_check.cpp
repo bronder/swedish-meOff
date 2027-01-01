@@ -181,6 +181,133 @@ int main()
         check (chordHarm < 0.3 * chordDry, "  on a chord the harmony is mostly silent (no single note to follow)");
     }
 
+    std::printf ("\nHarmonizer: Chords (the whole chord moved by the key's own interval: A minor, a third up = 3 semitones)\n");
+    {
+        const auto make = [&] (std::initializer_list<double> fs, double secs)
+        {
+            std::vector<float> chord ((size_t) ((secs + 0.1) * sr), 0.0f);
+
+            for (double f : fs)
+            {
+                const auto n = note (f, secs, 0.0, 0.8, 0.05, secs + 0.1);
+                for (size_t i = 0; i < chord.size(); ++i) chord[i] += 0.5f * n[i];
+            }
+
+            return chord;
+        };
+        const auto chord = make ({ 110.0, 164.81, 220.0, 261.63 }, 1.0);
+        const auto harmOf = [&] (const std::vector<float>& in, float chords)
+        {
+            Harmonizer h;  h.prepare (sr, 64, 1);  h.setParams ({ 9.0f / 11.0f, 0.2f, 3.0f / 7.0f, 1.0f, 1.0f, chords });
+            auto out = run (h, in);
+            for (size_t i = 0; i < out.size(); ++i) out[i] -= in[i];
+            return out;
+        };
+        const auto off = harmOf (chord, 0.0f), on = harmOf (chord, 1.0f);
+        const int a = (int) (0.3 * sr), b = (int) (0.9 * sr);
+        const double dry = rms (chord, a, b), hOff = rms (off, a, b), hOn = rms (on, a, b);
+        std::printf ("  chord at %5.1f dB: harmony %5.1f dB with Chords 0, %5.1f dB with Chords 10\n", db (dry), db (hOff), db (hOn));
+        check (hOff < 0.3 * dry, "  Chords 0: the chord gets no harmony (as before)");
+        check (hOn > 0.5 * dry && hOn < 2.0 * dry, "  Chords 10: the chord gets a harmony about as loud as itself");
+        double worstCents = 0.0;
+
+        for (double f : { 110.0, 164.81, 220.0, 261.63 })
+        {
+            const double want = f * std::pow (2.0, 3.0 / 12.0);
+            const double got = peakFreq (on, a, b, want * 0.97, want * 1.03);
+            std::printf ("    %7.2f Hz in: harmony peak %7.2f Hz (want %7.2f, %+5.1f cents)\n", f, got, want, cents (got, want));
+            worstCents = std::max (worstCents, std::abs (cents (got, want)));
+        }
+
+        check (worstCents < 25.0, "  every note of the chord is moved up three semitones (within 25 cents)");
+
+        // A single note never gets the chord voice: the output is the same with Chords at 10 as at 0 (it locks in well under the 60 ms the chord voice waits).
+        const auto single = note (220.0, 1.0, 0.0, 0.8, 0.10, 1.1);
+        const auto s0 = harmOf (single, 0.0f), s1 = harmOf (single, 1.0f);
+        double worst = 0.0;
+        for (size_t i = 0; i < s0.size(); ++i) worst = std::max (worst, (double) std::abs (s0[i] - s1[i]));
+        size_t worstAt = 0;
+        for (size_t i = 0; i < s0.size(); ++i) if (std::abs (s0[i] - s1[i]) >= worst * 0.999) worstAt = i;
+        std::printf ("  a single note: largest difference between Chords 0 and 10 is %.2e (at %.3f s; the note runs 0.10 to 1.10 s)\n", worst, (double) worstAt / sr);
+        check (worst < 1.0e-5, "  a single note is the same with Chords at 10 as at 0");
+
+        // A chord and then a note: the chord voice hands over without a click.
+        auto both = make ({ 110.0, 164.81, 220.0, 261.63 }, 0.6);
+        const auto tail = note (329.63, 0.6, 0.0, 0.8, 0.0, 0.7);
+        both.resize (both.size() + tail.size(), 0.0f);
+        for (size_t i = 0; i < tail.size(); ++i) both[both.size() - tail.size() + i] += tail[i];
+        const auto mix = harmOf (both, 1.0f);
+        double step = 0.0, peak = 0.0;
+        for (size_t i = 1; i < mix.size(); ++i) { step = std::max (step, (double) std::abs (mix[i] - mix[i - 1])); peak = std::max (peak, (double) std::abs (mix[i])); }
+        std::printf ("  chord then a note: largest sample step %.3f, peak %.3f\n", step, peak);
+        check (step < 0.5 * peak + 0.02 && std::isfinite (peak), "  the hand-over from chord voice to note voice has no click");
+
+        // Hiss and silence do not start it.
+        std::vector<float> hiss ((size_t) sr, 0.0f);
+        unsigned seed = 1;
+        for (auto& v : hiss) { seed = seed * 1664525u + 1013904223u; v = 0.0002f * ((float) (seed >> 8) / 8388608.0f - 1.0f); }   // about -76 dBFS
+        const auto hh = harmOf (hiss, 1.0f);
+        check (rms (hh, (int) (0.2 * sr), (int) sr) < 1.0e-5, "  hiss at -76 dBFS does not bring the chord voice in");
+        const auto sil = harmOf (std::vector<float> ((size_t) sr, 0.0f), 1.0f);
+        check (rms (sil, 0, (int) sr) == 0.0, "  silence in, silence out");
+    }
+
+    std::printf ("\nSpectralShifter (the Harmonizer's chord voice) at three sample rates\n");
+    for (double rate : { 44100.0, 48000.0, 96000.0 })
+    {
+        amp::fx::pitch::SpectralShifter sh;
+        sh.prepare (rate);
+        const int n = (int) (3.0 * rate);
+
+        const auto runShift = [&] (float semitones, double f0)
+        {
+            sh.reset();
+            std::vector<float> y ((size_t) n);
+
+            for (int i = 0; i < n; ++i)
+                y[(size_t) i] = sh.process (0.4f * (float) std::sin (amp::twoPi * f0 * i / rate), std::pow (2.0f, semitones / 12.0f));
+
+            return y;
+        };
+        const auto freqOf = [&] (const std::vector<float>& y, double lo, double hi)
+        {
+            const int from = (int) (1.5 * rate), to = n;
+            double best = 0.0, bestF = lo;
+
+            for (double f = lo; f <= hi; f += 0.1)
+            {
+                double re = 0.0, im = 0.0;
+
+                for (int i = from; i < to; i += 2)
+                {
+                    const double w = 0.5 - 0.5 * std::cos (amp::twoPi * (i - from) / (to - from)), ph = amp::twoPi * f * i / rate;
+                    re += w * y[(size_t) i] * std::cos (ph);
+                    im += w * y[(size_t) i] * std::sin (ph);
+                }
+
+                if (re * re + im * im > best) { best = re * re + im * im; bestF = f; }
+            }
+
+            return bestF;
+        };
+        const auto y0 = runShift (0.0f, 220.0);
+        const double g0 = rms (y0, (int) (1.5 * rate), n) / (0.4 / std::sqrt (2.0));
+        std::printf ("  %.0f Hz: latency %d samples (%.1f ms); unity shift: level %.3f of the input; ", rate, sh.getLatencySamples(), 1000.0 * sh.getLatencySamples() / rate, g0);
+        check (std::abs (20.0 * std::log10 (g0)) < 0.3, "a shift of nothing comes out at the level it went in (within 0.3 dB)");
+        double worst = 0.0;
+
+        for (float st : { 3.0f, 7.0f, 12.0f, -12.0f })
+        {
+            const double want = 220.0 * std::pow (2.0, st / 12.0);
+            worst = std::max (worst, std::abs (cents (freqOf (runShift (st, 220.0), want * 0.95, want * 1.05), want)));
+        }
+
+        std::printf ("  a 220 Hz sine shifted by +3, +7, +12 and -12 semitones lands within %.1f cents\n", worst);
+        check (worst < 8.0, "the shifted sine is at the right pitch (within 8 cents)");
+        const auto silent = runShift (3.0f, 0.0);
+        check (rms (silent, 0, n) == 0.0, "silence in, silence out");
+    }
+
     std::printf("\nHarmonizer: silence and the dry path\n");
     {
         std::vector<float> silent ((size_t) sr, 0.0f);

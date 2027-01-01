@@ -434,6 +434,49 @@ int main (int argc, char** argv)
             favFile.replaceWithText (saved);
     }
 
+    std::cout << "Harmonizer Chords\n";
+    {
+        // A steady four-note chord through the whole rig: with Chords up the harmony voice is there, at 0 it is (as it always was) missing.
+        const auto level = [] (float chords)
+        {
+            AmpProcessor p;
+            p.setPlayConfigDetails (1, 2, 48000.0, 256);
+            p.prepareToPlay (48000.0, 256);
+            setParam (p, "harmonizer.on", 1.0f);
+            setParam (p, "harmonizer.harmony", 10.0f);
+            setParam (p, "harmonizer.chords", chords);
+            setParam (p, "channel", 0.0f);
+            setParam (p, "gain1", 0.0f);
+            double energy = 0.0;
+            int n = 0;
+
+            for (int b = 0; b < 400; ++b)
+            {
+                juce::AudioBuffer<float> buf (2, 256);
+                buf.clear();
+
+                for (int i = 0; i < 256; ++i, ++n)
+                {
+                    float v = 0.0f;
+                    for (double f : { 110.0, 164.81, 220.0, 261.63 })
+                        v += 0.06f * (float) std::sin (6.2831853 * f * n / 48000.0);
+                    buf.setSample (0, i, v);
+                }
+
+                juce::MidiBuffer m;
+                p.processBlock (buf, m);
+
+                if (b >= 200)
+                    for (int i = 0; i < 256; ++i)
+                        energy += (double) buf.getSample (0, i) * buf.getSample (0, i);
+            }
+
+            return 10.0 * std::log10 (energy / (200.0 * 256.0) + 1.0e-20);
+        };
+        const double off = level (0.0f), on = level (10.0f);
+        check (on > off + 2.0, "a chord through the rig: " + juce::String (on, 1) + " dB with Chords 10, " + juce::String (off, 1) + " dB with Chords 0");
+    }
+
     std::cout << "Saved rigs\n";
     {
         // A rig saved by the build before the pedals: take a current state, remove every trace of the four, load it.
@@ -583,6 +626,16 @@ int main (int argc, char** argv)
         editor->setSize (1200, 1200 * ui::fd::gridHeight / ui::fd::gridWidth);
         editor->resized();
         settle (400);
+
+        // the harmonizer's page with Chords at 5 (in MORE CONTROLS)
+        setParam (processor, "harmonizer.on", 1.0f);
+        setParam (processor, "harmonizer.chords", 5.0f);
+        amp->selectBlock (blocks::Harmonizer);
+        settle (400);
+        save (*editor, folder.getChildFile ("harmonizer_page.png"), 1.0f);
+        amp->closeOverlay();
+        setParam (processor, "harmonizer.chords", 0.0f);
+        setParam (processor, "harmonizer.on", 0.0f);
 
         // the MIDI page (its list of controls grew: next and previous preset)
         amp->openTool (3);

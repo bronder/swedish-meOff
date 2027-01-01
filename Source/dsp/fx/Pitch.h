@@ -653,13 +653,228 @@ private:
 };
 }
 
-struct HarmonizerParams { float key = 9.0f / 11.0f, scale = 1.0f / 5.0f, interval = 3.0f / 7.0f, harmony = 0.5f, tone = 0.6f; };
+namespace pitch
+{
+/** A pitch shifter for whatever comes in, single notes or chords: a phase vocoder. Every quarter of a 2048-sample frame (at 44.1 or 48 kHz; 4096 at
+    96 kHz) it takes the Fourier transform of the last frame under a Hann window, works out the true frequency of every bin from how its phase moved since
+    the last hop, moves each bin's energy to the bin `ratio` times higher with its frequency multiplied by `ratio`, lets the phases run on from there, and
+    overlap-adds the inverse transform. It does not listen for a note, so a chord keeps its shape, moved by the same ratio. The price: the output is
+    three quarters of a frame behind the input (32 ms at 48 kHz), and the sound is a little soft and "phasey" on the attack of a note. */
+class SpectralShifter
+{
+public:
+    void prepare (double sampleRate)
+    {
+        N = 2048;
+
+        while ((double) N < 0.042 * sampleRate)
+            N *= 2;
+
+        step = N / oversample;
+        latencyFrames = N - step;
+        freqPerBin = (float) (sampleRate / (double) N);
+        expected = 2.0f * pi32 * (float) step / (float) N;
+        const int half = N / 2;
+        window.resize ((size_t) N);
+        cosTable.resize ((size_t) half);
+        sinTable.resize ((size_t) half);
+
+        for (int k = 0; k < N; ++k)
+            window[(size_t) k] = (float) (0.5 - 0.5 * std::cos (2.0 * 3.14159265358979 * k / N));
+
+        for (int k = 0; k < half; ++k)
+        {
+            cosTable[(size_t) k] = (float) std::cos (2.0 * 3.14159265358979 * k / N);
+            sinTable[(size_t) k] = (float) std::sin (2.0 * 3.14159265358979 * k / N);
+        }
+
+        inFifo.assign ((size_t) N, 0.0f);
+        outFifo.assign ((size_t) N, 0.0f);
+        re.assign ((size_t) N, 0.0f);
+        im.assign ((size_t) N, 0.0f);
+        accum.assign ((size_t) (2 * N), 0.0f);
+        lastPhase.assign ((size_t) (half + 1), 0.0f);
+        sumPhase.assign ((size_t) (half + 1), 0.0f);
+        anaMagn.assign ((size_t) (half + 1), 0.0f);
+        anaFreq.assign ((size_t) (half + 1), 0.0f);
+        synMagn.assign ((size_t) (half + 1), 0.0f);
+        synFreq.assign ((size_t) (half + 1), 0.0f);
+        reset();
+    }
+
+    void reset()
+    {
+        std::fill (inFifo.begin(), inFifo.end(), 0.0f);
+        std::fill (outFifo.begin(), outFifo.end(), 0.0f);
+        std::fill (accum.begin(), accum.end(), 0.0f);
+        std::fill (lastPhase.begin(), lastPhase.end(), 0.0f);
+        std::fill (sumPhase.begin(), sumPhase.end(), 0.0f);
+        rover = latencyFrames;
+    }
+
+    /** One sample in, one sample out (delayed by getLatencySamples()); `ratio` is the pitch ratio, read at each hop. */
+    float process (float x, float ratio)
+    {
+        inFifo[(size_t) rover] = x;
+        const float out = outFifo[(size_t) (rover - latencyFrames)];
+        ++rover;
+
+        if (rover >= N)
+        {
+            rover = latencyFrames;
+            transform (ratio);
+        }
+
+        return out;
+    }
+
+    int getLatencySamples() const { return latencyFrames; }
+
+private:
+    static constexpr float pi32 = 3.14159265f;
+    static constexpr int oversample = 4;
+
+    void fft (bool inverse)
+    {
+        // Iterative radix-2, in place, on re and im (size N).
+        for (int i = 1, j = 0; i < N; ++i)
+        {
+            int bit = N >> 1;
+
+            for (; j & bit; bit >>= 1)
+                j ^= bit;
+
+            j ^= bit;
+
+            if (i < j)
+            {
+                std::swap (re[(size_t) i], re[(size_t) j]);
+                std::swap (im[(size_t) i], im[(size_t) j]);
+            }
+        }
+
+        for (int len = 2; len <= N; len <<= 1)
+        {
+            const int halfLen = len / 2, stride = N / len;
+
+            for (int i = 0; i < N; i += len)
+                for (int k = 0; k < halfLen; ++k)
+                {
+                    const float wr = cosTable[(size_t) (k * stride)], wi = (inverse ? 1.0f : -1.0f) * sinTable[(size_t) (k * stride)];
+                    const size_t u = (size_t) (i + k), v = (size_t) (i + k + halfLen);
+                    const float tr = re[v] * wr - im[v] * wi, ti = re[v] * wi + im[v] * wr;
+                    re[v] = re[u] - tr;  im[v] = im[u] - ti;
+                    re[u] += tr;         im[u] += ti;
+                }
+        }
+    }
+
+    void transform (float ratio)
+    {
+        const int half = N / 2;
+
+        for (int k = 0; k < N; ++k)
+        {
+            re[(size_t) k] = inFifo[(size_t) k] * window[(size_t) k];
+            im[(size_t) k] = 0.0f;
+        }
+
+        fft (false);
+
+        // Analysis: the true frequency of every bin, from how far its phase has moved since the last hop.
+        for (int k = 0; k <= half; ++k)
+        {
+            const float r = re[(size_t) k], i = im[(size_t) k];
+            const float magn = 2.0f * std::sqrt (r * r + i * i);
+            const float phase = std::atan2 (i, r);
+            float tmp = phase - lastPhase[(size_t) k];
+            lastPhase[(size_t) k] = phase;
+            tmp -= (float) k * expected;
+            long qpd = (long) (tmp / pi32);
+            qpd += qpd >= 0 ? (qpd & 1) : -(qpd & 1);
+            tmp -= pi32 * (float) qpd;
+            tmp = (float) oversample * tmp / (2.0f * pi32);
+            anaMagn[(size_t) k] = magn;
+            anaFreq[(size_t) k] = (float) k * freqPerBin + tmp * freqPerBin;
+        }
+
+        // Shifting: every bin's energy goes to the bin `ratio` times higher, with its frequency times `ratio`.
+        std::fill (synMagn.begin(), synMagn.end(), 0.0f);
+        std::fill (synFreq.begin(), synFreq.end(), 0.0f);
+
+        for (int k = 0; k <= half; ++k)
+        {
+            const long index = (long) ((float) k * ratio + 0.5f);
+
+            if (index >= 0 && index <= half)
+            {
+                synMagn[(size_t) index] += anaMagn[(size_t) k];
+                synFreq[(size_t) index] = anaFreq[(size_t) k] * ratio;
+            }
+        }
+
+        // Moving bins apart (or piling them up) changes how much energy the frame has; put it back, so the shifted sound is as loud as the one that came in.
+        float energyIn = 0.0f, energyOut = 0.0f;
+
+        for (int k = 0; k <= half; ++k)
+        {
+            energyIn += anaMagn[(size_t) k] * anaMagn[(size_t) k];
+            energyOut += synMagn[(size_t) k] * synMagn[(size_t) k];
+        }
+
+        const float fix = energyOut > 1.0e-12f ? std::min (2.0f, std::sqrt (energyIn / energyOut)) : 1.0f;
+
+        // Synthesis: run every bin's phase on at its new frequency.
+        for (int k = 0; k <= half; ++k)
+        {
+            float tmp = synFreq[(size_t) k] - (float) k * freqPerBin;
+            tmp /= freqPerBin;
+            tmp = 2.0f * pi32 * tmp / (float) oversample;
+            tmp += (float) k * expected;
+            sumPhase[(size_t) k] += tmp;
+            const float phase = sumPhase[(size_t) k], magn = synMagn[(size_t) k] * fix;
+            re[(size_t) k] = magn * std::cos (phase);
+            im[(size_t) k] = magn * std::sin (phase);
+        }
+
+        for (int k = half + 1; k < N; ++k)   // the negative frequencies are the mirror image of the positive ones
+        {
+            re[(size_t) k] = re[(size_t) (N - k)];
+            im[(size_t) k] = -im[(size_t) (N - k)];
+        }
+
+        fft (true);
+
+        for (int k = 0; k < N; ++k)
+            accum[(size_t) k] += window[(size_t) k] * re[(size_t) k] / ((float) half * (float) oversample) * (2.0f / 3.0f);
+
+        for (int k = 0; k < step; ++k)
+            outFifo[(size_t) k] = accum[(size_t) k];
+
+        std::copy (accum.begin() + step, accum.begin() + step + N, accum.begin());
+        std::fill (accum.begin() + N, accum.begin() + N + step, 0.0f);
+
+        for (int k = 0; k < latencyFrames; ++k)
+            inFifo[(size_t) k] = inFifo[(size_t) (k + step)];
+    }
+
+    int N = 2048, step = 512, latencyFrames = 1536, rover = 1536;
+    float freqPerBin = 23.4375f, expected = 0.0f;
+    std::vector<float> window, cosTable, sinTable, inFifo, outFifo, re, im, accum, lastPhase, sumPhase, anaMagn, anaFreq, synMagn, synFreq;
+};
+}
+
+struct HarmonizerParams { float key = 9.0f / 11.0f, scale = 1.0f / 5.0f, interval = 3.0f / 7.0f, harmony = 0.5f, tone = 0.6f, chords = 0.0f; };
 
 /*  Harmonizer. Knobs: Key, Scale and Interval (three steps knobs; the defaults are A, minor, a third up), Harmony (the level of the second voice:
     5 is the same level as the note you play, 10 twice as loud, 0 silent) and Tone (a lowpass on the harmony voice, 1.2 kHz to 9.6 kHz).
     Behaviour, honestly:
       * It is for single notes: leads, runs played one note at a time. On a chord the tracker finds no single period, so the harmony voice falls
-        silent (a chord that is mostly one loud note may chirp for a moment).
+        silent (a chord that is mostly one loud note may chirp for a moment) -- unless Chords is up: then, once the tracker has heard no single note for
+        60 ms and the sound is louder than -50 dBFS, the whole chord is moved by one fixed interval (the one from the key's root: a minor third up in a
+        minor key is three semitones, an octave is 12) by a pitch shifter that does not listen for a note, faded in over 15 ms and out over 25 ms when a
+        single note comes back. Chords is the level of that voice (10 is as loud as the single-note harmony; 0 is off, and then nothing below changes);
+        it is 32 ms behind the chord (three quarters of a 2048-sample frame) and a little soft on the attack.
       * The harmony begins when the tracker has locked onto the note: about 10 to 25 ms after the pick for notes above the low E string's
         10th fret, up to about 35 ms on the lowest strings. Once it has started it follows the note with only a few milliseconds of delay, and the
         dry sound is never delayed. Fast runs: each note must sound for about twice that time to get its own harmony, so a run of 16ths at 140
@@ -680,14 +895,19 @@ public:
         channels = std::min (numChannels, maxChannels);
         tracker.prepare (rate);
         voice.prepare (rate);
+        shifter.prepare (rate);
         harmonyGain.setup (rate);  toneAmount.setup (rate);
+        envDecay = std::exp (-1.0f / (0.05f * (float) rate));
+        chordUp = 1.0f - std::exp (-1.0f / (0.015f * (float) rate));
+        chordDown = 1.0f - std::exp (-1.0f / (0.025f * (float) rate));
         setParams (params);
         reset();
     }
 
     void reset()
     {
-        tracker.reset();  voice.reset();  toneA.reset();  toneB.reset();
+        tracker.reset();  voice.reset();  shifter.reset();  toneA.reset();  toneB.reset();
+        inputEnv = 0.0f;  chordAmount = 0.0f;  loudUnvoiced = 0;
         harmonyGain.snap (harmonyGain.getTarget());  toneAmount.snap (toneAmount.getTarget());
         voicedState = false;  onRun = offRun = 0;  latched = false;  latchedNote = 0;  lastMidi = 0.0f;  period = 0.0f;  ratio = 1.25f;  counter = 0;
     }
@@ -700,6 +920,8 @@ public:
         intervalIndex = pitch::intervalIndexOf (p.interval);
         harmonyGain.setTarget (std::min (2.0f, clamp01 (p.harmony) * 2.0f));
         toneAmount.setTarget (clamp01 (p.tone));
+        chordsLevel = clamp01 (p.chords);
+        chordRatio = std::pow (2.0f, (float) pitch::harmonyInterval (keyIndex, keyIndex, scaleIndex, pitch::intervalSteps[intervalIndex]) / 12.0f);
     }
 
     /** The interval (in semitones) the voice is playing now, or 0 if it is silent. For the display and the checks. */
@@ -719,8 +941,14 @@ public:
 
             x /= (float) n;
 
+            if (chordsLevel > 0.0f)
+                inputEnv = std::max (std::abs (x), inputEnv * envDecay);
+
             if (tracker.push (x))
+            {
                 onHop (tracker.get());
+                loudUnvoiced = (! voicedState && inputEnv > 0.00316f) ? loudUnvoiced + 1 : 0;   // hops (2 ms) of sound above -50 dBFS with no single note in it
+            }
 
             const float hg = harmonyGain.next(), tn = toneAmount.next();
 
@@ -731,7 +959,17 @@ public:
                 toneB.setup (detail::SVF::Lowpass, rate, f, 0.7071f);
             }
 
-            const float h = toneB.process (toneA.process (voice.process (x, voicedState, period, ratio))) * hg;
+            float voiceOut = voice.process (x, voicedState, period, ratio);
+
+            if (chordsLevel > 0.0f)
+            {
+                const float chordSound = shifter.process (x, chordRatio);
+                const bool chordNow = loudUnvoiced >= 30;   // 60 ms of sound louder than -50 dBFS with no single note in it
+                chordAmount += ((chordNow ? 1.0f : 0.0f) - chordAmount) * (chordNow ? chordUp : chordDown);
+                voiceOut += chordSound * chordAmount * chordsLevel;
+            }
+
+            const float h = toneB.process (toneA.process (voiceOut)) * hg;
 
             for (int c = 0; c < n; ++c)
                 ch[c][i] += h;
@@ -778,6 +1016,9 @@ private:
     bool voicedState = false, latched = false;
     float lastMidi = 0.0f, period = 0.0f, ratio = 1.25f;
     HarmonizerParams params;
+    int loudUnvoiced = 0;
+    float chordsLevel = 0.0f, chordRatio = 1.2f, inputEnv = 0.0f, chordAmount = 0.0f, envDecay = 0.999f, chordUp = 0.01f, chordDown = 0.01f;
+    pitch::SpectralShifter shifter;
     Smoothed harmonyGain, toneAmount;
     pitch::PitchTracker tracker;
     pitch::PsolaVoice voice;
