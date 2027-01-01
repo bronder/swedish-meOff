@@ -33,6 +33,10 @@ public:
     // For the screenshot tool and tests: open the large page of a block (-1 closes it), or a tool (0 none, 1 tuner, 2 metronome, 3 MIDI, 4 recorder).
     void selectBlock (int block);
     int getSelectedBlock() const { return selected; }
+    float shownInputLevel() const  { return inputLevel; }     // the meters' positions, 0..1 on -60..0 dB (read by the checks)
+    float shownOutputLevel() const { return outputLevel; }
+    const ui::TopBar& getTopBar() const { return topBar; }
+    void tickForTest() { timerCallback(); }
     ui::PedalBoard& getBoard() { return boardPre; }       // Pre-Effects
     ui::PedalBoard& getPostBoard() { return boardPost; }  // Post-Effects
     void showTab (int tab);                               // 0 Pre-Effects, 1 Amp, 2 Cab, 3 EQ, 4 Post-Effects
