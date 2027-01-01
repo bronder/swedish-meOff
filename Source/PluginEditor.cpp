@@ -367,6 +367,13 @@ void AmpEditor::toggleRecording()
 
 void AmpEditor::timerCallback()
 {
+    // Windows the app did not draw itself (JUCE's audio settings, the library windows) get the dark title bar and wording as soon as they open.
+    if (++dressTick % 10 == 0)
+        if (auto* main = getTopLevelComponent())
+            for (int i = 0; i < juce::Desktop::getInstance().getNumComponents(); ++i)
+                if (auto* w = juce::Desktop::getInstance().getComponent (i); w != nullptr && w != main && w->isVisible() && dynamic_cast<juce::ResizableWindow*> (w) != nullptr)
+                    ui::fd::dressWindow (*w);
+
     if (auto* amp = largeAmp())
         namFace.setBrowseStatus (amp->browseStatusText(), amp->browseRunning());
 

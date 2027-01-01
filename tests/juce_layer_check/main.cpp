@@ -3113,7 +3113,7 @@ int main()
         // In the whole rig: after the reverb and the delay, left untouched, right the same output later by exactly the time.
         AmpProcessor probe;
         check (probe.apvts.getParameter ("double.on") != nullptr && probe.apvts.getParameter ("double.ms") != nullptr, "the processor has the two doubler parameters");
-        check (probe.apvts.getRawParameterValue ("double.on")->load() < 0.5f && std::abs (probe.apvts.getRawParameterValue ("double.ms")->load() - 20.0f) < 0.01f, "off by default, 20 ms");
+        check (probe.apvts.getRawParameterValue ("double.on")->load() < 0.5f && std::abs (probe.apvts.getRawParameterValue ("double.ms")->load() - 5.0f) < 0.01f, "off by default, 5 ms when switched on");
 
         const auto render = [&] (bool on, float ms, float& delayEchoMs)
         {

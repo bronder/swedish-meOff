@@ -726,7 +726,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout AmpProcessor::createParamete
     // The doubler: a second copy of the guitar a few ms late on the right, at the very end of the chain.
     layout.add (std::make_unique<juce::AudioParameterBool> (withVersionHint ("double.on", 2), "Doubler On", false));
     layout.add (std::make_unique<juce::AudioParameterFloat> (withVersionHint ("double.ms", 2), "Doubler Time",
-                                                             juce::NormalisableRange<float> (amp::fx::Doubler::minMs, amp::fx::Doubler::maxMs, 1.0f), 20.0f,
+                                                             juce::NormalisableRange<float> (amp::fx::Doubler::minMs, amp::fx::Doubler::maxMs, 1.0f), 5.0f,
                                                              juce::AudioParameterFloatAttributes().withStringFromValueFunction ([] (float v, int) { return juce::String (juce::roundToInt (v)) + " ms"; })));
 
     // The whole rig's input level (before the first block) and output level (after the last), in dB. 0 dB leaves the tone alone.

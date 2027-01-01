@@ -28,6 +28,26 @@ juce::String folderLabel (const juce::File& nam)
     return parent == root() ? juce::String ("Other") : parent.getFileName();
 }
 
+// What a .nam file says about itself: the start of the file holds {"version":..,"metadata":{..,"gear_type":"amp"|"pedal"|"amp_cab"|..}, ...} before the long list of weights.
+juce::String gearInFile (const juce::File& nam)
+{
+    juce::FileInputStream in (nam);
+
+    if (! in.openedOk())
+        return {};
+
+    juce::MemoryBlock head;
+    in.readIntoMemoryBlock (head, 16384);
+    const auto text = head.toString();
+    const int at = text.indexOf ("\"gear_type\"");
+
+    if (at < 0)
+        return {};
+
+    const auto after = text.substring (at + 11).fromFirstOccurrenceOf (":", false, false).trimStart();
+    return after.startsWithChar ('"') ? after.substring (1).upToFirstOccurrenceOf ("\"", false, false) : juce::String();
+}
+
 juce::StringArray catchAllFolders()
 {
     return { "downloads", "documents", "desktop", "nam", "nams", "profiles", "models", "captures", "tone3000", "nam profiles", "music", "my documents", "temp", "tmp" };
@@ -174,6 +194,21 @@ juce::Array<Entry> scan()
         e.licence = note.isObject() ? note["license"].toString() : juce::String();
         e.source = note.isObject() ? note["source"].toString() : juce::String();
         e.favorite = note.isObject() && (bool) note["favorite"];
+
+        // The type: what the player set wins, then what TONE3000 called it, then what the file says about itself.
+        if (note.isObject() && note["gear_user"].toString().isNotEmpty())
+        {
+            e.gear = normaliseGear (note["gear_user"].toString());
+            e.gearFromYou = true;
+        }
+        else
+        {
+            e.gear = note.isObject() ? normaliseGear (note["gear"].toString()) : juce::String();
+
+            if (e.gear.isEmpty())
+                e.gear = normaliseGear (gearInFile (f));
+        }
+
         list.add (e);
     }
 
@@ -190,6 +225,38 @@ juce::Array<Entry> scan()
 
     list.sort (order);
     return list;
+}
+
+juce::String normaliseGear (const juce::String& text)
+{
+    const auto t = text.trim().toLowerCase().replaceCharacter ('-', '_').replaceCharacter (' ', '_');
+
+    if (t.isEmpty())
+        return {};
+
+    if (t == "ampcab" || t == "amp_cab" || t == "amp_pedal_cab" || t == "full_rig" || t == "fullrig" || t == "rig" || t.contains ("cab"))
+        return "ampcab";
+
+    if (t == "pedal")
+        return "pedal";
+
+    if (t == "amp" || t == "preamp" || t == "pedal_amp")
+        return "amp";
+
+    return {};   // studio, outboard and anything else: not one of the three, so it shows as not set
+}
+
+juce::String gearLabel (const juce::String& gear)
+{
+    return gear == "ampcab" ? "Amp + cab" : gear == "amp" ? "Amp" : gear == "pedal" ? "Pedal" : "Not set";
+}
+
+void setGear (const juce::File& file, const juce::String& gear)
+{
+    auto note = readNote (file);
+    auto* o = note.isObject() ? note.getDynamicObject() : new juce::DynamicObject();
+    o->setProperty ("gear_user", gear);
+    writeNote (file, note.isObject() ? note : juce::var (o));
 }
 
 void setFavorite (const juce::File& file, bool favorite)

@@ -113,7 +113,7 @@ private:
     std::unique_ptr<ui::RecordWindow> recordWindow;
 
     bool rememberSize = true;
-    int lastSavedWidth = 0, lastSeenWidth = 0, sizeStillTicks = 0;
+    int lastSavedWidth = 0, lastSeenWidth = 0, sizeStillTicks = 0, dressTick = 0;
     float inputLevel = 0.0f, outputLevel = 0.0f;   // smoothed peaks, 0..1 on a decibel scale
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (AmpEditor)

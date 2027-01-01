@@ -2,6 +2,8 @@
 #include "PluginEditor.h"
 #include "UI/RecordWindow.h"
 #include "UI/Pages.h"
+#include "NamLibrary.h"
+#include <juce_audio_utils/juce_audio_utils.h>
 #include "UI/Stage.h"
 
 #include <iostream>
@@ -33,6 +35,26 @@ void settle (int ms = 120) { juce::MessageManager::getInstance()->runDispatchLoo
 int main (int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI gui;
+    // The pictures never touch the real NAM library: it is pointed at a folder of fake profiles of every kind.
+    const auto libraryFolder = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("shred_stage_shot_library");
+    libraryFolder.deleteRecursively();
+    {
+        const auto fake = [&] (const char* folder, const char* name, const char* gearType, const char* noteGear)
+        {
+            const auto dir = libraryFolder.getChildFile (folder);
+            dir.createDirectory();
+            const auto f = dir.getChildFile (name);
+            f.replaceWithText (juce::String ("{\"version\":\"0.5.4\",\"metadata\":{\"name\":\"x\"") + (gearType[0] ? juce::String (",\"gear_type\":\"") + gearType + "\"" : juce::String()) + "},\"architecture\":\"WaveNet\",\"config\":{},\"weights\":[0.1,0.2]}");
+            if (noteGear[0]) f.withFileExtension ("t3k.json").replaceWithText (juce::String ("{\"creator\":\"Maker\",\"gear\":\"") + noteGear + "\"}");
+        };
+        fake ("Marshall JCM800", "crunch.nam", "amp_cab", "");
+        fake ("Marshall JCM800", "clean.nam", "amp", "");
+        fake ("Fender Deluxe", "rig.nam", "", "full-rig");
+        fake ("Tube Screamer", "od.nam", "pedal", "");
+        fake ("Mystery Box", "who.nam", "", "");
+        fake ("Studio Thing", "desk.nam", "studio", "");
+    }
+    _putenv_s ("SHRED_NAM_LIBRARY", libraryFolder.getFullPathName().toRawUTF8());
     const juce::File folder (argc > 1 ? juce::String (argv[1]) : juce::String ("."));
     folder.createDirectory();
     const int width = argc > 2 ? juce::String (argv[2]).getIntValue() : 1200;
@@ -1012,6 +1034,38 @@ int main (int argc, char** argv)
         std::cout << "meters: -20 dB reads " << rose << (okRise ? " ok" : " FAIL") << ", buffer peak after block " << lastOut << ", output " << amp->shownOutputLevel() << (okOut ? "ok" : "FAIL")
                   << ", fall per 10 ticks " << fell << (okFall ? " ok" : " FAIL") << ", full scale " << (okFull ? "ok" : "FAIL")
                   << ", back to zero in " << ticks << " ticks" << (okZero ? " ok" : " FAIL") << ", redraw area covers the ladders at this width " << (okArea ? "ok" : "FAIL") << '\n';
+    }
+
+    // The audio settings dialog JUCE opens (wording and look only; no device is opened here).
+    {
+        juce::AudioDeviceManager deviceManager;
+        juce::AudioDeviceSelectorComponent selector (deviceManager, 0, 2, 0, 2, true, true, true, false);
+        selector.setSize (560, 520);
+        ui::fd::dressAudioSettings (selector);
+        settle (200);
+        save (selector, folder.getChildFile ("audio_settings.png"), scale);
+    }
+
+    // The NAM library: each profile's type, the player's own choice winning, and the window opening on the loaded profile.
+    {
+        const auto gearOf = [] (const char* model)
+        {
+            for (const auto& e : namlib::scan())
+                if (e.model == model) return e.gear;
+            return juce::String ("?");
+        };
+        const bool okTypes = gearOf ("crunch") == "ampcab" && gearOf ("clean") == "amp" && gearOf ("rig") == "ampcab" && gearOf ("od") == "pedal" && gearOf ("who").isEmpty() && gearOf ("desk").isEmpty();
+        const auto who = libraryFolder.getChildFile ("Mystery Box").getChildFile ("who.nam");
+        namlib::setGear (who, "pedal");
+        const bool okSet = gearOf ("who") == "pedal";
+        namlib::setGear (who, "");
+        const bool okClear = gearOf ("who").isEmpty();
+        std::cout << "nam library types: read from the file and TONE3000 " << (okTypes ? "ok" : "FAIL") << ", set by you " << (okSet ? "ok" : "FAIL") << ", cleared " << (okClear ? "ok" : "FAIL") << '\n';
+
+        auto window = ui::makeNamLibraryWindow (processor, [] (int, const juce::File&) {}, [] { return 0; });
+        settle (400);
+        save (*window->getContentComponent(), folder.getChildFile ("nam_library.png"), scale);
+        window.reset();
     }
 
     std::cout << "board: " << (amp->getBoard().isOnBoard (blocks::Drive) ? "drive on board" : "drive missing") << '\n';

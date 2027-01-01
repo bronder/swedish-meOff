@@ -3,6 +3,7 @@
 #include <BinaryData.h>
 
 #include <array>
+#include <functional>
 #include <cmath>
 #include <map>
 
@@ -357,8 +358,82 @@ void drawCurveGlass (juce::Graphics& g, juce::Rectangle<float> area, const juce:
 }
 
 //==============================================================================
+namespace
+{
+void allChildren (juce::Component& c, const std::function<void (juce::Component&)>& fn)
+{
+    for (auto* child : c.getChildren())
+    {
+        fn (*child);
+        allChildren (*child, fn);
+    }
+}
+}
+
+void dressAudioSettings (juce::Component& content)
+{
+    allChildren (content, [] (juce::Component& c)
+    {
+        if (auto* label = dynamic_cast<juce::Label*> (&c))
+        {
+            if (label->getText().startsWith ("Feedback Loop"))
+                label->setText ("When you hear a howl:", juce::dontSendNotification);
+        }
+        else if (auto* toggle = dynamic_cast<juce::ToggleButton*> (&c))
+        {
+            if (toggle->getButtonText().startsWith ("Mute audio input"))
+                toggle->setButtonText ("Mute the input (stops speaker feedback)");
+        }
+    });
+}
+
+void dressWindow (juce::Component& top)
+{
+    if (top.getProperties().getWithDefault ("shredDressed", false))
+        return;
+
+    top.getProperties().set ("shredDressed", true);
+
+   #if JUCE_WINDOWS
+    if (auto* peer = top.getPeer())
+    {
+        if (void* hwnd = peer->getNativeHandle())
+        {
+            using SetAttribute = long (__stdcall*) (void*, unsigned long, const void*, unsigned long);
+
+            static juce::DynamicLibrary dll ("dwmapi.dll");
+
+            if (auto set = (SetAttribute) dll.getFunction ("DwmSetWindowAttribute"))
+                {
+                    const unsigned long dark = 1, caption = 0x000a0e12 /* 120e0a as BGR */, text = 0x0088d2f0 /* goldHi-ish */, border = 0x0027374a;
+                    set (hwnd, 20, &dark, sizeof dark);       // dark title bar
+                    set (hwnd, 35, &caption, sizeof caption); // caption colour (Windows 11)
+                    set (hwnd, 36, &text, sizeof text);       // caption text
+                    set (hwnd, 34, &border, sizeof border);   // window border
+                }
+        }
+    }
+   #endif
+
+    if (top.getName().startsWith ("Audio/MIDI"))
+        dressAudioSettings (top);
+}
+
+//==============================================================================
 Look::Look()
 {
+    // The colours of everything JUCE draws for us that the app has no picture for: the audio settings dialog, lists, plain labels and tick boxes.
+    setColour (juce::ResizableWindow::backgroundColourId, juce::Colour (0xff120e0a));
+    setColour (juce::DocumentWindow::textColourId, goldHi());
+    setColour (juce::ListBox::backgroundColourId, juce::Colour (0xff0b0907));
+    setColour (juce::ListBox::outlineColourId, goldLo());
+    setColour (juce::ListBox::textColourId, cream());
+    setColour (juce::Label::textColourId, cream());
+    setColour (juce::ToggleButton::textColourId, cream());
+    setColour (juce::ToggleButton::tickColourId, goldHi());
+    setColour (juce::ToggleButton::tickDisabledColourId, goldLo());
+    setColour (juce::TextButton::textColourOffId, cream());
+    setColour (juce::ScrollBar::thumbColourId, goldLo());
     setColour (juce::PopupMenu::backgroundColourId, juce::Colour (0xff0b0907));
     setColour (juce::PopupMenu::textColourId, cream());
     setColour (juce::PopupMenu::highlightedBackgroundColourId, juce::Colour (0xff4a3a14));
