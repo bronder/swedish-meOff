@@ -444,7 +444,7 @@ void testToneControls()
         { "bass",     "110 Hz low shelf",   &amp::Params::bass,     27.5625, 12.0 },
         { "mid",      "550 Hz bell",        &amp::Params::mid,      501.136, 12.0 },
         { "treble",   "2.5 kHz high shelf", &amp::Params::treble,   8820.0,  10.0 },
-        { "presence", "5.2 kHz high shelf", &amp::Params::presence, 8820.0,   4.8 },
+        { "presence", "3.2 kHz bell",       &amp::Params::presence, 3150.0,   9.0 },
     };
 
     for (const auto& c : cases)
