@@ -21,7 +21,7 @@ Checked against master and the other worktrees on 2026-12-29: none of these exis
 | Chorus (then phaser, flanger on the same modulated delay) | 3 | 4 | 4 | 11 | **Done in round 8** (one block with a Mode box; tempo sync and a stereo-width control are the extras) |
 | Wah (pedal position, auto-wah by pick strength) | 4 | 4 | 3 | 11 | **Done in round 10** (Pedal, Peak, Auto, Level; CC 11 is the expression pedal, CC 42 switches it; heard by nobody yet) |
 | Undo / redo and A/B compare of the whole rig | 4 | 4 | 3 | 11 | **Done in round 6** (the slots and history are not saved with a session; saving them is the next slice) |
-| Preset browser with favourites and search (blocks and rigs) | 3 | 4 | 3 | 10 | The lists are plain drop-downs today |
+| Preset browser with favourites and search (blocks and rigs) | 3 | 4 | 3 | 10 | **Favourites and next/previous done in round 17** (Fav, the arrows, MIDI CC 44 and 45); search is the part left |
 | IR favourites and search | 3 | 4 | 3 | 10 | The IR library window exists |
 | Play-along track with slow-down and loop | 5 | 3 | 2 | 10 | Needs time-stretch without a new library (or a licence check) |
 | MIDI footswitch control (switch blocks, tap tempo, next preset) | 4 | 3 | 3 | 10 | **Done in round 9** as a fixed map (learn mode, next/previous preset and A/B are left) |
@@ -517,3 +517,21 @@ The model window after Browse TONE3000 now has a tick box per model (Tick all / 
 **Not verified.** Not measured on a laptop or at 96 kHz, and not with a 1024-sample buffer. The reverb's convolution (5.1% alone) is now the dearest pedal and was not touched. The Mac build was not compiled (the new loop is plain C++ with no intrinsics, so it should compile, and NEON or SSE may turn it into vector code by itself).
 
 **Next.** The reverb's convolution (shorter partitions or a cheaper tail), the Octave filter bank, and a CPU readout in the top bar.
+
+### Round 17: Preset favourites and next/previous (2027-01-01)
+
+**Why this one.** With sixteen factory presets and a player's own, the list is long, and on stage there is no time to open it. A star and a pair of arrows, and the same two as MIDI buttons, make a set list of a few presets and one foot (V4 C3 S4; the footswitch step was named as left over in round 9).
+
+**Shipped.** On every preset bar: **Fav** (marks or unmarks the selected preset), **<** and **>** (step to the previous or next preset). The list shows a **Favourites** section at the top when there are any. Stepping goes through the favourites only once any are marked, else through every preset (yours, then the factory ones), round the end; a pedal's page steps through that pedal's presets. MIDI control change 44 is next and 45 previous (a press; letting go does nothing); the MIDI page lists them and its layout was made room for them. Favourites live in `AmpSim\Presets\favourites.txt` (one `rig|Name` line each; a name with no preset is ignored), not in rigs or sessions. The rig bar on the main screen is 100 px wider (the undo and A/B group moved right) so the list keeps its width.
+
+**Tests.** `midi_tests`: CC 44 and 45 are next and previous, only on a press, and follow the MIDI channel. `pedal_check` ("Preset favourites and stepping", the real processor; it backs up and restores the user's favourites file): stepping with nothing loaded goes to the first preset, on to the second, back round to the last and round to the first; the rig is finite after stepping; two marked favourites come back in list order and a name with no preset is left out; a second processor finds them (the file); next goes first, second, round to the first and previous goes back; CC 44 and 45 through the processor do the same and the MIDI page text says which preset; unmarking leaves nothing. The layer check passes. Pictures looked at: the main screen's bar at 1200 wide, a pedal page at 1100 wide, the MIDI page (its frame had to grow so nothing sits outside it; a "Phaser32" that ran together in the list was fixed too).
+
+**CPU.** None: it is list handling on the message thread.
+
+**Listening clips.** None (no sound change).
+
+**Learned.** The rig bar's width is set in the editor, not by the bar, so a new button there squeezed the list to 40 px in the first picture; the only way to see that was the picture. The MIDI page's text was still saying "program change 0 to 8".
+
+**Not verified.** The popup list with a Favourites section was not opened in a picture (the checks cover what it holds, not how it looks). No search box: with the favourites on top the list is short enough for now. The Mac build was not compiled.
+
+**Next.** Keyboard tap tempo, MIDI learn, or a search box if the list grows.

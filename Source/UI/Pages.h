@@ -513,14 +513,20 @@ private:
     void askNameAndSave();
     void save (const juce::String& name);
     void confirmDelete();
+    juce::String currentName() const;     // the preset the list is on, as the favourites file knows it ("" when none); a factory one has the "factory:" prefix
+    void updateFavouriteButton();
+    void toggleFavourite();
+    void step (int direction);
 
     AmpProcessor& processor;
     int block;
     juce::String captionText;
     juce::ComboBox list;
-    juce::TextButton saveButton { "Save" }, deleteButton { "Delete" };
+    juce::TextButton saveButton { "Save" }, deleteButton { "Delete" }, favButton { "Fav" }, prevButton { "<" }, nextButton { ">" };
+    juce::StringArray shownFavourites;     // what the Favourites section of the list holds, by list id - favouriteIdBase
     bool filling = false;
     bool showCaption = true;
+    static constexpr int favouriteIdBase = 2000;   // list ids from here are the Favourites section (a second way to reach a preset that is also in the list below)
     static constexpr int factoryIdBase = 1000;   // list ids from here are the factory presets (the whole-rig list only)
     juce::Rectangle<int> captionArea;
 };

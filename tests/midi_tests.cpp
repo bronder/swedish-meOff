@@ -21,7 +21,11 @@ int main()
         check (parse (0xB0, cc, 64, 0).kind == Kind::ToggleBlock, "64 is a press");
     }
 
-    check (parse (0xB0, 19, 127, 0).kind == Kind::None && parse (0xB0, 44, 127, 0).kind == Kind::None, "CC 19 and 44 are not controls");
+    check (parse (0xB0, 19, 127, 0).kind == Kind::None && parse (0xB0, 46, 127, 0).kind == Kind::None, "CC 19 and 46 are not controls");
+    check (parse (0xB0, 44, 127, 0).kind == Kind::StepPreset && parse (0xB0, 44, 127, 0).index == 1 && parse (0xB0, 45, 127, 0).kind == Kind::StepPreset && parse (0xB0, 45, 127, 0).index == -1,
+           "CC 44 steps to the next preset and CC 45 to the previous one");
+    check (parse (0xB0, 44, 0, 0).kind == Kind::None && parse (0xB0, 45, 63, 0).kind == Kind::None, "letting go of the preset switches does nothing");
+    check (parse (0xB1, 44, 127, 2).kind == Kind::StepPreset && parse (0xB0, 44, 127, 2).kind == Kind::None, "and they follow the chosen MIDI channel");
     check (parse (0xB0, 32, 127, 0).kind == Kind::ToggleBlock && parse (0xB0, 32, 127, 0).index == 11 && parse (0xB0, 33, 127, 0).index == 12 && parse (0xB0, 33, 0, 0).kind == Kind::None, "CC 32 and 33 switch the chorus and the flanger");
     check (parse (0xB0, 34, 127, 0).index == 13 && parse (0xB0, 35, 127, 0).index == 14 && parse (0xB0, 36, 127, 0).index == 15 && parse (0xB0, 37, 127, 0).index == 16 && parse (0xB0, 37, 0, 0).kind == Kind::None,
            "CC 34 to 37 switch Jade, Lemon, Gilt and Gnaw");

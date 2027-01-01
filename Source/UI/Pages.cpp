@@ -5042,12 +5042,40 @@ PresetBar::PresetBar (AmpProcessor& p, int blockId, const juce::String& caption)
     list.setTitle ("Presets");
     list.onChange = [this]
     {
-        if (! filling && list.getSelectedId() >= factoryIdBase)
+        const int id = list.getSelectedId();
+
+        if (filling || id <= 0)
+            return;
+
+        if (id >= favouriteIdBase)
+        {
+            const auto name = shownFavourites[id - favouriteIdBase];
+
+            if (name.startsWith (AmpProcessor::factoryPrefix))
+                loadFactory (name.substring (AmpProcessor::factoryPrefix.length()));
+            else
+                load (name);
+        }
+        else if (id >= factoryIdBase)
             loadFactory (list.getText());
-        else if (! filling && list.getSelectedId() > 0)
+        else
             load (list.getText());
+
+        updateFavouriteButton();
     };
     addAndMakeVisible (list);
+
+    favButton.setClickingTogglesState (false);
+    favButton.setTooltip ("Mark the selected preset as a favourite: it goes to the top of the list, and the arrows (and MIDI control change 44 and 45) step through your favourites only");
+    favButton.onClick = [this] { toggleFavourite(); };
+    addAndMakeVisible (favButton);
+
+    prevButton.setTooltip ("The previous preset (the previous favourite, if you have marked any)");
+    prevButton.onClick = [this] { step (-1); };
+    addAndMakeVisible (prevButton);
+    nextButton.setTooltip ("The next preset (the next favourite, if you have marked any)");
+    nextButton.onClick = [this] { step (1); };
+    addAndMakeVisible (nextButton);
 
     saveButton.setTooltip ("Save the current settings as a preset");
     saveButton.onClick = [this] { askNameAndSave(); };
@@ -5094,7 +5122,7 @@ void PresetBar::showRigState()
         const auto shown = shownName;   // the name stays as it is; unsaved changes light the Save button instead
         const int id = isFactory ? factoryIdBase + index : index + 1;
 
-        if (list.getNumItems() != names.size() + factoryNames.size())
+        if (list.getNumItems() != names.size() + factoryNames.size() + shownFavourites.size())
             refill (name);
 
         saveButton.setToggleState (edited, juce::dontSendNotification);
@@ -5117,6 +5145,7 @@ void PresetBar::showRigState()
     }
 
     filling = false;
+    updateFavouriteButton();
 }
 
 void PresetBar::setBlock (int newBlock, const juce::String& caption)
@@ -5132,6 +5161,20 @@ void PresetBar::refill (const juce::String& select)
 {
     filling = true;
     list.clear (juce::dontSendNotification);
+
+    // The favourites first, under their own heading (the same presets are in the list below too).
+    shownFavourites = processor.favouritePresets (block);
+
+    if (! shownFavourites.isEmpty())
+    {
+        list.addSectionHeading ("Favourites");
+
+        for (int i = 0; i < shownFavourites.size(); ++i)
+            list.addItem (shownFavourites[i].startsWith (AmpProcessor::factoryPrefix) ? shownFavourites[i].substring (AmpProcessor::factoryPrefix.length()) : shownFavourites[i], favouriteIdBase + i);
+
+        list.addSeparator();
+        list.addSectionHeading (block < 0 ? "Yours" : "All");
+    }
 
     const auto names = processor.listPresets (block);
 
@@ -5163,6 +5206,75 @@ void PresetBar::refill (const juce::String& select)
     list.setSelectedId (selectedId, juce::dontSendNotification);
     deleteButton.setEnabled (selectedId > 0 && selectedId < factoryIdBase);
     filling = false;
+    updateFavouriteButton();
+}
+
+juce::String PresetBar::currentName() const
+{
+    if (block < 0)
+    {
+        const auto name = processor.currentRigPreset();
+
+        if (name.startsWith (AmpProcessor::factoryPrefix))
+            return AmpProcessor::factoryPresetNames().contains (name.substring (AmpProcessor::factoryPrefix.length())) ? name : juce::String();
+
+        return processor.listPresets (-1).contains (name) ? name : juce::String();
+    }
+
+    const int id = list.getSelectedId();
+
+    if (id > 0 && id < factoryIdBase)
+        return list.getText();
+
+    if (id >= favouriteIdBase)
+        return shownFavourites[id - favouriteIdBase];
+
+    return {};
+}
+
+void PresetBar::updateFavouriteButton()
+{
+    const auto name = currentName();
+    favButton.setEnabled (name.isNotEmpty());
+    favButton.setToggleState (name.isNotEmpty() && processor.isFavouritePreset (block, name), juce::dontSendNotification);
+}
+
+void PresetBar::toggleFavourite()
+{
+    const auto name = currentName();
+
+    if (name.isEmpty())
+        return;
+
+    processor.setFavouritePreset (block, name, ! processor.isFavouritePreset (block, name));
+    refill (name);
+}
+
+void PresetBar::step (int direction)
+{
+    if (block < 0)
+    {
+        const auto result = processor.stepRigPreset (direction);
+
+        if (! result.ok)
+            showMessage (result.message);
+
+        showRigState();
+        return;
+    }
+
+    auto names = processor.favouritePresets (block);
+
+    if (names.isEmpty())
+        names = processor.listPresets (block);
+
+    if (names.isEmpty())
+        return;
+
+    const int at = names.indexOf (currentName());
+    const int next = at < 0 ? (direction > 0 ? 0 : names.size() - 1) : (at + (direction > 0 ? 1 : names.size() - 1)) % names.size();
+    load (names[next]);
+    refill (names[next]);
 }
 
 void PresetBar::load (const juce::String& name)
@@ -5258,9 +5370,16 @@ void PresetBar::resized()
     area.removeFromRight (10);
     saveButton.setBounds (centred (area.removeFromRight (59), 32));
     area.removeFromRight (10);
+    favButton.setBounds (centred (area.removeFromRight (50), 32));
+    area.removeFromRight (10);
     // The caption is a pill at the bar's left; a long name (Reverb, Cabinet) narrows the list rather than sticking out.
     const int pill = (int) std::ceil (fd::textWidth (fd::font (fd::Face::Bold, 12.5f), captionText)) + 22;
-    list.setBounds (centred (area.removeFromRight (showCaption ? juce::jmin (280, area.getWidth() - (16 + pill + 10)) : area.getWidth()), 34));
+    const int arrows = 2 * 32 + 6 + 10;   // the two step buttons and the gaps round them
+    list.setBounds (centred (area.removeFromRight (showCaption ? juce::jmin (280, area.getWidth() - (16 + pill + 10 + arrows)) : juce::jmax (40, area.getWidth() - arrows)), 34));
+    area.removeFromRight (6);
+    nextButton.setBounds (centred (area.removeFromRight (32), 32));
+    area.removeFromRight (6);
+    prevButton.setBounds (centred (area.removeFromRight (32), 32));
     area.removeFromRight (10);
     captionArea = area;
 }
@@ -5293,7 +5412,7 @@ void MidiPanel::timerCallback()
 void MidiPanel::resized()
 {
     glass = { 44.0f, 28.0f, 1056.0f, 110.0f };
-    mapArea = { 44.0f, 156.0f, 1056.0f, 396.0f };
+    mapArea = { 44.0f, 156.0f, 1056.0f, 454.0f };
     channelStepper->setBounds (juce::Rectangle<float> (886.0f, 50.0f, 190.0f, 66.0f).toNearestInt());
 }
 
@@ -5350,43 +5469,47 @@ void MidiPanel::paint (juce::Graphics& g)
         if (cc == 25 || cc == 29)
         {
             line (row, y);
-            y += 24.0f;
+            y += 22.0f;
             row.clear();
         }
     }
 
-    row << "32  Chorus      33  Flanger      34  Jade      35  Lemon      36  Gilt      37  Gnaw";
+    row << "      32  Chorus      33  Flanger      34  Jade      35  Lemon      36  Gilt      37  Gnaw";
     line (row, y);
-    y += 24.0f;
+    y += 22.0f;
     row.clear();
     row << "38  Fuzz      39  Octave      40  Harmonizer      41  Contour      42  Wah      43  Sustainer";
     line (row, y);
-    y += 24.0f;
+    y += 22.0f;
     row.clear();
 
     line ("A value of 64 or more counts as a press; letting go does nothing, so a footswitch that sends 127 and then 0 switches once.", y);
-    y += 40.0f;
+    y += 34.0f;
     heading ("Control change 11: the wah pedal", y);
     y += 28.0f;
     line ("An expression pedal moves the Wah's Pedal knob, heel (0) to toe (127), and the knob on its page follows. Switch the Wah on with control change 42.", y);
-    y += 40.0f;
+    y += 34.0f;
     heading ("Control change 31: tap the tempo", y);
     y += 28.0f;
     line ("Tap a few times. The Metronome's tempo and the Delay's tempo follow the average of the last five taps (40 to 240 BPM).", y);
-    y += 40.0f;
-    heading ("Program change 0 to 8: factory presets", y);
+    y += 34.0f;
+    heading ("Control change 44 and 45: next and previous preset", y);
     y += 28.0f;
+    line ("A press steps through your favourites (the Fav button on the preset bar), or through all presets if you have none.", y);
+    y += 34.0f;
     const auto names = AmpProcessor::factoryPresetNames();
+    heading ("Program change 0 to " + juce::String (names.size() - 1) + ": factory presets", y);
+    y += 28.0f;
     juce::String presets;
 
     for (int i = 0; i < names.size(); ++i)
     {
         presets << i << "  " << names[i] << "      ";
 
-        if (i == 4 || i + 1 == names.size())
+        if (i % 6 == 5 || i + 1 == names.size())
         {
             line (presets, y);
-            y += 24.0f;
+            y += 22.0f;
             presets.clear();
         }
     }

@@ -8,6 +8,7 @@
                                 28 Gate, 29 Tremolo, 30 Phaser, then 32 Chorus, 33 Flanger, 34 Jade, 35 Lemon, 36 Gilt, 37 Gnaw, 38 Fuzz, 39 Octave, 40 Harmonizer, 41 Contour, 42 Wah and 43 Sustainer. Releasing (a value under 64) does nothing, so a momentary footswitch toggles once.
       Control change 11         moves the Wah pedal (the standard expression-pedal control): 0 is heel down, 127 toe down, any value, followed smoothly.
       Control change 31         press taps the tempo: the Metronome's tempo and the Delay's tempo follow (the average of the last five taps).
+      Control change 44 / 45    press steps to the next / previous preset (the favourites if you have marked any, else your own presets and then the factory ones).
       Program change 0 to 15    loads the factory preset with that number (in the order they are listed).
 
     A MIDI channel can be chosen (0 = any, 1 to 16). Everything else is ignored, so notes played into the plugin do nothing.
@@ -20,7 +21,7 @@
 
 namespace midictl
 {
-enum class Kind { None, ToggleBlock, Tap, Preset, Expression };
+enum class Kind { None, ToggleBlock, Tap, Preset, Expression, StepPreset };
 
 struct Action
 {
@@ -62,6 +63,9 @@ inline Action parse (int status, int d1, int d2, int channel)
 
         if (d1 == tapCc)
             return { Kind::Tap, 0, 0.0 };
+
+        if (d1 == 44 || d1 == 45)   // next (+1) and previous (-1) preset
+            return { Kind::StepPreset, d1 == 44 ? 1 : -1, 0.0 };
     }
     else if (type == 0xC0)
         return { Kind::Preset, d1, 0.0 };

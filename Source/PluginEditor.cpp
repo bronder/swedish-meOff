@@ -464,8 +464,8 @@ void AmpEditor::resized()
 
     tabs.setBounds (0, 0, designWidth, 68);
     topBar.setBounds (0, 68, designWidth, 84);
-    rigPresets.setBounds (186, 89, 300, 42);
-    historyBar.setBounds (494, 79, 314, 62);
+    rigPresets.setBounds (186, 89, 400, 42);   // wide enough for the step arrows and Fav as well as the list
+    historyBar.setBounds (594, 79, 314, 62);
 
     // The tabs' content fills y 158 to 812.
     sourceBar.setBounds (24 + inset, 164, 1152, 46);

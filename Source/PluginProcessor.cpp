@@ -463,6 +463,11 @@ void AmpProcessor::applyMidiActions()
             else
                 lastMidiResult = what + ": tap again";
         }
+        else if (a.kind == midictl::Kind::StepPreset)
+        {
+            const auto result = stepRigPreset (a.index);
+            lastMidiResult = what + (a.index > 0 ? ": next preset" : ": previous preset") + (result.ok ? ", " + result.message : ": " + result.message);
+        }
         else if (a.kind == midictl::Kind::Preset)
         {
             const auto names = factoryPresetNames();
@@ -2289,6 +2294,95 @@ AmpProcessor::PresetResult AmpProcessor::loadFactoryPreset (const juce::String& 
     apvts.state.setProperty (rigPresetProperty, factoryPrefix + name, nullptr);
     presetBroadcaster.sendChangeMessage();
     return { true, {} };
+}
+
+//==============================================================================
+// Favourites and stepping through the presets
+namespace
+{
+juce::File favouritesFile()
+{
+    return juce::File::getSpecialLocation (juce::File::userHomeDirectory).getChildFile ("AmpSim").getChildFile ("Presets").getChildFile ("favourites.txt");
+}
+
+juce::String favouriteKey (int block) { return block < 0 ? juce::String ("rig") : juce::String (blocks::info (block).key); }
+
+juce::StringArray readFavourites (int block)
+{
+    juce::StringArray names;
+    const auto key = favouriteKey (block) + "|";
+
+    for (const auto& line : juce::StringArray::fromLines (favouritesFile().loadFileAsString()))
+        if (line.startsWith (key) && line.length() > key.length())
+            names.addIfNotAlreadyThere (line.substring (key.length()));
+
+    return names;
+}
+}
+
+juce::StringArray AmpProcessor::favouritePresets (int block) const
+{
+    const auto marked = readFavourites (block);
+    juce::StringArray shown;
+
+    for (const auto& name : listPresets (block))
+        if (marked.contains (name))
+            shown.add (name);
+
+    if (block < 0)
+        for (const auto& name : factoryPresetNames())
+            if (marked.contains (factoryPrefix + name))
+                shown.add (factoryPrefix + name);
+
+    return shown;
+}
+
+bool AmpProcessor::isFavouritePreset (int block, const juce::String& name) const
+{
+    return readFavourites (block).contains (name);
+}
+
+void AmpProcessor::setFavouritePreset (int block, const juce::String& name, bool favourite)
+{
+    const auto key = favouriteKey (block) + "|";
+    juce::StringArray lines;
+
+    for (const auto& line : juce::StringArray::fromLines (favouritesFile().loadFileAsString()))
+        if (line.isNotEmpty() && line != key + name)
+            lines.add (line);
+
+    if (favourite && name.isNotEmpty())
+        lines.add (key + name);
+
+    favouritesFile().getParentDirectory().createDirectory();
+    favouritesFile().replaceWithText (lines.joinIntoString ("\n") + (lines.isEmpty() ? "" : "\n"));
+}
+
+AmpProcessor::PresetResult AmpProcessor::stepRigPreset (int direction)
+{
+    auto order = favouritePresets (-1);
+
+    if (order.isEmpty())
+    {
+        order = listPresets (-1);
+
+        for (const auto& name : factoryPresetNames())
+            order.add (factoryPrefix + name);
+    }
+
+    if (order.isEmpty())
+        return { false, "There are no presets." };
+
+    const int n = order.size();
+    const int at = order.indexOf (currentRigPreset());
+    const int next = at < 0 ? (direction > 0 ? 0 : n - 1) : ((at + (direction > 0 ? 1 : n - 1)) % n);
+    const auto name = order[next];
+    const auto result = name.startsWith (factoryPrefix) ? loadFactoryPreset (name.substring (factoryPrefix.length())) : loadPreset (-1, name);
+
+    if (! result.ok)
+        return result;
+
+    return { true, name.startsWith (factoryPrefix) ? name.substring (factoryPrefix.length()) : name };
 }
 
 bool AmpProcessor::rigPresetEdited (const juce::String& name) const

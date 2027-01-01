@@ -180,6 +180,15 @@ public:
     static juce::String factoryPresetAbout (const juce::String& name);
     static const juce::String factoryPrefix;       // "factory:"
     PresetResult loadFactoryPreset (const juce::String& name);
+
+    // Favourites and stepping (the preset picker's star and arrows, and MIDI control change 44 and 45). A favourite is a preset you marked; the list is kept in
+    // AmpSim/Presets/favourites.txt, one "rig|Name" (or "rig|factory:Name", or "<block key>|Name") per line, and a name with no preset behind it is ignored.
+    // Stepping goes to the next or previous preset of the whole-rig list (your own, then the factory ones), round the end; once you have marked any rig
+    // favourites it steps through those only. With no preset loaded yet, next is the first and previous the last. Message thread only.
+    juce::StringArray favouritePresets (int block) const;                            // the ones that still exist, in list order (own first; "factory:" ones last for the rig)
+    bool isFavouritePreset (int block, const juce::String& name) const;
+    void setFavouritePreset (int block, const juce::String& name, bool favourite);
+    PresetResult stepRigPreset (int direction);                                       // +1 next, -1 previous; the name of the one loaded is in PresetResult::message when ok
     juce::ChangeBroadcaster presetBroadcaster;   // a preset was loaded: pages that hold values outside the parameters may refresh
 
     // Undo / redo and A/B compare of the whole rig (every knob, switch, the order of the blocks and the chosen IRs; the metronome

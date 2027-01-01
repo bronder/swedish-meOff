@@ -365,6 +365,75 @@ int main (int argc, char** argv)
         check (full < 45.0 && withNam < 55.0, "the full board stays inside one core (" + juce::String (full, 1) + "%; with a profile " + juce::String (withNam, 1) + "%)");
     }
 
+    std::cout << "Preset favourites and stepping\n";
+    {
+        const auto favFile = juce::File::getSpecialLocation (juce::File::userHomeDirectory).getChildFile ("AmpSim").getChildFile ("Presets").getChildFile ("favourites.txt");
+        const bool hadFile = favFile.existsAsFile();
+        const auto saved = favFile.loadFileAsString();
+        favFile.deleteFile();
+
+        const auto fresh = [] { auto p = std::make_unique<AmpProcessor>(); p->setPlayConfigDetails (1, 2, 48000.0, 256); p->prepareToPlay (48000.0, 256); return p; };
+        const auto mine = AmpProcessor::factoryPresetNames();
+        const auto all = [&] { auto v = AmpProcessor::factoryPresetNames(); for (auto& n : v) n = AmpProcessor::factoryPrefix + n; auto u = fresh()->listPresets (-1); u.addArray (v); return u; };
+        const auto order = all();
+        const auto shown = [] (const juce::String& n) { return n; };
+        (void) shown;
+
+        // No favourites: stepping goes through every preset, round the end.
+        {
+            auto p = fresh();
+            check (p->favouritePresets (-1).isEmpty(), "no favourites to begin with");
+            check (p->stepRigPreset (1).ok && p->currentRigPreset() == order[0], "next, with nothing loaded, is the first preset");
+            check (p->stepRigPreset (1).ok && p->currentRigPreset() == order[1], "and the next one after it");
+            check (p->stepRigPreset (-1).ok && p->stepRigPreset (-1).ok && p->currentRigPreset() == order[order.size() - 1], "previous from the first goes round to the last");
+            check (p->stepRigPreset (1).ok && p->currentRigPreset() == order[0], "and next from the last goes round to the first");
+            bool silent = true;
+            juce::AudioBuffer<float> buf (2, 256);
+            for (int i = 0; i < 256; ++i) buf.setSample (0, i, 0.1f * std::sin (0.05f * (float) i));
+            juce::MidiBuffer m;
+            p->processBlock (buf, m);
+            for (int i = 0; i < 256; ++i) silent = silent && std::isfinite (buf.getSample (0, i)) && std::isfinite (buf.getSample (1, i));
+            check (silent, "the rig is sound after stepping");
+        }
+
+        // Favourites: stepping goes through those only, in list order; they are kept in a file and ignore names with no preset behind them.
+        {
+            auto p = fresh();
+            const auto a = AmpProcessor::factoryPrefix + mine[2], b = AmpProcessor::factoryPrefix + mine[5];
+            p->setFavouritePreset (-1, b, true);
+            p->setFavouritePreset (-1, a, true);
+            p->setFavouritePreset (-1, "no such preset anywhere", true);
+            check (p->isFavouritePreset (-1, a) && p->isFavouritePreset (-1, b) && ! p->isFavouritePreset (-1, AmpProcessor::factoryPrefix + mine[3]), "two presets are marked");
+            const auto favs = p->favouritePresets (-1);
+            check (favs.size() == 2 && favs[0] == a && favs[1] == b, "favourites come back in list order, and a name with no preset is left out");
+            check (fresh()->favouritePresets (-1) == favs, "a second processor finds the same favourites (they are kept in a file)");
+            check (p->stepRigPreset (1).ok && p->currentRigPreset() == a && p->stepRigPreset (1).ok && p->currentRigPreset() == b && p->stepRigPreset (1).ok && p->currentRigPreset() == a,
+                   "next goes first favourite, second favourite, and round to the first");
+            check (p->stepRigPreset (-1).ok && p->currentRigPreset() == b, "previous goes back round to the second");
+
+            // MIDI: control change 44 and 45 do the same.
+            juce::MidiBuffer next, prev;
+            next.addEvent (juce::MidiMessage::controllerEvent (1, 44, 127), 0);
+            prev.addEvent (juce::MidiMessage::controllerEvent (1, 45, 127), 0);
+            run (*p, 2, next);
+            p->applyMidiActions();
+            check (p->currentRigPreset() == a, "control change 44 steps to the next favourite (" + p->getLastMidiText() + ")");
+            run (*p, 2, prev);
+            p->applyMidiActions();
+            check (p->currentRigPreset() == b, "and control change 45 to the previous one (" + p->getLastMidiText() + ")");
+
+            p->setFavouritePreset (-1, a, false);
+            p->setFavouritePreset (-1, b, false);
+            p->setFavouritePreset (-1, "no such preset anywhere", false);
+            check (p->favouritePresets (-1).isEmpty() && (! favFile.existsAsFile() || favFile.loadFileAsString().trim().isEmpty()), "unmarking them leaves nothing");
+        }
+
+        favFile.deleteFile();
+
+        if (hadFile)
+            favFile.replaceWithText (saved);
+    }
+
     std::cout << "Saved rigs\n";
     {
         // A rig saved by the build before the pedals: take a current state, remove every trace of the four, load it.
@@ -514,6 +583,12 @@ int main (int argc, char** argv)
         editor->setSize (1200, 1200 * ui::fd::gridHeight / ui::fd::gridWidth);
         editor->resized();
         settle (400);
+
+        // the MIDI page (its list of controls grew: next and previous preset)
+        amp->openTool (3);
+        settle (400);
+        save (*editor, folder.getChildFile ("midi_page.png"), 1.0f);
+        amp->closeOverlay();
 
         // the sustainer's page at the smallest size, with Sustain at 8
         setParam (processor, "sustain.sustain", 8.0f);
