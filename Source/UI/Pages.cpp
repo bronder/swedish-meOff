@@ -5505,7 +5505,10 @@ void PresetSearch::type (const juce::String& query)
     const int row = query.trim().isEmpty() && at >= 0 ? at : first;
 
     if (row >= 0)
+    {
         listBox.selectRow (row);
+        listBox.scrollToEnsureRowIsOnscreen (row);   // a long list opens with the loaded preset in view, not at the top
+    }
     else
         listBox.deselectAllRows();
 
@@ -5615,8 +5618,24 @@ std::vector<PresetRow> withFavouriteSection (std::vector<PresetRow> rows, const 
     return top;
 }
 
+void SearchableCombo::mouseDown (const juce::MouseEvent& e)
+{
+    blockReopen = openBox != nullptr;
+    juce::ComboBox::mouseDown (e);
+}
+
 void SearchableCombo::showPopup()
 {
+    // A ComboBox marks itself "menu active" when clicked and clears that only when its own PopupMenu closes. This list is not a
+    // PopupMenu, so without this the second click on it does nothing, ever (the first click after the app starts works).
+    hidePopup();
+
+    if (openBox != nullptr || blockReopen)
+    {
+        blockReopen = false;
+        return;
+    }
+
     std::vector<PresetRow> rows;
 
     for (int i = 0; i < getNumItems(); ++i)
@@ -5644,7 +5663,7 @@ void SearchableCombo::showPopup()
     });
     content->setHint (searchHint);
     content->setSize (juce::jmax (getWidth(), 300), 360);
-    juce::CallOutBox::launchAsynchronously (std::move (content), getScreenBounds(), nullptr);
+    openBox = &juce::CallOutBox::launchAsynchronously (std::move (content), getScreenBounds(), nullptr);
 }
 
 PresetBar::PresetBar (AmpProcessor& p, int blockId, const juce::String& caption)

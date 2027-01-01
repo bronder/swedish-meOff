@@ -40,6 +40,7 @@ Checked against master and the other worktrees on 2026-12-29: none of these exis
 | Chain strip: a short signal-flow readout on hover (what this block does to the sound) | 2 | 4 | 4 | 10 | **Already there** (found in round 26): hovering a pedal on the board puts a line on what it does, and how to open, move and switch it, in the status line under the board; `ChainStrip` is no longer used by the window |
 | Delay ducking (the repeats dip while you play and swell back in the gaps) | 3 | 4 | 4 | 11 | **Done in round 11** (Duck knob); **Return time done in round 30**; a sidechain from the dry guitar is left |
 | Reverb pre-delay | 3 | 4 | 5 | 12 | **Done in round 12** (Pre-delay knob, 0 to 120 ms) |
+| Set level (listen to the raw guitar and set the Input knob so the peak lands where the rig was voiced) | 4 | 4 | 5 | 13 | **Done in round 31** |
 
 ## Round log
 
@@ -775,4 +776,34 @@ The model window after Browse TONE3000 now has a tick box per model (Tick all / 
 **Not verified.** Nothing was heard. The Return knob was not turned by hand in a running window. The Mac build was not compiled.
 
 **Next.** A sidechain from the dry guitar for the duck (it now follows what goes into the delay, which is after the cabinet).
+
+### Fix after round 30: the preset list opened only once (2027-01-01)
+
+**Reported.** Scott: the drop-down to select a preset is not working (the pointer on the list button, no list open).
+
+**Cause.** Found by clicking in the running app with a real mouse (round 22 to 30 had only driven the list from code). A JUCE ComboBox marks itself "menu active" when it is clicked and clears that only when its own PopupMenu closes. The search box that replaced the menu is a call-out, not a PopupMenu, so after the first click the flag stayed set and every later click did nothing. The first click after the app starts worked, which is why it slipped through. It hit every list built on `SearchableCombo`: the preset lists and the two cabinet IR lists (the Learn list on the MIDI page is opened from a button and was never affected).
+
+**Fixed.** `SearchableCombo::showPopup` clears the flag first, opens only one box at a time, and the click that closes the box does not open it again. The list also opens scrolled to the loaded preset instead of the top. In the real app: open, pick Wide Chorus by typing, open again, open again after Escape: the list opens every time and a click on the button while it is open closes it.
+
+**Tests.** `pedal_check` "Clicking the search lists": real mouse-down and mouse-up events on a `SearchableCombo`, three opens in a row, closing in between, a click while open never stacks a second box, and it opens again afterwards.
+
+**Learned.** A list that is only ever driven from code passes every check and can still be dead under a mouse. The check now sends mouse events.
+
+### Round 31: Set level for the Input (2027-01-01)
+
+**Why this one.** Everything downstream (the gate thresholds, the compressor, the drives, the factory presets) was balanced on a real dry take that peaks near -7 dBFS, and the only way to get a different guitar or interface there was to turn the In knob by eye against the ladder (V4 C4 S5).
+
+**Shipped.** A **Set level** button left of the INPUT knob. Press it, play your loudest chord or hardest notes for five seconds (the status line under the board counts down), and the Input level is set so the loudest peak of the raw guitar lands at -8 dBFS (`Source/dsp/fx/InputLevel.h`). It listens before the Input knob, so where the knob was does not matter. Under -60 dB it says no guitar was heard and leaves the knob alone; at the knob's own +18 or -18 dB it stops there and says so. **Cancel** stops it. The processor only measures (one peak per block); the editor's timer does the setting, as one change gesture, so it is one Undo step. Nothing is added to the sound, nothing is saved but the knob, no MIDI control.
+
+**Tests.** `tests/inputlevel_check.cpp` (the rule: 6 in-range peaks land on the target, the 0.1 dB step, silence, -59 dB limited at +18, a +6 dB peak brought down 14 dB). `pedal_check` "Set level" (26 checks through the real processor at 48 kHz): 5.00 s of listening, 3.00 s left after 2 s, a 0.25 peak heard as -12.04 dB whatever the knob was at, Input set to 4.0 dB, and the same playing then reaches the chain at -8.04 dB; a 0.9 peak gives -7.1 dB; silence leaves the knob at 3.0; a -40 dB signal stops at +18; cancel leaves the knob; the button, countdown, result text and Cancel on the real editor, pictures looked at at 1200 and 1100 wide. The JUCE layer check and all of `pedal_check` pass.
+
+**CPU.** One peak search per block, only while listening.
+
+**Listening clips.** None (no sound change).
+
+**Learned.** The status line under the board is the only place with room on the top bar's row; text drawn next to the buttons overlapped Undo and Redo.
+
+**Not verified.** Not tried with a guitar: the 5 s window, the target and the words were set against synthetic tones and against the levels of the existing takes. The button was clicked by hand only through the layout picture, not in a running window with sound.
+
+**Next.** Round 32: the Play along page's practice controls (skip back and forward, Space, rewind to the loop start).
 

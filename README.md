@@ -18,7 +18,9 @@ block to open its page. Click the light on a block to switch it on or off. Drag 
 effect to move it, within a row or across the amp (drop it in the other row and it moves to the other side of the amp); the amp and the cabinet stay where they are
 (the cabinet is always after the amp). The window can be resized (the shape stays 1200 x 1006;
 the size is remembered in `AmpSim/window.txt`; a window saved by an older build keeps its width and is just a little taller), and the **In** and **Out** knobs in the top
-bar trim the level going in and out, with a level ladder each.
+bar trim the level going in and out, with a level ladder each. **Set level** (beside the In knob) does the In knob for you: press it, play your loudest chord or hardest notes for five seconds (the bar counts down), and the In knob is set
+so the loudest peak of the raw guitar lands at -8 dBFS, which is where a real dry take peaks when the factory presets were balanced on it. It listens before the In knob, so where the knob was
+does not matter, and it says what it heard ("Peak -12.0 dB: Input set to 4.0 dB"). Under -60 dB it decides there is no guitar and leaves the knob alone; it stops at the knob's own +18 or -18 dB and says so. **Cancel** stops it. It sets the knob once and then gets out of the way; nothing is added to the sound.
 
 The bar under the presets has **Record**, **Tuner** (mutes the output while open) and **Metronome**.
 The **Whole rig** preset list ends with twenty **Factory** presets (under their own heading): Clean Shimmer, Warm Blues, Edge Of Breakup, Tight Rhythm, Singing Lead, Creamy Solo,

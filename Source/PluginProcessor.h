@@ -28,6 +28,7 @@
 #include "dsp/fx/PreDelay.h"
 #include "dsp/fx/EqMeter.h"
 #include "dsp/fx/Doubler.h"
+#include "dsp/fx/InputLevel.h"
 #include "dsp/fx/Shimmer.h"
 #include "dsp/fx/Metronome.h"
 #include "dsp/fx/Tuner.h"
@@ -167,6 +168,16 @@ public:
 
     // Loudest sample since the editor last asked, for its level meters.
     float takeInputPeak()  { return inputPeak.exchange (0.0f); }
+
+    // "Set level": listen to the raw guitar for a few seconds, then set the Input level so the loudest peak lands where the rig was
+    // voiced (amp::fx::InputLevel). The audio thread only measures; pollInputLevel() (the editor's timer) does the setting.
+    static constexpr double inputLevelListenSeconds = 5.0;
+    void startInputLevel();
+    void cancelInputLevel()  { levelListening.store (false); levelSamplesLeft.store (0); }
+    bool isListeningForLevel() const { return levelListening.load(); }
+    float inputLevelSecondsLeft() const { return rate > 0.0 ? (float) (levelSamplesLeft.load() / rate) : 0.0f; }
+    /** Call from the message thread. When the listening has finished it decides, sets the knob and returns true (result is then the outcome). */
+    bool pollInputLevel (amp::fx::InputLevel::Result& result);
     // The delay's time as it is playing now, in ms, and the host's tempo (0 when there is none). For the pedal page.
     float getDelayMs() const { return delayMs.load(); }
     double getHostBpm() const { return hostBpm.load(); }
@@ -445,6 +456,9 @@ private:
     bool orderFadingOut = false;
     juce::SmoothedValue<float> orderGain;
     std::atomic<float> inputPeak { 0.0f }, outputPeak { 0.0f };
+    std::atomic<float> levelRawPeak { 0.0f };          // the loudest raw sample while "Set level" listens
+    std::atomic<long long> levelSamplesLeft { 0 };
+    std::atomic<bool> levelListening { false };
 
     // Keeps the larger of the stored and new peak without losing one that the editor's read lands in the middle of.
     static void raisePeak (std::atomic<float>& store, float peak) noexcept

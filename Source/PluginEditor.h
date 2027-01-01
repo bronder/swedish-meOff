@@ -33,6 +33,7 @@ public:
     // For the screenshot tool and tests: open the large page of a block (-1 closes it), or a tool (0 none, 1 tuner, 2 metronome, 3 MIDI, 4 recorder).
     void selectBlock (int block);
     int getSelectedBlock() const { return selected; }
+    juce::String shownStatus() const { return statusLine.getText(); }   // the words on the line under the board (the checks read them)
     float shownInputLevel() const  { return inputLevel; }     // the meters' positions, 0..1 on -60..0 dB (read by the checks)
     float shownOutputLevel() const { return outputLevel; }
     const ui::TopBar& getTopBar() const { return topBar; }
@@ -115,6 +116,8 @@ private:
 
     bool rememberSize = true;
     int lastSavedWidth = 0, lastSeenWidth = 0, sizeStillTicks = 0, dressTick = 0;
+    bool levelStatusUp = false;
+    int levelShowTicks = 0;   // how long the words after "Set level" stay on the top bar
     float inputLevel = 0.0f, outputLevel = 0.0f;   // smoothed peaks, 0..1 on a decibel scale
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (AmpEditor)

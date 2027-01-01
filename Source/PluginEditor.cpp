@@ -425,6 +425,40 @@ void AmpEditor::timerCallback()
     topBar.setLevels (inputLevel, outputLevel);
     toolBar.setCpu (processor.getCpuLoad());
 
+    // "Set level": the countdown while it listens, then what it decided, on the status line under the board (for a few seconds).
+    {
+        amp::fx::InputLevel::Result found;
+
+        if (processor.pollInputLevel (found))
+        {
+            using O = amp::fx::InputLevel::Outcome;
+            const auto peak = juce::String (found.peakDb, 1) + " dB";
+            const juce::String text = found.outcome == O::NoSignal ? "Set level: no guitar heard (peak " + peak + "), Input left alone"
+                                    : found.outcome == O::Set      ? "Set level: peak " + peak + ", Input set to " + juce::String (found.levelDb, 1) + " dB"
+                                                                   : "Set level: peak " + peak + ", Input at its limit, " + juce::String (found.levelDb, 1) + " dB";
+            topBar.setLevelListening (false);
+            setStatus (text);
+            levelStatusUp = true;
+            levelShowTicks = 30 * 7;
+        }
+        else if (processor.isListeningForLevel())
+        {
+            setStatus ("Set level: play your loudest chord or hardest notes now, " + juce::String ((int) std::ceil (processor.inputLevelSecondsLeft())) + " s left");
+            levelStatusUp = true;
+            levelShowTicks = 0;
+        }
+        else if (levelStatusUp)
+        {
+            topBar.setLevelListening (false);
+
+            if (levelShowTicks == 0 || --levelShowTicks == 0)
+            {
+                setStatus ({});
+                levelStatusUp = false;
+            }
+        }
+    }
+
     if (recordWindow != nullptr)
         recordWindow->setLevel (outputLevel);
 }

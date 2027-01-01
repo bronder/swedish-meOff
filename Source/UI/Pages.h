@@ -341,12 +341,21 @@ class SearchableCombo : public juce::ComboBox
 {
 public:
     void showPopup() override;
+    void mouseDown (const juce::MouseEvent&) override;
 
     /** Optional: the ids of the entries to list first, under a "Favourites" heading (the whole list follows under "All"). */
     std::function<std::vector<int>()> favouriteIds;
 
     /** What the empty search box says. */
     juce::String searchHint { "Type to find a preset" };
+
+    /** True while this list's search box is on screen (the checks read it). */
+    bool isSearchOpen() const { return openBox != nullptr; }
+    void closeSearch() { if (auto* box = dynamic_cast<juce::CallOutBox*> (openBox.getComponent())) box->dismiss(); }
+
+private:
+    juce::Component::SafePointer<juce::Component> openBox;
+    bool blockReopen = false;   // the click that closes the box (it is modal, so it is dismissed before the click arrives) must not open it again
 };
 
 class CabPage : public Page,

@@ -21,6 +21,10 @@ public:
     /** Where the two ladders are drawn, in this component's own pixels (they move right as the window widens). */
     juce::Rectangle<int> laddersArea() const;
 
+    /** The "Set level" helper: the button starts (or cancels) listening; the editor's timer keeps its label and puts the words on the status line. */
+    void setLevelListening (bool listening) { levelButton.setButtonText (listening ? "Cancel" : "Set level"); }
+    juce::TextButton levelButton { "Set level" };
+
     void paint (juce::Graphics&) override;
     void resized() override;
 

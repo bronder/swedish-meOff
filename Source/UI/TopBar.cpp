@@ -57,6 +57,24 @@ TopBar::TopBar (AmpProcessor& p)
     doubleButton.getProperties().set ("chip", true);
     doubleButton.setTooltip ("Doubler: delays the right side of the output a few milliseconds against the left, so one guitar sounds like two. Heard in recordings too.");
     addAndMakeVisible (doubleButton);
+
+    // Set level: play your loudest for five seconds and the Input level is set so that peak lands where the rig was voiced.
+    levelButton.getProperties().set ("chip", true);
+    levelButton.setTooltip ("Set level: play your loudest chord or hardest notes for five seconds and the Input level is set so the loudest peak lands at -8 dBFS, where the presets were balanced");
+    levelButton.onClick = [this]
+    {
+        if (processor.isListeningForLevel())
+        {
+            processor.cancelInputLevel();
+            setLevelListening (false);
+        }
+        else
+        {
+            processor.startInputLevel();
+            setLevelListening (true);
+        }
+    };
+    addAndMakeVisible (levelButton);
     doubleAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (p.apvts, "double.on", doubleButton);
 
 }
@@ -86,6 +104,7 @@ void TopBar::resized()
     inKnob.setBox ({ 742.0f + dx, 17.0f, 40.0f, 40.0f });
     outKnob.setBox ({ 886.0f + dx, 17.0f, 40.0f, 40.0f });
     doubleButton.setBounds (1030 + (int) dx, 22, 98, 36);
+    levelButton.setBounds (636 + (int) dx, 22, 88, 36);
     doubleKnob.setBox ({ 1144.0f + dx, 17.0f, 40.0f, 40.0f });
 }
 

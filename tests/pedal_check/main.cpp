@@ -797,6 +797,127 @@ int main (int argc, char** argv)
             mapFile.replaceWithText (backup);
     }
 
+    std::cout << "Set level\n";
+    {
+        const auto fresh = [] { auto p = std::make_unique<AmpProcessor>(); p->setPlayConfigDetails (1, 2, 48000.0, 256); p->prepareToPlay (48000.0, 256); return p; };
+        // seconds of a sine at the given peak, in 256-sample blocks; returns the last block's input-meter reading
+        const auto feed = [] (AmpProcessor& p, double seconds, float amplitude)
+        {
+            juce::MidiBuffer midi;
+            int n = 0;
+
+            for (int b = 0; b < (int) (seconds * 48000.0 / 256.0); ++b)
+            {
+                juce::AudioBuffer<float> buf (2, 256);
+                buf.clear();
+
+                for (int i = 0; i < 256; ++i, ++n)
+                    buf.setSample (0, i, amplitude * std::sin ((float) n * 0.0614f));
+
+                p.processBlock (buf, midi);
+            }
+        };
+        const auto level = [] (AmpProcessor& p) { return p.apvts.getRawParameterValue ("input.level")->load(); };
+        const auto dB = [] (float g) { return 20.0f * std::log10 (g); };
+        using R = amp::fx::InputLevel::Result;
+        using O = amp::fx::InputLevel::Outcome;
+
+        {
+            auto p = fresh();
+            check (! p->isListeningForLevel(), "not listening to begin with");
+            R r;
+            check (! p->pollInputLevel (r), "nothing to decide before it is started");
+
+            setParam (*p, "input.level", 10.0f);   // the trim must not change what it measures: it listens before the knob
+            p->startInputLevel();
+            check (p->isListeningForLevel() && std::abs (p->inputLevelSecondsLeft() - 5.0f) < 0.05f, "starting it listens for 5 s (" + juce::String (p->inputLevelSecondsLeft(), 2) + ")");
+            feed (*p, 2.0, 0.25f);
+            check (p->isListeningForLevel() && ! p->pollInputLevel (r), "still listening after 2 s");
+            check (std::abs (p->inputLevelSecondsLeft() - 3.0f) < 0.1f, "3 s left after 2 s (" + juce::String (p->inputLevelSecondsLeft(), 2) + ")");
+            feed (*p, 3.2, 0.25f);
+            check (p->pollInputLevel (r), "decided once the time is up");
+            check (r.outcome == O::Set && std::abs (r.peakDb - dB (0.25f)) < 0.05f, "a 0.25 peak is heard as " + juce::String (r.peakDb, 2) + " dB (-12.04), whatever the knob was at");
+            check (std::abs (r.levelDb - 4.0f) < 0.051f && std::abs (level (*p) - 4.0f) < 0.06f, "Input level set to " + juce::String (level (*p), 2) + " dB (4.0: -12.04 up to -8)");
+            check (! p->isListeningForLevel() && ! p->pollInputLevel (r), "it stops by itself and does not decide twice");
+
+            // with the new level on, a peak of 0.25 reaches the chain at -8 dBFS
+            p->takeInputPeak();
+            feed (*p, 0.5, 0.25f);
+            p->takeInputPeak();
+            feed (*p, 0.1, 0.25f);
+            const float reaching = dB (p->takeInputPeak());
+            check (std::abs (reaching - -8.0f) < 0.2f, "the same playing now reaches the chain at " + juce::String (reaching, 2) + " dB (-8)");
+        }
+        {
+            auto p = fresh();
+            R r;
+            p->startInputLevel();
+            feed (*p, 5.2, 0.9f);
+            p->pollInputLevel (r);
+            check (r.outcome == O::Set && std::abs (level (*p) - -7.1f) < 0.06f, "a hard 0.9 peak brings it down to " + juce::String (level (*p), 2) + " dB (-7.1)");
+        }
+        {
+            auto p = fresh();
+            R r;
+            setParam (*p, "input.level", 3.0f);
+            p->startInputLevel();
+            feed (*p, 5.2, 0.0f);
+            p->pollInputLevel (r);
+            check (r.outcome == O::NoSignal && std::abs (level (*p) - 3.0f) < 0.06f, "silence: no guitar heard, the knob stays at 3.0 (" + juce::String (level (*p), 2) + ")");
+        }
+        {
+            auto p = fresh();
+            R r;
+            p->startInputLevel();
+            feed (*p, 5.2, 0.01f);   // -40 dB would want +32 dB
+            p->pollInputLevel (r);
+            check (r.outcome == O::Limited && std::abs (level (*p) - 18.0f) < 0.06f, "a very weak signal (-40 dB) stops at the knob's +18 dB (" + juce::String (level (*p), 2) + ")");
+        }
+        {
+            auto p = fresh();
+            R r;
+            setParam (*p, "input.level", 5.0f);
+            p->startInputLevel();
+            feed (*p, 1.0, 0.3f);
+            p->cancelInputLevel();
+            feed (*p, 5.0, 0.3f);
+            check (! p->isListeningForLevel() && ! p->pollInputLevel (r) && std::abs (level (*p) - 5.0f) < 0.06f, "cancel stops the listening and leaves the knob");
+        }
+        {   // the top bar: the button, the countdown, the result
+            auto p = fresh();
+            std::unique_ptr<juce::AudioProcessorEditor> editor (p->createEditor());
+            auto* amp = dynamic_cast<AmpEditor*> (editor.get());
+            amp->setRememberSize (false);
+            editor->setSize (1200, 1200 * ui::fd::gridHeight / ui::fd::gridWidth);
+            editor->resized();
+            settle();
+            auto& button = const_cast<juce::TextButton&> (amp->getTopBar().levelButton);
+            check (button.isShowing() || button.isVisible(), "the Set level button is on the bar");
+            button.triggerClick();
+            settle (60);
+            amp->tickForTest();
+            check (p->isListeningForLevel() && button.getButtonText() == "Cancel" && amp->shownStatus().contains ("play your loudest"), "pressing it listens; the bar says so: " + amp->shownStatus());
+            save (*editor, folder.getChildFile ("setlevel_listening.png"), 1.0f);
+            feed (*p, 2.0, 0.25f);
+            amp->tickForTest();
+            check (amp->shownStatus().contains ("3 s left") || amp->shownStatus().contains ("4 s left"), "the countdown follows: " + amp->shownStatus());
+            feed (*p, 3.2, 0.25f);
+            amp->tickForTest();
+            check (! p->isListeningForLevel() && button.getButtonText() == "Set level", "the button reads Set level again");
+            check (amp->shownStatus().contains ("-12.0 dB") && amp->shownStatus().contains ("set to 4.0 dB"), "and the bar says what it did: " + amp->shownStatus());
+            save (*editor, folder.getChildFile ("setlevel_done.png"), 1.0f);
+            editor->setSize (1100, 1100 * ui::fd::gridHeight / ui::fd::gridWidth);
+            editor->resized();
+            settle (200);
+            save (*editor, folder.getChildFile ("setlevel_done_1100.png"), 1.0f);
+            button.triggerClick();
+            settle (60);
+            button.triggerClick();
+            settle (60);
+            check (! p->isListeningForLevel() && amp->shownStatus().startsWith ("Double-click"), "pressing Cancel stops it and clears the words");
+        }
+    }
+
     std::cout << "Preset search\n";
     {
         std::vector<ui::PresetRow> rows { { "Favourites", 0, true }, { "Clean Sparkle", 2001, false }, { "Yours", 0, true }, { "Clean Sparkle", 1, false }, { "Lead Sing", 2, false }, { "Big Lead", 3, false },
@@ -824,6 +945,57 @@ int main (int argc, char** argv)
         check (picked == -1, "with no match, Enter loads nothing");
         search.type ("lead");
         save (search, folder.getChildFile ("preset_search.png"), 1.0f);
+    }
+
+    std::cout << "Clicking the search lists (a real mouse-down, more than once)\n";
+    {
+        // A JUCE ComboBox stays "menu active" until its own PopupMenu closes; the search box is not one, so the list opened once and then never again.
+        ui::SearchableCombo combo;
+        combo.addItem ("One", 1);
+        combo.addItem ("Two", 2);
+        combo.setSize (200, 30);
+        juce::Component host;
+        host.setSize (300, 100);
+        host.setVisible (true);
+        host.addAndMakeVisible (combo);
+        host.addToDesktop (juce::ComponentPeer::windowIsTemporary);
+        combo.setSelectedId (1, juce::dontSendNotification);
+        const auto click = [&]
+        {
+            const auto now = juce::Time::getCurrentTime();
+            const juce::MouseEvent e (juce::Desktop::getInstance().getMainMouseSource(), juce::Point<float> (50.0f, 10.0f), juce::ModifierKeys::leftButtonModifier, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f,
+                                      &combo, &combo, now, juce::Point<float> (50.0f, 10.0f), now, 1, false);
+            combo.mouseDown (e);
+            combo.mouseUp (e);
+            settle (150);
+        };
+
+        for (int round = 1; round <= 3; ++round)
+        {
+            click();
+            check (combo.isSearchOpen(), "click " + juce::String (round) + " opens the list");
+            combo.closeSearch();
+            settle (100);
+            check (! combo.isSearchOpen(), "and closing it lets go of it");
+        }
+
+        click();
+        check (combo.isSearchOpen(), "opens once more");
+        click();   // a click on the button while the box is open does not stack a second one (a real mouse also closes the modal box first; checked by hand in the running app)
+        settle (300);
+        int boxes = 0;
+
+        for (int i = 0; i < juce::Desktop::getInstance().getNumComponents(); ++i)
+            boxes += dynamic_cast<juce::CallOutBox*> (juce::Desktop::getInstance().getComponent (i)) != nullptr ? 1 : 0;
+
+        check (boxes <= 1, "a click while it is open never stacks a second box (" + juce::String (boxes) + ")");
+        combo.closeSearch();
+        settle (300);
+        click();
+        check (combo.isSearchOpen(), "and after closing, the next click opens it again");
+        combo.closeSearch();
+        settle (100);
+        host.removeFromDesktop();
     }
 
     std::cout << "IR search\n";

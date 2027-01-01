@@ -953,6 +953,32 @@ juce::AudioProcessorValueTreeState::ParameterLayout AmpProcessor::createParamete
 }
 
 //==============================================================================
+void AmpProcessor::startInputLevel()
+{
+    levelRawPeak.store (0.0f);
+    levelSamplesLeft.store ((long long) (inputLevelListenSeconds * (rate > 0.0 ? rate : 48000.0)));
+    levelListening.store (true);
+}
+
+bool AmpProcessor::pollInputLevel (amp::fx::InputLevel::Result& result)
+{
+    if (! levelListening.load() || levelSamplesLeft.load() > 0)
+        return false;
+
+    levelListening.store (false);
+    result = amp::fx::InputLevel::decide (levelRawPeak.load());
+
+    if (result.outcome != amp::fx::InputLevel::Outcome::NoSignal)
+        if (auto* p = apvts.getParameter ("input.level"))
+        {
+            p->beginChangeGesture();
+            p->setValueNotifyingHost (p->convertTo0to1 (result.levelDb));
+            p->endChangeGesture();
+        }
+
+    return true;
+}
+
 void AmpProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
     const int maxBlock = juce::jmax (1, samplesPerBlock);
@@ -1394,6 +1420,19 @@ void AmpProcessor::processBlockInner (juce::AudioBuffer<float>& buffer, juce::Mi
     // A take also keeps the raw guitar (before the input level and everything else), for work on the playing itself.
     if (recording.load() || countInActive.load())
         guitarCopy.copyFrom (0, 0, channels[0], numSamples);
+
+    // "Set level" listens to the raw guitar, before the input level (and stops by itself when its time is up).
+    if (levelListening.load())
+    {
+        float raw = 0.0f;
+
+        for (int n = 0; n < numSamples; ++n)
+            raw = juce::jmax (raw, std::abs (channels[0][n]));
+
+        raisePeak (levelRawPeak, raw);
+        const auto left = levelSamplesLeft.load() - numSamples;
+        levelSamplesLeft.store (left > 0 ? left : 0);
+    }
 
     // The input level, before everything else; the meter shows what reaches the chain.
     inputGain.setTargetValue (juce::Decibels::decibelsToGain (inputLevelDb->load()));
