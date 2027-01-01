@@ -4583,13 +4583,16 @@ void PresetBar::showRigState()
     else
     {
         const bool edited = processor.rigPresetEdited (name);
-        const auto shown = edited ? shownName + " (edited)" : shownName;
+        const auto shown = shownName;   // the name stays as it is; unsaved changes light the Save button instead
         const int id = isFactory ? factoryIdBase + index : index + 1;
 
         if (list.getNumItems() != names.size() + factoryNames.size())
             refill (name);
 
-        if (list.getText() != shown || (! edited && list.getSelectedId() != id))
+        saveButton.setToggleState (edited, juce::dontSendNotification);
+        saveButton.setTooltip (edited ? "This sound has changes that are not saved. Save them under the same name, or pick the preset again to undo them." : "Save the current settings as a preset");
+
+        if (list.getText() != shown || (! edited && list.getSelectedId() != id) || (edited && list.getSelectedId() != 0))
         {
             if (edited)
             {
