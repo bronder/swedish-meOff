@@ -69,6 +69,11 @@ juce::String save (const Multitrack& m, const Settings& s)
     xml.setAttribute ("click", s.clickDuring);
     xml.setAttribute ("nudgeMs", (double) s.nudgeMs);
     xml.setAttribute ("clickVolume", (double) s.clickVolume);
+    xml.setAttribute ("drumsOn", s.drumsOn);
+    xml.setAttribute ("drumPattern", s.drumPattern);
+    xml.setAttribute ("drumFill", s.drumFill);
+    xml.setAttribute ("drumSwing", (double) s.drumSwing);
+    xml.setAttribute ("drumLevel", (double) s.drumLevel);
     xml.setAttribute ("rate", m.sampleRate());
 
     for (int t = 0; t < Multitrack::tracks; ++t)
@@ -96,6 +101,11 @@ bool load (Multitrack& m, Settings& s)
     s.clickDuring = xml->getBoolAttribute ("click", true);
     s.nudgeMs = (float) xml->getDoubleAttribute ("nudgeMs", 0.0);
     s.clickVolume = (float) xml->getDoubleAttribute ("clickVolume", 7.0);
+    s.drumsOn = xml->getBoolAttribute ("drumsOn", false);
+    s.drumPattern = juce::jlimit (0, amp::fx::Drums::patternCount - 1, xml->getIntAttribute ("drumPattern", 0));
+    s.drumFill = juce::jlimit (0, 16, xml->getIntAttribute ("drumFill", 0));
+    s.drumSwing = (float) xml->getDoubleAttribute ("drumSwing", 0.0);
+    s.drumLevel = (float) xml->getDoubleAttribute ("drumLevel", 6.0);
 
     for (int t = 0; t < Multitrack::tracks; ++t)
     {
@@ -163,6 +173,25 @@ juce::String exportMix (const Multitrack& m, const Settings& s, const juce::File
 
         for (int c = 0; c < 2; ++c)
             juce::FloatVectorOperations::addWithMultiply (mix.getWritePointer (c), m.channel (t, c), g, n);
+
+        any = true;
+    }
+
+    if (s.drumsOn)
+    {
+        amp::fx::Drums drums;
+        drums.prepare (m.sampleRate());
+        drums.setOn (true);
+        drums.setPattern (s.drumPattern);
+        drums.setFillEvery (s.drumFill);
+        drums.setSwing (s.drumSwing);
+        drums.setLevel (s.drumLevel);
+        drums.locate (0, barSamples / (double) Multitrack::beatsPerBar);
+        float* l = mix.getWritePointer (0);
+        float* r = mix.getWritePointer (1);
+
+        for (int i = 0; i < frames; ++i)
+            drums.tick (i, l[i], r[i]);
 
         any = true;
     }

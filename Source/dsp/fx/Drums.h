@@ -100,6 +100,9 @@ public:
         nextTrigger = triggerAt (s);
     }
 
+    /** Where (in samples) the hit of a step falls with the current swing; for the checks. */
+    double triggerPosition (int64_t step) const { return triggerAt (step); }
+
     /** One sample of the drums at `position`, added to l and r. Call for every sample, in order. */
     void tick (int64_t position, float& l, float& r)
     {
@@ -178,6 +181,12 @@ private:
 
         shownStep.store (inBar);
         shownFill.store (fillBar);
+
+        if (inBar == 0)
+        {
+            swingNow = swing.load();                              // a new swing or pattern takes hold at the next bar
+            swingEighthsNow = pattern (patternIndex.load()).swingEighths;
+        }
 
         // A little human variation in loudness, the same every time through.
         const float wobble = 1.0f + 0.06f * noise();

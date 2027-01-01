@@ -269,6 +269,82 @@ int main()
         check (peakIn (l, 0, 64) > 0.05f && l == r, "addClick puts it in, on both channels");
     }
 
+    std::printf ("backing drums\n");
+    {
+        auto silence = [] (int64_t) { return 0.0f; };
+        auto drumsSong = [] (Multitrack& m, int pattern, int bars)
+        {
+            setup (m, bars);
+            m.setCountIn (false);
+            m.drums().setOn (true);
+            m.drums().setPattern (pattern);
+            m.drums().setFillEvery (0);
+            m.drums().setSwing (0.0f);
+        };
+
+        Multitrack four;
+        drumsSong (four, 6, 2);            // four on the floor: a kick on every beat
+        four.command (Multitrack::Play);
+        const auto out = run (four, 0, barLen * 2, 64, silence);
+        int kicks = 0;
+        for (int b = 0; b < 8; ++b) if (peakIn (out, (int64_t) b * spb, (int64_t) b * spb + 700) > 0.05f) ++kicks;
+        check (kicks == 8, "four on the floor kicks on every beat of two bars, the first on the downbeat");
+        check (peakIn (out, 0, 200) > 0.02f, "the first kick is at the very start");
+
+        Multitrack off;
+        drumsSong (off, 6, 1);
+        off.drums().setOn (false);
+        off.command (Multitrack::Play);
+        check (peakIn (run (off, 0, barLen, 64, silence), 0, barLen) == 0.0f, "drums off: silence");
+
+        Multitrack lvl;
+        drumsSong (lvl, 6, 1);
+        lvl.drums().setLevel (0.0f);
+        lvl.command (Multitrack::Play);
+        check (peakIn (run (lvl, 0, barLen, 64, silence), 0, barLen) < 1.0e-4f, "drums at level 0 are silent");
+
+        // Not recorded: the armed track holds only the guitar, never the drums.
+        Multitrack rec;
+        drumsSong (rec, 6, 1);
+        rec.arm (0);
+        rec.command (Multitrack::Record);
+        const auto heard = run (rec, 0, barLen + 2000, 64, silence);
+        check (peakIn (heard, 0, barLen) > 0.05f, "drums are heard while recording a track");
+        check (peakIn (std::vector<float> (rec.channel (0, 0), rec.channel (0, 0) + barLen), 0, barLen) == 0.0f, "but they are not on the track");
+
+        // Starts again with the loop: each pass plays the bar from the top.
+        Multitrack loop;
+        drumsSong (loop, 6, 4);
+        loop.setLoop (true, 1, 2);
+        loop.command (Multitrack::Play);
+        const auto lo = run (loop, 0, barLen * 3, 64, silence);
+        check (peakIn (lo, barLen * 2, barLen * 2 + 700) > 0.05f && peakIn (lo, barLen * 2 + spb, barLen * 2 + spb + 700) > 0.05f, "the loop plays the drums from the top each pass");
+
+        // Swing delays the off-beat sixteenths and leaves the beats alone.
+        amp::fx::Drums d;
+        d.prepare (sr);
+        d.setSwing (0.2f);
+        d.setPattern (4);                  // funk 16ths: feel is 16th swing
+        d.locate (0, spb);
+        const double step = spb / 4.0;
+        check (std::abs (d.triggerPosition (2) - 2 * step) < 1.0 && std::abs (d.triggerPosition (4) - 4 * step) < 1.0, "on-beat steps are not moved by swing");
+        check (d.triggerPosition (1) > 1 * step + 0.05 * step && d.triggerPosition (3) > 3 * step + 0.05 * step, "the off-beat sixteenths come late");
+        d.setSwing (0.0f);
+        d.locate (0, spb);
+        check (std::abs (d.triggerPosition (1) - step) < 1.0, "no swing: a straight grid");
+
+        // A fill every 2 bars changes the last beat of bar 2 and opens bar 3 with a crash.
+        Multitrack fill;
+        drumsSong (fill, 0, 3);            // rock 8ths
+        fill.drums().setFillEvery (2);
+        fill.command (Multitrack::Play);
+        const auto fo = run (fill, 0, barLen * 3, 64, silence);
+        auto energy = [&] (int64_t a, int64_t b) { double e = 0; for (int64_t i = a; i < b; ++i) e += (double) fo[(size_t) i] * fo[(size_t) i]; return e; };
+        const double lastBeat1 = energy (barLen - spb, barLen), lastBeat2 = energy (2 * barLen - spb, 2 * barLen);
+        check (std::abs (lastBeat1 - lastBeat2) > 0.05 * std::max (lastBeat1, lastBeat2), "the fill bar ends differently from a normal bar");
+        check (energy (2 * barLen, 2 * barLen + spb) > 1.08 * energy (0, spb), "the bar after a fill starts with a crash on top of the kick");
+    }
+
     std::printf ("%s\n", failures == 0 ? "all multitrack checks passed" : "multitrack checks FAILED");
     return failures == 0 ? 0 : 1;
 }

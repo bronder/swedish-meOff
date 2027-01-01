@@ -8,6 +8,8 @@
 
 #include "Pages.h"
 
+namespace recorder { struct Settings; }
+
 namespace ui
 {
 class RecorderPanel : public Page,
@@ -40,6 +42,9 @@ private:
     void seekFromMouse (const juce::MouseEvent&);
     juce::Rectangle<float> laneArea (int track) const;
     void say (const juce::String&);
+    void fillDrumSettings (recorder::Settings&) const;
+    void showDrumSettings (const recorder::Settings&);
+    void drawBacking (juce::Graphics&, float barW);
     int syncSamples() const;
     float deviceMs() const;
 
@@ -48,6 +53,9 @@ private:
 
     juce::TextButton rewindButton { "|<" }, stopButton { "Stop" }, playButton { "Play" }, recordButton { "Record" },
                      loopButton { "Loop" }, countInButton { "Count-in" }, clickButton { "Click" }, undoButton { "Undo" }, mixButton { "Save mix" };
+    juce::TextButton drumsButton { "Drums" };
+    juce::ComboBox drumPatternBox, drumFillBox, drumSwingBox;
+    std::unique_ptr<LevelBar> drumLevelBar;
     juce::TextButton armButton[4], muteButton[4], soloButton[4], clearButton[4];
     std::unique_ptr<LevelBar> level[4], clickBar;
     std::unique_ptr<Stepper> tempoStep;
@@ -63,7 +71,7 @@ private:
     float shownDeviceMs = 0.0f;
     float nudgeMs = 0.0f;
     int loopFrom = 0, loopTo = 4;     // bars, 0-based, end exclusive
-    juce::Rectangle<float> transportArea, rulerArea, timeArea;
+    juce::Rectangle<float> transportArea, rulerArea, timeArea, backingHead, backingLane;
     float laneLeft = 240.0f, laneRight = 1136.0f, firstTrackTop = 160.0f, trackHeight = 100.0f;
     bool draggingSeek = false;
 };

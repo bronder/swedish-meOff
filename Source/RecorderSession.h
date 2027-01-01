@@ -20,6 +20,11 @@ struct Settings
     float nudgeMs = 0.0f;               // the player's own correction on top of what the audio device reports
     float levels[amp::fx::Multitrack::tracks] { 7.0f, 7.0f, 7.0f, 7.0f };
     bool mutes[amp::fx::Multitrack::tracks] {};
+    bool drumsOn = false;               // the backing drums
+    int drumPattern = 0;
+    int drumFill = 0;                   // a fill every this many bars (0 = none)
+    float drumSwing = 0.0f;
+    float drumLevel = 6.0f;
 };
 
 /** The folder the session is kept in (AmpSim/Recorder). */
