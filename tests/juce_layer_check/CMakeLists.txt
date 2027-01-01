@@ -33,10 +33,13 @@ target_sources (AmpSimJuceCheck PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/../../Source/NamLibrary.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../../Source/PluginEditor.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../../Source/UI/ChainStrip.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../Source/UI/Stage.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../../Source/UI/Pages.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../../Source/UI/Foundry.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../../Source/UI/TopBar.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../../Source/UI/RecordWindow.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../Source/UI/RecorderPanel.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../Source/RecorderSession.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../../Source/Normalize.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../../Source/Video/Mp4Writer.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../../Source/Video/VideoRecorder.cpp
@@ -66,3 +69,8 @@ target_link_libraries (AmpSimJuceCheck PRIVATE
 if (MSVC)
     target_link_options (AmpSimJuceCheck PRIVATE /STACK:16777216)
 endif()
+
+# main() keeps a great many processors and buffers in one frame; give the program a bigger stack than Windows' 1 MB.
+if (MSVC)
+    target_link_options (AmpSimJuceCheck PRIVATE /STACK:33554432)
+endif ()

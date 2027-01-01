@@ -48,6 +48,17 @@ int main (int argc, char** argv)
     editor->resized();
     settle();
 
+    // "recorder" as the fourth argument: only the Recorder page, with made-up takes on the tracks.
+    if (argc > 4 && juce::String (argv[4]) == "recorder")
+    {
+        amp->showTab (0);
+        amp->openTool (4);
+        amp->getRecorderPanel().fillForPicture (true);
+        settle (400);
+        save (*editor, folder.getChildFile ("recorder.png"), scale);
+        return 0;
+    }
+
     // Some pedals on, so the board shows both looks.
     for (const char* id : { "drive.on", "reverb.on", "delay.on", "gate.on" })
         if (auto* p = processor.apvts.getParameter (id))

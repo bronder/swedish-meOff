@@ -101,9 +101,11 @@ ToolBar::ToolBar()
     tunerButton.setClickingTogglesState (true);
     metroButton.setClickingTogglesState (true);
     midiButton.setClickingTogglesState (true);
+    recorderButton.setClickingTogglesState (true);
+    recorderButton.setTooltip ("The four-track recorder: play along to the click and layer guitar parts");
     midiButton.setTooltip ("MIDI control: footswitch and keyboard messages that switch blocks, tap the tempo and load presets");
 
-    for (auto* button : { &recButton, &tunerButton, &metroButton, &midiButton })
+    for (auto* button : { &recButton, &tunerButton, &metroButton, &midiButton, &recorderButton })
         addAndMakeVisible (*button);
 }
 
@@ -113,6 +115,7 @@ void ToolBar::resized()
     tunerButton.setBounds (6 + 112, 2, 78, 32);
     metroButton.setBounds (6 + 198, 2, 112, 32);
     midiButton.setBounds (6 + 318, 2, 72, 32);
+    recorderButton.setBounds (6 + 398, 2, 104, 32);
 }
 
 void ToolBar::paint (juce::Graphics& g)

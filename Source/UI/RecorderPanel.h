@@ -1,0 +1,70 @@
+/*
+    RecorderPanel.h -- the Recorder page: a four-track recorder on the output (the whole rig, as you hear it). Arm a track, press Record,
+    play along to the click and what you play is kept; the other tracks play with you. Tracks can be looped over a few bars, muted,
+    soloed, levelled, cleared and undone, and are kept between runs. Takes are lined up against the click using the audio
+    device's own latency figures plus a nudge of the player's.
+*/
+#pragma once
+
+#include "Pages.h"
+
+namespace ui
+{
+class RecorderPanel : public Page,
+                      private juce::Timer
+{
+public:
+    explicit RecorderPanel (AmpProcessor&);
+    ~RecorderPanel() override;
+
+    void paint (juce::Graphics&) override;
+    void resized() override;
+    void visibilityChanged() override;
+    void mouseDown (const juce::MouseEvent&) override;
+    void mouseDrag (const juce::MouseEvent&) override;
+
+    /** For the screenshot tool: takes the memory and fills the tracks with made-up playing, and puts the playhead in bar 5. */
+    void fillForPicture (bool recordingOnTrackTwo);
+
+private:
+    class Step;
+    class LevelBar;
+
+    void timerCallback() override;
+    void ensureOpen();
+    void pressRecord();
+    void pressPlay();
+    void refreshPeaks (bool all);
+    void markDirty();
+    void saveNow();
+    void seekFromMouse (const juce::MouseEvent&);
+    juce::Rectangle<float> laneArea (int track) const;
+    void say (const juce::String&);
+    int syncSamples() const;
+    float deviceMs() const;
+
+    AmpProcessor& processor;
+    amp::fx::Multitrack& rec;
+
+    juce::TextButton rewindButton { "|<" }, stopButton { "Stop" }, playButton { "Play" }, recordButton { "Record" },
+                     loopButton { "Loop" }, countInButton { "Count-in" }, clickButton { "Click" }, undoButton { "Undo" }, mixButton { "Save mix" };
+    juce::TextButton armButton[4], muteButton[4], soloButton[4], clearButton[4];
+    std::unique_ptr<LevelBar> level[4];
+    std::unique_ptr<Stepper> tempoStep;
+    std::unique_ptr<Step> barsStep, loopFromStep, loopToStep, nudgeStep;
+
+    struct Lane { std::vector<float> peaks; uint32_t version = 0xffffffffu; int cols = 0; int64_t span = 0; };
+    Lane lanes[4];
+    float meterShown[4] {};
+    juce::String message;
+    int messageTicks = 0;
+    bool opened = false, failed = false, dirty = false, wasRecording = false, demo = false;
+    int dirtyTicks = 0, latencyTicks = 0;
+    float shownDeviceMs = 0.0f;
+    float nudgeMs = 0.0f;
+    int loopFrom = 0, loopTo = 4;     // bars, 0-based, end exclusive
+    juce::Rectangle<float> transportArea, rulerArea, timeArea;
+    float laneLeft = 240.0f, laneRight = 1136.0f, firstTrackTop = 160.0f, trackHeight = 100.0f;
+    bool draggingSeek = false;
+};
+}

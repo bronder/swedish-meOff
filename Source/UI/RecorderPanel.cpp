@@ -1,0 +1,764 @@
+#include "RecorderPanel.h"
+#include "../RecorderSession.h"
+
+#include <juce_audio_utils/juce_audio_utils.h>
+
+#if defined (JucePlugin_Build_Standalone) && JucePlugin_Build_Standalone
+ #include <juce_audio_plugin_client/Standalone/juce_StandaloneFilterWindow.h>
+ #define SHRED_HAS_STANDALONE_HOLDER 1
+#endif
+
+namespace ui
+{
+using amp::fx::Multitrack;
+
+namespace
+{
+constexpr int numTracks = Multitrack::tracks;
+const juce::Colour recRed { 0xffff4a2a };
+
+juce::String clockText (double seconds)
+{
+    const int tenths = (int) (seconds * 10.0);
+    return juce::String (tenths / 600) + ":" + juce::String ((tenths / 10) % 60).paddedLeft ('0', 2) + "." + juce::String (tenths % 10);
+}
+}
+
+//==============================================================================
+/** A setting with a minus and a plus and a readout, like the metronome page's, but driven by callbacks (not a parameter). */
+class RecorderPanel::Step : public juce::Component,
+                            public juce::SettableTooltipClient
+{
+public:
+    Step (const juce::String& label, std::function<juce::String()> text, std::function<void (int)> nudgeBy)
+        : labelText (label), getText (std::move (text)), nudge (std::move (nudgeBy))
+    {
+        for (auto* b : { &minus, &plus })
+        {
+            b->setConnectedEdges (0);
+            b->setRepeatSpeed (400, 70);
+            addAndMakeVisible (*b);
+        }
+
+        minus.setTitle (label + " down");
+        plus.setTitle (label + " up");
+        minus.onClick = [this] { nudge (-1); repaint(); };
+        plus.onClick = [this] { nudge (1); repaint(); };
+    }
+
+    void resized() override
+    {
+        auto r = getLocalBounds().withTrimmedTop (22);
+        minus.setBounds (r.removeFromLeft (38));
+        plus.setBounds (r.removeFromRight (38));
+        readout = r.reduced (6, 0).toFloat();
+    }
+
+    void paint (juce::Graphics& g) override
+    {
+        g.setOpacity (isEnabled() ? 1.0f : 0.45f);
+        g.setColour (fd::creamDim());
+        g.setFont (fd::font (fd::Face::SemiBold, 12.5f));
+        g.drawText (labelText, getLocalBounds().removeFromTop (18), juce::Justification::centred, false);
+        fd::drawReadout (g, readout, getText(), 17.0f);
+    }
+
+private:
+    juce::TextButton minus { juce::String::fromUTF8 ("\xe2\x88\x92") }, plus { "+" };
+    juce::String labelText;
+    std::function<juce::String()> getText;
+    std::function<void (int)> nudge;
+    juce::Rectangle<float> readout;
+};
+
+/** A level from 0 to 10 for one track: a groove and a handle; drag it, or double-click to put it back to 7. */
+class RecorderPanel::LevelBar : public juce::Component,
+                                public juce::SettableTooltipClient
+{
+public:
+    std::function<void (float)> onChange;
+    float value = 7.0f;
+
+    void paint (juce::Graphics& g) override
+    {
+        const auto r = getLocalBounds().toFloat().reduced (6.0f, 0.0f);
+        const float y = r.getCentreY();
+        g.setColour (juce::Colour (0xff2a2212));
+        g.fillRoundedRectangle (r.getX(), y - 3.0f, r.getWidth(), 6.0f, 3.0f);
+        const float x = r.getX() + r.getWidth() * value / 10.0f;
+        g.setColour (fd::gold());
+        g.fillRoundedRectangle (r.getX(), y - 3.0f, x - r.getX(), 6.0f, 3.0f);
+        g.setColour (fd::goldHi());
+        g.fillRoundedRectangle (x - 5.0f, y - 10.0f, 10.0f, 20.0f, 3.0f);
+        g.setColour (fd::goldLo());
+        g.drawRoundedRectangle (x - 5.0f, y - 10.0f, 10.0f, 20.0f, 3.0f, 1.0f);
+    }
+
+    void mouseDown (const juce::MouseEvent& e) override { set (e); }
+    void mouseDrag (const juce::MouseEvent& e) override { set (e); }
+    void mouseDoubleClick (const juce::MouseEvent&) override { value = 7.0f; if (onChange) onChange (value); repaint(); }
+    void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails& w) override
+    {
+        value = juce::jlimit (0.0f, 10.0f, value + w.deltaY * 2.0f);
+        if (onChange) onChange (value);
+        repaint();
+    }
+
+private:
+    void set (const juce::MouseEvent& e)
+    {
+        const auto r = getLocalBounds().toFloat().reduced (6.0f, 0.0f);
+        value = juce::jlimit (0.0f, 10.0f, (e.position.x - r.getX()) / r.getWidth() * 10.0f);
+        value = std::round (value * 20.0f) / 20.0f;
+        if (onChange) onChange (value);
+        repaint();
+    }
+};
+
+//==============================================================================
+RecorderPanel::RecorderPanel (AmpProcessor& p) : processor (p), rec (p.recorder())
+{
+    for (auto* b : { &rewindButton, &stopButton, &playButton, &recordButton, &loopButton, &countInButton, &clickButton, &undoButton, &mixButton })
+        addAndMakeVisible (*b);
+
+    playButton.getProperties().set ("accent", true);
+    recordButton.getProperties().set ("dot", true);
+    recordButton.setTooltip ("Record on the armed track, after a bar of count-in clicks");
+    rewindButton.setTooltip ("Back to the start of the song");
+    stopButton.setTooltip ("Stop (the position stays where it is)");
+    playButton.setTooltip ("Play the tracks");
+    undoButton.setTooltip ("Give back the track as it was before the last recording (press again to redo)");
+    mixButton.setTooltip ("Save the four tracks, as levelled, as one WAV file in AmpSim/Recordings");
+
+    for (auto* b : { &loopButton, &countInButton, &clickButton })
+    {
+        b->setClickingTogglesState (true);
+        b->getProperties().set ("chip", true);
+    }
+
+    loopButton.setTooltip ("Go round and round the bars chosen below; each pass of a recording replaces the last");
+    countInButton.setTooltip ("A bar of four clicks before a recording starts");
+    clickButton.setTooltip ("Keep the click going while the tracks play (it is never recorded)");
+    loopButton.onClick = [this] { rec.setLoop (loopButton.getToggleState(), loopFrom, loopTo); markDirty(); };
+    countInButton.onClick = [this] { rec.setCountIn (countInButton.getToggleState()); markDirty(); };
+    clickButton.onClick = [this] { rec.setClickDuring (clickButton.getToggleState()); markDirty(); };
+
+    rewindButton.onClick = [this] { rec.command (Multitrack::Rewind); };
+    stopButton.onClick = [this] { rec.command (Multitrack::Stop); };
+    playButton.onClick = [this] { pressPlay(); };
+    recordButton.onClick = [this] { pressRecord(); };
+    undoButton.onClick = [this]
+    {
+        if (rec.undo())
+            markDirty();
+    };
+
+    mixButton.onClick = [this]
+    {
+        recorder::Settings s;
+        s.tempo = rec.getTempo();
+        s.bars = rec.getBars();
+        for (int t = 0; t < numTracks; ++t) { s.levels[t] = rec.getLevel (t); s.mutes[t] = rec.getMute (t); }
+        const auto folder = AmpProcessor::recordingFolder();
+        folder.createDirectory();
+        const auto file = folder.getNonexistentChildFile (juce::Time::getCurrentTime().formatted ("shred-meOff mix %Y-%m-%d %H-%M-%S"), ".wav");
+        const auto error = recorder::exportMix (rec, s, file);
+        say (error.isEmpty() ? "Saved " + file.getFileName() + " in AmpSim/Recordings" : error);
+    };
+
+    for (int t = 0; t < numTracks; ++t)
+    {
+        armButton[t].setButtonText ("Rec");
+        armButton[t].setClickingTogglesState (false);
+        armButton[t].getProperties().set ("dot", true);
+        armButton[t].setTooltip ("Arm this track for recording (one at a time)");
+        armButton[t].onClick = [this, t]
+        {
+            if (rec.getState() != Multitrack::Stopped)
+                return;
+
+            rec.arm (rec.getArmed() == t ? -1 : t);
+        };
+
+        muteButton[t].setButtonText ("M");
+        muteButton[t].setClickingTogglesState (true);
+        muteButton[t].getProperties().set ("chip", true);
+        muteButton[t].setTooltip ("Mute this track");
+        muteButton[t].onClick = [this, t] { rec.setMute (t, muteButton[t].getToggleState()); markDirty(); };
+
+        soloButton[t].setButtonText ("S");
+        soloButton[t].setClickingTogglesState (true);
+        soloButton[t].getProperties().set ("chip", true);
+        soloButton[t].setTooltip ("Hear only the soloed tracks");
+        soloButton[t].onClick = [this, t] { rec.setSolo (t, soloButton[t].getToggleState()); };
+
+        clearButton[t].setButtonText ("Clear");
+        clearButton[t].setTooltip ("Empty this track (Undo gives it back)");
+        clearButton[t].onClick = [this, t] { if (rec.clearTrack (t)) markDirty(); };
+
+        level[t] = std::make_unique<LevelBar>();
+        level[t]->onChange = [this, t] (float v) { rec.setLevel (t, v); markDirty(); };
+        level[t]->setTooltip ("Track level (double-click for the middle)");
+
+        for (auto* c : { &armButton[t], &muteButton[t], &soloButton[t], &clearButton[t] })
+            addAndMakeVisible (*c);
+
+        addAndMakeVisible (*level[t]);
+    }
+
+    tempoStep = std::make_unique<Stepper> (p.apvts, "metro.bpm", "Tempo", [] (int v) { return juce::String (v) + " BPM"; });
+    tempoStep->setTooltip ("The tempo of the song. Takes are kept at the tempo they were made at, so change it before recording");
+
+    barsStep = std::make_unique<Step> ("Song length", [this] { const int b = rec.getBars(); return juce::String (b) + (b == 1 ? " bar" : " bars"); },
+                                       [this] (int by)
+                                       {
+                                           if (rec.getState() != Multitrack::Stopped) return;
+                                           const int most = rec.isReady() ? rec.maxBars (rec.getTempo()) : 64;
+                                           rec.setBars (juce::jlimit (1, std::min (64, most), rec.getBars() + by));
+                                           loopTo = juce::jlimit (1, rec.getBars(), loopTo);
+                                           loopFrom = juce::jlimit (0, loopTo - 1, loopFrom);
+                                           rec.setLoop (loopButton.getToggleState(), loopFrom, loopTo);
+                                           markDirty();
+                                       });
+    loopFromStep = std::make_unique<Step> ("Loop from bar", [this] { return juce::String (loopFrom + 1); },
+                                           [this] (int by)
+                                           {
+                                               if (rec.getState() != Multitrack::Stopped) return;
+                                               loopFrom = juce::jlimit (0, loopTo - 1, loopFrom + by);
+                                               rec.setLoop (loopButton.getToggleState(), loopFrom, loopTo);
+                                               markDirty();
+                                           });
+    loopToStep = std::make_unique<Step> ("Loop to bar", [this] { return juce::String (loopTo); },
+                                         [this] (int by)
+                                         {
+                                             if (rec.getState() != Multitrack::Stopped) return;
+                                             loopTo = juce::jlimit (loopFrom + 1, rec.getBars(), loopTo + by);
+                                             rec.setLoop (loopButton.getToggleState(), loopFrom, loopTo);
+                                             markDirty();
+                                         });
+    nudgeStep = std::make_unique<Step> ("Sync nudge", [this] { return (nudgeMs > 0.0f ? "+" : "") + juce::String (juce::roundToInt (nudgeMs)) + " ms"; },
+                                        [this] (int by)
+                                        {
+                                            nudgeMs = juce::jlimit (-30.0f, 80.0f, nudgeMs + (float) by);
+                                            rec.setLatencySamples (syncSamples());
+                                            markDirty();
+                                        });
+    loopFromStep->setTooltip ("Where the loop starts");
+    loopToStep->setTooltip ("The last bar of the loop");
+    nudgeStep->setTooltip ("If your recordings sound late against the click, raise this (a few milliseconds at a time); if early, lower it. "
+                           "The audio device's own delay is already taken out");
+    barsStep->setTooltip ("How many bars long the song is (the memory holds about two minutes)");
+
+    for (auto* s : { (juce::Component*) tempoStep.get(), (juce::Component*) barsStep.get(), (juce::Component*) loopFromStep.get(),
+                     (juce::Component*) loopToStep.get(), (juce::Component*) nudgeStep.get() })
+        addAndMakeVisible (*s);
+
+    startTimerHz (30);
+}
+
+RecorderPanel::~RecorderPanel()
+{
+    stopTimer();
+
+    if (dirty && opened && rec.getState() == Multitrack::Stopped)
+        saveNow();
+}
+
+float RecorderPanel::deviceMs() const
+{
+   #if SHRED_HAS_STANDALONE_HOLDER
+    if (auto* holder = juce::StandalonePluginHolder::getInstance())
+        if (auto* device = holder->deviceManager.getCurrentAudioDevice())
+            if (device->getCurrentSampleRate() > 0.0)
+                return (float) ((device->getInputLatencyInSamples() + device->getOutputLatencyInSamples()) * 1000.0 / device->getCurrentSampleRate());
+   #endif
+
+    return 0.0f;
+}
+
+int RecorderPanel::syncSamples() const
+{
+    return juce::jmax (0, juce::roundToInt ((deviceMs() + nudgeMs) * (float) rec.sampleRate() / 1000.0f));
+}
+
+void RecorderPanel::ensureOpen()
+{
+    if (opened || failed)
+        return;
+
+    if (! processor.openRecorder())
+    {
+        failed = true;
+        return;
+    }
+
+    opened = true;
+    recorder::Settings s;
+
+    if (recorder::load (rec, s))
+    {
+        if (auto* tempo = processor.apvts.getParameter ("metro.bpm"))
+            tempo->setValueNotifyingHost (tempo->convertTo0to1 (s.tempo));
+
+        rec.setBars (std::min (s.bars, rec.maxBars (s.tempo)));
+        loopTo = juce::jlimit (1, rec.getBars(), s.loopEnd);
+        loopFrom = juce::jlimit (0, loopTo - 1, s.loopStart);
+        loopButton.setToggleState (s.loop, juce::dontSendNotification);
+        countInButton.setToggleState (s.countIn, juce::dontSendNotification);
+        clickButton.setToggleState (s.clickDuring, juce::dontSendNotification);
+        nudgeMs = s.nudgeMs;
+
+        for (int t = 0; t < numTracks; ++t)
+        {
+            rec.setLevel (t, s.levels[t]);
+            rec.setMute (t, s.mutes[t]);
+            level[t]->value = s.levels[t];
+            muteButton[t].setToggleState (s.mutes[t], juce::dontSendNotification);
+        }
+
+        rec.setCountIn (s.countIn);
+        rec.setClickDuring (s.clickDuring);
+    }
+    else
+    {
+        loopTo = 4;
+        countInButton.setToggleState (true, juce::dontSendNotification);
+        clickButton.setToggleState (true, juce::dontSendNotification);
+        rec.setBars (8);
+    }
+
+    rec.setLoop (loopButton.getToggleState(), loopFrom, loopTo);
+    rec.setLatencySamples (syncSamples());
+    refreshPeaks (true);
+}
+
+void RecorderPanel::visibilityChanged()
+{
+    if (isVisible())
+        ensureOpen();
+}
+
+void RecorderPanel::markDirty()
+{
+    dirty = true;
+    dirtyTicks = 0;
+}
+
+void RecorderPanel::saveNow()
+{
+    recorder::Settings s;
+    s.tempo = rec.getTempo();
+    s.bars = rec.getBars();
+    s.loop = loopButton.getToggleState();
+    s.loopStart = loopFrom;
+    s.loopEnd = loopTo;
+    s.countIn = countInButton.getToggleState();
+    s.clickDuring = clickButton.getToggleState();
+    s.nudgeMs = nudgeMs;
+
+    for (int t = 0; t < numTracks; ++t)
+    {
+        s.levels[t] = rec.getLevel (t);
+        s.mutes[t] = rec.getMute (t);
+    }
+
+    const auto error = recorder::save (rec, s);
+    dirty = false;
+
+    if (error.isNotEmpty())
+        say (error);
+}
+
+void RecorderPanel::say (const juce::String& text)
+{
+    message = text;
+    messageTicks = 30 * 8;
+    repaint();
+}
+
+void RecorderPanel::pressPlay()
+{
+    if (! opened)
+        return;
+
+    rec.command (Multitrack::Play);
+}
+
+void RecorderPanel::pressRecord()
+{
+    if (! opened || rec.getState() != Multitrack::Stopped)
+        return;
+
+    if (rec.getArmed() < 0)
+    {
+        // No track armed: take the first empty one (or the first).
+        int pick = 0;
+
+        for (int t = 0; t < numTracks; ++t)
+            if (! rec.hasAudio (t)) { pick = t; break; }
+
+        rec.arm (pick);
+    }
+
+    rec.setLatencySamples (syncSamples());
+    rec.setTempo ((double) processor.apvts.getRawParameterValue ("metro.bpm")->load());
+    rec.backup (rec.getArmed());
+    rec.command (Multitrack::Record);
+}
+
+//==============================================================================
+juce::Rectangle<float> RecorderPanel::laneArea (int track) const
+{
+    return { laneLeft, firstTrackTop + (float) track * (trackHeight + 6.0f), laneRight - laneLeft, trackHeight };
+}
+
+void RecorderPanel::refreshPeaks (bool all)
+{
+    if (! opened)
+        return;
+
+    const int cols = juce::jmax (1, (int) (laneRight - laneLeft));
+    const int64_t span = std::max<int64_t> (1, rec.songSamples());
+
+    for (int t = 0; t < numTracks; ++t)
+    {
+        auto& lane = lanes[t];
+        const auto version = rec.version (t);
+
+        if (! all && lane.version == version && lane.cols == cols && lane.span == span)
+            continue;
+
+        lane.peaks.assign ((size_t) cols, 0.0f);
+        lane.version = version;
+        lane.cols = cols;
+        lane.span = span;
+        const int64_t used = rec.usedFrames (t);
+
+        if (used <= 0)
+            continue;
+
+        const float* left = rec.channel (t, 0);
+        const float* right = rec.channel (t, 1);
+
+        for (int c = 0; c < cols; ++c)
+        {
+            const int64_t a = span * c / cols, b = std::min (used, std::max (a + 1, span * (c + 1) / cols));
+            float pk = 0.0f;
+
+            for (int64_t i = a; i < b; ++i)
+                pk = std::max (pk, std::max (std::abs (left[i]), std::abs (right[i])));
+
+            lane.peaks[(size_t) c] = pk;
+        }
+    }
+}
+
+void RecorderPanel::timerCallback()
+{
+    if (! isVisible())
+        return;
+
+    if (! opened)
+    {
+        ensureOpen();
+        repaint();
+        return;
+    }
+
+    rec.setTempo ((double) processor.apvts.getRawParameterValue ("metro.bpm")->load());
+
+    if (++latencyTicks >= 30)
+    {
+        latencyTicks = 0;
+        const float ms = deviceMs();
+
+        if (std::abs (ms - shownDeviceMs) > 0.01f)
+            shownDeviceMs = ms;
+
+        rec.setLatencySamples (syncSamples());
+    }
+
+    const auto state = rec.getState();
+    const bool running = state != Multitrack::Stopped;
+    const bool recording = rec.isRecording();
+
+    playButton.setToggleState (state == Multitrack::Playing && ! recording, juce::dontSendNotification);
+    recordButton.setToggleState (recording || (state == Multitrack::CountIn), juce::dontSendNotification);
+    recordButton.setButtonText (state == Multitrack::CountIn ? "Count-in" : "Record");
+
+    for (int t = 0; t < numTracks; ++t)
+    {
+        armButton[t].setToggleState (rec.getArmed() == t, juce::dontSendNotification);
+        armButton[t].setEnabled (! running);
+        clearButton[t].setEnabled (! running && rec.hasAudio (t));
+        meterShown[t] = std::max (meterShown[t] * 0.85f, rec.takeMeter (t));
+    }
+
+    rewindButton.setEnabled (! running);
+    undoButton.setEnabled (! running && rec.canUndo());
+    mixButton.setEnabled (! running);
+    barsStep->setEnabled (! running);
+    loopFromStep->setEnabled (! running);
+    loopToStep->setEnabled (! running);
+
+    if (wasRecording && ! recording)
+        markDirty();
+
+    wasRecording = recording;
+
+    if (dirty && ! running && ++dirtyTicks > 45)
+        saveNow();
+
+    if (messageTicks > 0 && --messageTicks == 0)
+        message = {};
+
+    refreshPeaks (false);
+    repaint();
+}
+
+void RecorderPanel::seekFromMouse (const juce::MouseEvent& e)
+{
+    if (! opened || rec.getState() != Multitrack::Stopped)
+        return;
+
+    const float x = juce::jlimit (laneLeft, laneRight, e.position.x);
+    const double span = (double) rec.songSamples();
+    const double beat = span / (double) (rec.getBars() * Multitrack::beatsPerBar);
+    const double at = (double) (x - laneLeft) / (double) (laneRight - laneLeft) * span;
+    rec.seek ((int64_t) std::llround (std::round (at / beat) * beat));
+}
+
+void RecorderPanel::mouseDown (const juce::MouseEvent& e)
+{
+    draggingSeek = e.position.x >= laneLeft && e.position.x <= laneRight && e.position.y >= rulerArea.getY() && e.position.y <= firstTrackTop + 4.0f * (trackHeight + 6.0f);
+
+    if (draggingSeek)
+        seekFromMouse (e);
+}
+
+void RecorderPanel::mouseDrag (const juce::MouseEvent& e)
+{
+    if (draggingSeek)
+        seekFromMouse (e);
+}
+
+//==============================================================================
+void RecorderPanel::resized()
+{
+    transportArea = { 0.0f, 0.0f, (float) getWidth(), 126.0f };
+    timeArea = { 14.0f, 8.0f, 148.0f, 40.0f };
+
+    float x = 170.0f;
+    const auto put = [&] (juce::Component& c, int w) { c.setBounds ((int) x, 8, w, 40); x += (float) w + 8.0f; };
+    put (rewindButton, 46);
+    put (stopButton, 60);
+    put (playButton, 84);
+    put (recordButton, 104);
+    x += 14.0f;
+    put (loopButton, 76);
+    put (countInButton, 100);
+    put (clickButton, 76);
+    x += 14.0f;
+    put (undoButton, 72);
+    put (mixButton, 106);
+
+    const auto step = [] (juce::Component& c, int x0) { c.setBounds (x0, 54, 176, 66); };
+    step (*tempoStep, 14);
+    step (*barsStep, 200);
+    step (*loopFromStep, 386);
+    step (*loopToStep, 572);
+    step (*nudgeStep, 758);
+
+    rulerArea = { laneLeft, 132.0f, laneRight - laneLeft, 20.0f };
+    firstTrackTop = 156.0f;
+    trackHeight = ((float) getHeight() - firstTrackTop - 3.0f * 6.0f) / 4.0f;
+
+    for (int t = 0; t < numTracks; ++t)
+    {
+        const float top = firstTrackTop + (float) t * (trackHeight + 6.0f);
+        armButton[t].setBounds (46, (int) top + 10, 62, 30);
+        muteButton[t].setBounds (118, (int) top + 10, 36, 30);
+        soloButton[t].setBounds (158, (int) top + 10, 36, 30);
+        clearButton[t].setBounds (172, (int) (top + trackHeight) - 34, 54, 26);
+        level[t]->setBounds (12, (int) (top + trackHeight) - 38, 152, 32);
+    }
+}
+
+void RecorderPanel::paint (juce::Graphics& g)
+{
+    // The transport.
+    fd::drawQuietPanel (g, transportArea.reduced (0.5f));
+
+    if (failed)
+    {
+        g.setColour (fd::cream());
+        g.setFont (fd::font (fd::Face::SemiBold, 18.0f));
+        g.drawFittedText (processor.recorderRateChanged() ? "The sample rate changed since the Recorder was opened. Restart the app to use it again."
+                                                          : "The Recorder could not get the memory it needs.",
+                          getLocalBounds().withTop (150), juce::Justification::centred, 2);
+        return;
+    }
+
+    if (! opened)
+        return;
+
+    g.setColour (fd::goldHi());
+    g.setFont (juce::Font (juce::FontOptions ("Consolas", 30.0f, juce::Font::bold)));
+    const auto state = rec.getState();
+    const double rate = rec.sampleRate();
+
+    if (state == Multitrack::CountIn)
+        g.drawText ("Count-in", timeArea, juce::Justification::centredLeft, false);
+    else
+        g.drawText (clockText ((double) rec.getPosition() / rate), timeArea, juce::Justification::centredLeft, false);
+
+    // What the sync is: the device's own figure, plus the nudge.
+    g.setColour (fd::creamDim());
+    g.setFont (fd::font (fd::Face::Medium, 12.0f));
+    const auto syncText = "Sync: " + juce::String (shownDeviceMs, 1) + " ms from the audio device" + (nudgeMs != 0.0f ? ", nudged " + juce::String (nudgeMs, 0) + " ms" : juce::String());
+    g.drawFittedText (syncText, juce::Rectangle<int> (948, 58, 190, 36), juce::Justification::topLeft, 3);
+
+    if (message.isNotEmpty())
+    {
+        g.setColour (fd::emberText());
+        g.setFont (fd::font (fd::Face::SemiBold, 13.0f));
+        g.drawFittedText (message, juce::Rectangle<int> (948, 94, 190, 30), juce::Justification::topLeft, 2);
+    }
+
+    // The ruler: a number at every bar, a tick at every beat; the loop in gold.
+    const int bars = rec.getBars();
+    const float laneW = laneRight - laneLeft;
+    const float barW = laneW / (float) bars;
+
+    if (rec.getLoopOn())
+    {
+        g.setColour (fd::gold().withAlpha (0.28f));
+        g.fillRect (laneLeft + barW * (float) loopFrom, rulerArea.getY(), barW * (float) (loopTo - loopFrom), rulerArea.getHeight());
+    }
+
+    g.setFont (fd::font (fd::Face::SemiBold, 11.5f));
+
+    for (int b = 0; b <= bars * 4; ++b)
+    {
+        const float bx = laneLeft + laneW * (float) b / (float) (bars * 4);
+        const bool bar = b % 4 == 0;
+        g.setColour (fd::creamDim().withAlpha (bar ? 0.8f : 0.35f));
+        g.drawVerticalLine ((int) bx, rulerArea.getBottom() - (bar ? 14.0f : 6.0f), rulerArea.getBottom());
+
+        if (bar && b < bars * 4 && (bars <= 16 || (b / 4) % 2 == 0))
+            g.drawText (juce::String (b / 4 + 1), juce::Rectangle<float> (bx + 3.0f, rulerArea.getY(), 30.0f, 14.0f), juce::Justification::centredLeft, false);
+    }
+
+    const float songW = laneW;
+    const double span = (double) std::max<int64_t> (1, rec.songSamples());
+    const float playX = laneLeft + songW * (float) ((double) rec.getPosition() / span);
+
+    // The tracks.
+    for (int t = 0; t < numTracks; ++t)
+    {
+        const auto lane = laneArea (t);
+        const float top = lane.getY();
+        const bool armed = rec.getArmed() == t;
+        const bool recordingThis = armed && rec.isRecording();
+        const juce::Rectangle<float> head { 0.0f, top, laneLeft - 6.0f, trackHeight };
+
+        g.setColour (juce::Colour (0xff0b0907));
+        g.fillRoundedRectangle (head, 8.0f);
+        g.fillRoundedRectangle (lane, 8.0f);
+        g.setColour (armed ? recRed.withAlpha (0.9f) : fd::gold().withAlpha (0.35f));
+        g.drawRoundedRectangle (head.reduced (0.5f), 8.0f, armed ? 1.6f : 1.0f);
+        g.drawRoundedRectangle (lane.reduced (0.5f), 8.0f, armed ? 1.6f : 1.0f);
+
+        if (recordingThis)
+        {
+            g.setColour (recRed.withAlpha (0.12f));
+            g.fillRoundedRectangle (lane, 8.0f);
+        }
+
+        g.setColour (fd::gold());
+        g.setFont (fd::font (fd::Face::Bold, 22.0f));
+        g.drawText (juce::String (t + 1), juce::Rectangle<float> (12.0f, top + 8.0f, 24.0f, 30.0f), juce::Justification::centredLeft, false);
+        g.setColour (fd::creamDim());
+        g.setFont (fd::font (fd::Face::Medium, 12.0f));
+        g.drawText (rec.hasAudio (t) ? "Guitar" : "Empty", juce::Rectangle<float> (10.0f, top + 34.0f, 90.0f, 16.0f), juce::Justification::centredLeft, false);
+
+        // A meter under the level.
+        const float m = juce::jlimit (0.0f, 1.0f, (juce::Decibels::gainToDecibels (meterShown[t], -60.0f) + 60.0f) / 60.0f);
+        const juce::Rectangle<float> meter (16.0f, top + trackHeight * 0.5f - 4.0f, 200.0f, 7.0f);
+        g.setColour (juce::Colour (0xff1d170c));
+        g.fillRoundedRectangle (meter, 3.0f);
+        g.setColour (m > 0.95f ? recRed : juce::Colour (0xff3ee67a));
+        g.fillRoundedRectangle (meter.withWidth (meter.getWidth() * m), 3.0f);
+
+        // Waveform.
+        g.saveState();
+        g.reduceClipRegion (lane.toNearestInt().reduced (2));
+        const auto& peaks = lanes[t].peaks;
+        const float mid = lane.getCentreY(), half = trackHeight * 0.5f - 8.0f;
+        g.setColour (recordingThis ? recRed : fd::gold().withAlpha (0.9f));
+
+        for (size_t c = 0; c < peaks.size(); ++c)
+        {
+            const float h = std::pow (std::min (1.0f, peaks[c]), 0.6f) * half;
+
+            if (h > 0.4f)
+                g.fillRect (laneLeft + (float) c, mid - h, 1.0f, h * 2.0f);
+        }
+
+        g.restoreState();
+
+        if (rec.getLoopOn())
+        {
+            g.setColour (fd::gold().withAlpha (0.10f));
+            g.fillRect (laneLeft + barW * (float) loopFrom, top, barW * (float) (loopTo - loopFrom), trackHeight);
+        }
+    }
+
+    // The playhead over the ruler and the lanes.
+    g.setColour (recRed);
+    g.fillRect (playX - 1.0f, rulerArea.getY(), 2.0f, firstTrackTop + 4.0f * (trackHeight + 6.0f) - 6.0f - rulerArea.getY());
+    juce::Path head;
+    head.addTriangle (playX - 6.0f, rulerArea.getY(), playX + 6.0f, rulerArea.getY(), playX, rulerArea.getY() + 9.0f);
+    g.fillPath (head);
+}
+
+void RecorderPanel::fillForPicture (bool recordingOnTrackTwo)
+{
+    ensureOpen();
+
+    if (! opened)
+        return;
+
+    demo = true;
+    rec.setBars (8);
+    rec.setTempo (100.0);
+    const auto rate = rec.sampleRate();
+    const int frames = (int) (rate * 60.0 / 100.0 * 4.0 * 8.0);
+    juce::Random random (7);
+
+    for (int t = 0; t < numTracks; ++t)
+    {
+        float* left = rec.channelForLoad (t, 0);
+        float* right = rec.channelForLoad (t, 1);
+
+        if (left == nullptr || t == 3)
+            continue;
+
+        const int from = t == 2 ? frames / 2 : 0;
+        const int to = t == 1 && recordingOnTrackTwo ? (int) (frames * 0.41) : frames;
+
+        for (int i = from; i < to; ++i)
+        {
+            const double phase = (double) i / rate;
+            const double strum = std::fmod (phase * (t == 0 ? 2.5 : 1.3) + 0.17 * t, 1.0);    // a pluck every so often, dying away
+            const float env = (float) std::exp (-strum * (t == 0 ? 3.0 : 1.6)) * (0.45f + 0.5f * (float) std::pow (std::sin (phase * 1.3 + t), 2.0));
+            left[i] = right[i] = env * (random.nextFloat() * 2.0f - 1.0f);
+        }
+
+        rec.noteLoaded (t, to);
+    }
+
+    rec.arm (1);
+    refreshPeaks (true);
+}
+}

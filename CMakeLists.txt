@@ -61,6 +61,8 @@ target_sources (AmpSim PRIVATE
     Source/UI/Foundry.cpp
     Source/UI/TopBar.cpp
     Source/UI/RecordWindow.cpp
+    Source/UI/RecorderPanel.cpp
+    Source/RecorderSession.cpp
     Source/Normalize.cpp
     Source/Video/Mp4Writer.cpp
     Source/Video/VideoRecorder.cpp

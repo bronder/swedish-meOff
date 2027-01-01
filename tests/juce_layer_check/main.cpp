@@ -10,6 +10,7 @@
 #include <thread>
 #include "FactoryPresets.h"
 #include "dsp/fx/Doubler.h"
+#include "RecorderSession.h"
 #include "Normalize.h"
 #include "Video/CameraFeed.h"
 #include "Video/CameraControls.h"
@@ -244,6 +245,98 @@ void writeWav (const juce::File& file, const std::vector<std::vector<float>>& ch
 }
 } // namespace
 
+// The four-track recorder on the real processor (a function of its own: main's frame is already large).
+void checkRecorder()
+{
+#ifdef _WIN32
+        _putenv_s ("SHRED_RECORDER_FOLDER", juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("shred-recorder-layer-check").getFullPathName().toRawUTF8());
+#else
+        setenv ("SHRED_RECORDER_FOLDER", juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("shred-recorder-layer-check").getFullPathName().toRawUTF8(), 1);
+#endif
+        AmpProcessor q;
+        prepare (q);
+        setClean (q);
+        auto& rec = q.recorder();
+        check (! rec.isReady(), "the recorder holds no memory until it is opened");
+        check (q.openRecorder() && rec.isReady(), "opening the recorder takes its memory");
+        rec.setBars (2);
+        rec.setTempo (100.0);
+        rec.setCountIn (false);
+        rec.setClickDuring (false);
+        rec.setLatencySamples (0);
+        const int spb = (int) (rate * 60.0 / 100.0);
+
+        const auto runBlocks = [&] (int total, const std::function<float (int)>& in)
+        {
+            juce::MidiBuffer midi;
+            std::vector<float> outLeft;
+
+            for (int done = 0; done < total; done += blockSize)
+            {
+                juce::AudioBuffer<float> buffer (2, blockSize);
+
+                for (int i = 0; i < blockSize; ++i)
+                {
+                    buffer.setSample (0, i, in (done + i));
+                    buffer.setSample (1, i, 0.0f);
+                }
+
+                q.processBlock (buffer, midi);
+                outLeft.insert (outLeft.end(), buffer.getReadPointer (0), buffer.getReadPointer (0) + blockSize);
+            }
+
+            return outLeft;
+        };
+
+        // A short tone burst on the second beat.
+        const auto burst = [&] (int n)
+        {
+            const int rel = n - spb;
+            return rel >= 0 && rel < 960 ? 0.3f * std::sin (6.2831853f * 440.0f * (float) rel / (float) rate) : 0.0f;
+        };
+
+        rec.arm (0);
+        rec.command (amp::fx::Multitrack::Record);
+        const auto heard = runBlocks (spb * 8 + blockSize * 4, burst);
+        check (rec.getState() == amp::fx::Multitrack::Stopped, "a two-bar song stops by itself at its end");
+
+        const float* track = rec.channel (0, 0);
+        float top = 0.0f;
+        for (int i = 0; i < spb * 8; ++i) top = std::max (top, std::abs (track[i]));
+        int onset = -1;
+        for (int i = 0; i < spb * 8 && onset < 0; ++i) if (std::abs (track[i]) > top * 0.05f) onset = i;
+        check (top > 0.003f, "what went through the rig is on the track");
+        check (onset >= spb && onset < spb + 2000, "and it starts where it was played (within the rig's own delay)");
+
+        float heardPeak = 0.0f;
+        for (float v : heard) heardPeak = std::max (heardPeak, std::abs (v));
+        check (heardPeak > 0.003f, "the track being recorded is heard live");
+
+        // Play it back on a silent input: the same sound comes out, at the same place.
+        rec.command (amp::fx::Multitrack::Rewind);
+        runBlocks (blockSize, [] (int) { return 0.0f; });
+        rec.command (amp::fx::Multitrack::Play);
+        const auto again = runBlocks (spb * 8 + blockSize * 4, [] (int) { return 0.0f; });
+        float againPeak = 0.0f;
+        int againOnset = -1;
+        for (int i = 0; i < spb * 8; ++i) againPeak = std::max (againPeak, std::abs (again[(size_t) i]));
+        for (int i = 0; i < spb * 8 && againOnset < 0; ++i) if (std::abs (again[(size_t) i]) > againPeak * 0.05f) againOnset = i;
+        check (std::abs (againPeak - top) < top * 0.05f, "played back on a silent input it has the level it was recorded at");
+        check (std::abs (againOnset - onset) <= 2, "and starts at the same sample it was stored at");
+
+        // The session is kept on disk and comes back.
+        recorder::Settings settings;
+        settings.tempo = 100.0f;
+        settings.bars = 2;
+        check (recorder::save (rec, settings).isEmpty(), "the session saves");
+        const auto savedFile = recorder::folder().getChildFile ("track 1.wav");
+        check (savedFile.existsAsFile() && savedFile.getSize() > 1000, "track 1 is a WAV file in the Recorder folder");
+        check (rec.clearTrack (0) && ! rec.hasAudio (0), "clearing empties it");
+        recorder::Settings back;
+        check (recorder::load (rec, back) && rec.hasAudio (0) && std::abs (rec.channel (0, 0)[onset] - track[onset]) < 1.0e-5f, "loading the session puts the take back, to the bit (24-bit)");
+        recorder::folder().deleteRecursively();
+    }
+
 int main()
 {
     const auto testStarted = juce::Time::getCurrentTime();
@@ -258,6 +351,14 @@ int main()
 #else
         setenv ("SHRED_NAM_LIBRARY", lib.getFullPathName().toRawUTF8(), 1);
 #endif
+    }
+
+    // SHRED_ONLY_RECORDER=1 runs just the four-track recorder's checks.
+    if (juce::SystemStats::getEnvironmentVariable ("SHRED_ONLY_RECORDER", {}).isNotEmpty())
+    {
+        checkRecorder();
+        std::cout << "\n" << (failures == 0 ? "All checks passed." : std::to_string (failures) + " check(s) FAILED.") << "\n";
+        return failures == 0 ? 0 : 1;
     }
 
     const auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("AmpSimJuceCheck");
@@ -4429,6 +4530,8 @@ int main()
         check (tone3000::attributionFor (folder.getChildFile ("none.nam")).isEmpty(), "and a model with no note gives nothing");
         folder.deleteRecursively();
     }
+
+    checkRecorder();
 
     // The checks remove the takes they make; sweep up the raw-guitar files they leave when a take's WAV was deleted (only files made during this run).
     for (const auto& f : AmpProcessor::recordingFolder().findChildFiles (juce::File::findFiles, false, "* (clean guitar).wav"))

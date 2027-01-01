@@ -814,6 +814,8 @@ void AmpProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     tuner.prepare (sampleRate, maxBlock);
     metronome.prepare (sampleRate, maxBlock, 2);
     doubler.prepare (sampleRate, maxBlock);
+    multitrack.prepare (sampleRate);
+    multitrackRateOff = multitrack.isReady() && std::abs (multitrack.sampleRate() - sampleRate) > 0.5;
     nam.prepare (sampleRate, maxBlock);
     tunerMute.reset (sampleRate, 0.03);
     tunerMute.setCurrentAndTargetValue (1.0f);
@@ -1351,6 +1353,11 @@ void AmpProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuf
                 buffer.getWritePointer (channel)[n] *= gain;
         }
     }
+
+    // The four-track recorder records what is heard here (after the output level) and plays the other tracks and its click on top, so a
+    // Record-button take includes them.
+    if (! multitrackRateOff)
+        multitrack.process (buffer.getArrayOfWritePointers(), numChannels, numSamples, clickVolume.load() * 0.1f);
 
     // A count-in clicks the metronome (not recorded) and starts the take, to the sample, on the beat after the last click.
     int captureFrom = 0;
@@ -1908,6 +1915,14 @@ void AmpProcessor::applyState (const juce::ValueTree& loaded)
 
 //==============================================================================
 // Recording
+bool AmpProcessor::openRecorder()
+{
+    if (multitrackRateOff || rate <= 0.0)
+        return false;
+
+    return multitrack.isReady() || multitrack.allocate (rate, 120.0);
+}
+
 juce::File AmpProcessor::recordingFolder()
 {
     return juce::File::getSpecialLocation (juce::File::userHomeDirectory).getChildFile ("AmpSim").getChildFile ("Recordings");

@@ -1,0 +1,186 @@
+#include "RecorderSession.h"
+
+namespace recorder
+{
+using amp::fx::Multitrack;
+
+juce::File folder()
+{
+    // The checks point this somewhere of their own, so they never touch the player's session.
+    const auto custom = juce::SystemStats::getEnvironmentVariable ("SHRED_RECORDER_FOLDER", {});
+
+    if (custom.isNotEmpty())
+        return juce::File (custom);
+
+    return juce::File::getSpecialLocation (juce::File::userHomeDirectory).getChildFile ("AmpSim").getChildFile ("Recorder");
+}
+
+static juce::File trackFile (int t) { return folder().getChildFile ("track " + juce::String (t + 1) + ".wav"); }
+static juce::File settingsFile() { return folder().getChildFile ("session.xml"); }
+
+static float levelGain (float lv)
+{
+    return lv < 1.0f ? lv * 0.1259f : std::pow (10.0f, (lv - 7.0f) * 3.0f / 20.0f);
+}
+
+juce::String save (const Multitrack& m, const Settings& s)
+{
+    if (! folder().createDirectory())
+        return "Could not make the folder " + folder().getFullPathName();
+
+    juce::WavAudioFormat wav;
+
+    for (int t = 0; t < Multitrack::tracks; ++t)
+    {
+        const auto file = trackFile (t);
+        const auto frames = (int) std::min<int64_t> (m.usedFrames (t), m.capacityFrames());
+
+        if (frames <= 0)
+        {
+            file.deleteFile();
+            continue;
+        }
+
+        file.deleteFile();
+        std::unique_ptr<juce::FileOutputStream> out (file.createOutputStream());
+
+        if (out == nullptr)
+            return "Could not write " + file.getFullPathName();
+
+        std::unique_ptr<juce::AudioFormatWriter> writer (wav.createWriterFor (out.get(), m.sampleRate(), 2, 24, {}, 0));
+
+        if (writer == nullptr)
+            return "Could not write " + file.getFullPathName();
+
+        out.release();   // the writer owns the stream now
+        const float* data[2] = { m.channel (t, 0), m.channel (t, 1) };
+
+        if (! writer->writeFromFloatArrays (data, 2, frames))
+            return "Could not write " + file.getFullPathName();
+    }
+
+    juce::XmlElement xml ("recorder");
+    xml.setAttribute ("tempo", (double) s.tempo);
+    xml.setAttribute ("bars", s.bars);
+    xml.setAttribute ("loop", s.loop);
+    xml.setAttribute ("loopStart", s.loopStart);
+    xml.setAttribute ("loopEnd", s.loopEnd);
+    xml.setAttribute ("countIn", s.countIn);
+    xml.setAttribute ("click", s.clickDuring);
+    xml.setAttribute ("nudgeMs", (double) s.nudgeMs);
+    xml.setAttribute ("rate", m.sampleRate());
+
+    for (int t = 0; t < Multitrack::tracks; ++t)
+    {
+        xml.setAttribute ("level" + juce::String (t), (double) s.levels[t]);
+        xml.setAttribute ("mute" + juce::String (t), s.mutes[t]);
+    }
+
+    return xml.writeTo (settingsFile()) ? juce::String() : "Could not write the session settings";
+}
+
+bool load (Multitrack& m, Settings& s)
+{
+    const auto xml = juce::XmlDocument::parse (settingsFile());
+
+    if (xml == nullptr || ! xml->hasTagName ("recorder"))
+        return false;
+
+    s.tempo = (float) xml->getDoubleAttribute ("tempo", 100.0);
+    s.bars = juce::jlimit (1, 64, xml->getIntAttribute ("bars", 8));
+    s.loop = xml->getBoolAttribute ("loop", false);
+    s.loopStart = xml->getIntAttribute ("loopStart", 0);
+    s.loopEnd = xml->getIntAttribute ("loopEnd", s.bars);
+    s.countIn = xml->getBoolAttribute ("countIn", true);
+    s.clickDuring = xml->getBoolAttribute ("click", true);
+    s.nudgeMs = (float) xml->getDoubleAttribute ("nudgeMs", 0.0);
+
+    for (int t = 0; t < Multitrack::tracks; ++t)
+    {
+        s.levels[t] = (float) xml->getDoubleAttribute ("level" + juce::String (t), 7.0);
+        s.mutes[t] = xml->getBoolAttribute ("mute" + juce::String (t), false);
+    }
+
+    // Takes recorded at another sample rate would play at the wrong speed; they are left on disk and not loaded.
+    if (std::abs (xml->getDoubleAttribute ("rate", m.sampleRate()) - m.sampleRate()) > 0.5)
+        return true;
+
+    juce::AudioFormatManager formats;
+    formats.registerBasicFormats();
+
+    for (int t = 0; t < Multitrack::tracks; ++t)
+    {
+        const auto file = trackFile (t);
+
+        if (! file.existsAsFile())
+            continue;
+
+        std::unique_ptr<juce::AudioFormatReader> reader (formats.createReaderFor (file));
+
+        if (reader == nullptr || reader->sampleRate <= 0.0)
+            continue;
+
+        const auto frames = (int) std::min<juce::int64> (reader->lengthInSamples, m.capacityFrames());
+        float* left = m.channelForLoad (t, 0);
+        float* right = m.channelForLoad (t, 1);
+
+        if (left == nullptr || right == nullptr)
+            continue;
+
+        juce::AudioBuffer<float> buffer (2, frames);
+        reader->read (&buffer, 0, frames, 0, true, true);
+        std::copy (buffer.getReadPointer (0), buffer.getReadPointer (0) + frames, left);
+        std::copy (buffer.getReadPointer (reader->numChannels > 1 ? 1 : 0), buffer.getReadPointer (reader->numChannels > 1 ? 1 : 0) + frames, right);
+        m.noteLoaded (t, frames);
+    }
+
+    return true;
+}
+
+juce::String exportMix (const Multitrack& m, const Settings& s, const juce::File& destination)
+{
+    const double barSamples = m.barSamplesFor (s.tempo);
+    const auto frames = (int) std::llround (barSamples * s.bars);
+
+    if (frames <= 0 || frames > m.capacityFrames())
+        return "Nothing to mix";
+
+    juce::AudioBuffer<float> mix (2, frames);
+    mix.clear();
+    bool any = false;
+    bool anySolo = false; // solo is a live listening aid; the export uses levels and mutes only
+    juce::ignoreUnused (anySolo);
+
+    for (int t = 0; t < Multitrack::tracks; ++t)
+    {
+        if (s.mutes[t] || ! m.hasAudio (t))
+            continue;
+
+        const float g = levelGain (s.levels[t]);
+        const int n = (int) std::min<int64_t> (frames, m.usedFrames (t));
+
+        for (int c = 0; c < 2; ++c)
+            juce::FloatVectorOperations::addWithMultiply (mix.getWritePointer (c), m.channel (t, c), g, n);
+
+        any = true;
+    }
+
+    if (! any)
+        return "Every track is empty or muted";
+
+    destination.deleteFile();
+    juce::WavAudioFormat wav;
+    std::unique_ptr<juce::FileOutputStream> out (destination.createOutputStream());
+
+    if (out == nullptr)
+        return "Could not write " + destination.getFullPathName();
+
+    std::unique_ptr<juce::AudioFormatWriter> writer (wav.createWriterFor (out.get(), m.sampleRate(), 2, 24, {}, 0));
+
+    if (writer == nullptr)
+        return "Could not write " + destination.getFullPathName();
+
+    out.release();
+    return writer->writeFromAudioSampleBuffer (mix, 0, frames) ? juce::String() : "Could not write " + destination.getFullPathName();
+}
+}

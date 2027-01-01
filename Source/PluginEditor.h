@@ -11,6 +11,7 @@
 #include "UI/Look.h"
 #include "UI/Pages.h"
 #include "UI/RecordWindow.h"
+#include "UI/RecorderPanel.h"
 #include "UI/Stage.h"
 #include "UI/TabStrip.h"
 #include "UI/TopBar.h"
@@ -29,7 +30,7 @@ public:
     void paint (juce::Graphics&) override;
     bool keyPressed (const juce::KeyPress&) override;
 
-    // For the screenshot tool and tests: open the large page of a block (-1 closes it), or a tool (0 none, 1 tuner, 2 metronome, 3 MIDI).
+    // For the screenshot tool and tests: open the large page of a block (-1 closes it), or a tool (0 none, 1 tuner, 2 metronome, 3 MIDI, 4 recorder).
     void selectBlock (int block);
     int getSelectedBlock() const { return selected; }
     ui::PedalBoard& getBoard() { return boardPre; }       // Pre-Effects
@@ -40,7 +41,8 @@ public:
     ui::HistoryBar& getHistoryBar() { return historyBar; }
     bool isOverlayOpen() const { return overlay.isVisible(); }
     void closeOverlay();
-    void openTool (int tool) { showTool (tool == 1 ? static_cast<juce::Component*> (&tunerPanel) : tool == 2 ? static_cast<juce::Component*> (&metronomePanel) : tool == 3 ? static_cast<juce::Component*> (&midiPanel) : nullptr); }
+    void openTool (int tool) { showTool (tool == 1 ? static_cast<juce::Component*> (&tunerPanel) : tool == 2 ? static_cast<juce::Component*> (&metronomePanel) : tool == 3 ? static_cast<juce::Component*> (&midiPanel) : tool == 4 ? static_cast<juce::Component*> (&recorderPanel) : nullptr); }
+    ui::RecorderPanel& getRecorderPanel() { return recorderPanel; }
     ui::RecordWindow& recordingWindow()   // opens it if needed (for the screenshot tool)
     {
         if (recordWindow == nullptr)
@@ -100,6 +102,7 @@ private:
     ui::TunerPanel tunerPanel;
     ui::MetronomePanel metronomePanel;
     ui::MidiPanel midiPanel;
+    ui::RecorderPanel recorderPanel;
     std::array<std::unique_ptr<ui::Page>, blocks::Count> pages;
     int selected = -1;
     juce::Component* shownPage = nullptr;

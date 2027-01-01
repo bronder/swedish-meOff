@@ -12,6 +12,7 @@
 #include "dsp/fx/Compressor.h"
 #include "dsp/fx/Gate.h"
 #include "dsp/fx/Tremolo.h"
+#include "dsp/fx/Multitrack.h"
 #include "MidiControl.h"
 #include "NamHost.h"
 #include "dsp/fx/Modulation.h"
@@ -242,6 +243,12 @@ public:
 
     float takeOutputPeak() { return outputPeak.exchange (0.0f); }
 
+    // The four-track recorder. The audio memory (about 120 s of stereo a track) is taken the first time the recorder is opened; it is
+    // sized for the sample rate of that moment, so after the rate changes the recorder is switched off until the app is restarted.
+    amp::fx::Multitrack& recorder() { return multitrack; }
+    bool openRecorder();                                   // true when the recorder can be used (memory taken, rate unchanged)
+    bool recorderRateChanged() const { return multitrackRateOff; }
+
     static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
 
     juce::AudioProcessorValueTreeState apvts;
@@ -310,6 +317,8 @@ private:
     amp::fx::Tuner tuner;
     amp::fx::Metronome metronome;
     amp::fx::Doubler doubler;
+    amp::fx::Multitrack multitrack;
+    bool multitrackRateOff = false;
     std::atomic<float> clickVolume { 7.0f };
     std::atomic<bool> clickDuringTake { false };
     std::atomic<bool> takeStartedWithCountIn { false };

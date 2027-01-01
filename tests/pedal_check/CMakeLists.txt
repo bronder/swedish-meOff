@@ -23,7 +23,7 @@ juce_add_console_app (PedalCheck)
 set (SRC ${CMAKE_CURRENT_SOURCE_DIR}/../../Source)
 target_sources (PedalCheck PRIVATE
     main.cpp
-    ${SRC}/PluginProcessor.cpp ${SRC}/NamHost.cpp ${SRC}/Tone3000.cpp ${SRC}/NamLibrary.cpp ${SRC}/PluginEditor.cpp ${SRC}/UI/ChainStrip.cpp ${SRC}/UI/Stage.cpp ${SRC}/UI/Pages.cpp ${SRC}/UI/Foundry.cpp ${SRC}/UI/TopBar.cpp ${SRC}/UI/RecordWindow.cpp ${SRC}/Normalize.cpp ${SRC}/Video/Mp4Writer.cpp ${SRC}/Video/VideoRecorder.cpp ${SRC}/dsp/AmpDSP.cpp)
+    ${SRC}/PluginProcessor.cpp ${SRC}/NamHost.cpp ${SRC}/Tone3000.cpp ${SRC}/NamLibrary.cpp ${SRC}/PluginEditor.cpp ${SRC}/UI/ChainStrip.cpp ${SRC}/UI/Stage.cpp ${SRC}/UI/Pages.cpp ${SRC}/UI/Foundry.cpp ${SRC}/UI/TopBar.cpp ${SRC}/UI/RecordWindow.cpp ${SRC}/UI/RecorderPanel.cpp ${SRC}/RecorderSession.cpp ${SRC}/Normalize.cpp ${SRC}/Video/Mp4Writer.cpp ${SRC}/Video/VideoRecorder.cpp ${SRC}/dsp/AmpDSP.cpp)
 include (${CMAKE_CURRENT_SOURCE_DIR}/../../cmake/FoundryArt.cmake)
 amp_use_foundry_art (PedalCheck)
 target_include_directories (PedalCheck PRIVATE ${SRC})
