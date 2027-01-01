@@ -13,15 +13,18 @@ int main (int argc, char** argv)
     if (! clips::loadDry (argc, argv, seg, 0.0, 12.0)) return 1;
     clips::throughRig (seg);
     const clips::fs::path out = argc > 2 ? clips::fs::path (argv[2]) : clips::fs::path ("C:/Users/scott/AmpSim/DelayClips");
-    struct C { const char* name; float duck, feedback, mix; double timeMs; };
+    struct C { const char* name; float duck, feedback, mix; double timeMs; float ret; };
     const C list[] = {
-        { "off (no delay)", 0.0f, 0.0f, 0.0f, 400.0 },
-        { "delay as it was (Duck 0, Repeats 5, Mix 4)", 0.0f, 0.5f, 0.4f, 420.0 },
-        { "Duck 3 (repeats dip a little while you play)", 0.3f, 0.5f, 0.4f, 420.0 },
-        { "Duck 5 (half way)", 0.5f, 0.5f, 0.4f, 420.0 },
-        { "Duck 8 (repeats almost gone while playing)", 0.8f, 0.5f, 0.4f, 420.0 },
-        { "Duck 6, long wash (Repeats 7, Mix 6)", 0.6f, 0.7f, 0.6f, 420.0 },
-        { "no ducking, long wash (Repeats 7, Mix 6)", 0.0f, 0.7f, 0.6f, 420.0 },
+        { "off (no delay)", 0.0f, 0.0f, 0.0f, 400.0, 0.5f },
+        { "delay as it was (Duck 0, Repeats 5, Mix 4)", 0.0f, 0.5f, 0.4f, 420.0, 0.5f },
+        { "Duck 3 (repeats dip a little while you play)", 0.3f, 0.5f, 0.4f, 420.0, 0.5f },
+        { "Duck 5 (half way)", 0.5f, 0.5f, 0.4f, 420.0, 0.5f },
+        { "Duck 8 (repeats almost gone while playing)", 0.8f, 0.5f, 0.4f, 420.0, 0.5f },
+        { "Duck 6, long wash (Repeats 7, Mix 6)", 0.6f, 0.7f, 0.6f, 420.0, 0.5f },
+        { "no ducking, long wash (Repeats 7, Mix 6)", 0.0f, 0.7f, 0.6f, 420.0, 0.5f },
+        { "Duck 6, Return 0 (repeats back almost at once)", 0.6f, 0.5f, 0.4f, 420.0, 0.0f },
+        { "Duck 6, Return 5 (as before)", 0.6f, 0.5f, 0.4f, 420.0, 0.5f },
+        { "Duck 6, Return 10 (a slow swell, 1.8 s)", 0.6f, 0.5f, 0.4f, 420.0, 1.0f },
     };
     std::vector<std::string> names;
     std::vector<clips::Channels> renders;
@@ -29,7 +32,7 @@ int main (int argc, char** argv)
     {
         amp::fx::Delay d;
         d.prepare (clips::rate, clips::block, 2);
-        amp::fx::DelayParams p; p.pingPong = false; p.timeMs = (float) c.timeMs; p.feedback = c.feedback; p.mix = c.mix; p.tone = 0.6f; p.duck = c.duck;
+        amp::fx::DelayParams p; p.pingPong = false; p.timeMs = (float) c.timeMs; p.feedback = c.feedback; p.mix = c.mix; p.tone = 0.6f; p.duck = c.duck; p.duckReturn = c.ret;
         d.setParams (p);
         clips::Channels x { seg, seg };
         x[0].resize (seg.size() + (size_t) (3.0 * clips::rate), 0.0f); x[1] = x[0];

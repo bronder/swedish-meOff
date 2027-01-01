@@ -13,6 +13,7 @@ struct DelayParams
     float timeMs   = 0.0f;    // if above 0, the delay time in ms (tempo mode), and `time` is ignored; held to 20 ms .. 2000 ms
     bool  pingPong = true;    // true: repeats alternate left and right; false: each side repeats itself (with a mono input, both sides the same)
     bool  analog   = false;   // true (and not ping-pong): a tape-style delay: centred, darker, the repeats soften and wobble a little
+    float duckReturn = 0.5f;  // 0..1: how long the repeats take to swell back after you stop (0.11 s, 0.45 s at 0.5, 1.8 s); only matters with duck above 0
     float duck     = 0.0f;    // 0 = off (the repeats are untouched, bit for bit) ... 1 = the repeats dip by 30 dB while you play and swell back in the gaps
 };
 
@@ -39,7 +40,7 @@ inline double delaySyncMs (double bpm, int division)
                 first gets darker than the last, as with a tape or analogue delay. A 60 Hz highpass keeps the loop free of rumble.
     Ducking (duck above 0): the repeats you hear (not the ones inside the loop, which keep going) dip while you play and come back
     when you stop. A peak follower on the input (2 ms attack, 40 ms release) opens from -55 dBFS to -35 dBFS; the dip is duck * 30 dB
-    at full level; the dip takes about 6 ms to arrive, then after a 150 ms hold the repeats swell back over about 0.45 s. At 0 the repeats are untouched.
+    at full level; the dip takes about 6 ms to arrive, then after a 150 ms hold the repeats swell back over about 0.45 s (duckReturn: 0.11 s at 0, 0.45 s at 0.5, 1.8 s at 1, the same time constant curve 0.45 s * 4^((r - 0.5) * 2)). At 0 the repeats are untouched.
     Time can also come from a tempo (timeMs, see delaySyncMs). The longest delay is 2 s.
     Ping-pong off: the repeats are centred, one line feeding itself, the same on both sides.
     Stereo with ping-pong on: the repeats ping-pong. The input is summed to mono, the first repeat comes out of the left, the
@@ -90,7 +91,7 @@ public:
         toneAmount.setTarget (clamp01 (p.tone));
         duckDepthDb = 30.0f * clamp01 (p.duck);
         duckAttack = 1.0f - std::exp (-1.0f / (0.006f * (float) rate));
-        duckRelease = 1.0f - std::exp (-1.0f / (0.45f * (float) rate));
+        duckRelease = 1.0f - std::exp (-1.0f / (0.45f * std::pow (4.0f, (clamp01 (p.duckReturn) - 0.5f) * 2.0f) * (float) rate));
         duckFollowUp = 1.0f - std::exp (-1.0f / (0.002f * (float) rate));
         duckFollowDown = 1.0f - std::exp (-1.0f / (0.040f * (float) rate));
         duckHoldSamples = (int) (0.15 * rate);

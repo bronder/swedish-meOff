@@ -109,6 +109,28 @@ int main()
         check (fin, "+32 dBFS in, Duck 10, Repeats 10, Mix 10: finite in all three modes");
     }
 
+    // Return (round 30): how long the repeats take to swell back. 0.5 is the time it always was (bit for bit), shorter is quicker, longer slower.
+    for (double rate : { 44.1e3, 48e3, 96e3 })
+    {
+        DelayParams duck = base; duck.duck = 1.0f;
+        DelayParams mid = duck, quick = duck, slow = duck, oldDefault = duck;
+        mid.duckReturn = 0.5f; quick.duckReturn = 0.0f; slow.duckReturn = 1.0f;
+        const auto a = wet (oldDefault, rate, 0.1f, 1500.0, 6000.0, 64), b = wet (mid, rate, 0.1f, 1500.0, 6000.0, 64);
+        check (a == b, "Return 5 is the swell-back time it always was (bit for bit)");
+
+        const auto q = wet (quick, rate, 0.1f, 1500.0, 6000.0, 64), sl = wet (slow, rate, 0.1f, 1500.0, 6000.0, 64);
+        DelayParams plain = base;
+        const auto open = wet (plain, rate, 0.1f, 1500.0, 6000.0, 64);
+        const auto recovered = [&] (const std::vector<float>& v, double fromMs)   // how far under the untouched repeats at that time
+        {
+            return rmsDb (open, rate, fromMs, fromMs + 150.0) - rmsDb (v, rate, fromMs, fromMs + 150.0);
+        };
+        std::printf ("    rate %.0f: dip left 0.6 s after stopping: Return 0 %.1f dB, 5 %.1f dB, 10 %.1f dB; 2.4 s after: %.1f, %.1f, %.1f dB\n", rate,
+                     recovered (q, 2100.0), recovered (b, 2100.0), recovered (sl, 2100.0), recovered (q, 3900.0), recovered (b, 3900.0), recovered (sl, 3900.0));
+        check (recovered (q, 2100.0) < recovered (b, 2100.0) - 3.0 && recovered (b, 2100.0) < recovered (sl, 2100.0) - 3.0, "Return 0 is back sooner than 5, and 5 sooner than 10 (at 0.6 s, each more than 3 dB apart)");
+        check (recovered (q, 3900.0) < 1.0 && recovered (sl, 3900.0) > 2.0, "by 2.4 s Return 0 is back within 1 dB and Return 10 is still more than 2 dB down");
+    }
+
     // Turning Duck down from 10 to 0 while the repeats are held low brings them back and ends at exactly the untouched sound.
     {
         Delay d; d.prepare (48000.0, 64, 2);

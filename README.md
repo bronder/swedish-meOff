@@ -141,7 +141,7 @@ rig, as files in `AmpSim/Presets`.
 - **Delay** has a **Time** knob or, in **Tempo** mode, a tempo and a note length (**Host**
   follows the DAW, **Tap** taps one in), and a **Ping-pong** switch (off keeps the repeats centred).
   **Duck** (0 to 10, starts at 0 which is the delay as it was) lowers the repeats you hear while you play and lets them swell back in the gaps: a peak follower on what goes in
-  opens from -55 to -35 dBFS, the dip is Duck times 3 dB (30 dB at 10), it arrives in about 6 ms, and after a 150 ms hold the repeats come back over about half a second. The repeats keep
+  opens from -55 to -35 dBFS, the dip is Duck times 3 dB (30 dB at 10), it arrives in about 6 ms, and after a 150 ms hold the repeats come back over about half a second (**Return**, 0 to 10, starts at 5 which is that half second: 0 is about 0.11 s and 10 is 1.8 s, each step of 1 about 1.15 times the last; it does nothing while Duck is 0). The repeats keep
   running inside the loop, so the tail blooms when you stop instead of starting again. It takes no MIDI control of its own.
 - **Reverb** is the small room after the cabinet. **Room** is how much, **Decay**, **Size**
   and **Tone** shape it; at 5 each it is the room the amp was voiced with, and Room at 0

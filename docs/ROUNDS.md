@@ -38,7 +38,7 @@ Checked against master and the other worktrees on 2026-12-29: none of these exis
 
 | Chain strip: a block library or "+" menu so unused blocks can be hidden from the strip | 3 | 3 | 3 | 9 | Only worth it once the two-row strip fills up (about 16 blocks) |
 | Chain strip: a short signal-flow readout on hover (what this block does to the sound) | 2 | 4 | 4 | 10 | **Already there** (found in round 26): hovering a pedal on the board puts a line on what it does, and how to open, move and switch it, in the status line under the board; `ChainStrip` is no longer used by the window |
-| Delay ducking (the repeats dip while you play and swell back in the gaps) | 3 | 4 | 4 | 11 | **Done in round 11** (Duck knob; a separate Bloom time or a sidechain from the dry guitar are the next ideas) |
+| Delay ducking (the repeats dip while you play and swell back in the gaps) | 3 | 4 | 4 | 11 | **Done in round 11** (Duck knob); **Return time done in round 30**; a sidechain from the dry guitar is left |
 | Reverb pre-delay | 3 | 4 | 5 | 12 | **Done in round 12** (Pre-delay knob, 0 to 120 ms) |
 
 ## Round log
@@ -757,4 +757,22 @@ The model window after Browse TONE3000 now has a tick box per model (Tick all / 
 **Not verified.** Nothing was heard: slowed real music (drums, chords) is the case WSOLA is weakest on and may sound a little phasey at 25% to 50%; the file chooser, drag and drop and the mouse loop were not used by hand in a running window; MP3 is offered in the chooser but depends on the system's reader and was not tested; no long track was loaded (10 minutes of stereo is about 220 MB of floats at 48 kHz); the Mac build was not compiled.
 
 **Next.** Listen to it on a real song; a count-in or bar counter; pitch shift without speed change for tuning down.
+
+### Round 30: Return time for the Delay's Duck (2027-01-01)
+
+**Why this one.** A small, sure change for the sound Scott is after: how fast the echoes swell back after you stop is the difference between a delay that stays out of a fast run and one that blooms behind a held note, and round 11 fixed it at 0.45 s. The rest of the backlog is either done or wants ears first (amp voices), so this closes the list with something finished rather than something half-checked.
+
+**Shipped.** A **Return** knob in the Delay's MORE CONTROLS (0 to 10, starts at 5). The swell-back time constant is 0.45 s times 4 to the power of (Return - 5) / 5: 0.11 s at 0, 0.45 s at 5, 1.8 s at 10. It does nothing while Duck is 0. Saved with the rig, the page preset and the plugin state like every knob; a rig from before has no Return and loads it on 5, which is the time it always had. The page blurb gained a clause.
+
+**Tests.** `tests/delay_duck_check.cpp` (44.1, 48, 96 kHz): Return 5 is bit for bit the output the Delay gave before the knob; 0.6 s after stopping, the repeats are 0.2 dB, 3.8 dB and 12.1 dB under the untouched ones at Return 0, 5 and 10; 2.4 s after, 0.0, 0.1 and 2.8 dB; all 27 checks pass. `fx_tests` and `pedal_check` (the page picture was looked at, the knob sits beside Duck) pass, and the JUCE layer check passes (including the save and reload of every knob).
+
+**CPU.** One more exponential at setParams; nothing per sample.
+
+**Listening clips.** `C:\Users\scott\AmpSim\DelayClips` (made again, with three new at the end): 8 is Duck 6 with Return 0, 9 with Return 5 (as before), 10 with Return 10, on the real take through the drive channel and built-in cabinet; one shared gain for the set. Whether the slow swell sounds musical or just late is for ears.
+
+**Learned.** Choosing the curve so the knob's middle is the old constant means no factory preset, saved rig or test had to change, and the new knob costs nothing in sound until it is turned.
+
+**Not verified.** Nothing was heard. The Return knob was not turned by hand in a running window. The Mac build was not compiled.
+
+**Next.** A sidechain from the dry guitar for the duck (it now follows what goes into the delay, which is after the cabinet).
 
