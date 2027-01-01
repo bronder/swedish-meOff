@@ -940,3 +940,11 @@ The model window after Browse TONE3000 now has a tick box per model (Tick all / 
 
 **Not verified.** Nothing was heard and the keys were not pressed in a running window (the handler is driven directly, as for round 32). Other keyboard layouts where [ and ] need a modifier were not tried; the handler reads the typed character. Long tracks were not tried. The Mac build was not compiled.
 
+### Request after round 40: Recorder keyboard shortcuts (2027-01-01)
+
+Asked for by Scott. **Shipped:** `RecorderPanel::handleKey`, handed the keys by the editor while the Recorder page is open (ahead of the rig's undo so Ctrl+Z undoes the last take there, and ahead of the Play along and T keys, which only work on their own page or anywhere else): Space play and stop, R record and stop, Escape stop, Home or Enter to the start, Left and Right a bar while stopped, L, C, I for Loop, Click and Count-in, 1 to 4 arm, M and S mute and solo the armed track, Ctrl+Z undo (a second press brings the take back; with nothing to undo the key goes on to the rig's undo). Buttons are set not to take keyboard focus, so a click on Play no longer makes Space press Play again. Tooltips name the keys; README has a bullet.
+
+**Tests.** `juce_layer_check` `checkRecorderKeys` (34 checks on a real processor and the real page): the page ignores keys until opened; Space starts and stops; R arms, records and stops with the take kept; Ctrl+Z undoes and redoes a take and is left alone with none; Escape; Right, Left and Enter move exactly a bar at a time; L, C, I; 1 to 4 arm and disarm; M and S; other keys and Ctrl held are left alone. The whole layer check passes.
+
+**Not verified.** The keys were driven through the page's handler, not pressed in a running window; that a click on a button really leaves the keyboard to the window (the focus change) was not checked by hand. Shift and Alt combinations are not used. The Mac build was not compiled.
+

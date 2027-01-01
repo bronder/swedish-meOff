@@ -25,6 +25,17 @@ public:
     void mouseDown (const juce::MouseEvent&) override;
     void mouseDrag (const juce::MouseEvent&) override;
 
+    /** The keys of the page (the editor hands them over while the page is open): Space plays and stops, R records (and stops), Escape stops, Home or Enter goes to the start,
+        Left and Right move a bar while stopped, L loop, C click, I count-in, 1 to 4 arm a track, M and S mute and solo the armed track, Ctrl+Z undoes the last take.
+        True when the key was used. */
+    bool handleKey (const juce::KeyPress&);
+    juce::TextButton& playToggle() { return playButton; }
+    juce::TextButton& loopToggle() { return loopButton; }
+    juce::TextButton& clickToggle() { return clickButton; }
+    juce::TextButton& countInToggle() { return countInButton; }
+    juce::TextButton& muteToggle (int t) { return muteButton[t]; }
+    juce::TextButton& soloToggle (int t) { return soloButton[t]; }
+
     /** For the screenshot tool: takes the memory and fills the tracks with made-up playing, and puts the playhead in bar 5. */
     void fillForPicture (bool recordingOnTrackTwo);
 

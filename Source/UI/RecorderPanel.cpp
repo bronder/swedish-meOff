@@ -144,13 +144,17 @@ RecorderPanel::RecorderPanel (AmpProcessor& p) : processor (p), rec (p.recorder(
         b->getProperties().set ("chip", true);
     }
 
-    loopButton.setTooltip ("Go round and round the bars chosen below; each pass of a recording replaces the last");
-    countInButton.setTooltip ("A bar of four clicks before a recording starts");
-    clickButton.setTooltip ("Keep the click going while the tracks play (it is never recorded)");
+    loopButton.setTooltip ("Go round and round the bars chosen below; each pass of a recording replaces the last (key: L)");
+    countInButton.setTooltip ("A bar of four clicks before a recording starts (key: I)");
+    clickButton.setTooltip ("Keep the click going while the tracks play (it is never recorded) (key: C)");
     loopButton.onClick = [this] { rec.setLoop (loopButton.getToggleState(), loopFrom, loopTo); markDirty(); };
     countInButton.onClick = [this] { rec.setCountIn (countInButton.getToggleState()); markDirty(); };
     clickButton.onClick = [this] { rec.setClickDuring (clickButton.getToggleState()); markDirty(); };
 
+    rewindButton.setTooltip ("Back to the start (keys: Home or Enter). Left and Right move a bar while stopped.");
+    stopButton.setTooltip ("Stop (keys: Space, Escape)");
+    playButton.setTooltip ("Play (key: Space; Space again stops)");
+    recordButton.setTooltip ("Record on the armed track (key: R; R again stops). Keys 1 to 4 arm a track, M and S mute and solo it, Ctrl+Z undoes the last take.");
     rewindButton.onClick = [this] { rec.command (Multitrack::Rewind); };
     stopButton.onClick = [this] { rec.command (Multitrack::Stop); };
     playButton.onClick = [this] { pressPlay(); };
@@ -616,6 +620,96 @@ void RecorderPanel::pressRecord()
     rec.setTempo ((double) processor.apvts.getRawParameterValue ("metro.bpm")->load());
     rec.backup (rec.getArmed());
     rec.command (Multitrack::Record);
+}
+
+bool RecorderPanel::handleKey (const juce::KeyPress& key)
+{
+    const auto mods = key.getModifiers();
+    const int code = key.getKeyCode();
+    const bool plain = ! mods.isAnyModifierKeyDown();
+
+    // Undo the last take (Ctrl or Cmd + Z); when there is nothing to undo here the editor's own undo gets the key.
+    if (mods.isCommandDown() && ! mods.isShiftDown() && ! mods.isAltDown() && (code == 'Z' || code == 'z'))
+    {
+        if (opened && rec.canUndo() && rec.getState() == Multitrack::Stopped && rec.undo())
+        {
+            markDirty();
+            return true;
+        }
+
+        return false;
+    }
+
+    if (! opened || ! plain)
+        return false;
+
+    const auto state = rec.getState();
+    const bool stopped = state == Multitrack::Stopped;
+
+    if (code == juce::KeyPress::spaceKey)
+    {
+        if (stopped) pressPlay(); else rec.command (Multitrack::Stop);
+        return true;
+    }
+
+    if (code == 'R' || code == 'r')
+    {
+        if (stopped) pressRecord(); else if (rec.isRecording() || state == Multitrack::CountIn) rec.command (Multitrack::Stop);
+        return true;
+    }
+
+    if (code == juce::KeyPress::escapeKey)
+    {
+        if (stopped)
+            return false;
+
+        rec.command (Multitrack::Stop);
+        return true;
+    }
+
+    if (code == juce::KeyPress::homeKey || code == juce::KeyPress::returnKey)
+    {
+        rec.command (Multitrack::Rewind);
+        return true;
+    }
+
+    if (code == juce::KeyPress::leftKey || code == juce::KeyPress::rightKey)
+    {
+        if (stopped)
+        {
+            const double bar = rec.barSamplesFor (rec.getTempo());
+            const double at = std::round ((double) rec.getPosition() / bar) + (code == juce::KeyPress::rightKey ? 1.0 : -1.0);
+            rec.seek ((int64_t) std::llround (juce::jlimit (0.0, (double) rec.getBars() - 1.0, at) * bar));
+        }
+
+        return true;
+    }
+
+    const auto toggle = [] (juce::TextButton& b) { b.setToggleState (! b.getToggleState(), juce::dontSendNotification); if (b.onClick) b.onClick(); };
+
+    if (code == 'L' || code == 'l') { toggle (loopButton);    return true; }
+    if (code == 'C' || code == 'c') { toggle (clickButton);   return true; }
+    if (code == 'I' || code == 'i') { toggle (countInButton); return true; }
+
+    if (code >= '1' && code <= '4')
+    {
+        if (stopped)
+            armButton[code - '1'].onClick();
+
+        return true;
+    }
+
+    if (code == 'M' || code == 'm' || code == 'S' || code == 's')
+    {
+        const int t = rec.getArmed();
+
+        if (t >= 0)
+            toggle (code == 'M' || code == 'm' ? muteButton[t] : soloButton[t]);
+
+        return true;
+    }
+
+    return false;
 }
 
 //==============================================================================

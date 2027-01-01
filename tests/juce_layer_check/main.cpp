@@ -11,6 +11,7 @@
 #include "FactoryPresets.h"
 #include "dsp/fx/Doubler.h"
 #include "RecorderSession.h"
+#include "UI/RecorderPanel.h"
 #include "RecorderSounds.h"
 #include "Normalize.h"
 #include "Video/CameraFeed.h"
@@ -269,6 +270,102 @@ void checkOldOrderState()
     dst.setStateInformation (oldState.getData(), (int) oldState.getSize());
     std::cout << "loaded; order has " << dst.getChainOrder().size() << " blocks\n" << std::flush;
     check (dst.getChainOrder() == blocks::defaultOrder(), "an old nine-block session loads into the current default order");
+}
+
+// The Recorder page's keys (Space, R, Escape, Home, arrows, L, C, I, 1 to 4, M, S, Ctrl+Z), through the page's own handler on a real processor.
+void checkRecorderKeys()
+{
+    AmpProcessor q;
+    prepare (q);
+    setClean (q);
+    ui::RecorderPanel panel (q);
+    panel.setBounds (0, 0, 1144, 640);
+    check (! panel.handleKey (juce::KeyPress (' ')), "the page ignores keys until it has opened the recorder");
+    panel.setVisible (true);
+    auto& rec = q.recorder();
+    check (rec.isReady(), "showing the page opens the recorder");
+    rec.setCountIn (false);
+    rec.setClickDuring (false);
+    rec.setBars (4);
+    rec.setTempo (100.0);
+
+    const auto run = [&] (int blocks)
+    {
+        juce::MidiBuffer midi;
+        for (int i = 0; i < blocks; ++i)
+        {
+            juce::AudioBuffer<float> buf (2, blockSize);
+            buf.clear();
+            for (int n = 0; n < blockSize; ++n) buf.setSample (0, n, 0.2f * std::sin (0.05f * (float) (i * blockSize + n)));
+            q.processBlock (buf, midi);
+        }
+    };
+    const auto key = [&] (int code, int mods = 0) { return panel.handleKey (juce::KeyPress (code, juce::ModifierKeys (mods), 0)); };
+    using State = amp::fx::Multitrack;
+
+    check (! key ('Z', juce::ModifierKeys::ctrlModifier), "Ctrl+Z with no take to undo is left for the editor's own undo");
+
+    check (key (' '), "Space is used");
+    run (4);
+    check (rec.getState() == State::Playing, "Space starts playing");
+    check (key (' '), "Space again is used");
+    run (4);
+    check (rec.getState() == State::Stopped, "and stops it");
+
+    check (key ('R'), "R is used");
+    run (4);
+    check (rec.isRecording() && rec.getArmed() >= 0, "R starts recording on a track it arms (" + std::to_string (rec.getArmed() + 1) + ")");
+    run (100);
+    check (key ('R'), "R again is used");
+    run (4);
+    check (rec.getState() == State::Stopped && rec.hasAudio (rec.getArmed()), "and stops, keeping the take");
+    check (rec.canUndo() && key ('Z', juce::ModifierKeys::ctrlModifier), "Ctrl+Z undoes the take");
+    check (! rec.hasAudio (0) && key ('Z', juce::ModifierKeys::ctrlModifier) && rec.hasAudio (0), "and pressed again it brings the take back, as the Undo button does");
+
+    key (' ');
+    run (4);
+    check (key (juce::KeyPress::escapeKey), "Escape while playing is used");
+    run (4);
+    check (rec.getState() == State::Stopped, "and stops");
+    check (! key (juce::KeyPress::escapeKey), "Escape while stopped is left alone");
+
+    const double bar = rec.barSamplesFor (rec.getTempo());
+    key (juce::KeyPress::homeKey);
+    run (4);
+    key (juce::KeyPress::rightKey);
+    run (4);
+    check (std::abs ((double) rec.getPosition() - bar) < 2.0, "Right moves one bar (" + std::to_string (rec.getPosition()) + " of " + std::to_string ((long long) bar) + ")");
+    key (juce::KeyPress::rightKey);
+    run (4);
+    check (std::abs ((double) rec.getPosition() - 2.0 * bar) < 2.0, "and another");
+    key (juce::KeyPress::leftKey);
+    run (4);
+    check (std::abs ((double) rec.getPosition() - bar) < 2.0, "Left goes back one");
+    key (juce::KeyPress::returnKey);
+    run (4);
+    check (rec.getPosition() == 0, "Enter goes to the start");
+
+    const bool loop = panel.loopToggle().getToggleState(), click = panel.clickToggle().getToggleState(), count = panel.countInToggle().getToggleState();
+    key ('L'); key ('C'); key ('I');
+    check (panel.loopToggle().getToggleState() != loop && panel.clickToggle().getToggleState() != click && panel.countInToggle().getToggleState() != count, "L, C and I flip Loop, Click and Count-in");
+    key ('L'); key ('C'); key ('I');
+    check (panel.loopToggle().getToggleState() == loop && panel.clickToggle().getToggleState() == click && panel.countInToggle().getToggleState() == count, "and flip them back");
+
+    check (key ('3') && rec.getArmed() == 2, "3 arms track 3");
+    check (key ('3') && rec.getArmed() == -1, "3 again disarms it");
+    key ('2');
+    check (rec.getArmed() == 1, "2 arms track 2");
+    key ('M');
+    check (rec.getMute (1), "M mutes the armed track");
+    key ('M');
+    check (! rec.getMute (1), "and M again unmutes it");
+    key ('S');
+    check (panel.soloToggle (1).getToggleState(), "S solos the armed track");
+    key ('S');
+    key ('2');
+
+    check (! key ('Q') && ! key (' ', juce::ModifierKeys::ctrlModifier) && ! key ('R', juce::ModifierKeys::commandModifier), "other keys, and Space or R with Ctrl held, are left alone");
+    panel.setVisible (false);
 }
 
 // The four-track recorder on the real processor (a function of its own: main's frame is already large).
@@ -533,6 +630,7 @@ int main()
     if (juce::SystemStats::getEnvironmentVariable ("SHRED_ONLY_RECORDER", {}).isNotEmpty())
     {
         checkRecorder();
+        checkRecorderKeys();
         std::cout << "\n" << (failures == 0 ? "All checks passed." : std::to_string (failures) + " check(s) FAILED.") << "\n";
         return failures == 0 ? 0 : 1;
     }
@@ -4804,6 +4902,7 @@ int main()
     }
 
     checkRecorder();
+    checkRecorderKeys();
 
     // The checks remove the takes they make; sweep up the raw-guitar files they leave when a take's WAV was deleted (only files made during this run).
     for (const auto& f : AmpProcessor::recordingFolder().findChildFiles (juce::File::findFiles, false, "* (clean guitar).wav"))

@@ -178,6 +178,10 @@ AmpEditor::AmpEditor (AmpProcessor& p)
             || dynamic_cast<ui::Page*> (&c) != nullptr || dynamic_cast<ui::TunerPanel*> (&c) != nullptr || dynamic_cast<ui::MetronomePanel*> (&c) != nullptr || dynamic_cast<ui::RecorderPanel*> (&c) != nullptr || dynamic_cast<ui::PlayAlongPanel*> (&c) != nullptr)
             c.setPaintingIsUnclipped (true);
 
+        // A button that was just clicked must not keep the keyboard: Space, Enter and the letters go to the window's own keys (the Recorder's and Play along's).
+        if (dynamic_cast<juce::Button*> (&c) != nullptr)
+            c.setWantsKeyboardFocus (false);
+
         for (auto* child : c.getChildren())
             unclip (*child);
     };
@@ -475,6 +479,10 @@ bool AmpEditor::keyPressed (const juce::KeyPress& key)
         closeOverlay();
         return true;
     }
+
+    // The Recorder page: Space, R, Escape, Home, the arrows, L, C, I, 1 to 4, M, S and Ctrl+Z (which undoes its last take) work while it is open.
+    if (recorderPanel.isShowing() && recorderPanel.handleKey (key))
+        return true;
 
     if (mods.isCommandDown() && (key.getKeyCode() == 'Z' || key.getKeyCode() == 'z'))
     {
