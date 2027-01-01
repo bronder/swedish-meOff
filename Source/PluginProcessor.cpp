@@ -1313,6 +1313,7 @@ void AmpProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuf
                 delayParams.feedback = knobValue (blocks::Delay, 1);
                 delayParams.mix = knobValue (blocks::Delay, 2);
                 delayParams.tone = knobValue (blocks::Delay, 3);
+                delayParams.duck = knobValue (blocks::Delay, 4);
                 const int delayKind = juce::jlimit (0, 2, (int) (delayMode->load() + 0.5f));   // Stereo, Analog or Ping Pong
                 delayParams.pingPong = delayKind == 2;
                 delayParams.analog = delayKind == 1;

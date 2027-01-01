@@ -131,6 +131,9 @@ rig, as files in `AmpSim/Presets`.
 - **EQ** is ten bands from 31 Hz to 16 kHz, plus a level, with the curve drawn above.
 - **Delay** has a **Time** knob or, in **Tempo** mode, a tempo and a note length (**Host**
   follows the DAW, **Tap** taps one in), and a **Ping-pong** switch (off keeps the repeats centred).
+  **Duck** (0 to 10, starts at 0 which is the delay as it was) lowers the repeats you hear while you play and lets them swell back in the gaps: a peak follower on what goes in
+  opens from -55 to -35 dBFS, the dip is Duck times 3 dB (30 dB at 10), it arrives in about 6 ms, and after a 150 ms hold the repeats come back over about half a second. The repeats keep
+  running inside the loop, so the tail blooms when you stop instead of starting again. It takes no MIDI control of its own.
 - **Reverb** is the small room after the cabinet. **Room** is how much, **Decay**, **Size**
   and **Tone** shape it; at 5 each it is the room the amp was voiced with, and Room at 0
   takes it out of the signal path altogether.

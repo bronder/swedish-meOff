@@ -263,6 +263,24 @@ int main (int argc, char** argv)
             amp->closeOverlay();
         }
 
+        // the delay's page (it has the Duck control as an extra knob), at the default and at the smallest size
+        setParam (processor, "delay.duck", 6.0f);
+        amp->selectBlock (blocks::Delay);
+        settle (400);
+        save (*editor, folder.getChildFile ("delay_page.png"), 1.0f);
+        amp->closeOverlay();
+        editor->setSize (1100, 1100 * ui::fd::gridHeight / ui::fd::gridWidth);
+        editor->resized();
+        settle (400);
+        amp->selectBlock (blocks::Delay);
+        settle (400);
+        save (*editor, folder.getChildFile ("delay_page_1100.png"), 1.0f);
+        amp->closeOverlay();
+        setParam (processor, "delay.duck", 0.0f);
+        editor->setSize (1200, 1200 * ui::fd::gridHeight / ui::fd::gridWidth);
+        editor->resized();
+        settle (400);
+
         // the smallest window (1100 wide): the wah's page with Auto set, so the sweep bar shows
         setParam (processor, "wah.auto", 6.0f);
         setParam (processor, "wah.pedal", 2.0f);

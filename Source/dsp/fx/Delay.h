@@ -13,6 +13,7 @@ struct DelayParams
     float timeMs   = 0.0f;    // if above 0, the delay time in ms (tempo mode), and `time` is ignored; held to 20 ms .. 2000 ms
     bool  pingPong = true;    // true: repeats alternate left and right; false: each side repeats itself (with a mono input, both sides the same)
     bool  analog   = false;   // true (and not ping-pong): a tape-style delay: centred, darker, the repeats soften and wobble a little
+    float duck     = 0.0f;    // 0 = off (the repeats are untouched, bit for bit) ... 1 = the repeats dip by 30 dB while you play and swell back in the gaps
 };
 
 /** Note divisions for the tempo mode: name, and length in beats (a beat is a quarter note). */
@@ -36,6 +37,9 @@ inline double delaySyncMs (double bpm, int division)
       mix       dry stays at full level; the repeats are added at mix * 1.0. mix 0 is the input, bit for bit
       tone      a lowpass in the loop, 1.5 kHz * 8^tone (0 = 1.5 kHz, 1 = 12 kHz): every repeat after the
                 first gets darker than the last, as with a tape or analogue delay. A 60 Hz highpass keeps the loop free of rumble.
+    Ducking (duck above 0): the repeats you hear (not the ones inside the loop, which keep going) dip while you play and come back
+    when you stop. A peak follower on the input (2 ms attack, 40 ms release) opens from -55 dBFS to -35 dBFS; the dip is duck * 30 dB
+    at full level; the dip takes about 6 ms to arrive, then after a 150 ms hold the repeats swell back over about 0.45 s. At 0 the repeats are untouched.
     Time can also come from a tempo (timeMs, see delaySyncMs). The longest delay is 2 s.
     Ping-pong off: the repeats are centred, one line feeding itself, the same on both sides.
     Stereo with ping-pong on: the repeats ping-pong. The input is summed to mono, the first repeat comes out of the left, the
@@ -72,6 +76,7 @@ public:
         counter = 0;
         wobblePhase = 0.0f;
         softLow = 0.0f;
+        duckLevel = 0.0f;  duckGain = 1.0f;  duckHold = 0;
     }
 
     void setParams (const DelayParams& p)
@@ -83,6 +88,12 @@ public:
         feedbackGain.setTarget (0.95f * clamp01 (p.feedback));
         mixAmount.setTarget (clamp01 (p.mix));
         toneAmount.setTarget (clamp01 (p.tone));
+        duckDepthDb = 30.0f * clamp01 (p.duck);
+        duckAttack = 1.0f - std::exp (-1.0f / (0.006f * (float) rate));
+        duckRelease = 1.0f - std::exp (-1.0f / (0.45f * (float) rate));
+        duckFollowUp = 1.0f - std::exp (-1.0f / (0.002f * (float) rate));
+        duckFollowDown = 1.0f - std::exp (-1.0f / (0.040f * (float) rate));
+        duckHoldSamples = (int) (0.15 * rate);
     }
 
     void process (float* const* ch, int numChannels, int numSamples)
@@ -102,6 +113,7 @@ public:
 
             float input = ch[0][i];
             if (n == 2) input = 0.5f * (ch[0][i] + ch[1][i]);
+            const float g = duckStep (n == 2 ? std::max (std::fabs (ch[0][i]), std::fabs (ch[1][i])) : std::fabs (ch[0][i]));
 
             if (n == 2 && ! params.pingPong && ! params.analog)
             {
@@ -110,8 +122,8 @@ public:
                 write (0, ch[0][i] + fb * condition (0, outL));
                 write (1, ch[1][i] + fb * condition (1, outR));
                 advance();
-                ch[0][i] += m * outL;
-                ch[1][i] += m * outR;
+                ch[0][i] += g * m * outL;
+                ch[1][i] += g * m * outR;
             }
             else if (n == 2 && ! params.pingPong)
             {
@@ -122,8 +134,8 @@ public:
                 const float out = read (0, std::max (1.0f, t + wobble));
                 write (0, input + fb * soften (condition (0, out)));
                 advance();
-                ch[0][i] += m * out;
-                ch[1][i] += m * out;
+                ch[0][i] += g * m * out;
+                ch[1][i] += g * m * out;
             }
             else if (n == 2 && params.pingPong)
             {
@@ -132,15 +144,15 @@ public:
                 write (0, input + fb * condition (0, outR));
                 write (1, fb * condition (1, outL));
                 advance();
-                ch[0][i] += m * outL;
-                ch[1][i] += m * outR;
+                ch[0][i] += g * m * outL;
+                ch[1][i] += g * m * outR;
             }
             else
             {
                 const float out = read (0, t);
                 write (0, input + fb * condition (0, out));
                 advance();
-                ch[0][i] += m * out;
+                ch[0][i] += g * m * out;
             }
         }
     }
@@ -148,6 +160,32 @@ public:
     int getLatencySamples() const { return 0; }
 
 private:
+    /** The ducking gain for this sample, given the size of the input (1 exactly when ducking is off). */
+    float duckStep (float in)
+    {
+        if (duckDepthDb <= 0.0f)
+        {
+            if (duckGain < 1.0f) duckGain += duckRelease * (1.0f - duckGain);
+            if (duckGain > 0.9999f) duckGain = 1.0f;
+            duckLevel = 0.0f;
+            return duckGain;
+        }
+        duckLevel += (in > duckLevel ? duckFollowUp : duckFollowDown) * (in - duckLevel);
+        const float db = 20.0f * std::log10 (duckLevel + 1e-9f);
+        const float open = clamp01 ((db + 55.0f) * (1.0f / 20.0f));
+        const float target = std::pow (10.0f, -duckDepthDb * open * 0.05f);
+        if (target < duckGain)
+        {
+            duckGain += duckAttack * (target - duckGain);
+            duckHold = duckHoldSamples;
+        }
+        else if (duckHold > 0)
+            --duckHold;
+        else
+            duckGain += duckRelease * (target - duckGain);
+        return duckGain;
+    }
+
     float read (int c, float delay) const
     {
         const float pos = (float) writePos - delay;
@@ -193,6 +231,8 @@ private:
     int channels = 1, size = 1, mask = 0, writePos = 0;
     unsigned counter = 0;
     float wobblePhase = 0.0f, softLow = 0.0f;
+    float duckLevel = 0.0f, duckGain = 1.0f, duckDepthDb = 0.0f, duckAttack = 0.0f, duckRelease = 0.0f, duckFollowUp = 0.0f, duckFollowDown = 0.0f;
+    int duckHold = 0, duckHoldSamples = 0;
     DelayParams params;
     Smoothed timeSamples, mixAmount, feedbackGain, toneAmount;
     std::array<std::vector<float>, maxChannels> line;

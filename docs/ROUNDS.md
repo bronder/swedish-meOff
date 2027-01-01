@@ -37,7 +37,7 @@ Checked against master and the other worktrees on 2026-12-29: none of these exis
 
 | Chain strip: a block library or "+" menu so unused blocks can be hidden from the strip | 3 | 3 | 3 | 9 | Only worth it once the two-row strip fills up (about 16 blocks) |
 | Chain strip: a short signal-flow readout on hover (what this block does to the sound) | 2 | 4 | 4 | 10 | Tooltips today say only "switch on or off" |
-| Delay ducking (the repeats dip while you play and swell back in the gaps) | 3 | 4 | 4 | 11 | **In progress (round 11, `claude/project-thread-l5ov72`)** Added in round 10's rescore; a new Delay control, ids unchanged |
+| Delay ducking (the repeats dip while you play and swell back in the gaps) | 3 | 4 | 4 | 11 | **Done in round 11** (Duck knob; a separate Bloom time or a sidechain from the dry guitar are the next ideas) |
 | Reverb pre-delay | 3 | 4 | 5 | 12 | Added in round 10's rescore; a new Reverb control |
 
 ## Round log
@@ -404,3 +404,21 @@ The model window after Browse TONE3000 now has a tick box per model (Tick all / 
 **Not verified.** Nobody has heard it by ear, in a DAW, or with a real expression pedal; the clip levels are measurements only. The Mac build was not compiled. The Release standalone was only started, not played.
 
 **Next.** Delay ducking (V3 C4 S4 = 11): the delay level dips while you play and blooms in the gaps, the natural follow-up to a block whose feel depends on what the pick does.
+
+### Round 11: Delay ducking (2027-01-01)
+
+**Why this one.** Round 10's recommendation and the lead-playing case: a delay that is loud enough to hear in a solo smears the next note; ducked, the repeats sit under the line and open up in the gaps (V3 C4 S4).
+
+**Shipped.** A fifth Delay knob, **Duck** (`delay.duck`, 0 to 10, default 0 so every saved rig and preset loads and sounds as before). A peak follower on what goes into the delay (2 ms up, 40 ms down) opens from -55 to -35 dBFS; the repeats you hear dip by Duck times 3 dB (30 dB at 10), arriving in about 6 ms; after a 150 ms hold they swell back over about 0.45 s. Only the repeats that reach the output are ducked: the loop keeps running, so after a phrase the tail blooms instead of starting again. Works in all three types (Stereo, Analog, Ping Pong) and in Tempo mode. It is an extra knob on the Delay page, and the page text mentions it. At 0 the gain is exactly 1 and the output is bit for bit the old delay.
+
+**Tests.** `tests/delay_duck_check.cpp` (new): 18 pass at 44.1, 48 and 96 kHz. Dip while playing 30.0 dB at Duck 10; 30.0 dB 50 ms after stopping, 1.0 dB 1.1 s after, 0.1 dB after 2.3 s; a -70 dBFS note is not ducked (0.00 dB); Duck 0 is identical to the old output; blocks of 1, 64 and 997 are identical; +32 dBFS with Duck 10, Repeats 10, Mix 10 is finite in all three types. `fx_tests`, `chain_tests`, `midi_tests` pass. JUCE layer check: all checks pass. `pedal_check` (real processor): all pass, now also draws the Delay page at 1200 and 1100 wide (looked at: Duck sits under MORE CONTROLS, nothing overlaps).
+
+**CPU (one core, 48 kHz, stereo, 64-sample blocks).** Delay 0.15%, with Duck 0.25% (`tools/delay/bench.cpp`; amp channel 2 is about 8.5%).
+
+**Listening clips.** `C:\Users\scott\AmpSim\DelayClips` (7 WAVs from the first 12 s of the newest clean take, through amp channel 2 gain 6 and the built-in cab, delay 420 ms after the cab, one shared gain). Level against "1 off": no ducking +0.8 dB, Duck 3 +0.1, Duck 5 0.0, Duck 8 0.0, Duck 6 long wash +0.1, no ducking long wash +2.1 (ducking removes the part of the repeats that sat on top of the notes). Made by `tools/delay_clips` (on the new `tools/clips_common.h`, which later clip tools share).
+
+**Learned.** The pedal page puts any knob past the pedal's face into MORE CONTROLS by itself, so a fifth knob needs only the table row and the processor line. Ducking from the input, not the output, is what makes the gaps: the follower must not hear the repeats.
+
+**Not verified.** Nobody has heard it by ear or in a DAW; the clip levels are measurements. The Mac build was not compiled.
+
+**Next.** Reverb pre-delay (V3 C4 S5), or a round for the factory presets of the new pedals.
