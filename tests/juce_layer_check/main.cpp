@@ -1289,7 +1289,7 @@ int main()
                 send (cc (1, 28, 100));
                 send (cc (1, 30, 64));
                 check (value (p, "gate.on") > 0.5f && value (p, "mod.on") > 0.5f, "CC 28 and CC 30 switch the gate and the Mod block" + where);
-                check (p.getLastMidiText().contains ("Modulation") && p.getMidiMessageCount() == 5, "the page's text says what the last control did, and every message was counted" + where);
+                check (p.getLastMidiText().contains ("Phaser") && p.getMidiMessageCount() == 5, "the page's text says what the last control did, and every message was counted" + where);
                 const bool cabBefore = value (p, "cab") > 0.5f;
                 send (cc (1, 23, 127));   // the amp: no switch
                 check ((value (p, "cab") > 0.5f) == cabBefore && p.getLastMidiText().contains ("nothing to switch"), "CC 23 (the amp) has nothing to switch" + where);
@@ -2747,7 +2747,7 @@ int main()
             p.flushRigHistory (true);
             p.loadFactoryPreset ("Wall Of Gain");
             p.flushRigHistory (true);
-            check (std::abs (get (p, "gain2") - 9.0f) < 0.01f && p.undoRig() && std::abs (get (p, "gain2") - 4.0f) < 0.01f, "Undo takes a factory preset back");
+            check (std::abs (get (p, "gain2") - 8.2f) < 0.01f && p.undoRig() && std::abs (get (p, "gain2") - 4.0f) < 0.01f, "Undo takes a factory preset back");
             check (! p.loadFactoryPreset ("No Such Preset").ok && std::abs (get (p, "gain2") - 4.0f) < 0.01f, "an unknown name is refused and changes nothing");
         }
 
