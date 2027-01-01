@@ -77,6 +77,7 @@ void NamHost::clear (int slot)
     }
 
     cabFlag[(size_t) slot].store (false);
+    captureLevel[(size_t) slot].store (std::numeric_limits<float>::quiet_NaN());
     retire (stages[(size_t) slot].model.exchange (nullptr, std::memory_order_acq_rel));
     changed.sendChangeMessage();
 }
@@ -189,13 +190,18 @@ void NamHost::run()
                 s.includesCab = info.includesCab;
                 s.hasLoudness = info.hasLoudness;
                 s.loudnessDb = info.loudnessDb;
+                s.hasInputLevel = info.hasInputLevel;
+                s.inputLevelDbu = info.inputLevelDbu;
             }
             else
                 s.error = juce::String::fromUTF8 (info.error.c_str());   // the model that was loaded before stays in use
         }
 
         if (model != nullptr)
+        {
             cabFlag[(size_t) slot].store (info.includesCab, std::memory_order_release);
+            captureLevel[(size_t) slot].store (info.hasInputLevel ? info.inputLevelDbu : std::numeric_limits<float>::quiet_NaN(), std::memory_order_release);
+        }
 
         if (model != nullptr)
             retire (stages[(size_t) slot].model.exchange (model.release(), std::memory_order_acq_rel));

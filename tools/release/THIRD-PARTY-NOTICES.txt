@@ -50,6 +50,11 @@ Recorder backing sounds (recorded instruments built into the program, as FLAC):
     Attribution 3.0 Unported (https://creativecommons.org/licenses/by/3.0/). The recordings
     were trimmed, faded at the end and converted to 16-bit FLAC.
 
+NAM input calibration follows the method of ToneGrid (https://github.com/gbenselum/tonegrid-source,
+  AGPL-3.0-only): a profile that states the level it was captured at (input_level_dbu) is fed that level,
+  from the interface's full-scale input level. The code in this app is written for it; the idea and the
+  convention for the two numbers are ToneGrid's.
+
 Lobster typeface -- Copyright 2010 The Lobster Project Authors
   (https://github.com/impallari/The-Lobster-Font), with Reserved Font Name "Lobster",
   SIL Open Font License 1.1, embedded in the app, unmodified.

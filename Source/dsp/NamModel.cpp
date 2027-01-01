@@ -166,6 +166,17 @@ std::unique_ptr<Model> Model::load (const std::string& path, double hostRate, in
             if (meta.contains ("gear_type") && meta["gear_type"].is_string())
                 info.gearType = meta["gear_type"].get<std::string>();
 
+            if (meta.contains ("input_level_dbu") && meta["input_level_dbu"].is_number())
+            {
+                const double level = meta["input_level_dbu"].get<double>();
+
+                if (std::isfinite (level) && level >= -60.0 && level <= 60.0)   // anything else is treated as not stated
+                {
+                    info.hasInputLevel = true;
+                    info.inputLevelDbu = (float) level;
+                }
+            }
+
             if (meta.contains ("loudness") && meta["loudness"].is_number())
             {
                 info.hasLoudness = true;

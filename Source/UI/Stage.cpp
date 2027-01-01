@@ -1,5 +1,6 @@
 #include "Stage.h"
 #include "PedalLook.h"
+#include "../dsp/fx/InputCalibration.h"
 
 #include <algorithm>
 
@@ -260,6 +261,15 @@ NamFace::NamFace (AmpProcessor& p, std::function<void (int, const juce::File&)> 
     match.setClickingTogglesState (true);
     match.setTooltip ("Brings every profile to the same loudness, so switching between them or to the built-in amp does not jump");
     matchAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (p.apvts, "amp.match", match);
+    calib.setClickingTogglesState (true);
+    calib.setTooltip ("Feeds a profile the level it was captured at, when the profile says what that was, so it breaks up as it did for its maker. "
+                      "Set the box beside it to your interface's instrument-input full-scale level (Universal Audio Volt 476: 12.5 dBu) with the interface's gain knob at minimum. "
+                      "Off: every profile gets your guitar as it is. The Input level knob is not counted, so Set level keeps working for the gate and pedals.");
+    calibAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (p.apvts, "amp.calib", calib);
+    calibRef.setSliderStyle (juce::Slider::LinearBar);
+    calibRef.setTextBoxIsEditable (true);
+    calibRef.setTooltip ("Your interface's full-scale level at its instrument input with the gain at minimum, in dBu (double-click to type; Volt 476: 12.5).");
+    calibRefAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (p.apvts, "amp.calibref", calibRef);
     gateOn.setClickingTogglesState (true);
     gateOn.setTooltip ("The noise gate (the same one as the Gate pedal in Pre-Effects): switch it on or off");
     gateAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (p.apvts, "gate.on", gateOn);
@@ -273,7 +283,7 @@ NamFace::NamFace (AmpProcessor& p, std::function<void (int, const juce::File&)> 
     cab.setTooltip ("Whether this channel's sound also goes through the Cab tab's speaker. Many profiles already include a speaker, and a second one would double it.\n"
                     "Auto: the Cab is skipped when the profile says it already has a speaker. Always: the Cab is always on. Never: the Cab is always skipped.");
 
-    for (auto* c : { (juce::Component*) &prev, (juce::Component*) &next, (juce::Component*) &library, (juce::Component*) &browse, (juce::Component*) &match, (juce::Component*) &cab, (juce::Component*) &gateOn, (juce::Component*) &gateThreshold, (juce::Component*) &clearButton })
+    for (auto* c : { (juce::Component*) &prev, (juce::Component*) &next, (juce::Component*) &library, (juce::Component*) &browse, (juce::Component*) &match, (juce::Component*) &calib, (juce::Component*) &calibRef, (juce::Component*) &cab, (juce::Component*) &gateOn, (juce::Component*) &gateThreshold, (juce::Component*) &clearButton })
         addAndMakeVisible (*c);
 
     setChannel (0);
@@ -297,6 +307,28 @@ void NamFace::timerCallback()
     const auto status = processor.nam.status (channel);
     const bool has = status.loaded;
     const auto newPath = has ? status.path : juce::String();
+
+    juce::String text;
+
+    if (has && processor.apvts.getRawParameterValue ("amp.calib")->load() > 0.5f)
+    {
+        if (status.hasInputLevel)
+        {
+            const float db = processor.apvts.getRawParameterValue ("amp.calibref")->load() - status.inputLevelDbu;   // what the profile gets, counting the Input level knob
+            text = "Captured at " + juce::String (status.inputLevelDbu, 1) + " dBu: " + (db >= 0.0f ? "+" : "") + juce::String (db, 1) + " dB to match";
+        }
+        else
+            text = "This profile does not say what level it was captured at, so it plays as it is";
+    }
+
+    const bool unknown = has && ! status.hasInputLevel;
+
+    if (text != calibText || unknown != calibUnknown)
+    {
+        calibText = text;
+        calibUnknown = unknown;
+        repaint();
+    }
 
     if (has != hasProfile || newPath != path || status.loading != loading || status.error != error)
     {
@@ -362,6 +394,8 @@ void NamFace::layoutFor (bool has)
         prev.setVisible (false);
         next.setVisible (false);
         match.setVisible (false);
+        calib.setVisible (false);
+        calibRef.setVisible (false);
         cab.setVisible (false);
         gateOn.setVisible (false);
         gateThreshold.setVisible (false);
@@ -376,6 +410,8 @@ void NamFace::layoutFor (bool has)
     prev.setVisible (true);
     next.setVisible (true);
     match.setVisible (true);
+    calib.setVisible (true);
+    calibRef.setVisible (true);
     cab.setVisible (true);
     gateOn.setVisible (true);
     gateThreshold.setVisible (true);
@@ -391,6 +427,8 @@ void NamFace::layoutFor (bool has)
     browse.setBounds (280, 112, 130, 36);
     cab.setBounds (w - 18 - 140 - 8 - 250, 112, 250, 36);
     match.setBounds (w - 18 - 140, 112, 140, 36);
+    calibRef.setBounds (w - 18 - 110, 80, 110, 24);
+    calib.setBounds (w - 18 - 110 - 6 - 90, 80, 90, 24);
 }
 
 void NamFace::resized() { layoutFor (hasProfile); }
@@ -419,12 +457,19 @@ void NamFace::paint (juce::Graphics& g)
 
         g.setColour (cyan);
         g.setFont (fd::font (fd::Face::SemiBold, 40.0f));
-        g.drawText (juce::File (path).getFileNameWithoutExtension(), juce::Rectangle<float> (18.0f, 30.0f, area.getWidth() - 36.0f, 52.0f), juce::Justification::centredLeft, true);
+        g.drawText (juce::File (path).getFileNameWithoutExtension(), juce::Rectangle<float> (18.0f, 30.0f, area.getWidth() - 36.0f - (calibText.isNotEmpty() ? 420.0f : 0.0f), 48.0f), juce::Justification::centredLeft, true);
         g.setColour (cyan.withAlpha (0.55f));
         g.setFont (fd::font (fd::Face::Medium, 14.0f));
         auto sub = amp.isNotEmpty() ? amp + (creator.isNotEmpty() ? "   by " + creator : juce::String()) : juce::String ("from a file");
         if (browseText.isNotEmpty()) { sub = "TONE3000: " + browseText; g.setColour (cyan.withAlpha (0.95f)); }
-        g.drawText (sub, juce::Rectangle<float> (18.0f, 84.0f, area.getWidth() - 36.0f, 20.0f), juce::Justification::centredLeft, true);
+        g.drawText (sub, juce::Rectangle<float> (18.0f, 84.0f, area.getWidth() - 36.0f - 216.0f, 20.0f), juce::Justification::centredLeft, true);
+
+        if (calibText.isNotEmpty())
+        {
+            g.setColour (calibUnknown ? juce::Colour (0xffffb04a) : cyan.withAlpha (0.8f));
+            g.setFont (fd::font (fd::Face::SemiBold, 13.0f));
+            g.drawText (calibText, juce::Rectangle<float> (area.getWidth() - 18.0f - 440.0f, 54.0f, 440.0f, 18.0f), juce::Justification::centredRight, true);
+        }
 
         g.setColour (cyan.withAlpha (0.55f));
         g.setFont (fd::font (fd::Face::Bold, 11.0f, 0.1f));

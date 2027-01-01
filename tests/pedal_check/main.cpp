@@ -272,6 +272,123 @@ int main (int argc, char** argv)
         check (c10 < -0.5, "Pan 10 through the rig: one side swells while the other dips (correlation " + juce::String (c10, 3) + ")");
     }
 
+    std::cout << "NAM input calibration (through the real processor)\n";
+    {
+        // A copy of A2 that states the level it was captured at, and one that says nothing.
+        const auto source = juce::File (NAM_EXAMPLES).getChildFile ("A2.nam");
+        auto json = juce::JSON::parse (source);
+        const auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("shred-calib-check");
+        dir.createDirectory();
+        const auto write = [&] (const juce::String& name, const juce::String& level)
+        {
+            auto* root = json.getDynamicObject();
+            auto meta = root->getProperty ("metadata");
+            auto* m = meta.getDynamicObject() != nullptr ? meta.getDynamicObject() : new juce::DynamicObject();
+
+            if (level.isNotEmpty()) m->setProperty ("input_level_dbu", level.getDoubleValue()); else m->removeProperty ("input_level_dbu");
+
+            root->setProperty ("metadata", juce::var (m));
+            const auto f = dir.getChildFile (name);
+            f.replaceWithText (juce::JSON::toString (json));
+            return f;
+        };
+        const auto stated = write ("stated.nam", "6.5"), silent = write ("silent.nam", {});
+
+        // 1 second of a guitar-ish signal, the second half kept (the trims have settled by then).
+        const auto render = [&] (const juce::File& profile, bool calibrate, float gain2, float inputLevel)
+        {
+            AmpProcessor p;
+            p.setPlayConfigDetails (1, 2, 48000.0, 64);
+            p.prepareToPlay (48000.0, 64);
+            setParam (p, "channel", 1.0f);
+            setParam (p, "amp.source2", 1.0f);
+            setParam (p, "gain2", gain2);
+            setParam (p, "amp.calib", calibrate ? 1.0f : 0.0f);
+            setParam (p, "amp.calibref", 12.5f);
+            setParam (p, "input.level", inputLevel);
+            p.loadNamProfile (1, profile);
+
+            for (int i = 0; i < 600 && p.nam.status (1).loading; ++i)
+                juce::Thread::sleep (50);
+
+            p.prepareToPlay (48000.0, 64);
+
+            for (int i = 0; i < 600 && p.nam.status (1).loading; ++i)
+                juce::Thread::sleep (50);
+
+            std::vector<float> out;
+            int n = 0;
+
+            for (int b = 0; b < 48000 / 64; ++b)
+            {
+                juce::AudioBuffer<float> buf (2, 64);
+                buf.clear();
+
+                for (int i = 0; i < 64; ++i, ++n)
+                    buf.setSample (0, i, 0.08f * std::sin ((float) n * 0.0614f) + 0.03f * std::sin ((float) n * 0.37f));
+
+                juce::MidiBuffer m;
+                p.processBlock (buf, m);
+
+                if (b >= 400)
+                    for (int i = 0; i < 64; ++i)
+                        out.push_back (buf.getSample (0, i));
+            }
+
+            return std::make_pair (out, p.nam.inputLevelDbu (1));
+        };
+        const auto diff = [] (const std::vector<float>& a, const std::vector<float>& b)
+        {
+            double d = 0.0, e = 0.0;
+
+            for (size_t i = 0; i < a.size(); ++i) { d += (a[i] - b[i]) * (a[i] - b[i]); e += (double) a[i] * a[i]; }
+
+            return std::sqrt (d / std::max (e, 1.0e-12));
+        };
+
+        const auto off = render (stated, false, 5.0f, 0.0f);
+        check (std::abs (off.second - 6.5f) < 1.0e-4f, "the profile's stated capture level is read (6.5 dBu, got " + juce::String (off.second, 3) + ")");
+        check (std::isnan (render (silent, false, 5.0f, 0.0f).second), "a profile without one reports none");
+
+        const auto on = render (stated, true, 5.0f, 0.0f);               // reference 12.5, captured at 6.5: +6 dB
+        const auto trim = render (stated, false, 7.5f, 0.0f);            // the same +6 dB from the Gain trim
+        const double vsTrim = diff (on.first, trim.first), vsOff = diff (on.first, off.first);
+        check (vsTrim < 0.01, "calibration on = the same as turning the trim up 6 dB (difference " + juce::String (vsTrim, 5) + ")");
+        check (vsOff > 0.05, "and it is not the uncalibrated sound (difference " + juce::String (vsOff, 3) + ")");
+
+        const auto silentOn = render (silent, true, 5.0f, 0.0f), silentOff = render (silent, false, 5.0f, 0.0f);
+        check (diff (silentOn.first, silentOff.first) < 1.0e-6, "a profile with no stated level is unchanged by calibration");
+
+        check (diff (render (stated, false, 5.0f, 0.0f).first, off.first) < 1.0e-6, "calibration off (the default) leaves a profile as it was");
+
+        // The Input level knob is taken back out: +4 dB there with calibration on drives the profile exactly as 0 dB there does.
+        const auto knobOn = render (stated, true, 5.0f, 4.0f);
+        check (knobOn.first.size() == on.first.size() && diff (knobOn.first, on.first) < 0.02, "the Input level knob does not change how hard calibration drives the profile (difference " + juce::String (diff (knobOn.first, on.first), 4) + ")");
+
+        // The NAM display with calibration on: a profile that states its level, and one that does not.
+        for (const auto& profile : { stated, silent })
+        {
+            AmpProcessor p;
+            p.setPlayConfigDetails (1, 2, 48000.0, 64);
+            p.prepareToPlay (48000.0, 64);
+            setParam (p, "amp.calib", 1.0f);
+            setParam (p, "amp.source2", 1.0f);
+            setParam (p, "channel", 1.0f);
+            p.loadNamProfile (1, profile);
+
+            for (int i = 0; i < 600 && p.nam.status (1).loading; ++i)
+                juce::Thread::sleep (50);
+
+            ui::NamFace face (p, [] (int, const juce::File&) {});
+            face.setChannel (1);
+            face.setSize (980, 170);
+            settle (600);
+            save (face, folder.getChildFile (profile == stated ? "nam_calibration_stated.png" : "nam_calibration_silent.png"), 1.0f);
+        }
+
+        dir.deleteRecursively();
+    }
+
     std::cout << "Board CPU (one core, 48 kHz, 64-sample blocks, stereo out)\n";
     {
         // Seconds of work per second of audio, as a percent of one core, through the real processor with a guitar-like signal in.

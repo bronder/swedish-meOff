@@ -1,6 +1,7 @@
 #include "PluginProcessor.h"
 #include "RecorderSounds.h"
 #include "NamLibrary.h"
+#include "dsp/fx/InputCalibration.h"
 
 #include <cstring>
 #include <map>
@@ -799,6 +800,13 @@ juce::AudioProcessorValueTreeState::ParameterLayout AmpProcessor::createParamete
     layout.add (std::make_unique<juce::AudioParameterChoice> (withVersionHint ("amp.source1", 2), "Channel 1 Source", juce::StringArray { "Built-in", "NAM" }, 0));
     layout.add (std::make_unique<juce::AudioParameterChoice> (withVersionHint ("amp.source2", 2), "Channel 2 Source", juce::StringArray { "Built-in", "NAM" }, 0));
     layout.add (std::make_unique<juce::AudioParameterBool> (withVersionHint ("amp.match", 2), "Match Profile Levels", true));
+    // Input calibration: a profile that says what level it was captured at is fed that level. Off by default (so every saved rig sounds as it did);
+    // the reference is the dBu your interface's instrument input shows as full scale with its gain at minimum (Volt 476: 12.5). Like the levels, both stay as they are when a preset loads.
+    layout.add (std::make_unique<juce::AudioParameterBool> (withVersionHint ("amp.calib", 2), "Calibrate Profile Input", false));
+    layout.add (std::make_unique<juce::AudioParameterFloat> (withVersionHint ("amp.calibref", 2), "Interface Full-Scale Level",
+                                                             juce::NormalisableRange<float> (amp::fx::InputCalibration::minReferenceDbu, amp::fx::InputCalibration::maxReferenceDbu, 0.1f),
+                                                             amp::fx::InputCalibration::defaultReferenceDbu,
+                                                             juce::AudioParameterFloatAttributes().withStringFromValueFunction ([] (float v, int) { return juce::String (v, 1) + " dBu"; })));
     // What the cabinet block does while a profile plays: Auto bypasses it when the profile says it already includes a cabinet.
     const juce::StringArray cabModes { "Automatic", "Use the cab", "No cab" };
     layout.add (std::make_unique<juce::AudioParameterChoice> (withVersionHint ("amp.cabmode1", 2), "Channel 1 Profile Cab", cabModes, 0));
@@ -1395,9 +1403,17 @@ void AmpProcessor::processBlockInner (juce::AudioBuffer<float>& buffer, juce::Mi
     params.presence = knob ("presence");
     params.nam1 = useNam1;
     params.nam2 = useNam2;
-    params.namIn1 = decibelsToGainFor (knob ("gain1"));
+    // Calibration: a profile that states its capture level is fed that level (reference - capture, less the Input level knob); one that does not is left as it is.
+    const bool calibrate = apvts.getRawParameterValue ("amp.calib")->load() > 0.5f;
+    const float calibRef = apvts.getRawParameterValue ("amp.calibref")->load();
+    const float calibKnob = inputLevelDb->load();
+    const auto calibGain = [&] (int slot)
+    {
+        return calibrate ? juce::Decibels::decibelsToGain (amp::fx::InputCalibration::gainDb (calibRef, nam.inputLevelDbu (slot), calibKnob)) : 1.0f;
+    };
+    params.namIn1 = decibelsToGainFor (knob ("gain1")) * calibGain (0);
     params.namOut1 = match ? nam.levelMatchGain (0) : 1.0f;
-    params.namIn2 = decibelsToGainFor (knob ("gain2"));
+    params.namIn2 = decibelsToGainFor (knob ("gain2")) * calibGain (1);
     params.namOut2 = match ? nam.levelMatchGain (1) : 1.0f;
 
     // Never more than was prepared for, should a host misbehave.
@@ -2596,7 +2612,7 @@ juce::ValueTree AmpProcessor::factoryTree (const juce::String& name) const
         if (auto* withId = dynamic_cast<juce::RangedAudioParameter*> (parameter))
         {
             const auto id = withId->getParameterID();
-            const bool keep = id.startsWith ("metro.") || id.startsWith ("midi.") || id == "input.level" || id == "output.level" || id == "limit.on";
+            const bool keep = id.startsWith ("metro.") || id.startsWith ("midi.") || id == "input.level" || id == "output.level" || id == "limit.on" || id == "amp.calib" || id == "amp.calibref";
             float value = keep ? apvts.getRawParameterValue (id)->load()
                                : withId->convertFrom0to1 (withId->getDefaultValue());
 

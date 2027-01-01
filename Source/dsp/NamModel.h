@@ -25,6 +25,8 @@ struct Info
     bool hasLoudness = false;
     float loudnessDb = 0.0f;     // as measured when it was made
     bool includesCab = false;    // gear_type says the capture includes a speaker cabinet
+    bool hasInputLevel = false;  // metadata.input_level_dbu: the level (dBu of a full-scale sine) the profile was captured at
+    float inputLevelDbu = 0.0f;
 };
 
 class Model

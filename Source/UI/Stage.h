@@ -93,6 +93,12 @@ private:
     bool browsing = false;
     juce::TextButton prev { "<" }, next { ">" }, library { "My profiles..." }, browse { "TONE3000" };
     juce::TextButton match { "Match levels" };
+    juce::TextButton calib { "Calibrate" };
+    juce::Slider calibRef;   // the interface's full-scale level, dBu
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> calibAttachment;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> calibRefAttachment;
+    bool calibUnknown = false;
+    juce::String calibText;   // what the display says about calibration for the profile on this channel
     juce::TextButton gateOn { "Noise gate" }, clearButton { "X" };
     juce::Slider gateThreshold;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> gateAttachment;
