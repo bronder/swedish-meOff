@@ -15,6 +15,7 @@ struct DelayParams
     bool  analog   = false;   // true (and not ping-pong): a tape-style delay: centred, darker, the repeats soften and wobble a little
     float duckReturn = 0.5f;  // 0..1: how long the repeats take to swell back after you stop (0.11 s, 0.45 s at 0.5, 1.8 s); only matters with duck above 0
     float wobble   = 0.5f;    // 0..1: how far the Analog type's echo time drifts (0 steady, 0.5 = 0.7 ms at 0.55 Hz as it always was, 1 four times as far); Analog only
+    float lowCut   = 0.0f;    // 0..1: the loop's highpass, 60 Hz at 0 (as it always was) up to 600 Hz at 1 (each repeat loses more of its low end than the last)
     float duck     = 0.0f;    // 0 = off (the repeats are untouched, bit for bit) ... 1 = the repeats dip by 30 dB while you play and swell back in the gaps
 };
 
@@ -38,7 +39,7 @@ inline double delaySyncMs (double bpm, int division)
                 0.45 dB quieter than the last, a long slowly fading wash (and never a runaway)
       mix       dry stays at full level; the repeats are added at mix * 1.0. mix 0 is the input, bit for bit
       tone      a lowpass in the loop, 1.5 kHz * 8^tone (0 = 1.5 kHz, 1 = 12 kHz): every repeat after the
-                first gets darker than the last, as with a tape or analogue delay. A 60 Hz highpass keeps the loop free of rumble.
+                first gets darker than the last, as with a tape or analogue delay. A highpass keeps the loop free of rumble: 60 Hz, or with lowCut 60 Hz * 10^lowCut (600 Hz at 1), so each repeat thins out.
     Ducking (duck above 0): the repeats you hear (not the ones inside the loop, which keep going) dip while you play and come back
     when you stop. A peak follower on the input (2 ms attack, 40 ms release) opens from -55 dBFS to -35 dBFS; the dip is duck * 30 dB
     at full level; the dip takes about 6 ms to arrive, then after a 150 ms hold the repeats swell back over about 0.45 s (duckReturn: 0.11 s at 0, 0.45 s at 0.5, 1.8 s at 1, the same time constant curve 0.45 s * 4^((r - 0.5) * 2)). At 0 the repeats are untouched.
@@ -99,6 +100,7 @@ public:
         duckFollowDown = 1.0f - std::exp (-1.0f / (0.040f * (float) rate));
         duckHoldSamples = (int) (0.15 * rate);
         const float w = clamp01 (p.wobble);
+        loopHighHz = 60.0f * std::pow (10.0f, clamp01 (p.lowCut));   // exactly 60 at 0
         wobbleScale = w <= 0.0f ? 0.0f : std::pow (4.0f, (w - 0.5f) * 2.0f) * std::min (1.0f, w * 5.0f);   // exactly 1 at 0.5
     }
 
@@ -114,7 +116,7 @@ public:
                 for (int c = 0; c < channels; ++c)
                 {
                     loopLow[(size_t) c].set (1500.0f * std::pow (8.0f, tn), 0.7071f);
-                    loopHigh[(size_t) c].set (60.0f, 0.7071f);
+                    loopHigh[(size_t) c].set (loopHighHz, 0.7071f);
                 }
 
             float input = ch[0][i];
@@ -236,7 +238,7 @@ private:
     double rate = 44100.0;
     int channels = 1, size = 1, mask = 0, writePos = 0;
     unsigned counter = 0;
-    float wobblePhase = 0.0f, softLow = 0.0f, wobbleScale = 1.0f;
+    float wobblePhase = 0.0f, softLow = 0.0f, wobbleScale = 1.0f, loopHighHz = 60.0f;
     float duckLevel = 0.0f, duckGain = 1.0f, duckDepthDb = 0.0f, duckAttack = 0.0f, duckRelease = 0.0f, duckFollowUp = 0.0f, duckFollowDown = 0.0f;
     int duckHold = 0, duckHoldSamples = 0;
     DelayParams params;

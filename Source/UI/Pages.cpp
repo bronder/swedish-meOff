@@ -1266,7 +1266,7 @@ void PedalPage::paintSideText (juce::Graphics& g, juce::Rectangle<float> column,
             "Adds clean level in front of the amp. Gain sets how much, Bass and Treble shape it, Level sets what comes out.",
             "Sits before the amp. Drag it on the pedalboard to move it in the chain.",
             "", "", "",
-            "Echoes after the cabinet. Set the time by hand, by tapping, or by a note length at the tempo. Host follows your DAW. Duck lowers the echoes while you play and lets them swell back when you stop; Return sets how slowly. Wobble is how far the Analog type's echo drifts, like worn tape.",
+            "Echoes after the cabinet. Set the time by hand, by tapping, or by a note length at the tempo. Host follows your DAW. Duck lowers the echoes while you play and lets them swell back when you stop; Return sets how slowly. Wobble is how far the Analog type's echo drifts, like worn tape. Low cut thins the low end out of each repeat more than the last (60 Hz is how it always was).",
             "The small room after the cabinet. Mix is how much room you hear (0 takes it out of the signal path), Decay how long it rings, Size how big the room is, Tone how dark or bright. Type picks the kind of space: Room, Plate, Hall, Cathedral or Spring (the same Decay, Size and Tone work on each). The SHIMMER row feeds an octave up back into the room so the tail blooms: Amount is how much (0 is off), Delay waits before it starts, Swell is how slowly it builds, Tone how bright it is, Low how much octave-down joins it. Pre-delay (under More controls) makes the room wait before it answers, up to 120 ms. Low cut (also under More controls) stops the room hearing the low end, so the tail stays clear.",
             "Shuts the sound off between notes, so the hiss and hum in front of a high-gain amp are not turned up. Threshold is how loud a note must be to open it, Release how slowly it fades, Depth how far it closes. It opens fast enough to keep the pick.",
             "The level rising and falling, like the tremolo in an old amp. Rate is how fast, Depth how far the level falls (the top is always full level, so it never gets louder), Shape goes from a smooth sine through a triangle to a soft square chop. Pan (under More controls) swings the right side half a cycle behind the left, so the sound moves from side to side. Tempo makes one cycle one note.",
@@ -2539,6 +2539,9 @@ std::function<juce::String (double)> formatFor (const juce::String& id)
 
     if (id == "reverb.predelay")
         return [] (double v) { return v < 0.05 ? juce::String ("none") : juce::String (juce::roundToInt (12.0 * v)) + " ms"; };
+
+    if (id == "delay.lowcut")
+        return [] (double v) { return juce::String (juce::roundToInt (60.0 * std::pow (10.0, v * 0.1))) + " Hz"; };
 
     if (id == "reverb.lowcut")
         return [] (double v) { return v < 0.05 ? juce::String ("off") : juce::String (juce::roundToInt (50.0 * std::pow (2.0, 0.35 * v))) + " Hz"; };

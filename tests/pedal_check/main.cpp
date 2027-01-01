@@ -1025,6 +1025,34 @@ int main (int argc, char** argv)
         check (std::abs (high0 - high10) < 0.8, "and leaves a 1 kHz note's tail within 0.8 dB (" + juce::String (high0 - high10, 2) + ")");
     }
 
+    std::cout << "Delay Low cut\n";
+    {
+        const auto fresh = [] { auto p = std::make_unique<AmpProcessor>(); p->setPlayConfigDetails (1, 2, 48000.0, 256); p->prepareToPlay (48000.0, 256); return p; };
+        // the repeats (0.15 s to 1 s after a short burst, so the repeats do not overlap) through the whole processor: RMS in dB
+        const auto tailDb = [&] (float lowcut, float hz)
+        {
+            auto p = fresh();
+            setParam (*p, "delay.on", 1.0f); setParam (*p, "delay.mix", 10.0f); setParam (*p, "delay.feedback", 6.0f); setParam (*p, "delay.time", 2.0f); setParam (*p, "delay.lowcut", lowcut);
+            juce::MidiBuffer midi;
+            double e = 0.0; long count = 0;
+            for (int b = 0; b < 300; ++b)
+            {
+                juce::AudioBuffer<float> buf (2, 256);
+                buf.clear();
+                if (b < 4) for (int i = 0; i < 256; ++i) buf.setSample (0, i, 0.2f * std::sin (6.2831853f * hz * (float) (b * 256 + i) / 48000.0f));
+                p->processBlock (buf, midi);
+                if (b >= 28 && b < 190) for (int i = 0; i < 256; ++i) { e += (double) buf.getSample (0, i) * buf.getSample (0, i); ++count; }
+            }
+            return 10.0 * std::log10 (std::max (e / (double) count, 1.0e-20));
+        };
+        auto p = fresh();
+        check (param (*p, "delay.lowcut") < 0.05f, "Delay Low cut starts at 0 (the repeats as they were)");
+        const double low0 = tailDb (0.0f, 82.0f), low10 = tailDb (10.0f, 82.0f), high0 = tailDb (0.0f, 1000.0f), high10 = tailDb (10.0f, 1000.0f);
+        std::cout << "   repeats of an 82 Hz note: Low cut 0 " << low0 << " dB, 10 " << low10 << " dB; of a 1 kHz note: " << high0 << " dB, " << high10 << " dB\n";
+        check (low0 - low10 > 6.0, "Delay Low cut 10 takes more than 6 dB out of a low E's repeats (" + juce::String (low0 - low10, 1) + ")");
+        check (std::abs (high0 - high10) < 0.8, "and leaves a 1 kHz note's repeats within 0.8 dB (" + juce::String (high0 - high10, 2) + ")");
+    }
+
     std::cout << "Preset search\n";
     {
         std::vector<ui::PresetRow> rows { { "Favourites", 0, true }, { "Clean Sparkle", 2001, false }, { "Yours", 0, true }, { "Clean Sparkle", 1, false }, { "Lead Sing", 2, false }, { "Big Lead", 3, false },

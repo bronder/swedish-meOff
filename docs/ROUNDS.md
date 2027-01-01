@@ -44,6 +44,7 @@ Checked against master and the other worktrees on 2026-12-29: none of these exis
 | Play along: practice keys (skip back and forward, Space, Home) | 4 | 5 | 5 | 14 | **Done in round 32** |
 | Delay Wobble (how far the Analog echo time drifts, like worn tape) | 4 | 4 | 5 | 13 | **Done in round 33** |
 | Reverb Low cut (the room is not fed the low end) | 3 | 5 | 5 | 13 | **Done in round 34** |
+| Delay Low cut (the repeats lose their low end) | 3 | 5 | 5 | 13 | **Done in round 35** |
 
 ## Round log
 
@@ -863,4 +864,16 @@ The model window after Browse TONE3000 now has a tick box per model (Tick all / 
 **Not verified.** Nothing was heard. The knob was not turned by hand in a running window. The shimmer feed also loses the low end when Low cut is up (it takes the room's input); that was not listened to. The Mac build was not compiled.
 
 **Next.** Compressor Blend back on the page, or the Play along bar counter.
+
+### Round 35: Delay Low cut (2027-01-01)
+
+**Why this one.** A delay on a low chord piles mud up with every repeat, and the loop only had a fixed 60 Hz rumble filter. Compressor Blend was considered first and dropped: it was taken off the screen on purpose, and saved rigs may hold a Blend below 10 that would start to sound different (V3 C5 S5 for the delay instead).
+
+**Shipped.** A **Low cut** knob in the Delay's MORE CONTROLS, 0 to 10, starting at 0. It moves the highpass inside the repeat loop from 60 Hz (0, exactly what it was) up to 60 Hz x 10^(knob/10), 600 Hz at 10, all three types. Each pass through the loop filters again, so each repeat is thinner than the last. The dry sound is untouched. Saved with the rig and page presets like any knob (appended as `delay.lowcut`, no id renamed); a rig from before loads 0. Readout in Hz; page blurb updated.
+
+**Tests.** `tests/delay_lowcut_check.cpp` (44.1, 48, 96 kHz, 21 checks): 0 equals the default and is independent of block size; a 100 Hz tail falls from -45.8 to -93.6 dB at 10 and a 3 kHz tail moves by 0.02 dB; 5 is in between; the dry note is unchanged; turning it up in the middle of the repeats makes no step over 0.0041. The old delay pins still pass with no change to their numbers (`delay_wobble_check` hash 15797911695329913746, `delay_duck_check`, `fx_tests`), which is the bit-for-bit claim at 0. `pedal_check` "Delay Low cut" through the real processor (a short burst of 82 Hz versus 1 kHz at 0 and 10: the low tail falls 11 dB, the 1 kHz tail moves 0.3 dB); the layer check passes; the delay page picture at 1100 wide was looked at.
+
+**Not verified.** Nothing was heard and the knob was not turned in a running window. No clips this round (the effect is a plain highpass in the loop; the tail numbers say what it does). The CPU cost was not measured separately: the filter was already running and only its cutoff changes, so it is the same cost as before. The Mac build was not compiled.
+
+**Next.** Play along bar counter, or the output limiter.
 
