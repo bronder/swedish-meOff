@@ -788,6 +788,7 @@ void AmpProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 
     roomWet.setSize (2, maxBlock);
     roomWet.clear();
+    for (auto& pd : roomPreDelay) pd.prepare (sampleRate);
     roomLevel.reset (sampleRate, 0.02);
     roomLevel.setCurrentAndTargetValue (0.0f);
     roomRunning = false;
@@ -1647,11 +1648,25 @@ void AmpProcessor::processReverb (float* const* channels, int numChannels, int n
         if (! roomRunning)
         {
             room.reset();
+            for (auto& pd : roomPreDelay) pd.reset();
             roomRunning = true;
         }
 
         for (int channel = 0; channel < numChannels; ++channel)
             roomWet.copyFrom (channel, 0, channels[channel], numSamples);
+
+        // Pre-delay: the room hears the guitar a little late (0 to 120 ms; at 0 the copy is untouched).
+        {
+            const float preMs = amp::fx::preDelayMs (apvts.getRawParameterValue ("reverb.predelay")->load());
+
+            for (int channel = 0; channel < numChannels && channel < 2; ++channel)
+            {
+                roomPreDelay[channel].setMs (preMs);
+
+                if (roomPreDelay[channel].active())
+                    roomPreDelay[channel].process (roomWet.getWritePointer (channel), numSamples);
+            }
+        }
 
         // Shimmer: the last block's wet, an octave up, goes back in with the guitar (a block late, so it blooms rather than rings at once).
         // At 0 none of this runs, and the reverb is exactly what it was.

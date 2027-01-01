@@ -23,6 +23,7 @@
 #include "dsp/fx/Eq10.h"
 #include "dsp/fx/Eq7.h"
 #include "dsp/fx/Wah.h"
+#include "dsp/fx/PreDelay.h"
 #include "dsp/fx/EqMeter.h"
 #include "dsp/fx/Doubler.h"
 #include "dsp/fx/Shimmer.h"
@@ -406,6 +407,7 @@ private:
     juce::AudioBuffer<float> roomWet;
     juce::SmoothedValue<float> roomLevel;         // wet gain; 0 means the room is bypassed
     bool roomRunning = false;
+    amp::fx::PreDelay roomPreDelay[2];            // in front of the room: the dry note speaks before the room answers (0 = a wire)
     amp::fx::ShimmerVoice shimmerVoiceFx[2];      // the redesigned shimmer (voicings 1 to 3)
     std::atomic<int> shimmerVoicing { 3 };        // 0 is the first Shimmer, kept for comparison; 1 Glass, 2 Pad, 3 Dream
     std::vector<float> shimmerRing[2], shimmerHeardRing[2];   // what the shifter made, and the swelled copy you hear, each kept long enough for the Delay knob

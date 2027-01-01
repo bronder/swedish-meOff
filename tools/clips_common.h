@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <complex>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -85,6 +86,57 @@ inline double rmsDb (const std::vector<float>& v, size_t from = 0, size_t to = (
     double e = 0.0;
     for (size_t i = from; i < to; ++i) e += (double) v[i] * v[i];
     return 10.0 * std::log10 (e / (double) std::max<size_t> (1, to - from) + 1e-20);
+}
+
+/** Fast convolution (FFT overlap-add, radix 2): the first x.size() samples of x * ir, plus the tail when `tail` is true. */
+inline std::vector<float> convolve (const std::vector<float>& x, const std::vector<float>& ir, bool tail = false)
+{
+    const size_t outLen = x.size() + (tail ? ir.size() - 1 : 0);
+    size_t n = 1;
+    while (n < ir.size() * 2) n <<= 1;
+    using cpx = std::complex<double>;
+    const auto fft = [] (std::vector<cpx>& a, bool inverse)
+    {
+        const size_t N = a.size();
+        for (size_t i = 1, j = 0; i < N; ++i)
+        {
+            size_t bit = N >> 1;
+            for (; j & bit; bit >>= 1) j ^= bit;
+            j ^= bit;
+            if (i < j) std::swap (a[i], a[j]);
+        }
+        for (size_t len = 2; len <= N; len <<= 1)
+        {
+            const double ang = 2.0 * 3.14159265358979323846 / (double) len * (inverse ? 1.0 : -1.0);
+            const cpx wl (std::cos (ang), std::sin (ang));
+            for (size_t i = 0; i < N; i += len)
+            {
+                cpx w (1.0);
+                for (size_t k = 0; k < len / 2; ++k)
+                {
+                    const cpx u = a[i + k], v = a[i + k + len / 2] * w;
+                    a[i + k] = u + v; a[i + k + len / 2] = u - v; w *= wl;
+                }
+            }
+        }
+        if (inverse) for (auto& v : a) v /= (double) N;
+    };
+    std::vector<cpx> H (n);
+    for (size_t i = 0; i < ir.size(); ++i) H[i] = ir[i];
+    fft (H, false);
+    const size_t step = n - ir.size() + 1;
+    std::vector<float> y (outLen + n, 0.0f);
+    for (size_t pos = 0; pos < x.size(); pos += step)
+    {
+        std::vector<cpx> X (n);
+        for (size_t i = 0; i < step && pos + i < x.size(); ++i) X[i] = x[pos + i];
+        fft (X, false);
+        for (size_t i = 0; i < n; ++i) X[i] *= H[i];
+        fft (X, true);
+        for (size_t i = 0; i < n && pos + i < y.size(); ++i) y[pos + i] += (float) X[i].real();
+    }
+    y.resize (outLen);
+    return y;
 }
 
 /** The newest "(clean guitar).wav" (or the file/folder in argv[1]), cut to [start, start+length] and scaled to a hot pickup (peak 0.35). Returns false with a message if it cannot. */

@@ -1662,6 +1662,22 @@ int main()
         juce::Thread::sleep (600);
         const Stereo again = run (r, click);
         check (maxDiff (again[0], shortRoom[0]) < 1.0e-6, "and back at the default it is exactly the room that was tuned");
+
+        // Pre-delay (round 12): the room answers later, and at 0 it is the room that was tuned.
+        r.apvts.getParameter ("reverb.predelay")->setValueNotifyingHost (1.0f);   // 120 ms
+        const Stereo preDelayed = run (r, click);
+        r.apvts.getParameter ("room")->setValueNotifyingHost (0.0f);
+        const Stereo dryOnly = run (r, click);
+        r.apvts.getParameter ("room")->setValueNotifyingHost (0.5f);
+        const double dryEnergy = energyOf (dryOnly[0], 2500, 6500);   // the click's own tail through the amp
+        const double before = std::max (0.0, energyOf (preDelayed[0], 2500, 6500) - dryEnergy), plain = energyOf (again[0], 2500, 6500) - dryEnergy;
+        std::cout << "   room energy in samples 2500 to 6500 (the click itself is over, the delayed room starts near 7000): " << plain << " with no pre-delay, " << before << " with 120 ms\n";
+        check (plain > 1.0e-6 && before < 0.05 * plain, "Pre-delay 10 holds the room back 120 ms (almost nothing of it in the first 100 ms)");
+        check (energyOf (preDelayed[0], 8000, 30000) > 0.5 * energyOf (again[0], 2000, 24000), "and the room is there, just later");
+        r.apvts.getParameter ("reverb.predelay")->setValueNotifyingHost (0.0f);
+        juce::Thread::sleep (300);
+        run (r, click);   // the delay glides (0.1 s) and is a wire again about 1.4 s after the knob reaches 0
+        check (maxDiff (run (r, click)[0], again[0]) < 1.0e-6, "Pre-delay back at 0 is exactly the room that was tuned");
     }
 
     //--------------------------------------------------------------------------

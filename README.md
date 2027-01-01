@@ -136,7 +136,8 @@ rig, as files in `AmpSim/Presets`.
   running inside the loop, so the tail blooms when you stop instead of starting again. It takes no MIDI control of its own.
 - **Reverb** is the small room after the cabinet. **Room** is how much, **Decay**, **Size**
   and **Tone** shape it; at 5 each it is the room the amp was voiced with, and Room at 0
-  takes it out of the signal path altogether.
+  takes it out of the signal path altogether. **Pre-delay** (0 to 10, 0 to 120 ms, starts at 0 which is the room as it was) holds the room back so the dry note speaks first; it
+  sits under MORE CONTROLS on the page, and moving it glides (about 0.1 s) rather than clicks.
 
 Settings, the chain order and the chosen IRs are saved with the plugin's state. Parameter
 names belong to the block (`drive.drive`, `delay.time`, `room`), not to its place in the

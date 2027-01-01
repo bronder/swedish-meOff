@@ -38,7 +38,7 @@ Checked against master and the other worktrees on 2026-12-29: none of these exis
 | Chain strip: a block library or "+" menu so unused blocks can be hidden from the strip | 3 | 3 | 3 | 9 | Only worth it once the two-row strip fills up (about 16 blocks) |
 | Chain strip: a short signal-flow readout on hover (what this block does to the sound) | 2 | 4 | 4 | 10 | Tooltips today say only "switch on or off" |
 | Delay ducking (the repeats dip while you play and swell back in the gaps) | 3 | 4 | 4 | 11 | **Done in round 11** (Duck knob; a separate Bloom time or a sidechain from the dry guitar are the next ideas) |
-| Reverb pre-delay | 3 | 4 | 5 | 12 | Added in round 10's rescore; a new Reverb control |
+| Reverb pre-delay | 3 | 4 | 5 | 12 | **Done in round 12** (Pre-delay knob, 0 to 120 ms) |
 
 ## Round log
 
@@ -422,3 +422,21 @@ The model window after Browse TONE3000 now has a tick box per model (Tick all / 
 **Not verified.** Nobody has heard it by ear or in a DAW; the clip levels are measurements. The Mac build was not compiled.
 
 **Next.** Reverb pre-delay (V3 C4 S5), or a round for the factory presets of the new pedals.
+
+### Round 12: Reverb pre-delay (2027-01-01)
+
+**Why this one.** The smallest high-value item left (V3 C4 S5 = 12) and the natural partner of Duck: a lead note that speaks before the room answers stays clear.
+
+**Shipped.** A tenth Reverb knob, **Pre-delay** (`reverb.predelay`, 0 to 10 = 0 to 120 ms, default 0). `Source/dsp/fx/PreDelay.h` (plain C++): a ring buffer read with a linear-interpolated, smoothed (0.1 s) delay in front of the room's convolution, on the copy the room hears only, so the dry guitar is untouched. At 0 the processor skips it and the room is bit for bit the one that was tuned. The knob shows in ms on the page (under MORE CONTROLS) and the page text mentions it. Saved with the rig and in the plugin state like every knob.
+
+**Tests.** `tests/predelay_check.cpp` (new): 18 pass (the impulse arrives exactly at the set time at 30, 60 and 120 ms at 44.1, 48 and 96 kHz; 0 is a wire bit for bit; blocks of 1, 64 and 997 agree; finite through a sweep). JUCE layer check: all pass, with three new checks through the real processor (no room energy in the first 100 ms at Pre-delay 10, the room is there later, and back at 0 it is exactly the tuned room). `pedal_check` draws the Reverb page at 1200 and 1100 wide (looked at: one more knob under MORE CONTROLS, nothing overlaps). `fx_tests`, `chain_tests`, `midi_tests` pass.
+
+**CPU.** One ring write and one interpolated read per sample per channel, far below the convolution (not separately benched).
+
+**Listening clips.** `C:\Users\scott\AmpSim\ReverbClips` (8 WAVs from 10 s of the newest clean take, through amp channel 2 and the cab). The room is the app's own impulse convolved in the tool with an approximate wet level (compare the clips with each other, not with the app): off, room as it was, Pre-delay 2, 4, 7, hall as it was and with Pre-delay 5, plate with Pre-delay 3. Made by `tools/reverb_clips` (adds a small FFT convolver to `tools/clips_common.h`).
+
+**Learned.** A layer-check window near the click catches its own tail and the room's early part; measure the room as room-on minus room-off. The glide makes the wire exact only about 1.4 s after the knob reaches 0, so a test must run twice.
+
+**Not verified.** By ear, in a DAW; the clips' wet level is approximate. The Mac build was not compiled.
+
+**Next.** Factory presets for the pedals added since round 7 (wah, octave, harmonizer, Duck, Pre-delay), so a new player hears them.
