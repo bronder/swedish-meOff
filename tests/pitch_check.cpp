@@ -1,6 +1,7 @@
 /*  pitch_check.cpp -- checks the Octave and the Harmonizer on synthetic plucked notes (saw-like, decaying), with the numbers printed.
         g++ -std=c++17 -O2 -I Source tests/pitch_check.cpp Source/dsp/AmpDSP.cpp -o pitch_check
     Exit code 1 if a check fails. The real-recording listening clips are made by tools/pedal_clips; this file needs no recording. */
+#include <chrono>
 #include "dsp/fx/Pitch.h"
 
 #include <cstdio>
@@ -221,8 +222,77 @@ int main()
         Octave o0;  o0.prepare (sr, 64, 1);  o0.setParams ({ 0.0f, 0.0f, 0.7f, 0.6f });
         auto r = run (o0, in);
         double worst = 0.0;
-        for (size_t i = 0; i < in.size(); ++i) worst = std::max (worst, (double) std::abs (r[i] - in[i]));
-        check (worst < 1e-6, "Octave: with both octaves at 0 and Dry at 7 the output is the input, bit for bit");
+        const size_t lat = (size_t) o0.getLatencySamples();
+        for (size_t i = lat; i < in.size(); ++i) worst = std::max (worst, (double) std::abs (r[i] - in[i - lat]));
+        check (worst < 1e-6, "Octave: with both octaves at 0 and Dry at 7 the output is the input, bit for bit (late by its reported latency, 2 ms)");
+        check (lat == 96, "Octave: the reported latency is the 2 ms the dry signal is held back");
+    }
+
+    std::printf ("\nOctave: chord, bend, level from note to note, and the cost\n");
+    {
+        // a chord (A2 + E3 + A3 + C4 + E4): the down voice must have energy at each note's octave and very little elsewhere
+        const double fs[5] = { 110.0, 164.81, 220.0, 261.63, 329.63 };
+        std::vector<float> chord;
+        for (double f : fs) { auto n1 = note (f, 1.2, 0.0, 0.8); if (chord.empty()) chord.assign (n1.size(), 0.0f); for (size_t i = 0; i < n1.size(); ++i) chord[i] += 0.2f * n1[i]; }
+        Octave d;  d.prepare (sr, 64, 1);  d.setParams ({ 1.0f, 0.0f, 0.0f, 1.0f });
+        auto down = run (d, chord);
+        const int a = (int) (0.3 * sr), b = (int) (1.0 * sr);
+        int found = 0;
+        for (double f : fs)
+        {
+            const double g = peakFreq (down, a, b, f * 0.5 * 0.97, f * 0.5 * 1.03);
+            if (std::abs (cents (g, f * 0.5)) < 25.0) ++found;
+        }
+        std::printf ("  the chord's five notes found an octave lower: %d of 5\n", found);
+        check (found == 5, "  a chord comes out as the chord an octave lower (no single-note tracking)");
+
+        // a whole-tone bend (220 to 246.9 Hz): the down voice must follow, and end on half
+        std::vector<float> v ((size_t) (1.4 * sr));
+        double phase = 0.0;
+        for (size_t i = 0; i < v.size(); ++i)
+        {
+            const double t = (double) i / sr, f = t < 0.4 ? 220.0 : t < 0.8 ? 220.0 * std::pow (2.0, (t - 0.4) / 0.4 * 2.0 / 12.0) : 220.0 * std::pow (2.0, 2.0 / 12.0);
+            phase += amp::twoPi * f / sr;
+            double y = 0.0; for (int k = 1; k <= 8; ++k) y += std::sin (k * phase) / k;
+            v[i] = (float) (0.3 * y * std::min (1.0, t / 0.002));
+        }
+        Octave ob;  ob.prepare (sr, 64, 1);  ob.setParams ({ 1.0f, 0.0f, 0.0f, 1.0f });
+        auto ov = run (ob, v);
+        const double b1 = peakFreq (ov, (int) (0.2 * sr), (int) (0.38 * sr), 90.0, 160.0), b2 = peakFreq (ov, (int) (1.0 * sr), (int) (1.35 * sr), 90.0, 160.0);
+        const double want2 = 0.5 * 220.0 * std::pow (2.0, 2.0 / 12.0);
+        std::printf ("  bend: %.2f Hz before (want 110), %.2f Hz after (want %.2f)\n", b1, b2, want2);
+        check (std::abs (cents (b1, 110.0)) < 20.0 && std::abs (cents (b2, want2)) < 20.0, "  the down voice follows a whole-tone bend");
+
+        // the level by note: a semitone at a time from E2 to E5, down and up
+        double mnD = 99, mxD = -99, mnU = 99, mxU = -99;
+        for (int m = 0; m <= 36; m += 1)
+        {
+            const double f = 82.41 * std::pow (2.0, m / 12.0);
+            auto in = note (f, 1.0, 0.0, 0.8);
+            Octave od;  od.prepare (sr, 64, 1);  od.setParams ({ 1.0f, 0.0f, 0.0f, 1.0f });
+            Octave ou;  ou.prepare (sr, 64, 1);  ou.setParams ({ 0.0f, 1.0f, 0.0f, 1.0f });
+            const int a2 = (int) (0.25 * sr), b2i = (int) (0.8 * sr);
+            const double ld = db (rms (run (od, in), a2, b2i)) - db (rms (in, a2, b2i)), lu = db (rms (run (ou, in), a2, b2i)) - db (rms (in, a2, b2i));
+            mnD = std::min (mnD, ld); mxD = std::max (mxD, ld); mnU = std::min (mnU, lu); mxU = std::max (mxU, lu);
+        }
+        std::printf ("  level against the note over 3 octaves (knob at 10): down %.1f to %.1f dB (spread %.1f), up %.1f to %.1f dB (spread %.1f); the earlier Octave sat at +5.7 and +4.9\n", mnD, mxD, mxD - mnD, mnU, mxU, mxU - mnU);
+        check (mxD - mnD < 4.0 && mxU - mnU < 4.0, "  the level does not depend on which note is played (within 4 dB over three octaves)");
+        check (mxD > 3.0 && mxD < 9.0 && mxU > 3.0 && mxU < 9.0, "  and it sits where the earlier Octave did (about +5 dB against the note at full)");
+
+        // the cost: both voices on, 64-sample blocks, one second of audio, timed (a single core, so a fraction of what the whole pedal board uses)
+        Octave oc;  oc.prepare (sr, 64, 1);  oc.setParams ({ 1.0f, 1.0f, 0.7f, 0.6f });
+        std::vector<float> buf (64);
+        const auto t0 = std::chrono::steady_clock::now();
+        size_t pos = 0;
+        for (int blk = 0; blk < (int) (sr / 64) * 4; ++blk)
+        {
+            for (int i = 0; i < 64; ++i) buf[(size_t) i] = v[(pos++) % v.size()];
+            float* c[1] = { buf.data() };
+            oc.process (c, 1, 64);
+        }
+        const double secs = std::chrono::duration<double> (std::chrono::steady_clock::now() - t0).count();
+        std::printf ("  cost: %.2f ms per second of audio, both voices on (%.1f%% of one core; a 64-sample block takes %.3f ms of the %.2f ms available)\n", secs / 4.0 * 1000.0, secs / 4.0 * 100.0, secs / 4.0 / (sr / 64.0) * 1000.0, 64.0 / sr * 1000.0);
+        check (secs / 4.0 < 0.06, "  both voices cost under 6% of one core");
     }
 
     std::printf ("\n%s\n", failures == 0 ? "all checks passed" : "CHECKS FAILED");

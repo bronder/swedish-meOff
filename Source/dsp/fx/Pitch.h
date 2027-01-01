@@ -1,20 +1,20 @@
 /* Pitch.h -- two pitch pedals.
 
-   Octave:      an analog-style octave pedal. Octave down is a flip-flop that divides the note's own zero crossings by two (so it is a square wave
-                an octave below, shaped by the note's loudness and then filtered), octave up is a full-wave rectifier (which doubles every
-                frequency in the signal). Neither has any delay worth measuring, both are unfussy about the pick, and both are played the way
-                those pedals are played: single notes, low on the neck for the down voice.
+   Octave:      an octave pedal. A bank of narrow filters splits the sound into slowly varying pieces; halving (down) or doubling (up) the phase
+                of each piece plays every partial an octave lower or higher, with no pitch tracking, so chords work and nothing locks onto the
+                wrong note. About 2 ms of delay, which the dry signal shares so that blending stays in step.
    Harmonizer:  a harmony voice for single-note leads. A pitch tracker listens to the note (about 15 to 25 ms to lock on, less on high notes),
                 works out which note of the chosen key and scale it is, and a pitch-synchronous grain shifter plays a second voice at the chosen
                 interval (a third, a fourth, a fifth ... above or below, in the key, so the thirds are major or minor as the scale needs).
                 The voice is built from the note's own periods (a grain is two periods long and follows the input a few milliseconds behind),
                 so it is in tune with the played note to a few cents and follows bends and vibrato; nothing is stored or stretched.
 
-   Both follow the rules in Fx.h. The dry signal is never delayed or touched, so neither pedal reports a latency. */
+   Both follow the rules in Fx.h. The Harmonizer never delays or touches the dry signal; the Octave holds it back by its own 2 ms and reports that. */
 #pragma once
 #include "Pedals.h"
 
 #include <array>
+#include <vector>
 
 namespace amp::fx
 {
@@ -24,21 +24,24 @@ namespace amp::fx
 struct OctaveParams { float down = 0.6f, up = 0.3f, dry = 0.7f, tone = 0.6f; };
 
 /*  Octave. Knobs: Down and Up are the level of each octave voice, Dry the level of the note you play, Tone the top end of the two octave voices
-    (a lowpass from 500 Hz to 6 kHz; the down voice is also rounded by the note's own tracking filter).
-    How it works: one tracking lowpass (corner at 2.2 times the last measured pitch, 140 Hz to 1.3 kHz) strips the harmonics so that the note has
-    one clean crossing per period. A trigger with hysteresis (a fifth of the level either side of zero) turns that into clock edges, and every rising
-    edge flips a flip-flop: a square wave at half the frequency. It is multiplied by the note's level (a peak follower) and lowpassed at the
-    note's pitch, which gives the soft, rounded sub that those pedals make. The up voice is |x| of the input lowpassed at 3 kHz, with its DC
-    taken out: the absolute value of a sine is a steady level plus a cosine at twice the frequency, and a guitar note gives that plus a grainy
-    mix of the harmonics, which is where an octave-up gets its fuzzy bite.
-    Behaviour: both voices want ONE note. On a chord the down voice loses track (each rising edge of a mix of notes is a different moment) and
-    warbles; the up voice stays put but turns to mush, as an octave-up rectifier does. A bend is followed by the down voice almost at once (it counts
-    the note's own cycles); a very quiet note, or the tail of a long one, drops below the trigger's floor (-55 dB) and the down voice stops
-    instead of following noise. */
+    (a lowpass from 500 Hz to 6 kHz).
+    How it works: a bank of about forty narrow filters (six to the octave, 65 Hz to 3.3 kHz, each two one-pole resonators in a row) splits what you
+    play into slowly varying pieces, each with an amplitude and a phase. The phase of a piece that is a steady partial advances at exactly that
+    partial's frequency. Halving the phase advance of each piece (and summing the pieces times their amplitudes) plays every partial at exactly half
+    its frequency; doubling it plays every partial at exactly twice its frequency. Nothing is tracked, so nothing can lock onto the wrong note:
+    a chord comes out as the chord an octave lower (or higher), a bend is followed at once, and a note that fades just fades.
+    Two details make the sum even from note to note. A partial that lies between two filters is seen by both, each through its own phase shift, so the
+    shift of the filter at the partial's measured frequency (from the smoothed phase step of the piece itself) is taken out before the phase is
+    halved or doubled; every filter that carries the partial then agrees. And each piece is weighted by its filter's gain at that frequency, so the
+    sum does not depend on where the partial falls between filters.
+    The down voice's phase is halved one sample at a time (the step of the unit phasor, square-rooted by (1+d)/|1+d|, which needs no trig); the up
+    voice is the unit phasor squared. The bank's delay is about 2 ms for the notes that matter, and the dry signal is delayed by the same amount so that
+    Dry and the octaves stay in step (the pedal reports that delay as its latency). The frequency correction is refreshed every fourth sample.
+    Cost: about 40 bands times a few dozen operations per sample; skipped while both octaves are off. */
 class Octave
 {
 public:
-    int getLatencySamples() const { return 0; }
+    int getLatencySamples() const { return dryDelay; }
 
     void prepare (double sampleRate, int maxBlock, int numChannels)
     {
@@ -47,38 +50,65 @@ public:
         channels = std::min (numChannels, maxChannels);
         dryGain.setup (rate);  downGain.setup (rate);  upGain.setup (rate);  toneAmount.setup (rate);
         setParams (params);
-        attack = 1.0f - std::exp (-1.0f / (float) (rate * 0.0008));
-        release = 1.0f - std::exp (-1.0f / (float) (rate * 0.090));
-        trackHp.set (rate, 35.0f);
-        dcHp.set (rate, 60.0f);
-        dcHp2.set (rate, 60.0f);
+        bands.clear();
 
-        for (auto* f : { &trackA, &trackB, &subA, &subB })
-            f->setup (detail::SVF::Lowpass, rate, 400.0f, 0.7071f);
+        for (double f = 65.0; f < 3300.0; f *= std::pow (2.0, 1.0 / 6.0))
+        {
+            Band b;
+            const double w = 2.0 * 3.14159265358979 * f / rate;
+            b.rotRe = std::cos (w);  b.rotIm = std::sin (w);
+            const double bw = f * (std::pow (2.0, 0.5 / 6.0) - std::pow (2.0, -0.5 / 6.0)) * 1.5;
+            b.r = std::exp (-3.14159265358979 * bw / rate);
+            b.k = 1.0 - b.r;
+            b.dSRe = b.rotRe;  b.dSIm = b.rotIm;
+            bands.push_back (b);
+        }
 
-        for (auto* f : { &upLp1, &upLp2 })
-            f->setup (detail::SVF::Lowpass, rate, 3000.0f, 0.7071f);
+        // the sum of the squared band gains at a partial's frequency, averaged over 300 to 900 Hz: what the weighted sum is divided by
+        double acc = 0.0;  int cnt = 0;
 
-        for (auto* f : { &toneLp, &toneLp2 })
-            f->setup (detail::SVF::Lowpass, rate, 3000.0f, 0.7071f);
+        for (double f = 300.0; f < 900.0; f *= 1.01)
+        {
+            double sum = 0.0;
+            const double w = 2.0 * 3.14159265358979 * f / rate;
 
+            for (auto& b : bands)
+            {
+                const double dl = w - std::atan2 (b.rotIm, b.rotRe);
+                const double qRe = 1.0 - b.r * std::cos (dl), qIm = b.r * std::sin (dl);
+                const double g = b.k * b.k / (qRe * qRe + qIm * qIm);
+                sum += g * g;
+            }
+
+            acc += sum;  ++cnt;
+        }
+
+        wNorm = acc / (double) cnt;
+        dryDelay = (int) std::lround (0.002 * rate);
+        dryRing.assign ((size_t) dryDelay + 1, 0.0f);
         reset();
     }
 
     void reset()
     {
-        for (auto* f : { &trackA, &trackB, &subA, &subB, &upLp1, &upLp2, &toneLp, &toneLp2 }) f->reset();
+        for (auto& b : bands)
+        {
+            b.y1Re = b.y1Im = b.y2Re = b.y2Im = 0.0;
+            b.zRe = 1.0;  b.zIm = 0.0;  b.hRe = 1.0;  b.hIm = 0.0;  b.pRe = 1.0;  b.pIm = 0.0;
+            b.cRe = 1.0;  b.cIm = 0.0;  b.hmag = b.k * b.k;  b.dSRe = b.rotRe;  b.dSIm = b.rotIm;  b.init = false;
+        }
 
-        trackHp.reset();  dcHp.reset();  dcHp2.reset();
-        env = 0.0f;  high = false;  flip = 1.0f;  sinceEdge = 0;  periodEst = (float) (rate / 150.0);  sub = 0.0f;  counter = 0;
+        toneLp.reset();  toneLp2.reset();
+        std::fill (dryRing.begin(), dryRing.end(), 0.0f);
+        ringPos = 0;  counter = 0;  wasActive = false;
         dryGain.snap (dryGain.getTarget());  downGain.snap (downGain.getTarget());  upGain.snap (upGain.getTarget());  toneAmount.snap (toneAmount.getTarget());
     }
 
     void setParams (const OctaveParams& p)
     {
         params = p;
-        downGain.setTarget (clamp01 (p.down) * 1.6f);
-        upGain.setTarget (clamp01 (p.up) * 1.6f);
+        downGain.setTarget (clamp01 (p.down) * 1.6f * downTrim);
+        upGain.setTarget (clamp01 (p.up) * 1.6f * upTrim);
         dryGain.setTarget (clamp01 (p.dry) / 0.7f);
         toneAmount.setTarget (clamp01 (p.tone));
     }
@@ -86,7 +116,6 @@ public:
     void process (float* const* ch, int numChannels, int numSamples)
     {
         const int n = std::min (numChannels, channels);
-        const int maxSince = (int) (rate / 45.0);
 
         for (int i = 0; i < numSamples; ++i)
         {
@@ -98,57 +127,111 @@ public:
             x /= (float) n;
 
             const float dg = dryGain.next(), dn = downGain.next(), up = upGain.next(), tn = toneAmount.next();
-            const float f0 = (float) rate / periodEst;
+            const unsigned tick = counter++;
 
-            if ((counter++ & 7) == 0)
+            if ((tick & 7) == 0)
             {
                 const float ft = 500.0f * std::pow (12.0f, tn);   // 500 Hz .. 6 kHz
                 toneLp.set (ft, 0.7071f);  toneLp2.set (ft, 0.7071f);
-                const float fTrack = std::min (1300.0f, std::max (140.0f, 2.2f * f0));
-                trackA.set (fTrack, 0.7071f);  trackB.set (fTrack, 0.7071f);
-                const float fSub = std::min (900.0f, std::max (60.0f, f0));
-                subA.set (fSub, 0.7071f);  subB.set (fSub, 0.7071f);
             }
 
-            // --- the tracking lowpass and the level of the note (fast up, slow down)
-            const float t = trackB.process (trackA.process (trackHp.hp (x)));
-            const float a = std::abs (t);
-            env += (a > env ? attack : release) * (a - env);
+            const bool wantDown = dn > 1.0e-4f || downGain.getTarget() > 1.0e-4f, wantUp = up > 1.0e-4f || upGain.getTarget() > 1.0e-4f;
+            double sumDown = 0.0, sumUp = 0.0;
 
-            if (env > floorLevel)
+            if (wantDown || wantUp)
             {
-                const float th = 0.2f * env;
+                if (! wasActive) { for (auto& b : bands) b.init = false; }   // (a voice switched on mid-note starts from the note's phase as it is)
+                wasActive = true;
+                const bool refresh = (tick & 3) == 0;
+                const double in = (double) x;
 
-                if (! high && t > th)
+                for (auto& b : bands)
                 {
-                    high = true;
-                    flip = -flip;   // the flip-flop toggles on every rising edge: half the frequency
+                    // two resonators in a row: y = k * x + r * rot * y
+                    const double r1Re = b.rotRe * b.y1Re - b.rotIm * b.y1Im, r1Im = b.rotRe * b.y1Im + b.rotIm * b.y1Re;
+                    b.y1Re = b.k * in + b.r * r1Re;  b.y1Im = b.r * r1Im;
+                    const double r2Re = b.rotRe * b.y2Re - b.rotIm * b.y2Im, r2Im = b.rotRe * b.y2Im + b.rotIm * b.y2Re;
+                    b.y2Re = b.k * b.y1Re + b.r * r2Re;  b.y2Im = b.k * b.y1Im + b.r * r2Im;
 
-                    if (sinceEdge > (int) (rate / 1500.0) && sinceEdge < (int) (rate / 60.0))
+                    const double mag2 = b.y2Re * b.y2Re + b.y2Im * b.y2Im;
+
+                    if (mag2 < 1.0e-24)
                     {
-                        const float p = (float) sinceEdge;
-                        periodEst += (std::abs (p - periodEst) > 0.25f * periodEst ? 0.6f : 0.25f) * (p - periodEst);
+                        b.y1Re *= 0.99;  b.y1Im *= 0.99;   // (keeps a silent band out of the denormals)
+                        b.y2Re *= 0.99;  b.y2Im *= 0.99;
+                        b.init = false;
+                        continue;
                     }
 
-                    sinceEdge = 0;
+                    const double a = std::sqrt (mag2), inv = 1.0 / a;
+                    const double uRe = b.y2Re * inv, uIm = b.y2Im * inv;   // the unit phasor now
+
+                    // the phase step of this band, smoothed over about the band's own response time
+                    const double dRe = uRe * b.zRe + uIm * b.zIm, dIm = uIm * b.zRe - uRe * b.zIm;
+                    const double sm = 2.0 * b.k;
+                    b.dSRe += sm * (dRe - b.dSRe);  b.dSIm += sm * (dIm - b.dSIm);
+
+                    if (refresh)
+                    {
+                        // the filter's phase and gain at the frequency the band is actually carrying: q = 1 - r e^{-j(w - w0)}
+                        const double dm2 = b.dSRe * b.dSRe + b.dSIm * b.dSIm;
+                        const double id = dm2 > 1.0e-18 ? 1.0 / std::sqrt (dm2) : 0.0;
+                        const double eRe = dm2 > 1.0e-18 ? b.dSRe * id : b.rotRe, eIm = dm2 > 1.0e-18 ? -b.dSIm * id : -b.rotIm;   // conj(dHat)
+                        const double mRe = eRe * b.rotRe - eIm * b.rotIm, mIm = eRe * b.rotIm + eIm * b.rotRe;                       // conj(dHat) * rot
+                        const double qRe = 1.0 - b.r * mRe, qIm = -b.r * mIm;
+                        const double q2 = qRe * qRe + qIm * qIm;
+                        const double iq2 = 1.0 / q2;
+                        b.cRe = (qRe * qRe - qIm * qIm) * iq2;  b.cIm = 2.0 * qRe * qIm * iq2;   // q^2 / |q|^2
+                        b.hmag = b.k * b.k * iq2;
+                    }
+
+                    // the partial's own phasor, with the filter's phase taken out
+                    const double pRe = uRe * b.cRe - uIm * b.cIm, pIm = uRe * b.cIm + uIm * b.cRe;
+                    const double w = b.hmag * a;
+
+                    if (wantDown)
+                    {
+                        if (! b.init)
+                        {
+                            const double m = std::sqrt (std::max (1.0e-30, 2.0 + 2.0 * pRe));   // the principal square root of the phasor
+                            b.hRe = (1.0 + pRe) / m;  b.hIm = pIm / m;
+                            b.init = true;
+                        }
+                        else
+                        {
+                            // the step of p between samples, d = p * conj(pPrev); its square root is (1+d)/|1+d|
+                            const double sRe = 1.0 + (pRe * b.pRe + pIm * b.pIm), sIm = pIm * b.pRe - pRe * b.pIm;
+                            const double ms2 = sRe * sRe + sIm * sIm;
+                            double hsRe = 0.0, hsIm = 1.0;
+
+                            if (ms2 > 1.0e-18) { const double ims = 1.0 / std::sqrt (ms2); hsRe = sRe * ims;  hsIm = sIm * ims; }
+
+                            const double nRe = b.hRe * hsRe - b.hIm * hsIm, nIm = b.hRe * hsIm + b.hIm * hsRe;
+                            const double g = 1.5 - 0.5 * (nRe * nRe + nIm * nIm);   // one Newton step keeps it at unit length
+                            b.hRe = nRe * g;  b.hIm = nIm * g;
+                        }
+
+                        sumDown += w * b.hRe;
+                    }
+
+                    if (wantUp)
+                        sumUp += w * (pRe * pRe - pIm * pIm);
+
+                    b.pRe = pRe;  b.pIm = pIm;
+                    b.zRe = uRe;  b.zIm = uIm;
                 }
-                else if (high && t < -th)
-                    high = false;
             }
+            else
+                wasActive = false;
 
-            sinceEdge = std::min (sinceEdge + 1, maxSince);
+            const double norm = 1.0 / wNorm;
+            const float wet = toneLp2.process (toneLp.process (dn * (float) (sumDown * norm) + up * (float) (sumUp * norm)));
 
-            // --- the down voice: the square, shaped by the level, lowpassed near its own pitch
-            const float target = env > floorLevel ? flip * std::min (1.0f, env) * 1.15f : 0.0f;
-            sub += 0.5f * (target - sub);   // a short slew, so a restart does not click
-            const float down = subB.process (subA.process (sub));
-
-            // --- the up voice: the absolute value of the lowpassed input, its DC taken out
-            const float lp = upLp2.process (upLp1.process (x));
-            const float upv = dcHp2.hp (dcHp.hp (std::abs (lp))) * 2.4f;
-
-            const float wet = toneLp2.process (toneLp.process (dn * down + up * upv));
-            const float out = dg * x + wet;
+            // the note you play, delayed to line up with the octaves
+            dryRing[(size_t) ringPos] = x;
+            ringPos = (ringPos + 1) % (int) dryRing.size();
+            const float xd = dryRing[(size_t) ringPos];
+            const float out = dg * xd + wet;
 
             for (int c = 0; c < n; ++c)
                 ch[c][i] = out;   // the same on both sides
@@ -156,17 +239,25 @@ public:
     }
 
 private:
-    static constexpr float floorLevel = 0.0018f;   // -55 dB
+    struct Band
+    {
+        double rotRe = 1.0, rotIm = 0.0, r = 0.99, k = 0.01;
+        double y1Re = 0.0, y1Im = 0.0, y2Re = 0.0, y2Im = 0.0, zRe = 1.0, zIm = 0.0, hRe = 1.0, hIm = 0.0, pRe = 1.0, pIm = 0.0;
+        double dSRe = 1.0, dSIm = 0.0, cRe = 1.0, cIm = 0.0, hmag = 1.0;
+        bool init = false;
+    };
 
-    double rate = 48000.0;
-    int channels = 1, sinceEdge = 0;
+    static constexpr float downTrim = 2.65f, upTrim = 2.35f;   // the bank's level against the note, brought to where the earlier Octave sat (tests/pitch_check.cpp prints both)
+
+    double rate = 48000.0, wNorm = 1.0;
+    int channels = 1, dryDelay = 96, ringPos = 0;
     unsigned counter = 0;
-    float attack = 0.01f, release = 0.001f, env = 0.0f, flip = 1.0f, periodEst = 320.0f, sub = 0.0f;
-    bool high = false;
+    bool wasActive = false;
     OctaveParams params;
     Smoothed dryGain, downGain, upGain, toneAmount;
-    pedal::Pole trackHp, dcHp, dcHp2;
-    detail::SVF trackA, trackB, subA, subB, upLp1, upLp2, toneLp, toneLp2;
+    std::vector<Band> bands;
+    std::vector<float> dryRing;
+    detail::SVF toneLp { detail::SVF::Lowpass, 48000.0, 3000.0f }, toneLp2 { detail::SVF::Lowpass, 48000.0, 3000.0f };
 };
 
 //==============================================================================================================================
