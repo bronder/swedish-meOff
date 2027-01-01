@@ -48,6 +48,25 @@ int main()
             worst = std::max (worst, t);
         }
 
+        {   // Pan at full: the right side's own wave (separate buffers, as in the plugin)
+            amp::fx::Tremolo trem;
+            trem.prepare (rate, block, 2);
+            trem.setParams ({ 0.6f, 0.7f, 1.0f, 0.0f, 1.0f });
+            trem.reset();
+            auto left = in, right = in;
+            const auto start = std::chrono::steady_clock::now();
+
+            for (int i = 0; i < total; i += block)
+            {
+                float* ch[2] = { left.data() + i, right.data() + i };
+                trem.process (ch, 2, block);
+            }
+
+            const double t = std::chrono::duration<double> (std::chrono::steady_clock::now() - start).count() / seconds;
+            std::printf ("%6.0f Hz: tremolo (square, Pan 10, stereo) %.4f%% of one core\n", rate, t * 100.0);
+            worst = std::max (worst, t);
+        }
+
         amp::Amp amp;
         amp.prepare (rate, block);
         amp::Params params;

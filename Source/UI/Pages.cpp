@@ -1238,7 +1238,7 @@ void PedalPage::paintSideText (juce::Graphics& g, juce::Rectangle<float> column,
             "Echoes after the cabinet. Set the time by hand, by tapping, or by a note length at the tempo. Host follows your DAW. Duck lowers the echoes while you play and lets them swell back when you stop.",
             "The small room after the cabinet. Mix is how much room you hear (0 takes it out of the signal path), Decay how long it rings, Size how big the room is, Tone how dark or bright. Type picks the kind of space: Room, Plate, Hall, Cathedral or Spring (the same Decay, Size and Tone work on each). The SHIMMER row feeds an octave up back into the room so the tail blooms: Amount is how much (0 is off), Delay waits before it starts, Swell is how slowly it builds, Tone how bright it is, Low how much octave-down joins it. Pre-delay (under More controls) makes the room wait before it answers, up to 120 ms.",
             "Shuts the sound off between notes, so the hiss and hum in front of a high-gain amp are not turned up. Threshold is how loud a note must be to open it, Release how slowly it fades, Depth how far it closes. It opens fast enough to keep the pick.",
-            "The level rising and falling, like the tremolo in an old amp. Rate is how fast, Depth how far the level falls (the top is always full level, so it never gets louder), Shape goes from a smooth sine through a triangle to a soft square chop. Tempo makes one cycle one note.",
+            "The level rising and falling, like the tremolo in an old amp. Rate is how fast, Depth how far the level falls (the top is always full level, so it never gets louder), Shape goes from a smooth sine through a triangle to a soft square chop. Pan (under More controls) swings the right side half a cycle behind the left, so the sound moves from side to side. Tempo makes one cycle one note.",
             "Sweeps two notches through your sound. Rate is how fast they travel, Depth how far, Feedback how sharp and ringing they get (turn it up for a more vocal, stronger sweep), Mix how much of the effect is added.",
             "Thickens the note by mixing in a copy that is a little late and a little detuned, drifting slowly. Rate is how fast it drifts, Depth how far, Mix how much of the copy you hear. No feedback, so it stays smooth and never rings.",
             "A very short echo that sweeps, so the sound whooshes like a jet. Manual is where the sweep starts (low is metallic and bright, high is hollow), Rate how fast, Depth how far, Feedback how hard it rings (past 7 it gets very vocal), Mix how much is added.",
@@ -1271,7 +1271,7 @@ void PedalPage::paintSideText (juce::Graphics& g, juce::Rectangle<float> column,
             "Each echo is quieter than the last. Repeats sets how fast they die away.",
             "How the room fades after a note. A longer Decay stretches the tail.",
             "White is what you play, in the last few seconds. Orange is what comes out. The gold line is where the gate opens.",
-            "The level over two cycles, from full at the top down to where Depth takes it. The gold dots show where it is now.",
+            "The level over two cycles, down to where Depth takes it. Gold dots: where it is now. Blue: the right side (Pan).",
             "How the sound is changed across the pitches, low on the left to high on the right, with the sweep where it is now. The dips are the notches the effect sweeps.",
             "How the sound is changed across the pitches, low on the left to high on the right, with the sweep where it is now. The ripples are the comb the copy makes.",
             "How the sound is changed across the pitches, low on the left to high on the right, with the sweep where it is now. The sharp teeth are the comb the flanger sweeps.",
@@ -1454,6 +1454,26 @@ void PedalPage::paintPicture (juce::Graphics& g, juce::Rectangle<float> area)
         fill.closeSubPath();
         g.setColour (fd::ember().withAlpha (on ? 0.10f : 0.04f));
         g.fillPath (fill);
+
+        const float pan = (float) knobValue (3) / 10.0f;
+
+        if (pan > 0.0f)
+        {
+            // The right side runs behind the left by pan * half a cycle: the second, cooler line.
+            juce::Path right;
+
+            for (int i = 0; i <= steps; ++i)
+            {
+                const float t = (float) i / (float) steps;
+                const float x = left + width * t, y = yOf (levelOf (std::fmod (t * 2.0f + 0.5f - 0.5f * pan + 1.0f, 1.0f)));
+                if (i == 0) right.startNewSubPath (x, y); else right.lineTo (x, y);
+            }
+
+            g.setColour (juce::Colour (0xff6fb7d6).withAlpha (on ? 0.85f : 0.35f));
+            g.strokePath (right, juce::PathStrokeType (1.6f, juce::PathStrokeType::curved));
+            g.setFont (fd::font (fd::Face::SemiBold, 11.5f));
+            g.drawText ("right side", juce::Rectangle<float> (left + width - 104.0f, yOf (1.0f) - 17.0f, 100.0f, 15.0f), juce::Justification::centredRight, false);
+        }
 
         if (on)
             fd::strokeGlow (g, curve, fd::ember(), 2.5f, 6.0f);
@@ -2376,6 +2396,9 @@ std::function<juce::String (double)> formatFor (const juce::String& id)
 
     if (id == "trem.depth")
         return [] (double v) { return juce::String (juce::roundToInt (v * 10.0)) + "%"; };
+
+    if (id == "trem.pan")
+        return [] (double v) { return v < 0.05 ? juce::String ("Off") : juce::String (juce::roundToInt (v * 10.0)) + "%"; };
 
     if (id == "trem.shape")
         return [] (double v) { return v < 0.5 ? juce::String ("Sine") : v < 4.5 ? juce::String ("Sine-tri") : v < 5.5 ? juce::String ("Triangle")

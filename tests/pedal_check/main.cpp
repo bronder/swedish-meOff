@@ -225,6 +225,53 @@ int main (int argc, char** argv)
         check (on > off + 8.0, "a note dying at 20 dB a second through the whole rig falls " + juce::String (-off, 1) + " dB without the Sustainer and " + juce::String (-on, 1) + " dB with it at 10");
     }
 
+    std::cout << "Tremolo Pan\n";
+    {
+        // The whole rig with a steady tone in: the correlation of the left and right loudness, 20 ms at a time.
+        const auto sides = [] (float pan)
+        {
+            AmpProcessor p;
+            p.setPlayConfigDetails (1, 2, 48000.0, 256);
+            p.prepareToPlay (48000.0, 256);
+            setParam (p, "trem.on", 1.0f);
+            setParam (p, "trem.depth", 10.0f);
+            setParam (p, "trem.pan", pan);
+            setParam (p, "channel", 0.0f);
+            setParam (p, "gain1", 0.0f);
+            std::vector<double> l, r;
+            int n = 0;
+
+            for (int b = 0; b < 1500; ++b)
+            {
+                juce::AudioBuffer<float> buf (2, 256);
+                buf.clear();
+
+                for (int i = 0; i < 256; ++i, ++n)
+                    buf.setSample (0, i, 0.2f * (float) std::sin (6.2831853 * 220.0 * n / 48000.0));
+
+                juce::MidiBuffer m;
+                p.processBlock (buf, m);
+
+                if (b >= 200 && b % 4 == 0)
+                {
+                    double a = 0, c = 0;
+                    for (int i = 0; i < 256; ++i) { a += buf.getSample (0, i) * buf.getSample (0, i); c += buf.getSample (1, i) * buf.getSample (1, i); }
+                    l.push_back (a); r.push_back (c);
+                }
+            }
+
+            double ml = 0, mr = 0;
+            for (size_t i = 0; i < l.size(); ++i) { ml += l[i]; mr += r[i]; }
+            ml /= (double) l.size(); mr /= (double) l.size();
+            double dot = 0, ll = 0, rr = 0;
+            for (size_t i = 0; i < l.size(); ++i) { dot += (l[i] - ml) * (r[i] - mr); ll += (l[i] - ml) * (l[i] - ml); rr += (r[i] - mr) * (r[i] - mr); }
+            return dot / std::sqrt (ll * rr + 1.0e-30);
+        };
+        const double c0 = sides (0.0f), c10 = sides (10.0f);
+        check (c0 > 0.95, "Pan 0 through the rig: the two sides swell together (correlation " + juce::String (c0, 3) + ")");
+        check (c10 < -0.5, "Pan 10 through the rig: one side swells while the other dips (correlation " + juce::String (c10, 3) + ")");
+    }
+
     std::cout << "Saved rigs\n";
     {
         // A rig saved by the build before the pedals: take a current state, remove every trace of the four, load it.
@@ -351,6 +398,26 @@ int main (int argc, char** argv)
         save (*editor, folder.getChildFile ("reverb_page_1100.png"), 1.0f);
         amp->closeOverlay();
         setParam (processor, "reverb.predelay", 0.0f);
+        editor->setSize (1200, 1200 * ui::fd::gridHeight / ui::fd::gridWidth);
+        editor->resized();
+        settle (400);
+
+        // the tremolo's page with Pan at 7 (it shows the right side's wave), at the smallest size and at the default
+        setParam (processor, "trem.on", 1.0f);
+        setParam (processor, "trem.pan", 7.0f);
+        amp->selectBlock (blocks::Trem);
+        settle (400);
+        save (*editor, folder.getChildFile ("trem_page.png"), 1.0f);
+        amp->closeOverlay();
+        editor->setSize (1100, 1100 * ui::fd::gridHeight / ui::fd::gridWidth);
+        editor->resized();
+        settle (400);
+        amp->selectBlock (blocks::Trem);
+        settle (400);
+        save (*editor, folder.getChildFile ("trem_page_1100.png"), 1.0f);
+        amp->closeOverlay();
+        setParam (processor, "trem.pan", 0.0f);
+        setParam (processor, "trem.on", 0.0f);
         editor->setSize (1200, 1200 * ui::fd::gridHeight / ui::fd::gridWidth);
         editor->resized();
         settle (400);

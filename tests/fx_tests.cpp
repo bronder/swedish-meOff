@@ -1798,6 +1798,51 @@ void testTremolo()
             check (std::abs (cycles - expected) <= 1, "the Rate knob's ends are 0.4 Hz and 14 Hz");
         }
 
+        // Pan: 0 is the old tremolo bit for bit (both sides the same), a mono signal ignores it, and at 1 the right side runs half a cycle behind.
+        {
+            const auto stereo = [&] (float pan, float depth, float shape, int nch)
+            {
+                Tremolo t;
+                t.prepare (rate, 512, 2);
+                t.setParams ({ 0.5f, depth, shape, 3.0f, pan });
+                t.reset();
+                std::vector<float> l ((size_t) (4 * sec), 1.0f), r (l);
+                for (size_t i = 0; i < l.size(); i += 64)
+                {
+                    float* ch[2] = { l.data() + i, r.data() + i };
+                    t.process (ch, nch, (int) std::min<size_t> (64, l.size() - i));
+                }
+                return std::make_pair (l, r);
+            };
+            Tremolo m;
+            m.prepare (rate, 512, 1);
+            m.setParams ({ 0.5f, 0.8f, 0.3f, 3.0f });
+            m.reset();
+            const auto mono = runInBlocks (m, std::vector<float> ((size_t) (4 * sec), 1.0f), 64);
+            const auto zero = stereo (0.0f, 0.8f, 0.3f, 2);
+            check (zero.first == mono && zero.second == mono, "Pan 0: both sides are exactly the plain mono tremolo");
+            const auto one = stereo (1.0f, 1.0f, 0.0f, 1);
+            check (one.first == stereo (0.0f, 1.0f, 0.0f, 1).first && one.second == std::vector<float> ((size_t) (4 * sec), 1.0f), "one channel in: Pan changes nothing and the second buffer is untouched");
+            const auto full = stereo (1.0f, 1.0f, 0.0f, 2);
+            float worstSum = 0.0f, lo = 1.0f, hiR = 0.0f;
+            for (size_t i = (size_t) sec; i < full.first.size(); ++i)
+            {
+                worstSum = std::max (worstSum, std::abs (full.first[i] + full.second[i] - 1.0f));
+                lo = std::min (lo, std::min (full.first[i], full.second[i]));
+                hiR = std::max (hiR, full.second[i]);
+            }
+            std::printf ("      Pan 10, sine, full depth: left + right stays within %.4f of 1, each side reaches %.4f to %.4f\n", worstSum, lo, hiR);
+            check (worstSum < 0.004f && lo < 0.003f && hiR > 0.9995f, "Pan 10 with a sine: the sides are opposite, left + right stays at 1, each goes from silent to full");
+            const auto half = stereo (0.5f, 1.0f, 0.0f, 2);
+            double dot = 0, ll = 0, rr = 0;
+            for (size_t i = (size_t) sec; i < half.first.size(); ++i) { const double a = half.first[i] - 0.5, b = half.second[i] - 0.5; dot += a * b; ll += a * a; rr += b * b; }
+            std::printf ("      Pan 5: the two sides' correlation is %.3f\n", dot / std::sqrt (ll * rr));
+            check (std::abs (dot / std::sqrt (ll * rr)) < 0.03, "Pan 5: a quarter of a cycle behind, so the two sides are uncorrelated");
+            bool top = true;
+            for (size_t i = (size_t) sec; i < full.first.size(); ++i) top = top && full.first[i] <= 1.0f && full.second[i] <= 1.0f;
+            check (top, "Pan never makes either side louder than the input");
+        }
+
         // Starting up: right after a reset the level is full and falls, so a note on a fresh switch-on is not ducked.
         {
             Tremolo t;

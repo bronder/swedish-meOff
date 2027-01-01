@@ -1191,7 +1191,7 @@ void AmpProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuf
                 }
 
                 tremoloHz.store (hz > 0.0f ? hz : amp::fx::tremoloRateHz (knobValue (blocks::Trem, 0)));
-                tremolo.setParams ({ knobValue (blocks::Trem, 0), knobValue (blocks::Trem, 1), knobValue (blocks::Trem, 2), hz });
+                tremolo.setParams ({ knobValue (blocks::Trem, 0), knobValue (blocks::Trem, 1), knobValue (blocks::Trem, 2), hz, knobValue (blocks::Trem, 3) });
                 runEffect (slots[b], tremolo, blockOn (blocks::Trem), channels, active, numSamples);
                 break;
             }

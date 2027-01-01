@@ -33,7 +33,7 @@ Checked against master and the other worktrees on 2026-12-29: none of these exis
 | Metronome extras: silent-bar "drop-out" practice, subdivisions (eighths, triplets), a loop of N bars with count-in | 4 | 4 | 4 | 12 | **Silent bars and subdivisions done in round 5**; the loop of N bars with count-in is left |
 | Tap tempo from the keyboard or a MIDI note (works with the trainer, the delay and Record) | 3 | 4 | 4 | 11 | **MIDI tap done in round 9** (CC 31; the keyboard key is left) |
 
-| Tremolo extras: lock to the DAW's bar position, a stereo auto-pan mode, a tap for the rate | 2 | 4 | 4 | 10 | Round 3 left it free-running and centred on purpose; the host's position is already read for tempo |
+| Tremolo extras: lock to the DAW's bar position, ~~a stereo auto-pan mode~~ (done in round 15), a tap for the rate | 2 | 4 | 4 | 10 | Round 3 left it free-running and centred on purpose; the host's position is already read for tempo |
 
 | Chain strip: a block library or "+" menu so unused blocks can be hidden from the strip | 3 | 3 | 3 | 9 | Only worth it once the two-row strip fills up (about 16 blocks) |
 | Chain strip: a short signal-flow readout on hover (what this block does to the sound) | 2 | 4 | 4 | 10 | Tooltips today say only "switch on or off" |
@@ -476,5 +476,23 @@ The model window after Browse TONE3000 now has a tick box per model (Tick all / 
 **Learned.** Saturation depth tied to Sustain colours Sustain 0 if it is too deep, so the knee is a = 1 - 0.7 Sustain. The reference level (-14 dBFS) matters more than the ratio for how alive the tail sounds. A body colour that is too light renders white in Blender; use a deep one.
 
 **Not verified.** Nobody has heard it; Sustain 7 to 10 on a very high-gain channel may be too much and the Tone default may want to be darker. Not run with a NAM profile in front. The Mac build was not compiled.
+
+**Next.** Preset browser with search and favourites.
+
+### Round 15: Tremolo auto-pan (2027-01-01)
+
+**Why this one.** The Tremolo was left centred on purpose in round 3, and a swinging stereo tremolo is one of the best-loved lead and clean sounds with the delay and reverb after it (V4 C4 S4). It is one knob on an existing pedal, so nothing else on the board changes.
+
+**Shipped.** **Pan** (0 to 10, default 0 = off), the tremolo's fourth knob, in MORE CONTROLS. The right channel's wave runs behind the left by Pan x half a cycle; at Pan 10 with a sine the two sides are opposite. The page draws the right side as a second, blue line. Tempo mode, Host and the note choice work with it unchanged. A one-channel signal ignores it. The knob is saved three ways like every knob (rig, preset, host automation); an old rig without it loads at 0.
+
+**Tests.** `fx_tests` (tremolo section, at 44.1, 48 and 96 kHz): Pan 0 is exactly the plain mono tremolo on both sides; one channel in leaves the second buffer untouched; Pan 10 with a sine and full depth gives left plus right within 0.0000 of 1, each side from 0.0000 to 1.0000; Pan 5 gives uncorrelated sides (correlation 0.000); neither side ever goes above the input. `pedal_check`, through the whole rig with a steady tone: the left and right loudness move together at Pan 0 (correlation 0.979) and against each other at Pan 10 (-0.860). The layer check passes. Pictures looked at at 1200 and 1100 wide (the first caption wrapped onto the More controls label at 1100; shortened and looked at again).
+
+**CPU.** A square wave at full Pan is 0.153% of one core at 44.1 kHz, 0.172% at 48 kHz and 0.458% at 96 kHz (Pan 0: 0.104%, 0.114%, 0.309%); the amp's channel 2 is 7.8%, 8.6% and 11.5%.
+
+**Listening clips.** `C:\Users\scott\AmpSim\TremoloClips`: eight stereo clips on the newest clean take (off, the old tremolo, Pan 3, 6 and 10 at Depth 5, a slow full-depth swing, a triangle, a soft-square ping-pong), one shared gain. Headphones.
+
+**Learned.** Through the real rig the sides at Pan 0 correlate 0.979, not 1, because the amp's stereo output is not exactly two copies; so the rig test compares Pan 0 with Pan 10 and the DSP test holds the exact claims. Pan is a phase offset, not a gain trade, so the loudness of the two sides sums to a constant only for a sine and a triangle.
+
+**Not verified.** Nobody has heard it. In a mono host the effect is a plain tremolo (by design). Not listened to on speakers. The Mac build was not compiled.
 
 **Next.** Preset browser with search and favourites.

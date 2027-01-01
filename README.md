@@ -63,7 +63,7 @@ rig, as files in `AmpSim/Presets`.
   depth only takes level away. **Tempo** makes one cycle one note (1/2, 1/4, dotted 1/8, 1/8, 1/8 triplet or 1/16) at the Metronome page's tempo, or at your
   DAW's tempo with **Host** (plugin only; with no host tempo it uses the Metronome's); the Rate knob steps aside while Tempo is on. It starts at the top of
   the wave when you switch it on, runs free (it does not lock to the DAW's bar position), adds no latency and starts off. The page draws two cycles of the wave
-  as you have set it, with a dot where it is now.
+  as you have set it, with a dot where it is now. **Pan** (under More controls, 0 = off) is an auto-pan: the right side's wave runs behind the left by up to half a cycle, so at 10 (with a sine) the two sides are opposite, left plus right stays at full level, and at Depth 10 each side goes from silent to full while the other does the reverse; at 5 the sides are a quarter cycle apart. It does nothing to a one-channel signal, and at 0 the sound is bit-for-bit what it was. The page draws the right side as a second, blue line.
 - **Jade, Lemon, Gilt, Gnaw** are four more drive pedals next to Drive (which is unchanged). Each is modelled on how a well-known kind of circuit works, and each starts
   off the board: add one with the + button on the Pre-Effects tab. **Jade** is a mid-hump overdrive (a 720 Hz highpass in the gain leg, diodes in the feedback, a 723 Hz lowpass, then a
   tone shelf); **Lemon** is a bare two-knob op-amp overdrive (gain 2x to 100x, silicon diodes to ground); **Gilt** keeps the clean signal in the mix while a germanium-style gain

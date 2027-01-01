@@ -3,7 +3,10 @@
 
    One low-frequency oscillator (an LFO) moves the gain between full level and "1 - depth". The top of the wave is always
    exactly full level, so the pedal never makes the guitar louder; depth only takes level away (depth 1 goes to silence
-   at the bottom of every cycle). Both channels share the one LFO, so it stays centred (it is a tremolo, not an auto-pan).
+   at the bottom of every cycle). By default both channels share the one LFO, so it stays centred (a tremolo, not an auto-pan).
+   Pan moves the right channel's wave later in the cycle: 0 is the plain tremolo, 1 puts the right channel half a cycle behind
+   the left, so the sound swings from one side to the other (an auto-pan; at full depth each side goes silent while the other is full).
+   Pan does nothing to a one-channel signal, and at 0 the result is bit-for-bit what it was before the knob existed.
 
    Shape morphs the wave: 0 is a sine, 0.5 a triangle, 1 a soft square (the corners are rounded, so even the square
    steps over a few milliseconds and does not click). Rate is 0.4 Hz at 0 to 14 Hz at 1, or, when `hz` is set above zero,
@@ -23,6 +26,7 @@ struct TremoloParams
     float depth = 0.50f;   // 0..1: how far the level falls, 0 = not at all, 1 = to silence
     float shape = 0.00f;   // 0..1: sine (0), triangle (0.5), soft square (1)
     float hz    = 0.0f;    // above 0: cycles a second, in place of rate (tempo mode)
+    float pan   = 0.0f;    // 0..1: how far behind the left channel's wave the right one runs (0 = together, 1 = half a cycle: auto-pan)
 };
 
 inline constexpr int tremoloDivisionCount = 6;
@@ -67,6 +71,7 @@ public:
         channels = std::min (numChannels, maxChannels);
         depthSm.setup (rate);
         shapeSm.setup (rate);
+        panSm.setup (rate);
         incSm.setup (rate);
         setParams (params);
         reset();
@@ -78,6 +83,7 @@ public:
         phase = 0.5f;
         depthSm.snap (depthSm.getTarget());
         shapeSm.snap (shapeSm.getTarget());
+        panSm.snap (panSm.getTarget());
         incSm.snap (incSm.getTarget());
         meterPhase.store (phase, std::memory_order_relaxed);
         meterGain.store (1.0f, std::memory_order_relaxed);
@@ -90,6 +96,7 @@ public:
         incSm.setTarget ((float) (hz / rate));
         depthSm.setTarget (clamp01 (p.depth));
         shapeSm.setTarget (clamp01 (p.shape));
+        panSm.setTarget (clamp01 (p.pan));
     }
 
     void process (float* const* ch, int numChannels, int numSamples)
@@ -105,11 +112,23 @@ public:
                 phase -= std::floor (phase);
 
             const float depth = depthSm.next();
-            const float gain = 1.0f - depth * (1.0f - tremoloWave (phase, shapeSm.next()));
+            const float shape = shapeSm.next();
+            const float pan = panSm.next();
+            const float gain = 1.0f - depth * (1.0f - tremoloWave (phase, shape));
             lowest = std::min (lowest, gain);
 
-            for (int c = 0; c < n; ++c)
-                ch[c][i] *= gain;
+            if (n > 1 && pan > 0.0f)
+            {
+                float rp = phase - 0.5f * pan;
+                if (rp < 0.0f) rp += 1.0f;
+                const float gainR = 1.0f - depth * (1.0f - tremoloWave (rp, shape));
+                ch[0][i] *= gain;
+                for (int c = 1; c < n; ++c)
+                    ch[c][i] *= gainR;
+            }
+            else
+                for (int c = 0; c < n; ++c)
+                    ch[c][i] *= gain;
         }
 
         meterPhase.store (phase, std::memory_order_relaxed);
@@ -126,7 +145,7 @@ private:
     double rate = 44100.0;
     int channels = 1;
     TremoloParams params;
-    Smoothed depthSm, shapeSm, incSm;
+    Smoothed depthSm, shapeSm, panSm, incSm;
     float phase = 0.5f;
     std::atomic<float> meterPhase { 0.5f }, meterGain { 1.0f };
 };
