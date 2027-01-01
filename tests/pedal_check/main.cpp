@@ -556,6 +556,139 @@ int main (int argc, char** argv)
         }
     }
 
+    std::cout << "Play along\n";
+    {
+        // a 12 s stereo 44.1 kHz file (the processor runs at 48 kHz, so it has to be resampled): 440 Hz at 0.4 on the left, 660 Hz at 0.2 on the right
+        const auto wav = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("shred_playalong_test.wav");
+        wav.deleteFile();
+        {
+            juce::WavAudioFormat format;
+            std::unique_ptr<juce::AudioFormatWriter> writer (format.createWriterFor (new juce::FileOutputStream (wav), 44100.0, 2, 24, {}, 0));
+            juce::AudioBuffer<float> b (2, 44100 * 12);
+
+            for (int i = 0; i < b.getNumSamples(); ++i)
+            {
+                b.setSample (0, i, 0.4f * std::sin (6.2831853f * 440.0f * (float) i / 44100.0f));
+                b.setSample (1, i, 0.2f * std::sin (6.2831853f * 660.0f * (float) i / 44100.0f));
+            }
+
+            writer->writeFromAudioSampleBuffer (b, 0, b.getNumSamples());
+        }
+
+        const auto fresh = [] { auto p = std::make_unique<AmpProcessor>(); p->setPlayConfigDetails (1, 2, 48000.0, 256); p->prepareToPlay (48000.0, 256); return p; };
+        const auto capture = [] (AmpProcessor& p, double seconds)
+        {
+            std::vector<float> l, r;
+            juce::MidiBuffer midi;
+
+            for (int b = 0; b < (int) (seconds * 48000.0 / 256.0); ++b)
+            {
+                juce::AudioBuffer<float> buf (2, 256);
+                buf.clear();
+                p.processBlock (buf, midi);
+                l.insert (l.end(), buf.getReadPointer (0), buf.getReadPointer (0) + 256);
+                r.insert (r.end(), buf.getReadPointer (1), buf.getReadPointer (1) + 256);
+            }
+
+            return std::make_pair (l, r);
+        };
+        const auto rmsOf = [] (const std::vector<float>& v, size_t a, size_t b)
+        {
+            b = std::min (b, v.size()); double e = 0.0;
+            for (size_t i = a; i < b; ++i) e += (double) v[i] * v[i];
+            return std::sqrt (e / (double) std::max<size_t> (1, b - a));
+        };
+        const auto hzOf = [] (const std::vector<float>& v, size_t a, size_t b)
+        {
+            b = std::min (b, v.size()); int n = 0; double first = 0, last = 0;
+            for (size_t i = a + 1; i < b; ++i)
+                if (v[i - 1] < 0.0f && v[i] >= 0.0f) { const double at = (double) (i - 1) + (double) (-v[i - 1]) / (double) (v[i] - v[i - 1]); if (n == 0) first = at; last = at; ++n; }
+            return n > 1 ? (n - 1) * 48000.0 / (last - first) : 0.0;
+        };
+
+        auto p = fresh();
+        check (! p->getPlayAlong().hasTrack() && p->getPlayAlongPeaks().empty(), "nothing is loaded to begin with");
+        const auto silent = capture (*p, 0.5);
+        check (rmsOf (silent.first, 0, silent.first.size()) < 1.0e-4, "and a rig with nothing in it is silent");
+
+        const auto bad = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("shred_playalong_test.txt");
+        bad.replaceWithText ("not audio");
+        const auto failed = p->loadPlayAlongFile (bad);
+        check (failed.failed() && failed.getErrorMessage().contains ("not audio"), "a file that is not audio is refused with a reason: " + failed.getErrorMessage());
+        check (p->loadPlayAlongFile (juce::File ("C:/no/such/file.wav")).failed(), "so is a file that is not there");
+        bad.deleteFile();
+
+        const auto loaded = p->loadPlayAlongFile (wav);
+        check (loaded.wasOk() && p->getPlayAlong().hasTrack(), "a 44.1 kHz file loads at 48 kHz");
+        check (std::abs (p->getPlayAlong().getLength() - 12.0) < 0.01, "and its length is 12 s (" + juce::String (p->getPlayAlong().getLength(), 3) + ")");
+        check (p->getPlayAlongPeaks().size() == 1000 && *std::max_element (p->getPlayAlongPeaks().begin(), p->getPlayAlongPeaks().end()) > 0.38f, "a picture of it is kept (1000 columns, top near 0.4)");
+
+        const auto stopped = capture (*p, 0.5);
+        check (rmsOf (stopped.first, 0, stopped.first.size()) < 1.0e-4, "loaded but not playing adds nothing");
+
+        // play: 440 Hz on the left at 0.4 x 0.7 level, 660 Hz on the right at 0.2 x 0.7
+        p->getPlayAlong().setPlaying (true);
+        const auto played = capture (*p, 3.0);
+        const double left = rmsOf (played.first, 24000, played.first.size()) / (0.4 * 0.7 / std::sqrt (2.0));
+        const double right = rmsOf (played.second, 24000, played.second.size()) / (0.2 * 0.7 / std::sqrt (2.0));
+        check (std::abs (20.0 * std::log10 (left)) < 0.5 && std::abs (20.0 * std::log10 (right)) < 0.5,
+               "playing: left and right come out at their own levels times 0.7 (" + juce::String (20.0 * std::log10 (left), 2) + " and " + juce::String (20.0 * std::log10 (right), 2) + " dB off)");
+        check (std::abs (hzOf (played.first, 24000, played.first.size()) - 440.0) < 0.6 && std::abs (hzOf (played.second, 24000, played.second.size()) - 660.0) < 0.9, "at 440 and 660 Hz");
+        check (p->getPlayAlong().getPosition() > 2.9 && p->getPlayAlong().getPosition() < 3.1, "the position follows (" + juce::String (p->getPlayAlong().getPosition(), 2) + " s after 3 s)");
+
+        // the output meter does not move for the track
+        check (p->takeOutputPeak() < 0.01f, "the output meter does not move for the track (" + juce::String (p->takeOutputPeak(), 3) + ")");
+
+        // half speed: the same pitch, half as far along
+        p->getPlayAlong().seek (0.0);
+        p->getPlayAlong().setSpeed (0.5f);
+        const auto slow = capture (*p, 4.0);
+        check (std::abs (hzOf (slow.first, 48000, slow.first.size()) - 440.0) < 0.6, "at half speed the left is still 440 Hz (" + juce::String (hzOf (slow.first, 48000, slow.first.size()), 2) + ")");
+        check (p->getPlayAlong().getPosition() > 1.85 && p->getPlayAlong().getPosition() < 2.1, "and 4 s of playing is 2 s of track (" + juce::String (p->getPlayAlong().getPosition(), 2) + ")");
+
+        // loop 1 to 3 s at full speed
+        p->getPlayAlong().setSpeed (1.0f);
+        p->getPlayAlong().setLoop (true, 1.0, 3.0);
+        p->getPlayAlong().seek (1.0);
+        capture (*p, 0.2);
+        double lo = 99, hi = 0;
+
+        for (int i = 0; i < 40; ++i)
+        {
+            capture (*p, 0.25);
+            lo = std::min (lo, p->getPlayAlong().getPosition());
+            hi = std::max (hi, p->getPlayAlong().getPosition());
+        }
+
+        check (lo >= 0.9 && hi <= 3.1, "a loop of 1 to 3 s holds the position between them over 10 s (" + juce::String (lo, 2) + " to " + juce::String (hi, 2) + ")");
+
+        // the tuner quiets it; removing it silences it
+        p->getPlayAlong().setLoop (false, 0.0, 0.0);
+        p->setTunerOpen (true);
+        const auto tuned = capture (*p, 0.5);
+        check (rmsOf (tuned.first, 4800, tuned.first.size()) < 1.0e-4, "with the tuner open the track is quiet");
+        p->setTunerOpen (false);
+        p->clearPlayAlong();
+        const auto removed = capture (*p, 0.5);
+        check (! p->getPlayAlong().hasTrack() && rmsOf (removed.first, 0, removed.first.size()) < 1.0e-4, "Remove takes it out and the output is silent");
+
+        // a change of the audio rate: the track is made again for the new rate
+        p->loadPlayAlongFile (wav);
+        p->setPlayConfigDetails (1, 2, 44100.0, 256);
+        p->prepareToPlay (44100.0, 256);
+        check (std::abs (p->getPlayAlong().getLength() - 12.0) < 0.01, "a change of rate to 44.1 kHz keeps the track's length");
+
+        // the page
+        ui::PlayAlongPanel page (*p);
+        page.setBounds (0, 0, 1144, 640);
+        check (page.load (wav).isEmpty() && p->getPlayAlong().hasTrack(), "the page loads a track");
+        check (page.load (juce::File ("C:/no/such/file.wav")).isNotEmpty(), "and says why when it cannot");
+        page.chooseSpeed (70);
+        check (std::abs (p->getPlayAlong().getSpeed() - 0.7f) < 0.001f, "a speed chip sets the speed (70%)");
+        check (std::abs (page.timeAtX (64.0f) - 0.0) < 0.01 && std::abs (page.timeAtX (64.0f + 1016.0f) - 12.0) < 0.01 && std::abs (page.timeAtX (64.0f + 508.0f) - 6.0) < 0.01, "the picture maps its width onto the track's length");
+        wav.deleteFile();
+    }
+
     std::cout << "MIDI learn\n";
     {
         const auto mapFile = AmpProcessor::midiMapFile();
@@ -1096,6 +1229,44 @@ int main (int argc, char** argv)
         }
 
         amp->closeOverlay();
+
+        // the play-along page: nothing loaded, then a track with a loop chosen, playing at 70%
+        {
+            const auto wav = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("shred_playalong_picture.wav");
+            wav.deleteFile();
+            {
+                juce::WavAudioFormat format;
+                std::unique_ptr<juce::AudioFormatWriter> writer (format.createWriterFor (new juce::FileOutputStream (wav), 48000.0, 2, 16, {}, 0));
+                juce::AudioBuffer<float> b (2, 48000 * 150);
+
+                for (int i = 0; i < b.getNumSamples(); ++i)
+                {
+                    const float t = (float) i / 48000.0f;
+                    const float bar = std::fmod (t, 2.0f), section = std::floor (t / 30.0f);
+                    const float env = (0.35f + 0.5f * std::exp (-3.0f * std::fmod (t, 0.5f))) * (0.4f + 0.6f * std::sin (3.14159f * std::fmod (t, 30.0f) / 30.0f)) * (section == 2.0f ? 1.0f : 0.8f);
+                    const float v = env * 0.5f * (std::sin (6.2831853f * 110.0f * t) + 0.5f * std::sin (6.2831853f * 220.0f * t) + 0.3f * std::sin (6.2831853f * (bar < 1.0f ? 330.0f : 392.0f) * t));
+                    b.setSample (0, i, v);
+                    b.setSample (1, i, v * 0.9f);
+                }
+
+                writer->writeFromAudioSampleBuffer (b, 0, b.getNumSamples());
+            }
+
+            amp->openTool (5);
+            settle (400);
+            save (*editor, folder.getChildFile ("playalong_empty.png"), 1.0f);
+            processor.loadPlayAlongFile (wav);
+            processor.getPlayAlong().setSpeed (0.7f);
+            processor.getPlayAlong().setLoop (true, 62.0, 91.0);
+            processor.getPlayAlong().seek (70.0);
+            settle (500);
+            save (*editor, folder.getChildFile ("playalong_page.png"), 1.0f);
+            processor.clearPlayAlong();
+            processor.getPlayAlong().setLoop (false, 0.0, 0.0);
+            processor.getPlayAlong().setSpeed (1.0f);
+            wav.deleteFile();
+            amp->closeOverlay();
+        }
 
         // the sustainer's page at the smallest size, with Sustain at 8
         setParam (processor, "sustain.sustain", 8.0f);

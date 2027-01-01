@@ -38,7 +38,7 @@ class ToolBar : public juce::Component
 public:
     ToolBar();
 
-    juce::TextButton recButton { "Record" }, tunerButton { "Tuner" }, metroButton { "Metronome" }, midiButton { "MIDI" }, recorderButton { "Recorder" };
+    juce::TextButton recButton { "Record" }, tunerButton { "Tuner" }, metroButton { "Metronome" }, midiButton { "MIDI" }, recorderButton { "Recorder" }, playAlongButton { "Play along" };
 
     /** The processor's load for the small readout (0..1 is the range where the sound holds; above 1 it breaks up). Repaints only when the shown number changes. */
     void setCpu (float load);

@@ -519,6 +519,50 @@ private:
     int shownCount = -1;
 };
 
+/** Play along: open a song or backing track (WAV, AIFF, FLAC, OGG, MP3 where the system can read it), slow it down without changing its pitch (25% to 100%), and loop a passage
+    (drag across the picture of the track; a click moves the play position). It plays after the rig, so it is never in a take and the amp never hears it. */
+class PlayAlongPanel : public Page,
+                       public juce::FileDragAndDropTarget,
+                       private juce::Timer
+{
+public:
+    explicit PlayAlongPanel (AmpProcessor&);
+    ~PlayAlongPanel() override;
+
+    void paint (juce::Graphics&) override;
+    void resized() override;
+    void mouseDown (const juce::MouseEvent&) override;
+    void mouseDrag (const juce::MouseEvent&) override;
+    void mouseUp (const juce::MouseEvent&) override;
+    bool isInterestedInFileDrag (const juce::StringArray&) override { return true; }
+    void filesDropped (const juce::StringArray& files, int, int) override { if (files.size() > 0) load (juce::File (files[0])); }
+
+    /** Loads a track (also from the test). Returns an empty string on success, or the reason it could not. */
+    juce::String load (const juce::File&);
+    void chooseSpeed (int percent);
+    double timeAtX (float x) const;
+
+private:
+    void timerCallback() override;
+    void openChooser();
+    void togglePlay();
+    void setSpeedChip (int percent);
+
+    AmpProcessor& processor;
+    juce::TextButton openButton { "Open track..." }, removeButton { "Remove" }, playButton { "Play" }, rewindButton { "|<" }, loopButton { "Loop" }, clearLoopButton { "Whole track" };
+    juce::TextButton speedChips[7];
+    juce::Slider levelSlider { juce::Slider::LinearHorizontal, juce::Slider::NoTextBox };
+    juce::Rectangle<float> glass, waveArea;
+    juce::String notice;
+    std::unique_ptr<juce::FileChooser> chooser;
+    double dragFrom = -1.0, dragTo = -1.0;
+    bool dragging = false;
+    float downX = 0.0f;
+    int shownSpeed = 100;
+    double shownPosition = -1.0;
+    static constexpr int speedValues[7] = { 25, 50, 60, 70, 80, 90, 100 };
+};
+
 /** A preset picker: a list, Save and Delete. For the whole rig (block -1) or one block (setBlock changes which). */
 /** The rows whose text holds every word of the query (any case, any order); a heading stays only if something under it does. An empty query keeps everything. */
 std::vector<PresetRow> filterPresetRows (const std::vector<PresetRow>& rows, const juce::String& query);

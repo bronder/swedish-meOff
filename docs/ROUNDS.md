@@ -23,7 +23,7 @@ Checked against master and the other worktrees on 2026-12-29: none of these exis
 | Undo / redo and A/B compare of the whole rig | 4 | 4 | 3 | 11 | **Done in round 6** (the slots and history are not saved with a session; saving them is the next slice) |
 | Preset browser with favourites and search (blocks and rigs) | 3 | 4 | 3 | 10 | **Favourites and next/previous done in round 17** (Fav, the arrows, MIDI CC 44 and 45); search done in round 22 |
 | IR favourites and search | 3 | 4 | 3 | 10 | **Done in round 26** (type to find a file; starred files list first) |
-| Play-along track with slow-down and loop | 5 | 3 | 2 | 10 | Needs time-stretch without a new library (or a licence check) |
+| Play-along track with slow-down and loop | 5 | 3 | 2 | 10 | **Done in round 29** (own overlap-add time-stretch, no new library; a song by ear-slowing down is the practice tool players use most) |
 | MIDI footswitch control (switch blocks, tap tempo, next preset) | 4 | 3 | 3 | 10 | **Done in round 9** as a fixed map; next/previous preset in round 17, **learn mode in round 28** (A/B is left) |
 | Looper | 4 | 3 | 2 | 9 | **Done** as the four-track recorder (`claude/project-thread-gchm5u`, commit 83775ce) |
 | ~~Sustain without more gain (a sustainer: compressor into gentle saturation with a release that blooms)~~ | 5 | 2 | 2 | 9 | Done in round 14 (Sustainer pedal) |
@@ -737,4 +737,24 @@ The model window after Browse TONE3000 now has a tick box per model (Tick all / 
 **Not verified.** No physical controller or footswitch was connected (messages were sent as MIDI buffers through the real processor, as the existing MIDI checks do). The Learn button and its list were not clicked by hand in a running window (the list was tested as a component, the page as a picture). The page at 1100 wide was not looked at (it scales from 1200). The file is shared by all copies of the plugin, which two instances in one DAW would both read only at start.
 
 **Next.** Recorder play-along, Metronome loop of N bars, Delay extras.
+
+### Round 29: play-along player with slow-down and loop (2027-01-01)
+
+**Why this one.** The backlog's top open row (V5). A lead player learns a solo by slowing it down without it going down in pitch, and looping the hard bar. The app had a recorder and a metronome but no way to practise against a song.
+
+**Shipped.** A **Play along** page and a button for it in the tools bar (the CPU figure moved 120 px right). Open a track (file chooser, or drop a file on the page; WAV, AIFF, FLAC, OGG, up to 10 minutes; mono plays on both sides; it is resampled to the running rate, and made again if the rate changes), see its picture, Play and rewind, click to move, drag across the picture to loop a passage, and the Loop and Whole track buttons. Speed 25% to 100% in seven steps with the pitch kept. The track has its own level (starts at 7 of 10) and is added to the output after the take has copied it and after the meter, so it is never recorded, never reaches the amp, and does not move the output meter; the tuner quiets it. It is not part of a rig, a preset or the session.
+
+**How the slow-down works.** `Source/dsp/fx/PlayAlong.h`, plain C++: waveform-similarity overlap-add. Frames of 2048 samples (4096 at 96 kHz), Hann windows, half overlap. Each frame is cut from the track `speed` times as far on as the last, then moved by up to a quarter of a frame to where its waveform best continues the last one (normalised cross-correlation on a mono mix, coarse every 4th sample then refined). At speed 1 the search is off and the windows add up to exactly 1, so the output is the track. The loop goes back through the same overlap. The track is handed to the audio thread as a shared pointer and the old one is let go on the message thread, so nothing is freed in the audio callback.
+
+**Tests.** `tests/playalong_check.cpp` (44.1, 48 and 96 kHz, 69 checks): speed 1 differs from the track by 1.2e-7; a 440 Hz tone at 0.9, 0.75 and 0.5 speed stays within 0.1 Hz of 440 and within 0.01 dB of its level; a made-up piece at half speed keeps its level to 0.01 dB; the position after 4 s at half speed is 2.0 s; block sizes 1, 64 and 997 give identical samples; a loop of 1.0 to 2.5 s at speeds 1.0 and 0.6 stays inside it, its join makes no larger a step than the sine's own, and it keeps its level; a track that ends stops by itself; paused, seek, mono output, and Level 0. `pedal_check` "Play along" (real processor at 48 kHz, a 44.1 kHz file): bad and missing files are refused with a reason; length 12.00 s; left 440 Hz and right 660 Hz at their own levels times 0.7 (0.00 dB off) and the right frequencies; silent when not playing, with the tuner open and after Remove; the output meter does not move; half speed keeps 440 Hz; a loop holds the position; a rate change keeps the track; the page loads, explains failures, sets the speed chip and maps the picture's width onto the length. Pictures looked at at 1200 and 1100 wide (empty, and a track playing at 70% with a loop).
+
+**CPU.** At half speed, 0.28% of a core at 44.1 kHz, 0.30% at 48 kHz, 1.1% at 96 kHz (frames are twice as long there). Not playing: nothing.
+
+**Listening clips.** None (the checks measure pitch and level on tones; whether slowed music sounds clean is for ears, and is the first thing to try).
+
+**Learned.** The length of a track has to be known the moment it is loaded, not when the audio thread next runs, or the page shows 0:00 until the first block. At 96 kHz the frame has to double or the search window is only half as long in time and the speed-1 match breaks.
+
+**Not verified.** Nothing was heard: slowed real music (drums, chords) is the case WSOLA is weakest on and may sound a little phasey at 25% to 50%; the file chooser, drag and drop and the mouse loop were not used by hand in a running window; MP3 is offered in the chooser but depends on the system's reader and was not tested; no long track was loaded (10 minutes of stereo is about 220 MB of floats at 48 kHz); the Mac build was not compiled.
+
+**Next.** Listen to it on a real song; a count-in or bar counter; pitch shift without speed change for tuning down.
 

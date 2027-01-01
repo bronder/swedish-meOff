@@ -45,7 +45,7 @@ public:
     ui::HistoryBar& getHistoryBar() { return historyBar; }
     bool isOverlayOpen() const { return overlay.isVisible(); }
     void closeOverlay();
-    void openTool (int tool) { showTool (tool == 1 ? static_cast<juce::Component*> (&tunerPanel) : tool == 2 ? static_cast<juce::Component*> (&metronomePanel) : tool == 3 ? static_cast<juce::Component*> (&midiPanel) : tool == 4 ? static_cast<juce::Component*> (&recorderPanel) : nullptr); }
+    void openTool (int tool) { showTool (tool == 1 ? static_cast<juce::Component*> (&tunerPanel) : tool == 2 ? static_cast<juce::Component*> (&metronomePanel) : tool == 3 ? static_cast<juce::Component*> (&midiPanel) : tool == 4 ? static_cast<juce::Component*> (&recorderPanel) : tool == 5 ? static_cast<juce::Component*> (&playAlongPanel) : nullptr); }
     ui::RecorderPanel& getRecorderPanel() { return recorderPanel; }
     ui::RecordWindow& recordingWindow()   // opens it if needed (for the screenshot tool)
     {
@@ -106,6 +106,7 @@ private:
     ui::TunerPanel tunerPanel;
     ui::MetronomePanel metronomePanel;
     ui::MidiPanel midiPanel;
+    ui::PlayAlongPanel playAlongPanel;
     ui::RecorderPanel recorderPanel;
     std::array<std::unique_ptr<ui::Page>, blocks::Count> pages;
     int selected = -1;

@@ -116,6 +116,7 @@ AmpEditor::AmpEditor (AmpProcessor& p)
       tunerPanel (p),
       metronomePanel (p),
       midiPanel (p),
+      playAlongPanel (p),
       recorderPanel (p)
 {
     setOpaque (true);
@@ -157,6 +158,7 @@ AmpEditor::AmpEditor (AmpProcessor& p)
     overlay.addChildComponent (tunerPanel);
     overlay.addChildComponent (metronomePanel);
     overlay.addChildComponent (midiPanel);
+    overlay.addChildComponent (playAlongPanel);
     overlay.addChildComponent (recorderPanel);
     overlay.addChildComponent (overlayPresets);
 
@@ -172,7 +174,7 @@ AmpEditor::AmpEditor (AmpProcessor& p)
     std::function<void (juce::Component&)> unclip = [&unclip] (juce::Component& c)
     {
         if (dynamic_cast<juce::Button*> (&c) != nullptr || dynamic_cast<juce::ComboBox*> (&c) != nullptr || dynamic_cast<ui::PresetBar*> (&c) != nullptr || dynamic_cast<ui::ToolBar*> (&c) != nullptr
-            || dynamic_cast<ui::Page*> (&c) != nullptr || dynamic_cast<ui::TunerPanel*> (&c) != nullptr || dynamic_cast<ui::MetronomePanel*> (&c) != nullptr || dynamic_cast<ui::RecorderPanel*> (&c) != nullptr)
+            || dynamic_cast<ui::Page*> (&c) != nullptr || dynamic_cast<ui::TunerPanel*> (&c) != nullptr || dynamic_cast<ui::MetronomePanel*> (&c) != nullptr || dynamic_cast<ui::RecorderPanel*> (&c) != nullptr || dynamic_cast<ui::PlayAlongPanel*> (&c) != nullptr)
             c.setPaintingIsUnclipped (true);
 
         for (auto* child : c.getChildren())
@@ -185,6 +187,7 @@ AmpEditor::AmpEditor (AmpProcessor& p)
     toolBar.tunerButton.onClick = [this] { showTool (toolBar.tunerButton.getToggleState() ? &tunerPanel : nullptr); };
     toolBar.metroButton.onClick = [this] { showTool (toolBar.metroButton.getToggleState() ? &metronomePanel : nullptr); };
     toolBar.midiButton.onClick = [this] { showTool (toolBar.midiButton.getToggleState() ? &midiPanel : nullptr); };
+    toolBar.playAlongButton.onClick = [this] { showTool (toolBar.playAlongButton.getToggleState() ? &playAlongPanel : nullptr); };
     toolBar.recorderButton.onClick = [this] { showTool (toolBar.recorderButton.getToggleState() ? &recorderPanel : nullptr); };
     overlay.onClose = [this] { closeOverlay(); };
 
@@ -235,11 +238,13 @@ void AmpEditor::showInOverlay (juce::Component* page, const juce::String& title,
     tunerPanel.setVisible (page == &tunerPanel);
     metronomePanel.setVisible (page == &metronomePanel);
     midiPanel.setVisible (page == &midiPanel);
+    playAlongPanel.setVisible (page == &playAlongPanel);
     recorderPanel.setVisible (page == &recorderPanel);
     toolBar.tunerButton.setToggleState (page == &tunerPanel, juce::dontSendNotification);
     toolBar.metroButton.setToggleState (page == &metronomePanel, juce::dontSendNotification);
     toolBar.midiButton.setToggleState (page == &midiPanel, juce::dontSendNotification);
     toolBar.recorderButton.setToggleState (page == &recorderPanel, juce::dontSendNotification);
+    toolBar.playAlongButton.setToggleState (page == &playAlongPanel, juce::dontSendNotification);
 
     // A block's presets (a pedal's, the amp's, the cab's, the EQ's) sit at the top of its page; the tools have none.
     overlayPresets.setVisible (block >= 0);
@@ -289,7 +294,7 @@ void AmpEditor::showTool (juce::Component* panel)
         return;
     }
 
-    showInOverlay (panel, panel == &tunerPanel ? "Tuner" : panel == &metronomePanel ? "Metronome" : panel == &recorderPanel ? "Recorder" : "MIDI", -1);
+    showInOverlay (panel, panel == &tunerPanel ? "Tuner" : panel == &metronomePanel ? "Metronome" : panel == &recorderPanel ? "Recorder" : panel == &playAlongPanel ? "Play along" : "MIDI", -1);
 }
 
 void AmpEditor::closeOverlay()
@@ -301,11 +306,13 @@ void AmpEditor::closeOverlay()
     tunerPanel.setVisible (false);
     metronomePanel.setVisible (false);
     midiPanel.setVisible (false);
+    playAlongPanel.setVisible (false);
     recorderPanel.setVisible (false);
     toolBar.tunerButton.setToggleState (false, juce::dontSendNotification);
     toolBar.metroButton.setToggleState (false, juce::dontSendNotification);
     toolBar.midiButton.setToggleState (false, juce::dontSendNotification);
     toolBar.recorderButton.setToggleState (false, juce::dontSendNotification);
+    toolBar.playAlongButton.setToggleState (false, juce::dontSendNotification);
     overlay.setVisible (false);
     shownPage = nullptr;
     selected = -1;
@@ -496,5 +503,6 @@ void AmpEditor::resized()
     tunerPanel.setBounds (Overlay::panel);
     metronomePanel.setBounds (Overlay::panel);
     midiPanel.setBounds (Overlay::panel);
+    playAlongPanel.setBounds (Overlay::panel);
     recorderPanel.setBounds (Overlay::panel);
 }

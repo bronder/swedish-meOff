@@ -13,6 +13,7 @@
 #include "dsp/fx/Gate.h"
 #include "dsp/fx/Tremolo.h"
 #include "dsp/fx/Multitrack.h"
+#include "dsp/fx/PlayAlong.h"
 #include "MidiControl.h"
 #include "NamHost.h"
 #include "dsp/fx/Modulation.h"
@@ -285,6 +286,15 @@ public:
     // The four-track recorder. The audio memory (about 120 s of stereo a track) is taken the first time the recorder is opened; it is
     // sized for the sample rate of that moment, so after the rate changes the recorder is switched off until the app is restarted.
     amp::fx::Multitrack& recorder() { return multitrack; }
+
+    // The play-along player (PlayAlong.h): a song or backing track to practise with, slowed down and looped. It is added to the output last, so it never goes through
+    // the rig and is never in a take. Not part of a rig, a preset or the session.
+    amp::fx::PlayAlong& getPlayAlong() { return playAlong; }
+    juce::Result loadPlayAlongFile (const juce::File& file);   // message thread; reads, resamples to the current rate and hands the track over
+    void clearPlayAlong();
+    juce::File getPlayAlongFile() const { return playAlongFile; }
+    const std::vector<float>& getPlayAlongPeaks() const { return playAlongPeaks; }   // 0..1, a picture of the track (message thread)
+    static constexpr double maxPlayAlongSeconds = 600.0;
     bool openRecorder();                                   // true when the recorder can be used (memory taken, rate unchanged)
     bool recorderRateChanged() const { return multitrackRateOff; }
 
@@ -357,6 +367,10 @@ private:
     amp::fx::Metronome metronome;
     amp::fx::Doubler doubler;
     amp::fx::Multitrack multitrack;
+    amp::fx::PlayAlong playAlong;
+    juce::File playAlongFile;
+    std::vector<float> playAlongPeaks;
+    double playAlongLoadedRate = 0.0;
     bool multitrackRateOff = false;
     std::atomic<float> clickVolume { 7.0f };
     std::atomic<bool> clickDuringTake { false };

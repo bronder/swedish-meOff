@@ -5093,6 +5093,313 @@ void MetronomePanel::resized()
 }
 
 //==============================================================================
+constexpr int PlayAlongPanel::speedValues[7];
+
+namespace
+{
+juce::String clock (double seconds)
+{
+    const int total = juce::jmax (0, (int) seconds);
+    return juce::String (total / 60) + ":" + juce::String (total % 60).paddedLeft ('0', 2);
+}
+}
+
+PlayAlongPanel::PlayAlongPanel (AmpProcessor& p) : processor (p)
+{
+    openButton.setTooltip ("Choose a song or backing track to play along with (or drop a file here). WAV, AIFF, FLAC or OGG, up to 10 minutes.");
+    openButton.onClick = [this] { openChooser(); };
+    removeButton.setTooltip ("Take the track out of memory");
+    removeButton.onClick = [this] { processor.clearPlayAlong(); notice = {}; repaint(); };
+    playButton.getProperties().set ("accent", true);
+    playButton.onClick = [this] { togglePlay(); };
+    rewindButton.setTooltip ("Back to the start of the loop (or the start of the track)");
+    rewindButton.onClick = [this]
+    {
+        auto& player = processor.getPlayAlong();
+        player.seek (player.isLooping() ? player.getLoopStart() : 0.0);
+    };
+    loopButton.setClickingTogglesState (true);
+    loopButton.getProperties().set ("chip", true);
+    loopButton.setTooltip ("Repeat the passage you dragged across on the picture (or the whole track if you have not chosen one)");
+    loopButton.onClick = [this]
+    {
+        auto& player = processor.getPlayAlong();
+
+        if (loopButton.getToggleState() && player.getLoopEnd() <= player.getLoopStart() + 0.5)
+            player.setLoop (true, 0.0, player.getLength());
+        else
+            player.setLoop (loopButton.getToggleState(), player.getLoopStart(), player.getLoopEnd());
+    };
+    clearLoopButton.setTooltip ("Forget the passage: the loop covers the whole track");
+    clearLoopButton.onClick = [this] { auto& player = processor.getPlayAlong(); player.setLoop (player.isLooping(), 0.0, player.getLength()); repaint(); };
+
+    for (int i = 0; i < 7; ++i)
+    {
+        auto& chip = speedChips[i];
+        chip.setButtonText (juce::String (speedValues[i]) + "%");
+        chip.setClickingTogglesState (false);
+        chip.getProperties().set ("chip", true);
+        chip.setTooltip ("Play at " + juce::String (speedValues[i]) + "% of the speed. The pitch stays where it is.");
+        chip.onClick = [this, i] { chooseSpeed (speedValues[i]); };
+        addAndMakeVisible (chip);
+    }
+
+    levelSlider.setColour (juce::Slider::thumbColourId, fd::goldHi());
+    levelSlider.setColour (juce::Slider::trackColourId, fd::gold().withAlpha (0.7f));
+    levelSlider.setColour (juce::Slider::backgroundColourId, juce::Colour (0xff26282d));
+    levelSlider.setRange (0.0, 10.0, 0.1);
+    levelSlider.setValue (processor.getPlayAlong().getLevel() * 10.0);
+    levelSlider.setTooltip ("How loud the track is. It has its own level: the Output knob does not change it.");
+    levelSlider.onValueChange = [this] { processor.getPlayAlong().setLevel ((float) levelSlider.getValue() * 0.1f); };
+
+    for (auto* c : std::initializer_list<juce::Component*> { &openButton, &removeButton, &playButton, &rewindButton, &loopButton, &clearLoopButton, &levelSlider })
+        addAndMakeVisible (*c);
+
+    setSpeedChip (juce::roundToInt (processor.getPlayAlong().getSpeed() * 100.0f));
+    startTimerHz (20);
+}
+
+PlayAlongPanel::~PlayAlongPanel() { stopTimer(); }
+
+void PlayAlongPanel::setSpeedChip (int percent)
+{
+    shownSpeed = percent;
+
+    for (int i = 0; i < 7; ++i)
+        speedChips[i].setToggleState (speedValues[i] == percent, juce::dontSendNotification);
+}
+
+void PlayAlongPanel::chooseSpeed (int percent)
+{
+    processor.getPlayAlong().setSpeed ((float) percent * 0.01f);
+    setSpeedChip (percent);
+    repaint();
+}
+
+void PlayAlongPanel::openChooser()
+{
+    chooser = std::make_unique<juce::FileChooser> ("Choose a track to play along with", juce::File::getSpecialLocation (juce::File::userMusicDirectory), "*.wav;*.aif;*.aiff;*.flac;*.ogg;*.mp3");
+    juce::Component::SafePointer<PlayAlongPanel> self (this);
+    chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles, [self] (const juce::FileChooser& fc)
+    {
+        if (self != nullptr && fc.getResult() != juce::File())
+            self->load (fc.getResult());
+    });
+}
+
+juce::String PlayAlongPanel::load (const juce::File& file)
+{
+    const auto result = processor.loadPlayAlongFile (file);
+    notice = result.wasOk() ? juce::String() : result.getErrorMessage();
+    processor.getPlayAlong().setLoop (false, 0.0, processor.getPlayAlong().getLength());
+    loopButton.setToggleState (false, juce::dontSendNotification);
+    shownPosition = -1.0;
+    repaint();
+    return notice;
+}
+
+void PlayAlongPanel::togglePlay()
+{
+    auto& player = processor.getPlayAlong();
+
+    if (! player.hasTrack())
+    {
+        notice = "Open a track first.";
+        repaint();
+        return;
+    }
+
+    player.setPlaying (! player.isPlaying());
+}
+
+double PlayAlongPanel::timeAtX (float x) const
+{
+    const double length = processor.getPlayAlong().getLength();
+    return length * juce::jlimit (0.0, 1.0, (double) ((x - waveArea.getX()) / waveArea.getWidth()));
+}
+
+void PlayAlongPanel::mouseDown (const juce::MouseEvent& e)
+{
+    dragging = false;
+    dragFrom = dragTo = -1.0;
+
+    if (processor.getPlayAlong().hasTrack() && waveArea.contains (e.position))
+    {
+        downX = e.position.x;
+        dragFrom = timeAtX (e.position.x);
+    }
+}
+
+void PlayAlongPanel::mouseDrag (const juce::MouseEvent& e)
+{
+    if (dragFrom < 0.0)
+        return;
+
+    if (std::abs (e.position.x - downX) > 5.0f)
+    {
+        dragging = true;
+        dragTo = timeAtX (e.position.x);
+        repaint (waveArea.toNearestInt());
+    }
+}
+
+void PlayAlongPanel::mouseUp (const juce::MouseEvent& e)
+{
+    auto& player = processor.getPlayAlong();
+
+    if (dragFrom >= 0.0 && player.hasTrack())
+    {
+        if (dragging)
+        {
+            const double a = juce::jmin (dragFrom, dragTo), b = juce::jmax (dragFrom, dragTo);
+
+            if (b - a >= 0.5)
+            {
+                player.setLoop (true, a, b);
+                loopButton.setToggleState (true, juce::dontSendNotification);
+                player.seek (a);
+            }
+        }
+        else
+            player.seek (timeAtX (e.position.x));
+    }
+
+    dragging = false;
+    dragFrom = dragTo = -1.0;
+    repaint();
+}
+
+void PlayAlongPanel::timerCallback()
+{
+    auto& player = processor.getPlayAlong();
+    playButton.setButtonText (player.isPlaying() ? "Stop" : "Play");
+    removeButton.setEnabled (player.hasTrack());
+    clearLoopButton.setEnabled (player.hasTrack() && (player.getLoopStart() > 0.0 || (player.getLoopEnd() > 0.0 && player.getLoopEnd() < player.getLength() - 0.01)));
+    loopButton.setToggleState (player.isLooping(), juce::dontSendNotification);
+
+    if (juce::roundToInt (player.getSpeed() * 100.0f) != shownSpeed)
+        setSpeedChip (juce::roundToInt (player.getSpeed() * 100.0f));
+
+    const double position = player.getPosition();
+
+    if (std::abs (position - shownPosition) > 0.02 || ! player.isPlaying())
+    {
+        shownPosition = position;
+        repaint();
+    }
+}
+
+void PlayAlongPanel::resized()
+{
+    glass = { 44.0f, 28.0f, 1056.0f, 110.0f };
+    waveArea = { 64.0f, 176.0f, 1016.0f, 150.0f };
+    openButton.setBounds (juce::Rectangle<float> (886.0f, 44.0f, 194.0f, 34.0f).toNearestInt());
+    removeButton.setBounds (juce::Rectangle<float> (886.0f, 88.0f, 194.0f, 34.0f).toNearestInt());
+    rewindButton.setBounds (juce::Rectangle<float> (64.0f, 376.0f, 56.0f, 44.0f).toNearestInt());
+    playButton.setBounds (juce::Rectangle<float> (128.0f, 376.0f, 150.0f, 44.0f).toNearestInt());
+    loopButton.setBounds (juce::Rectangle<float> (296.0f, 376.0f, 110.0f, 44.0f).toNearestInt());
+    clearLoopButton.setBounds (juce::Rectangle<float> (414.0f, 376.0f, 140.0f, 44.0f).toNearestInt());
+
+    for (int i = 0; i < 7; ++i)
+        speedChips[i].setBounds (juce::Rectangle<float> (64.0f + 88.0f * (float) i, 482.0f, 80.0f, 40.0f).toNearestInt());
+
+    levelSlider.setBounds (juce::Rectangle<float> (64.0f, 582.0f, 400.0f, 30.0f).toNearestInt());
+}
+
+void PlayAlongPanel::paint (juce::Graphics& g)
+{
+    paintPlate (g, getLocalBounds());
+    fd::drawGlass (g, glass);
+    auto& player = processor.getPlayAlong();
+    const bool has = player.hasTrack();
+
+    g.setColour (fd::creamDim());
+    g.setFont (fd::font (fd::Face::SemiBold, 12.5f));
+    g.drawText ("Track", juce::Rectangle<float> (glass.getX() + 16.0f, glass.getY() + 10.0f, 300.0f, 20.0f), juce::Justification::centredLeft, false);
+    g.setFont (fd::font (fd::Face::Bold, 26.0f));
+    g.setColour (has ? fd::goldHi() : fd::creamDim());
+    const auto name = has ? processor.getPlayAlongFile().getFileNameWithoutExtension() : juce::String ("no track loaded");
+    g.drawText (name, juce::Rectangle<float> (glass.getX() + 16.0f, glass.getY() + 34.0f, 780.0f, 34.0f), juce::Justification::centredLeft, true);
+    g.setFont (fd::font (fd::Face::Medium, 15.0f));
+    g.setColour (notice.isNotEmpty() ? juce::Colour (0xffe8604c) : fd::cream());
+    g.drawText (notice.isNotEmpty() ? notice : has ? clock (player.getPosition()) + " of " + clock (player.getLength()) + "   at " + juce::String (shownSpeed) + "% speed"
+                                                   : juce::String ("Open a song or drop a file here; it plays after your sound, and is never in a take."),
+                juce::Rectangle<float> (glass.getX() + 16.0f, glass.getY() + 74.0f, 840.0f, 24.0f), juce::Justification::centredLeft, true);
+
+    // The picture of the track, on dark glass so no text sits on the flames.
+    const auto panel = waveArea.expanded (16.0f, 14.0f);
+    g.setGradientFill (juce::ColourGradient (juce::Colour (0xf0050403), 0.0f, panel.getY(), juce::Colour (0xf0120d06), 0.0f, panel.getBottom(), false));
+    g.fillRoundedRectangle (panel, 10.0f);
+    g.setColour (fd::gold().withAlpha (0.55f));
+    g.drawRoundedRectangle (panel.reduced (0.5f), 10.0f, 1.0f);
+
+    const auto& peaks = processor.getPlayAlongPeaks();
+    const double length = player.getLength();
+
+    if (has && ! peaks.empty() && length > 0.0)
+    {
+        const auto xOf = [&] (double t) { return waveArea.getX() + (float) (t / length) * waveArea.getWidth(); };
+
+        if (player.isLooping() || dragging)
+        {
+            const double a = dragging ? juce::jmin (dragFrom, dragTo) : player.getLoopStart();
+            const double b = dragging ? juce::jmax (dragFrom, dragTo) : (player.getLoopEnd() > a ? player.getLoopEnd() : length);
+            g.setColour (fd::gold().withAlpha (0.22f));
+            g.fillRect (juce::Rectangle<float> (xOf (a), waveArea.getY(), xOf (b) - xOf (a), waveArea.getHeight()));
+            g.setColour (fd::gold().withAlpha (0.9f));
+            g.fillRect (juce::Rectangle<float> (xOf (a) - 1.0f, waveArea.getY(), 2.0f, waveArea.getHeight()));
+            g.fillRect (juce::Rectangle<float> (xOf (b) - 1.0f, waveArea.getY(), 2.0f, waveArea.getHeight()));
+        }
+
+        const float mid = waveArea.getCentreY();
+        const int columns = (int) waveArea.getWidth();
+        g.setColour (fd::cream().withAlpha (0.8f));
+
+        for (int c = 0; c < columns; c += 2)
+        {
+            const auto lo = (size_t) ((long long) c * (long long) peaks.size() / columns);
+            const auto hi = juce::jmax (lo + 1, (size_t) ((long long) (c + 2) * (long long) peaks.size() / columns));
+            float peak = 0.0f;
+
+            for (size_t i = lo; i < juce::jmin (hi, peaks.size()); ++i)
+                peak = juce::jmax (peak, peaks[i]);
+
+            const float h = juce::jmax (1.0f, peak * waveArea.getHeight() * 0.5f);
+            g.fillRect (juce::Rectangle<float> (waveArea.getX() + (float) c, mid - h, 1.6f, h * 2.0f));
+        }
+
+        g.setColour (juce::Colour (0xffff7a2a));
+        g.fillRect (juce::Rectangle<float> (xOf (player.getPosition()) - 1.0f, waveArea.getY() - 6.0f, 2.0f, waveArea.getHeight() + 12.0f));
+        g.setColour (fd::creamDim());
+        g.setFont (fd::font (fd::Face::Medium, 12.0f));
+        g.drawText ("Drag across the picture to loop a passage. Click to move the play position.", juce::Rectangle<float> (waveArea.getX(), waveArea.getBottom() + 12.0f, 700.0f, 18.0f), juce::Justification::centredLeft, false);
+
+        if (player.isLooping() || dragging)
+        {
+            const double a = dragging ? juce::jmin (dragFrom, dragTo) : player.getLoopStart();
+            const double b = dragging ? juce::jmax (dragFrom, dragTo) : (player.getLoopEnd() > a ? player.getLoopEnd() : length);
+            g.setColour (fd::goldHi());
+            g.drawText ("Loop " + clock (a) + " to " + clock (b), juce::Rectangle<float> (waveArea.getRight() - 300.0f, waveArea.getBottom() + 12.0f, 300.0f, 18.0f), juce::Justification::centredRight, false);
+        }
+    }
+    else
+    {
+        g.setColour (fd::creamDim());
+        g.setFont (fd::font (fd::Face::Medium, 15.0f));
+        g.drawText ("The track will show here", waveArea.toNearestInt(), juce::Justification::centred, false);
+    }
+
+    g.setColour (fd::goldHi());
+    g.setFont (fd::font (fd::Face::Bold, 15.0f));
+    g.drawText ("Speed", juce::Rectangle<float> (64.0f, 452.0f, 200.0f, 22.0f), juce::Justification::centredLeft, false);
+    g.drawText ("Track level", juce::Rectangle<float> (64.0f, 552.0f, 200.0f, 22.0f), juce::Justification::centredLeft, false);
+    g.setColour (fd::creamDim());
+    g.setFont (fd::font (fd::Face::Medium, 13.0f));
+    g.drawText ("Slower keeps the pitch.", juce::Rectangle<float> (64.0f + 630.0f, 482.0f, 400.0f, 40.0f), juce::Justification::centredLeft, true);
+    g.drawText ("Its own level; the Output knob does not move it. It is not recorded in a take.", juce::Rectangle<float> (64.0f + 420.0f, 582.0f, 590.0f, 30.0f), juce::Justification::centredLeft, true);
+}
+
+//==============================================================================
 namespace
 {
 void showMessage (const juce::String& text)

@@ -525,6 +525,78 @@ void AmpProcessor::flushRigHistory (bool force) { if (rigHistory != nullptr) rig
 void AmpProcessor::resetRigHistory() { if (rigHistory != nullptr) rigHistory->reset(); }
 
 //==============================================================================
+// Play-along ---------------------------------------------------------------------------------------
+juce::Result AmpProcessor::loadPlayAlongFile (const juce::File& file)
+{
+    juce::AudioFormatManager formats;
+    formats.registerBasicFormats();
+    std::unique_ptr<juce::AudioFormatReader> reader (formats.createReaderFor (file));
+
+    if (reader == nullptr)
+        return juce::Result::fail ("That file is not audio the app can read (WAV, AIFF, FLAC or OGG).");
+
+    if (reader->lengthInSamples <= 0 || reader->sampleRate <= 0.0)
+        return juce::Result::fail ("That file is empty.");
+
+    const double seconds = (double) reader->lengthInSamples / reader->sampleRate;
+
+    if (seconds > maxPlayAlongSeconds)
+        return juce::Result::fail ("That track is " + juce::String (juce::roundToInt (seconds / 60.0)) + " minutes long; tracks up to " + juce::String (juce::roundToInt (maxPlayAlongSeconds / 60.0)) + " minutes are kept in memory.");
+
+    const double rate = getSampleRate() > 0.0 ? getSampleRate() : 44100.0;
+    const int inLength = (int) reader->lengthInSamples;
+    juce::AudioBuffer<float> raw (2, inLength);
+    reader->read (&raw, 0, inLength, 0, true, true);
+
+    if (reader->numChannels < 2)
+        raw.copyFrom (1, 0, raw, 0, 0, inLength);   // a mono file plays on both sides
+
+    auto track = std::make_shared<amp::fx::PlayTrack>();
+    const double ratio = reader->sampleRate / rate;
+    const int outLength = ratio == 1.0 ? inLength : (int) ((double) inLength / ratio);
+    track->left.assign ((size_t) outLength, 0.0f);
+    track->right.assign ((size_t) outLength, 0.0f);
+
+    for (int channel = 0; channel < 2; ++channel)
+    {
+        auto& out = channel == 0 ? track->left : track->right;
+
+        if (ratio == 1.0)
+            std::copy (raw.getReadPointer (channel), raw.getReadPointer (channel) + inLength, out.begin());
+        else
+        {
+            juce::LagrangeInterpolator resampler;
+            resampler.process (ratio, raw.getReadPointer (channel), out.data(), outLength, inLength, 0);
+        }
+    }
+
+    // A picture of the track: the biggest sample in each of 1000 slices.
+    playAlongPeaks.assign (1000, 0.0f);
+
+    for (int i = 0; i < outLength; ++i)
+    {
+        const auto bin = (size_t) std::min (999, (int) ((juce::int64) i * 1000 / outLength));
+        playAlongPeaks[bin] = std::max (playAlongPeaks[bin], std::max (std::abs (track->left[(size_t) i]), std::abs (track->right[(size_t) i])));
+    }
+
+    playAlong.setPlaying (false);
+    playAlong.setLoop (false, 0.0, 0.0);
+    playAlong.setTrack (track);
+    playAlong.releaseRetired();
+    playAlongFile = file;
+    playAlongLoadedRate = rate;
+    return juce::Result::ok();
+}
+
+void AmpProcessor::clearPlayAlong()
+{
+    playAlong.setPlaying (false);
+    playAlong.setTrack ({});
+    playAlong.releaseRetired();
+    playAlongFile = juce::File();
+    playAlongPeaks.clear();
+}
+
 // MIDI learn ---------------------------------------------------------------------------------------
 std::vector<AmpProcessor::MidiTarget> AmpProcessor::midiTargets()
 {
@@ -617,6 +689,7 @@ AmpProcessor::AmpProcessor()
       apvts (*this, nullptr, "Parameters", createParameterLayout())
 {
     loadMidiMap();
+    playAlong.setLevel (0.7f);   // the play-along track starts a little under the full level of what it was made at
     orderRing[0] = blocks::defaultOrder();
     chainPacked.store (0);
     activePacked = 0;
@@ -956,6 +1029,11 @@ void AmpProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     metronome.prepare (sampleRate, maxBlock, 2);
     doubler.prepare (sampleRate, maxBlock);
     multitrack.prepare (sampleRate, maxBlock);
+    playAlong.prepare (sampleRate);
+
+    if (playAlongFile != juce::File() && std::abs (playAlongLoadedRate - sampleRate) > 0.5)
+        loadPlayAlongFile (playAlongFile);   // the track was made for another rate
+
     multitrackRateOff = multitrack.isReady() && std::abs (multitrack.sampleRate() - sampleRate) > 0.5;
     nam.prepare (sampleRate, maxBlock);
     tunerMute.reset (sampleRate, 0.03);
@@ -1717,6 +1795,10 @@ void AmpProcessor::processBlockInner (juce::AudioBuffer<float>& buffer, juce::Mi
             peak = juce::jmax (peak, std::abs (buffer.getReadPointer (channel)[n]));
 
     raisePeak (outputPeak, peak);
+
+    // The play-along track, last of all: after the take has copied the output, and after the peak meter, so it is never recorded and never moves the meter.
+    if (! tuning)
+        playAlong.process (buffer.getWritePointer (0), numChannels > 1 ? buffer.getWritePointer (1) : nullptr, numSamples);
 }
 
 // Passes the input through the slot's history, delayed by the effect's latency, into `out` (which may be the same

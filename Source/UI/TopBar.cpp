@@ -113,10 +113,12 @@ ToolBar::ToolBar()
     metroButton.setClickingTogglesState (true);
     midiButton.setClickingTogglesState (true);
     recorderButton.setClickingTogglesState (true);
+    playAlongButton.setClickingTogglesState (true);
+    playAlongButton.setTooltip ("Play a song or backing track along with you: slow it down without changing the pitch, and loop a passage to practise");
     recorderButton.setTooltip ("The four-track recorder: play along to the click and layer guitar parts");
     midiButton.setTooltip ("MIDI control: footswitch and keyboard messages that switch blocks, tap the tempo (or press T on the keyboard) and load presets");
 
-    for (auto* button : { &recButton, &tunerButton, &metroButton, &midiButton, &recorderButton })
+    for (auto* button : { &recButton, &tunerButton, &metroButton, &midiButton, &recorderButton, &playAlongButton })
         addAndMakeVisible (*button);
 }
 
@@ -127,6 +129,7 @@ void ToolBar::resized()
     metroButton.setBounds (6 + 198, 2, 112, 32);
     midiButton.setBounds (6 + 318, 2, 72, 32);
     recorderButton.setBounds (6 + 398, 2, 104, 32);
+    playAlongButton.setBounds (6 + 510, 2, 112, 32);
 }
 
 juce::String ToolBar::cpuText (float load)
@@ -153,6 +156,6 @@ void ToolBar::paint (juce::Graphics& g)
     // How hard the processor is working: cream while there is room, amber from 60%, red from 85% (where the sound starts to break up).
     g.setFont (fd::font (fd::Face::Medium, 13.0f, 0.05f));
     g.setColour (cpuPercent >= 85 ? juce::Colour (0xffe8604c) : cpuPercent >= 60 ? juce::Colour (0xffe0a33a) : fd::creamDim());
-    g.drawText (cpuText ((float) cpuPercent * 0.01f), juce::Rectangle<float> (524.0f, 0.0f, 90.0f, (float) getHeight()), juce::Justification::centredLeft, false);
+    g.drawText (cpuText ((float) cpuPercent * 0.01f), juce::Rectangle<float> (644.0f, 0.0f, 90.0f, (float) getHeight()), juce::Justification::centredLeft, false);
 }
 }
