@@ -728,6 +728,16 @@ int main (int argc, char** argv)
             page.handleKey (juce::KeyPress (juce::KeyPress::homeKey));
             check (std::abs (settlePosition() - 2.0) < 0.01, "Home goes to the start of the loop");
             check (! page.handleKey (juce::KeyPress ('q')) && ! page.handleKey (juce::KeyPress ('z', juce::ModifierKeys::commandModifier, 0)), "other keys are left alone (Ctrl+Z still undoes)");
+            pa.setLoop (false, 0.0, 12.0);
+            pa.seek (3.0);
+            settlePosition();
+            check (page.handleKey (juce::KeyPress ('[', 0, '[')), "[ is taken by the page");
+            check (pa.isLooping() && std::abs (pa.getLoopStart() - 3.0) < 0.05 && std::abs (pa.getLoopEnd() - 12.0) < 0.05, "[ marks the loop start at the play position (" + juce::String (pa.getLoopStart(), 2) + " to " + juce::String (pa.getLoopEnd(), 2) + ")");
+            pa.seek (8.0);
+            settlePosition();
+            page.handleKey (juce::KeyPress (']', 0, ']'));
+            check (std::abs (pa.getLoopStart() - 3.0) < 0.05 && std::abs (pa.getLoopEnd() - 8.0) < 0.05, "] marks the end there: 3 s to 8 s");
+            check (page.loopToggle().getToggleState(), "and the Loop button shows it is on");
             pa.setLoop (true, 2.0, 6.0);
             capture (*p, 0.05);
             page.setSize (1144, 640);

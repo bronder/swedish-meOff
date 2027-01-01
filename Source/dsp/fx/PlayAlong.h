@@ -95,6 +95,21 @@ public:
 
         return std::max (0.0, std::min (target, std::max (0.0, length - 0.05)));
     }
+    /** The loop after pressing "[" (markStart) or "]" (end) at `position`: the pressed end is put at the position and the other end is kept if it still leaves at least half a second,
+        otherwise it goes to the track's start (for "]") or end (for "["). Returns {start, end}. */
+    static std::pair<double, double> markLoop (double position, double length, double loopStart, double loopEnd, bool markStart)
+    {
+        position = std::max (0.0, std::min (position, length));
+
+        if (markStart)
+        {
+            const double end = (loopEnd > position + 0.5 && loopEnd <= length) ? loopEnd : length;
+            return { position, end };
+        }
+
+        const double start = (loopStart >= 0.0 && loopStart < position - 0.5) ? loopStart : 0.0;
+        return { start, position };
+    }
     void skip (double delta) { seek (skipTarget (position.load(), delta, lengthSeconds.load(), loopOn.load(), loopStart.load(), loopEnd.load())); }
     double getPosition() const { return position.load(); }    // seconds into the track
     double getLength() const { return lengthSeconds.load(); } // 0 with no track
