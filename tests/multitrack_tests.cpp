@@ -26,7 +26,7 @@ void check (bool ok, const char* what)
 
 /** Runs the engine for `total` samples in blocks of `block`. `in(n)` is the wet input at stream sample n; the output (wet + playback + click) is returned. */
 template <class In>
-std::vector<float> run (Multitrack& m, int64_t from, int total, int block, In in, float clickVolume = 1.0f)
+std::vector<float> run (Multitrack& m, int64_t from, int total, int block, In in, float clickVolume = 10.0f)
 {
     std::vector<float> out ((size_t) total);
     std::vector<float> l ((size_t) block), r ((size_t) block);
@@ -36,7 +36,9 @@ std::vector<float> run (Multitrack& m, int64_t from, int total, int block, In in
         const int n = std::min (block, total - done);
         for (int i = 0; i < n; ++i) { l[(size_t) i] = in (from + done + i); r[(size_t) i] = l[(size_t) i]; }
         float* ch[2] = { l.data(), r.data() };
-        m.process (ch, 2, n, clickVolume);
+        m.setClickVolume (clickVolume);
+        m.process (ch, 2, n);
+        m.addClick (ch, 2, n);
         for (int i = 0; i < n; ++i) out[(size_t) (done + i)] = l[(size_t) i];
     }
 
@@ -237,6 +239,34 @@ int main()
         int found = 0;
         for (int b = 0; b < 4; ++b) if (peakIn (out, (int64_t) b * spb, (int64_t) b * spb + 600) > 0.1f) ++found;
         check (found == 4, "the click plays on all four beats of the bar");
+
+        const float loud = peakIn (out, 0, 600);
+        Multitrack half;
+        setup (half, 2);
+        half.setCountIn (false);
+        half.setClickDuring (true);
+        half.command (Multitrack::Play);
+        const auto quiet = run (half, 0, spb, 64, [] (int64_t) { return 0.0f; }, 5.0f);
+        check (std::abs (peakIn (quiet, 0, 600) - loud * 0.5f) < loud * 0.02f, "click volume 5 is half of 10");
+        Multitrack silent;
+        setup (silent, 2);
+        silent.setCountIn (false);
+        silent.setClickDuring (true);
+        silent.command (Multitrack::Play);
+        check (peakIn (run (silent, 0, barLen, 64, [] (int64_t) { return 0.0f; }, 0.0f), 0, barLen) == 0.0f, "click volume 0 is silent");
+
+        // The click is kept apart from the output until addClick, so a take made before it never holds it.
+        Multitrack apart;
+        setup (apart, 2);
+        apart.setCountIn (false);
+        apart.setClickDuring (true);
+        apart.command (Multitrack::Play);
+        std::vector<float> l (64, 0.0f), r (64, 0.0f);
+        float* ch[2] = { l.data(), r.data() };
+        apart.process (ch, 2, 64);
+        check (peakIn (l, 0, 64) == 0.0f, "process leaves the click out of the output it was given");
+        apart.addClick (ch, 2, 64);
+        check (peakIn (l, 0, 64) > 0.05f && l == r, "addClick puts it in, on both channels");
     }
 
     std::printf ("%s\n", failures == 0 ? "all multitrack checks passed" : "multitrack checks FAILED");

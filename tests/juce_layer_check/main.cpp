@@ -50,7 +50,7 @@ using Stereo = std::array<std::vector<float>, 2>;
 
 void check (bool ok, const std::string& what)
 {
-    std::cout << (ok ? "   ok    " : "   FAIL  ") << what << '\n';
+    std::cout << (ok ? "   ok    " : "   FAIL  ") << what << std::endl;
 
     if (! ok)
         ++failures;
@@ -245,6 +245,31 @@ void writeWav (const juce::File& file, const std::vector<std::vector<float>>& ch
 }
 } // namespace
 
+// Loads a saved state whose chain order is the old nine-block one (no newer blocks): the oldest kind of session there is.
+void checkOldOrderState()
+{
+    AmpProcessor src, dst;
+    prepare (src);
+    prepare (dst);
+    juce::MemoryBlock state;
+    src.getStateInformation (state);
+    auto xml = AmpProcessor::getXmlFromBinary (state.getData(), (int) state.getSize());
+    auto tree = juce::ValueTree::fromXml (*xml);
+
+    for (int i = tree.getNumChildren() - 1; i >= 0; --i)
+        if (tree.getChild (i).getProperty ("id").toString().startsWith ("trem."))
+            tree.removeChild (i, nullptr);
+
+    tree.setProperty (AmpProcessor::chainOrderProperty, "gate,comp,boost,drive,amp,cab,eq,delay,reverb", nullptr);
+    auto oldXml = tree.createXml();
+    juce::MemoryBlock oldState;
+    AmpProcessor::copyXmlToBinary (*oldXml, oldState);
+    std::cout << "loading the old nine-block state\n" << std::flush;
+    dst.setStateInformation (oldState.getData(), (int) oldState.getSize());
+    std::cout << "loaded; order has " << dst.getChainOrder().size() << " blocks\n" << std::flush;
+    check (dst.getChainOrder() == blocks::defaultOrder(), "an old nine-block session loads into the current default order");
+}
+
 // The four-track recorder on the real processor (a function of its own: main's frame is already large).
 void checkRecorder()
 {
@@ -334,6 +359,38 @@ void checkRecorder()
         check (rec.clearTrack (0) && ! rec.hasAudio (0), "clearing empties it");
         recorder::Settings back;
         check (recorder::load (rec, back) && rec.hasAudio (0) && std::abs (rec.channel (0, 0)[onset] - track[onset]) < 1.0e-5f, "loading the session puts the take back, to the bit (24-bit)");
+        // The recorder's click is heard and never in a Record-button take.
+        rec.clearTrack (0);
+        rec.setMute (0, true);
+        rec.setClickDuring (true);
+        rec.setClickVolume (10.0f);
+        rec.arm (-1);
+        const auto takeFile = q.startRecording (0, false);
+        check (takeFile != juce::File(), "a take starts");
+        rec.command (amp::fx::Multitrack::Rewind);
+        runBlocks (blockSize, [] (int) { return 0.0f; });
+        rec.command (amp::fx::Multitrack::Play);
+        const auto clicking = runBlocks (spb * 2, [] (int) { return 0.0f; });
+        float clickPeak = 0.0f;
+        for (float v : clicking) clickPeak = std::max (clickPeak, std::abs (v));
+        q.stopRecording();
+        check (clickPeak > 0.05f, "the click is on the output while the tracks play");
+        juce::AudioFormatManager formats;
+        formats.registerBasicFormats();
+        std::unique_ptr<juce::AudioFormatReader> reader (formats.createReaderFor (takeFile));
+        float takePeak = 1.0f;
+
+        if (reader != nullptr)
+        {
+            juce::AudioBuffer<float> taken (2, (int) std::min<juce::int64> (reader->lengthInSamples, spb * 2));
+            reader->read (&taken, 0, taken.getNumSamples(), 0, true, true);
+            takePeak = taken.getMagnitude (0, taken.getNumSamples());
+        }
+
+        reader.reset();
+        check (takePeak < 1.0e-4f, "and not in the take the Record button made");
+        takeFile.deleteFile();
+        takeFile.getSiblingFile (takeFile.getFileNameWithoutExtension() + " (clean guitar).wav").deleteFile();
         recorder::folder().deleteRecursively();
     }
 
@@ -354,6 +411,12 @@ int main()
     }
 
     // SHRED_ONLY_RECORDER=1 runs just the four-track recorder's checks.
+    if (juce::SystemStats::getEnvironmentVariable ("SHRED_ONLY_OLDSTATE", {}).isNotEmpty())
+    {
+        checkOldOrderState();
+        return failures == 0 ? 0 : 1;
+    }
+
     if (juce::SystemStats::getEnvironmentVariable ("SHRED_ONLY_RECORDER", {}).isNotEmpty())
     {
         checkRecorder();
@@ -1078,7 +1141,8 @@ int main()
                     auto loud = fresh (true, mode);
                     setKnob (*loud, knobName (mode, "mix").c_str(), 10.0f);
                     setKnob (*loud, knobName (mode, "depth").c_str(), 10.0f);
-                    setKnob (*loud, knobName (mode, "feedback").c_str(), 10.0f);
+                    if (loud->apvts.getParameter (knobName (mode, "feedback").c_str()) != nullptr)   // the chorus has no Feedback knob
+                        setKnob (*loud, knobName (mode, "feedback").c_str(), 10.0f);
                     std::vector<float> shout ((size_t) n);
 
                     for (size_t i = 0; i < shout.size(); ++i)
@@ -1225,7 +1289,7 @@ int main()
                 send (cc (1, 28, 100));
                 send (cc (1, 30, 64));
                 check (value (p, "gate.on") > 0.5f && value (p, "mod.on") > 0.5f, "CC 28 and CC 30 switch the gate and the Mod block" + where);
-                check (p.getLastMidiText().contains ("Modulation") && p.getMidiMessageCount() == 5, "the page's text says what the last control did, and every message was counted" + where);
+                check (p.getLastMidiText().contains ("Phaser") && p.getMidiMessageCount() == 5, "the page's text says what the last control did, and every message was counted" + where);
                 const bool cabBefore = value (p, "cab") > 0.5f;
                 send (cc (1, 23, 127));   // the amp: no switch
                 check ((value (p, "cab") > 0.5f) == cabBefore && p.getLastMidiText().contains ("nothing to switch"), "CC 23 (the amp) has nothing to switch" + where);
@@ -1598,7 +1662,7 @@ int main()
         setTo (p, "drive.drive", 7.0f);
         setTo (p, "drive.on", 1.0f);
         setTo (p, "output.level", -3.0f);
-        p.setChainOrder ({ blocks::Boost, blocks::Gate, blocks::Comp, blocks::Drive, blocks::Amp, blocks::Cab, blocks::Eq, blocks::Trem, blocks::Chorus, blocks::Flanger, blocks::Mod, blocks::Delay, blocks::Reverb });
+        p.setChainOrder (blocks::moved (blocks::defaultOrder(), blocks::Boost, blocks::defaultOrder()[0]));   // Boost first, the rest as they are
 
         check (p.savePreset (-1, rigName).ok, "a rig preset saves");
         check (p.listPresets (-1).contains (rigName), "and shows in the list");
@@ -2683,7 +2747,7 @@ int main()
             p.flushRigHistory (true);
             p.loadFactoryPreset ("Wall Of Gain");
             p.flushRigHistory (true);
-            check (std::abs (get (p, "gain2") - 9.0f) < 0.01f && p.undoRig() && std::abs (get (p, "gain2") - 4.0f) < 0.01f, "Undo takes a factory preset back");
+            check (std::abs (get (p, "gain2") - 8.2f) < 0.01f && p.undoRig() && std::abs (get (p, "gain2") - 4.0f) < 0.01f, "Undo takes a factory preset back");
             check (! p.loadFactoryPreset ("No Such Preset").ok && std::abs (get (p, "gain2") - 4.0f) < 0.01f, "an unknown name is refused and changes nothing");
         }
 

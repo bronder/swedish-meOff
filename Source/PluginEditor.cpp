@@ -6,6 +6,8 @@ constexpr int designWidth = ui::fd::gridWidth, designHeight = ui::fd::gridHeight
 constexpr int minWidth = 1100, maxWidth = 3000;
 constexpr int inset = ui::fd::gridInset;
 
+constexpr float meterFallPerTick = 0.0150f;   // 0.9 dB a tick, about 27 dB a second
+
 // Peak to a 0..1 position on a -60..0 dB scale.
 float meterPosition (float peak)
 {
@@ -402,8 +404,8 @@ void AmpEditor::timerCallback()
             refreshAmpMode (channel, nam);
     }
 
-    // Meters rise at once and fall at about 20 dB a second.
-    const float fall = 0.034f;
+    // Meters rise at once and fall at about 27 dB a second (the timer runs 30 times a second).
+    const float fall = meterFallPerTick;
     inputLevel  = juce::jmax (meterPosition (processor.takeInputPeak()),  inputLevel  - fall);
     outputLevel = juce::jmax (meterPosition (processor.takeOutputPeak()), outputLevel - fall);
     topBar.setLevels (inputLevel, outputLevel);

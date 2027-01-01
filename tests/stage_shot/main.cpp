@@ -962,6 +962,58 @@ int main (int argc, char** argv)
         popups ("alert_save");
     }
 
+    // The input and output meters with a known signal: a 1 kHz sine at -20 dBFS must read 0.667 on the -60..0 dB scale at the very next tick,
+    // full scale reads 1.0, and after the signal stops the reading falls by 0.015 a tick (about 27 dB a second) and reaches zero.
+    {
+        amp->tickForTest();   // flush any earlier peak
+        amp->tickForTest();
+        for (const auto& [id, v] : std::initializer_list<std::pair<const char*, float>> { { "input.level", 0.0f }, { "output.level", 0.0f }, { "channel", 0.0f }, { "volume1", 7.5f }, { "gain1", 5.0f } })
+            if (auto* p = processor.apvts.getParameter (id)) p->setValueNotifyingHost (p->convertTo0to1 (v));
+        for (int b = 0; b < blocks::Count; ++b)
+            if (blocks::info (b).movable && blocks::info (b).onId != nullptr)
+                if (auto* p = processor.apvts.getParameter (blocks::info (b).onId)) p->setValueNotifyingHost (0.0f);
+        juce::MidiBuffer midi;
+        int phase = 0;
+        float lastOut = 0.0f;
+        const auto feed = [&] (float amplitude, int blocks)
+        {
+            for (int b = 0; b < blocks; ++b)
+            {
+                juce::AudioBuffer<float> buf (2, 256);
+                buf.clear();
+                for (int n = 0; n < 256; ++n)
+                    buf.setSample (0, n, amplitude * std::sin (juce::MathConstants<float>::twoPi * (float) ((phase++) % 48) / 48.0f));
+                processor.processBlock (buf, midi);
+                lastOut = juce::jmax (lastOut, buf.getMagnitude (0, 256));
+            }
+        };
+
+        feed (0.1f, 8);
+        amp->tickForTest();
+        const float rose = amp->shownInputLevel();
+        const bool okRise = std::abs (rose - 2.0f / 3.0f) < 0.012f;
+        const bool okOut = amp->shownOutputLevel() > 0.3f;
+
+        for (int i = 0; i < 10; ++i) amp->tickForTest();
+        const float fell = rose - amp->shownInputLevel();
+        const bool okFall = std::abs (fell - 0.15f) < 0.004f;
+
+        feed (1.0f, 8);
+        amp->tickForTest();
+        const bool okFull = amp->shownInputLevel() > 0.99f;
+
+        int ticks = 0;
+        while (amp->shownInputLevel() > 0.0f && ticks < 200) { amp->tickForTest(); ++ticks; }
+        const bool okZero = ticks > 60 && ticks < 72;
+
+        const auto area = amp->getTopBar().laddersArea();
+        const int dx = amp->getTopBar().getWidth() - 1200;
+        const bool okArea = area.getX() <= 792 + dx && area.getRight() >= 936 + dx + 72 && area.getRight() <= amp->getTopBar().getWidth() && area.getY() <= 28 && area.getBottom() >= 44;
+        std::cout << "meters: -20 dB reads " << rose << (okRise ? " ok" : " FAIL") << ", buffer peak after block " << lastOut << ", output " << amp->shownOutputLevel() << (okOut ? "ok" : "FAIL")
+                  << ", fall per 10 ticks " << fell << (okFall ? " ok" : " FAIL") << ", full scale " << (okFull ? "ok" : "FAIL")
+                  << ", back to zero in " << ticks << " ticks" << (okZero ? " ok" : " FAIL") << ", redraw area covers the ladders at this width " << (okArea ? "ok" : "FAIL") << '\n';
+    }
+
     std::cout << "board: " << (amp->getBoard().isOnBoard (blocks::Drive) ? "drive on board" : "drive missing") << '\n';
     editor.reset();
     processor.releaseResources();

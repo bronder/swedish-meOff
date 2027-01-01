@@ -16,6 +16,10 @@ public:
 
     /** The levels the ladders show, 0..1 on a -60..0 dB scale. */
     void setLevels (float input, float output);
+    float shownInput() const  { return inLevel; }    // what the ladders are showing (the checks read these)
+    float shownOutput() const { return outLevel; }
+    /** Where the two ladders are drawn, in this component's own pixels (they move right as the window widens). */
+    juce::Rectangle<int> laddersArea() const;
 
     void paint (juce::Graphics&) override;
     void resized() override;

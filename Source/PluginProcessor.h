@@ -385,6 +385,14 @@ private:
     juce::SmoothedValue<float> orderGain;
     std::atomic<float> inputPeak { 0.0f }, outputPeak { 0.0f };
 
+    // Keeps the larger of the stored and new peak without losing one that the editor's read lands in the middle of.
+    static void raisePeak (std::atomic<float>& store, float peak) noexcept
+    {
+        auto seen = store.load (std::memory_order_relaxed);
+
+        while (peak > seen && ! store.compare_exchange_weak (seen, peak, std::memory_order_relaxed)) {}
+    }
+
     amp::fx::CabSim cabSim;                        // the cabinet: two IR slots and the voicing after them
     juce::dsp::Convolution room;                   // the reverb: a synthesised room, mixed in after the cabinet
 

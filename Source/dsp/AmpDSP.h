@@ -548,7 +548,7 @@ public:
         bass.setup     (SVF::LowShelf,  sampleRate, 110.0f, 0.7071f);
         mid.setup      (SVF::Bell,       sampleRate, 550.0f, 0.8f);
         treble.setup   (SVF::HighShelf, sampleRate, 2500.0f, 0.7071f);
-        presence.setup (SVF::HighShelf, sampleRate, 5200.0f, 0.7071f);
+        presence.setup (SVF::Bell,       sampleRate, presenceHz, presenceQ);
     }
 
     void reset() { bass.reset(); mid.reset(); treble.reset(); presence.reset(); }
@@ -558,7 +558,9 @@ public:
         bass.set     (110.0f, 0.7071f, (low    - 0.5f) * 24.0f);
         mid.set      (550.0f, 0.8f,     (middle - 0.5f) * 24.0f);
         treble.set   (2500.0f, 0.7071f, (high   - 0.5f) * 20.0f);
-        presence.set (5200.0f, 0.7071f, (pres   - 0.5f) * 12.0f);
+        // Presence is a broad lift (or cut) of the upper mids where the cabinet still passes them, like a real amp's feedback control:
+        // flat at noon, about 9 dB either way at the ends, centred at 3.4 kHz so it sings without adding fizz above the cabinet's roll-off.
+        presence.set (presenceHz, presenceQ, (pres - 0.5f) * 2.0f * presenceRangeDb);
     }
 
     inline float process (float x)
@@ -581,6 +583,7 @@ public:
 
 private:
     static constexpr float powerThreshold = 0.4f;
+    static constexpr float presenceHz = 3200.0f, presenceQ = 0.9f, presenceRangeDb = 9.0f;
     SVF bass, mid, treble, presence;
 };
 } // namespace detail
