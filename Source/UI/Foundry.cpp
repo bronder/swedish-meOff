@@ -73,6 +73,8 @@ ArtInfo artInfo (const juce::String& name)
         { "cab_panel", { 1144, 150, 20, 24 } },    { "speaker", { 120, 120, 40, 0 } },     { "footswitch", { 98, 98, 40, 0 } },
         { "pedal_gate", { 150, 336, 0, 0 } },      { "pedal_comp", { 172, 300, 0, 0 } },   { "pedal_boost", { 230, 330, 0, 0 } },  { "pedal_drive", { 206, 362, 0, 0 } },
         { "pedal_jade", { 206, 362, 0, 0 } },   { "pedal_lemon", { 206, 362, 0, 0 } },   { "pedal_gilt", { 206, 362, 0, 0 } },   { "pedal_gnaw", { 206, 362, 0, 0 } },
+        { "pedal_fuzz", { 190, 360, 0, 0 } },   { "pedal_octave", { 230, 376, 0, 0 } },   { "pedal_harmonizer", { 250, 420, 0, 0 } },
+        { "pedal_fuzz_off", { 190, 360, 0, 0 } },   { "pedal_octave_off", { 230, 376, 0, 0 } },   { "pedal_harmonizer_off", { 250, 420, 0, 0 } },
         { "pedal_jade_off", { 206, 362, 0, 0 } },   { "pedal_lemon_off", { 206, 362, 0, 0 } },   { "pedal_gilt_off", { 206, 362, 0, 0 } },   { "pedal_gnaw_off", { 206, 362, 0, 0 } },
         { "pedal_mod", { 252, 352, 0, 0 } },   { "pedal_chorus", { 236, 330, 0, 0 } },   { "pedal_flanger", { 300, 360, 0, 0 } },       { "pedal_trem", { 218, 316, 0, 0 } },   { "pedal_delay", { 320, 400, 0, 0 } },  { "pedal_reverb", { 360, 400, 0, 0 } },
         { "pedal_gate_off", { 150, 336, 0, 0 } },  { "pedal_comp_off", { 172, 300, 0, 0 } }, { "pedal_boost_off", { 230, 330, 0, 0 } }, { "pedal_drive_off", { 206, 362, 0, 0 } },

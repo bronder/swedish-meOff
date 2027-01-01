@@ -1223,7 +1223,10 @@ void PedalPage::paintSideText (juce::Graphics& g, juce::Rectangle<float> column,
             "A mid-hump overdrive in the green-pedal style: it rounds off the lows and the fizz and pushes the middle, which lets a lead sing and keeps chords clear. Drive is how hard, Tone how bright, Level how loud (matched, so 5 is as loud as with it off).",
             "A plain two-knob overdrive built round an old op-amp: bare, a little rough, and it gets thicker and louder at the top. Gain is how hard, Level how loud (matched at 5). No tone control, as on the pedals it follows.",
             "A transparent overdrive: your clean signal stays in the mix while a smoother, germanium-style gain path is added, so the attack and the dynamics stay. Gain is how much is added (and the clean part comes down as it goes up), Treble lifts or cuts the top, Level how loud.",
-            "A hard-clipping distortion in the style of the classic black-box pedal: a lot of gain, a fast hard clip and a slow op-amp, so the top end falls as Distortion goes up. Filter closes the highs (all the way left is open, right is dark), Volume is the level (matched at 5)." };
+            "A hard-clipping distortion in the style of the classic black-box pedal: a lot of gain, a fast hard clip and a slow op-amp, so the top end falls as Distortion goes up. Filter closes the highs (all the way left is open, right is dark), Volume is the level (matched at 5).",
+            "A thick, woolly two-transistor fuzz. Two stages each squash one side of the wave harder than the other, so it is fat and fizzy together. Fuzz is how hard it is driven (it cleans up when you turn your guitar down), Tone closes the top from fizzy to woolly, Level is how loud (matched at 5).",
+            "An analog-style octave: one voice an octave below and one an octave above. The low voice counts your note's own cycles and divides by two (a rounded, steady sub), the high one rectifies the note (fuzzier, a little ring-modulator). Down and Up mix each in, Dry is your own note, Tone darkens the two octaves. One note at a time, the low voice best low on the neck: chords make it warble.",
+            "A second voice in your key, for twin-guitar leads on single notes. Key and Scale say which notes are in, Interval how far from your note (a third above is a major or a minor third as the key needs, so it always fits). Harmony is how loud (5 is as loud as you), Tone how bright. It needs 5 to 30 ms to hear a new note (the lowest strings slowest), then follows bends and vibrato. On chords it falls silent." };
 
         float y = column.getY() + 6.0f;
         g.setColour (juce::Colour (0xfff6dc8d));
@@ -1250,7 +1253,9 @@ void PedalPage::paintSideText (juce::Graphics& g, juce::Rectangle<float> column,
             "White is what you play. Orange is what comes out of the real model, at these knob settings.",
             "White is what you play. Orange is what comes out of the real model, at these knob settings.",
             "White is what you play. Orange is what comes out of the real model, at these knob settings.",
-            "White is what you play. Orange is what comes out of the real model, at these knob settings." };
+            "White is what you play. Orange is what comes out of the real model, at these knob settings.",
+            "How loud each voice is: the note an octave below, your own note, and the note an octave above.",
+            "The white dots are the notes of your key and scale you might play; the orange dot below each is the note the harmony plays against it." };
 
         g.setColour (body);
         drawWrapped (g, note[block], x, glass.getBottom() + 14.0f - 3.0f, maxW, bodyFont, lineH);
@@ -1277,6 +1282,7 @@ std::vector<float> drivePedalWave (int block, const std::function<double (int)>&
     if (block == blocks::Jade)       { amp::fx::Jade p;  p.prepare (rate, 512, 1); p.setParams ({ k (0), k (1), k (2) });  for (int i = 0; i < total; i += 64) { float* c = channel + i; p.process (&c, 1, std::min (64, total - i)); } }
     else if (block == blocks::Lemon) { amp::fx::Lemon p; p.prepare (rate, 512, 1); p.setParams ({ k (0), k (1) });        for (int i = 0; i < total; i += 64) { float* c = channel + i; p.process (&c, 1, std::min (64, total - i)); } }
     else if (block == blocks::Gilt)  { amp::fx::Gilt p;  p.prepare (rate, 512, 1); p.setParams ({ k (0), k (1), k (2) });  for (int i = 0; i < total; i += 64) { float* c = channel + i; p.process (&c, 1, std::min (64, total - i)); } }
+    else if (block == blocks::Fuzz)  { amp::fx::Fuzz p;  p.prepare (rate, 512, 1); p.setParams ({ k (0), k (1), k (2) });  for (int i = 0; i < total; i += 64) { float* c = channel + i; p.process (&c, 1, std::min (64, total - i)); } }
     else                             { amp::fx::Gnaw p;  p.prepare (rate, 512, 1); p.setParams ({ k (0), k (1), k (2) });  for (int i = 0; i < total; i += 64) { float* c = channel + i; p.process (&c, 1, std::min (64, total - i)); } }
 
     std::vector<float> out ((size_t) steps + 1);
@@ -1295,7 +1301,7 @@ void PedalPage::paintPicture (juce::Graphics& g, juce::Rectangle<float> area)
     g.reduceClipRegion (area.reduced (3.0f).toNearestInt());
     g.setOrigin (area.getPosition().toInt());
 
-    static const char* caption[blocks::Count] = { "Input and output", "Input and output", "Input and output", "", "", "", "Repeats", "Decay", "Level, last 5 seconds", "Level over two cycles", "Gain by pitch, now", "Gain by pitch, now", "Gain by pitch, now", "Input and output", "Input and output", "Input and output", "Input and output" };
+    static const char* caption[blocks::Count] = { "Input and output", "Input and output", "Input and output", "", "", "", "Repeats", "Decay", "Level, last 5 seconds", "Level over two cycles", "Gain by pitch, now", "Gain by pitch, now", "Gain by pitch, now", "Input and output", "Input and output", "Input and output", "Input and output", "Input and output", "Voices by pitch", "Your notes and the harmony" };
     g.setColour (fd::creamDim());
     g.setFont (fd::font (fd::Face::SemiBold, 12.5f));
     g.drawText (caption[block], juce::Rectangle<float> (16.0f, 8.0f, 200.0f, 20.0f), juce::Justification::centredLeft, false);
@@ -1539,6 +1545,85 @@ void PedalPage::paintPicture (juce::Graphics& g, juce::Rectangle<float> area)
         return;
     }
 
+    if (block == blocks::Octave)
+    {
+        // How loud each voice is: an octave below, your note, an octave above (the height of each bar is its gain, 1.0 = as loud as the input).
+        const double gains[3] = { knobValue (0) / 10.0 * 1.6, knobValue (2) / 10.0 / 0.7, knobValue (1) / 10.0 * 1.6 };
+        static const char* names[3] = { "Octave down", "Your note", "Octave up" };
+        const float base = py + ph - 26.0f, top = py + 16.0f;
+
+        for (int i = 0; i < 3; ++i)
+        {
+            const float a = (float) juce::jlimit (0.0, 1.0, gains[i] / 1.6), h = juce::jmax (2.0f, a * (base - top));
+            const auto bar = juce::Rectangle<float> (34.0f, h).withCentre ({ px + pw * (0.2f + 0.3f * (float) i), base - h * 0.5f });
+            const auto colour = i == 1 ? juce::Colours::white : fd::ember();
+            g.setColour (colour.withAlpha (0.14f));
+            g.fillRoundedRectangle (bar.expanded (4.0f), 6.0f);
+            g.setColour (colour.withAlpha (0.5f + a * 0.5f));
+            g.fillRoundedRectangle (bar, 4.0f);
+            g.setColour (fd::creamDim());
+            g.setFont (fd::font (fd::Face::SemiBold, 11.5f));
+            g.drawText (names[i], juce::Rectangle<float> (110.0f, 16.0f).withCentre (juce::Point<float> (bar.getCentreX(), base + 14.0f)), juce::Justification::centred, false);
+        }
+
+        return;
+    }
+
+    if (block == blocks::Harmonizer)
+    {
+        // The notes of the key and scale in two rows: the note you play (white) and the note the harmony plays against it (orange), joined by a line.
+        using namespace amp::fx::pitch;
+        const int key = keyIndexOf ((float) knobValue (0) / 10.0f), scale = scaleIndexOf ((float) knobValue (1) / 10.0f), steps = intervalSteps[intervalIndexOf ((float) knobValue (2) / 10.0f)];
+        const int first = steps < 0 ? -steps : 0, positions = 14;
+        const float left = px + 16.0f, spacing = (pw - 32.0f) / (float) (positions - 1), yTop = py + 42.0f, yBottom = py + ph - 46.0f;
+        const auto nameAt = [&] (int pos) { return juce::String (keyNames[(key + scales[scale].semis[pos % 7]) % 12]); };
+        const auto xAt = [&] (int pos) { return left + (float) pos * spacing; };
+
+        for (int i = 0; i < 7; ++i)
+        {
+            const int from = first + i, to = from + (steps == 7 ? 7 : steps);
+
+            if (to < 0 || to >= positions)
+                continue;
+
+            juce::Path line;
+            line.startNewSubPath (xAt (from), yTop);
+            line.lineTo (xAt (to), yBottom);
+            g.setColour (fd::ember().withAlpha (0.35f));
+            g.strokePath (line, juce::PathStrokeType (1.4f));
+        }
+
+        g.setFont (fd::font (fd::Face::SemiBold, 11.0f));
+
+        for (int pos = 0; pos < positions; ++pos)
+        {
+            const bool played = pos >= first && pos < first + 7, target = pos >= first + steps && pos < first + steps + 7 && pos >= 0;
+            const bool root = pos % 7 == 0;
+            g.setColour (juce::Colours::white.withAlpha (played ? 0.95f : 0.18f));
+            g.fillEllipse (juce::Rectangle<float> (12.0f, 12.0f).withCentre ({ xAt (pos), yTop }));
+            g.setColour (fd::ember().withAlpha (target ? 1.0f : 0.18f));
+            g.fillEllipse (juce::Rectangle<float> (12.0f, 12.0f).withCentre ({ xAt (pos), yBottom }));
+
+            if (root)
+            {
+                g.setColour (fd::goldHi().withAlpha (0.8f));
+                g.drawEllipse (juce::Rectangle<float> (18.0f, 18.0f).withCentre ({ xAt (pos), yTop }), 1.3f);
+                g.drawEllipse (juce::Rectangle<float> (18.0f, 18.0f).withCentre ({ xAt (pos), yBottom }), 1.3f);
+            }
+
+            g.setColour (played ? fd::cream() : fd::creamDim().withAlpha (0.45f));
+            g.drawText (nameAt (pos), juce::Rectangle<float> (30.0f, 14.0f).withCentre ({ xAt (pos), yTop - 17.0f }), juce::Justification::centred, false);
+            g.setColour (target ? fd::cream() : fd::creamDim().withAlpha (0.45f));
+            g.drawText (nameAt (pos), juce::Rectangle<float> (30.0f, 14.0f).withCentre ({ xAt (pos), yBottom + 17.0f }), juce::Justification::centred, false);
+        }
+
+        g.setColour (fd::creamDim());
+        g.setFont (fd::font (fd::Face::SemiBold, 11.5f));
+        g.drawText ("you play", juce::Rectangle<float> (px, yTop + 12.0f, 90.0f, 14.0f), juce::Justification::centredLeft, false);
+        g.drawText ("harmony", juce::Rectangle<float> (px, yBottom - 26.0f, 90.0f, 14.0f), juce::Justification::centredLeft, false);
+        return;
+    }
+
     // Comp, boost and drive: the same sine in and what comes out of the pedal.
     g.setColour (juce::Colours::white.withAlpha (0.07f));
     g.drawHorizontalLine ((int) (py + ph * 0.5f), px, px + pw);
@@ -1600,7 +1685,7 @@ void PedalPage::paint (juce::Graphics& g)
     paintSideText (g, glass.withHeight (0.0f), true);
 
     // The enclosure, its jacks and its etched title.
-    static const char* art[blocks::Count] = { "pedal_comp", "pedal_boost", "pedal_drive", "", "", "", "pedal_delay", "pedal_reverb", "pedal_gate", "pedal_trem", "pedal_mod", "pedal_chorus", "pedal_flanger", "pedal_jade", "pedal_lemon", "pedal_gilt", "pedal_gnaw" };
+    static const char* art[blocks::Count] = { "pedal_comp", "pedal_boost", "pedal_drive", "", "", "", "pedal_delay", "pedal_reverb", "pedal_gate", "pedal_trem", "pedal_mod", "pedal_chorus", "pedal_flanger", "pedal_jade", "pedal_lemon", "pedal_gilt", "pedal_gnaw", "pedal_fuzz", "pedal_octave", "pedal_harmonizer" };
     fd::drawArt (g, art[block], pedal);
 
     {
@@ -2062,6 +2147,36 @@ std::function<juce::String (double)> formatFor (const juce::String& id)
 
     if (id == "flanger.manual")
         return [] (double v) { return juce::String (0.5 + 0.3 * v, 1) + " ms"; };
+
+    if (id == "fuzz.tone")
+        return [] (double v) { const double hz = 450.0 * std::pow (20.0, v / 10.0);
+                               return hz >= 1000.0 ? juce::String (hz / 1000.0, 1) + " kHz" : juce::String (juce::roundToInt (hz)) + " Hz"; };
+
+    if (id == "octave.tone")
+        return [] (double v) { const double hz = 500.0 * std::pow (12.0, v / 10.0);
+                               return hz >= 1000.0 ? juce::String (hz / 1000.0, 1) + " kHz" : juce::String (juce::roundToInt (hz)) + " Hz"; };
+
+    if (id == "octave.down" || id == "octave.up")
+        return [] (double v) { return v < 0.05 ? juce::String ("off") : juce::String (juce::roundToInt (v * 16.0)) + "%"; };
+
+    if (id == "octave.dry")
+        return [] (double v) { return juce::String (juce::roundToInt (v / 0.7 * 10.0)) + "%"; };
+
+    if (id == "harmonizer.key")
+        return [] (double v) { return juce::String (amp::fx::pitch::keyNames[amp::fx::pitch::keyIndexOf ((float) (v / 10.0))]); };
+
+    if (id == "harmonizer.scale")
+        return [] (double v) { return juce::String (amp::fx::pitch::scales[amp::fx::pitch::scaleIndexOf ((float) (v / 10.0))].shortName); };
+
+    if (id == "harmonizer.interval")
+        return [] (double v) { return juce::String (amp::fx::pitch::intervalNames[amp::fx::pitch::intervalIndexOf ((float) (v / 10.0))]); };
+
+    if (id == "harmonizer.harmony")
+        return [] (double v) { return v < 0.05 ? juce::String ("off") : juce::String (juce::roundToInt (v * 20.0)) + "%"; };
+
+    if (id == "harmonizer.tone")
+        return [] (double v) { const double hz = 1200.0 * std::pow (8.0, v / 10.0);
+                               return juce::String (hz / 1000.0, 1) + " kHz"; };
 
     if (id == "reverb.decay")
         return [spread] (double v) { return juce::String (std::min (8.0, 0.9 * spread (v) * amp::roomTypeDecayScale (amp::displayRoomType.load())), 2) + " s"; };
@@ -4730,6 +4845,10 @@ void MidiPanel::paint (juce::Graphics& g)
     }
 
     row << "32  Chorus      33  Flanger      34  Jade      35  Lemon      36  Gilt      37  Gnaw";
+    line (row, y);
+    y += 24.0f;
+    row.clear();
+    row << "38  Fuzz      39  Octave      40  Harmonizer";
     line (row, y);
     y += 24.0f;
     row.clear();

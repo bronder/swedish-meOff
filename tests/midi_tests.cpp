@@ -20,10 +20,12 @@ int main()
         check (parse (0xB0, cc, 64, 0).kind == Kind::ToggleBlock, "64 is a press");
     }
 
-    check (parse (0xB0, 19, 127, 0).kind == Kind::None && parse (0xB0, 38, 127, 0).kind == Kind::None, "CC 19 and 38 are not controls");
+    check (parse (0xB0, 19, 127, 0).kind == Kind::None && parse (0xB0, 41, 127, 0).kind == Kind::None, "CC 19 and 41 are not controls");
     check (parse (0xB0, 32, 127, 0).kind == Kind::ToggleBlock && parse (0xB0, 32, 127, 0).index == 11 && parse (0xB0, 33, 127, 0).index == 12 && parse (0xB0, 33, 0, 0).kind == Kind::None, "CC 32 and 33 switch the chorus and the flanger");
     check (parse (0xB0, 34, 127, 0).index == 13 && parse (0xB0, 35, 127, 0).index == 14 && parse (0xB0, 36, 127, 0).index == 15 && parse (0xB0, 37, 127, 0).index == 16 && parse (0xB0, 37, 0, 0).kind == Kind::None,
            "CC 34 to 37 switch Jade, Lemon, Gilt and Gnaw");
+    check (parse (0xB0, 38, 127, 0).index == 17 && parse (0xB0, 39, 127, 0).index == 18 && parse (0xB0, 40, 127, 0).index == 19 && parse (0xB0, 40, 0, 0).kind == Kind::None,
+           "CC 38 to 40 switch Fuzz, Octave and Harmonizer");
     check (parse (0xB0, 31, 127, 0).kind == Kind::Tap && parse (0xB0, 31, 0, 0).kind == Kind::None, "CC 31 taps on a press only");
     check (parse (0xC0, 4, 0, 0).kind == Kind::Preset && parse (0xC0, 4, 0, 0).index == 4, "program change n asks for preset n");
     check (parse (0x90, 60, 100, 0).kind == Kind::None && parse (0x80, 60, 0, 0).kind == Kind::None && parse (0xE0, 0, 64, 0).kind == Kind::None, "notes and pitch bend do nothing");

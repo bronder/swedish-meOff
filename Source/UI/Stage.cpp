@@ -21,6 +21,9 @@ juce::Colour pedalColour (int b)
         case blocks::Lemon:  return juce::Colour (0xffe8d24a);
         case blocks::Gilt:   return juce::Colour (0xffc7a867);
         case blocks::Gnaw:   return juce::Colour (0xff6a6a70);
+        case blocks::Fuzz:   return juce::Colour (0xff7a3fc0);
+        case blocks::Octave: return juce::Colour (0xffd9cfa8);
+        case blocks::Harmonizer: return juce::Colour (0xffc2375c);
         case blocks::Trem:   return juce::Colour (0xffa84a6a);
         case blocks::Mod:    return juce::Colour (0xff33a7a0);
         case blocks::Chorus: return juce::Colour (0xffd8580c);
@@ -43,6 +46,9 @@ const char* blurbFor (int b)
         case blocks::Lemon:  return "Lemon: a plain two-knob overdrive. Gain is how hard, Level how loud.";
         case blocks::Gilt:   return "Gilt: a transparent overdrive that keeps your clean sound in the mix. Gain adds the drive, Treble the top, Level how loud.";
         case blocks::Gnaw:   return "Gnaw: a hard-clipping distortion. Distortion is how much, Filter closes the highs, Volume how loud.";
+        case blocks::Fuzz:   return "Fuzz: a two-transistor fuzz, thick and woolly. Fuzz is how hard it is driven, Tone closes the top, Level how loud (5 is matched to the pedal off).";
+        case blocks::Octave: return "Octave: a note one octave below and one above, analog style. Down and Up mix each in, Dry is your own note, Tone darkens the two octaves. One note at a time.";
+        case blocks::Harmonizer: return "Harmonizer: a second voice in the key you set, for twin-guitar leads. Key, Scale and Interval choose the notes, Harmony how loud, Tone how bright. One note at a time.";
         case blocks::Trem:   return "Tremolo: the level rising and falling. Rate is how fast, Depth how far.";
         case blocks::Mod:    return "Phaser: two moving notches sweep through the sound. Rate is how fast, Depth how far, Feedback how sharp.";
         case blocks::Chorus: return "Chorus: a slightly detuned copy thickens the note. Rate is how fast, Depth how far, Mix how much.";
@@ -2016,7 +2022,10 @@ void PedalBoard::showAddMenu (bool beforeAmp)
                           { blocks::Jade, "pedal_jade", "Green overdrive with a mid hump" },
                           { blocks::Lemon, "pedal_lemon", "Plain op-amp overdrive" },
                           { blocks::Gilt, "pedal_gilt", "Open, transparent overdrive" },
-                          { blocks::Gnaw, "pedal_gnaw", "Hard-clipping distortion" } } },
+                          { blocks::Gnaw, "pedal_gnaw", "Hard-clipping distortion" },
+                          { blocks::Fuzz, "pedal_fuzz", "Thick two-transistor fuzz" } } },
+        { "Pitch",      { { blocks::Octave, "pedal_octave", "Octave down and up, for single notes" },
+                          { blocks::Harmonizer, "pedal_harmonizer", "Second voice in your key, for twin leads" } } },
         { "Modulation", { { blocks::Trem, "pedal_trem", "Tremolo, tempo-synced if you like" },
                           { blocks::Chorus, "pedal_chorus", "Thickens the sound with a slow wobble" },
                           { blocks::Flanger, "pedal_flanger", "Jet-plane sweep" },

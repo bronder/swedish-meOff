@@ -26,7 +26,9 @@ namespace blocks
 // Mod is the Phaser (it was one Modulation block with a chorus, flanger and phaser mode; the chorus and the flanger are now pedals of their own).
 // Jade, Lemon, Gilt and Gnaw are the four extra drive pedals (a green mid-hump overdrive, a plain op-amp overdrive, a transparent overdrive and a
 // hard-clipping distortion); they start off the board and sit after Drive in the default order.
-enum Id : int { Comp, Boost, Drive, Amp, Cab, Eq, Delay, Reverb, Gate, Trem, Mod, Chorus, Flanger, Jade, Lemon, Gilt, Gnaw, Count };
+// Fuzz, Octave and Harmonizer come after them (a two-transistor fuzz, an analog-style octave up and down, and a key-and-scale harmony voice). They start off
+// the board too. Octave and Harmonizer listen to one note, so they sit in front of the drives in the default order, where the guitar is still clean.
+enum Id : int { Comp, Boost, Drive, Amp, Cab, Eq, Delay, Reverb, Gate, Trem, Mod, Chorus, Flanger, Jade, Lemon, Gilt, Gnaw, Fuzz, Octave, Harmonizer, Count };
 constexpr Id Phaser = Mod;
 
 constexpr int maxKnobs = 11;
@@ -92,13 +94,20 @@ inline constexpr Info table[Count] =
       { { "gilt.gain", "Gain", 4.0f }, { "gilt.treble", "Treble", 5.0f }, { "gilt.level", "Level", 5.0f } } },
     { "gnaw",   "Gnaw Distortion", "Gnaw", "gnaw.on", true, false, true, 3,
       { { "gnaw.distortion", "Distortion", 5.0f }, { "gnaw.filter", "Filter", 3.0f }, { "gnaw.volume", "Volume", 5.0f } } },
+    { "fuzz",   "Fuzz", "Fuzz", "fuzz.on", true, false, true, 3,
+      { { "fuzz.fuzz", "Fuzz", 6.0f }, { "fuzz.tone", "Tone", 6.0f }, { "fuzz.level", "Level", 5.0f } } },
+    { "octave", "Octave", "Octave", "octave.on", true, false, true, 4,
+      { { "octave.down", "Down", 6.0f }, { "octave.up", "Up", 3.0f }, { "octave.dry", "Dry", 7.0f }, { "octave.tone", "Tone", 6.0f } } },
+    { "harmonizer", "Harmonizer", "Harmony", "harmonizer.on", true, false, true, 5,
+      { { "harmonizer.key", "Key", 8.1818f }, { "harmonizer.scale", "Scale", 2.0f }, { "harmonizer.interval", "Interval", 4.2857f },
+        { "harmonizer.harmony", "Harmony", 5.0f }, { "harmonizer.tone", "Tone", 6.0f } } },
 };
 
 inline const Info& info (int id) { return table[id]; }
 
 using Order = std::array<int, Count>;
 
-inline Order defaultOrder() { return { Gate, Comp, Boost, Drive, Jade, Lemon, Gilt, Gnaw, Amp, Cab, Eq, Trem, Chorus, Flanger, Mod, Delay, Reverb }; }
+inline Order defaultOrder() { return { Gate, Comp, Octave, Harmonizer, Boost, Drive, Jade, Lemon, Gilt, Gnaw, Fuzz, Amp, Cab, Eq, Trem, Chorus, Flanger, Mod, Delay, Reverb }; }
 
 inline int indexOf (const Order& order, int block)
 {
@@ -286,10 +295,13 @@ inline Order moved (const Order& order, int block, int beforeBlock)
 inline bool isModulation (int b) { return b == Chorus || b == Flanger || b == Mod; }
 
 /** The drive pedals other than Drive itself. */
-inline bool isDrivePedal (int b) { return b == Jade || b == Lemon || b == Gilt || b == Gnaw; }
+inline bool isDrivePedal (int b) { return b == Jade || b == Lemon || b == Gilt || b == Gnaw || b == Fuzz; }
+
+/** The two pitch pedals, which follow one note: they belong in front of the amp, ahead of the drives. */
+inline bool isPitchPedal (int b) { return b == Octave || b == Harmonizer; }
 
 /** Is this kind of block usually found before the amp (gate, compressor, boost, drive)? */
-inline bool isBeforeKind (int b) { return b == Gate || b == Comp || b == Boost || b == Drive || isDrivePedal (b); }
+inline bool isBeforeKind (int b) { return b == Gate || b == Comp || b == Boost || b == Drive || isDrivePedal (b) || isPitchPedal (b); }
 
 /** Tidy up: before-the-amp kinds go in front of the amp, everything else goes after the cabinet, each group keeping its own order. */
 inline Order tidied (const Order& order)

@@ -1,4 +1,4 @@
-/* Pedals.h -- four drive pedals, each modelled on how a well-known kind of circuit works (filters, gain ranges, clipping), not copied from
+/* Pedals.h -- five drive pedals, each modelled on how a well-known kind of circuit works (filters, gain ranges, clipping), not copied from
    a recording:  Jade (a green mid-hump overdrive), Lemon (a bare-bones op-amp overdrive), Gilt (a transparent overdrive that mixes the clean
    signal back in) and Gnaw (a hard-clipping distortion with an op-amp that runs out of speed).
 
@@ -478,6 +478,111 @@ private:
     unsigned counter = 0;
     float slewStep = 0.01f;
     Smoothed distAmount, filterAmount, levelGain;
+    std::array<Chan, maxChannels> chan;
+};
+
+// ------------------------------------------------------------------------------------------------------------------------------
+struct FuzzParams { float fuzz = 0.6f, tone = 0.6f, level = 0.5f; };
+
+/*  Fuzz: a two-transistor fuzz in the way the old germanium/silicon "face" circuits work, not a copy of one. Two gain stages in a row, each a
+    transistor that saturates differently on its two halves (the positive half bends over gently and early, the negative half is pinched off
+    much harder: a lopsided clip, so the result has even harmonics as well as odd, which is the thick, woolly part of the sound). The
+    Fuzz knob is how hard the pair is driven: the first stage runs from a gain of about 4 to about 70 and the second from 3 to 12 (about
+    22 dB to 70 dB in all). A small input capacitor with a low input impedance cuts the lows before the first stage (corner about 90 Hz), and a
+    coupling capacitor between the stages (about 55 Hz) keeps the lopsided clip from piling up a DC offset. Tone is a two-pole lowpass after the
+    clip, from 450 Hz (dark and woolly) to 9 kHz (open and fizzy). Because the stages clip the signal itself, this pedal also cleans up when
+    the guitar's own volume comes down, as the real ones do (try it with a lower-level signal).
+    Not from a schematic read here: every number above is a voicing chosen by ear and by measurement, as for the other pedals. Level is matched:
+    a 0.1 peak sine comes out as loud at every Fuzz setting when Level is at noon. */
+class Fuzz : public pedal::Core
+{
+public:
+    void prepare (double sampleRate, int maxBlock, int numChannels)
+    {
+        (void) maxBlock;
+        prepareCore (sampleRate, numChannels);
+        fuzzAmount.setup (rate);  toneAmount.setup (rate);  levelGain.setup (rate);
+        setParams (params);
+        fuzzAmount.snap (fuzzAmount.getTarget());  toneAmount.snap (toneAmount.getTarget());  levelGain.snap (levelGain.getTarget());
+
+        for (auto& c : chan)
+        {
+            c.inHp.set (hiRate, 90.0f);
+            c.couple.set (hiRate, 55.0f);
+            c.outHp.set (rate, 30.0f);
+        }
+
+        reset();
+    }
+
+    void reset()
+    {
+        oversampler.reset();
+        fuzzAmount.snap (fuzzAmount.getTarget());  toneAmount.snap (toneAmount.getTarget());  levelGain.snap (levelGain.getTarget());
+
+        for (auto& c : chan) { c.inHp.reset();  c.couple.reset();  c.tone1.reset();  c.tone2.reset();  c.outHp.reset(); }
+
+        counter = 0;
+    }
+
+    void setParams (const FuzzParams& p)
+    {
+        params = p;
+        fuzzAmount.setTarget (clamp01 (p.fuzz));
+        toneAmount.setTarget (clamp01 (p.tone));
+        levelGain.setTarget (pedal::levelGainOf (p.level));
+    }
+
+    void process (float* const* ch, int numChannels, int numSamples)
+    {
+        const int n = std::min (numChannels, channels);
+        const int factor = oversampler.getFactor();
+
+        for (int i = 0; i < numSamples; ++i)
+        {
+            const float f = fuzzAmount.next(), tn = toneAmount.next(), lv = levelGain.next();
+            const float g1 = 4.0f * std::pow (17.5f, f), g2 = 3.0f + 9.0f * f;
+            const float scale = lv * matchGain (matchDb, f);
+
+            if ((counter++ & 7) == 0)
+                for (auto& c : chan)
+                {
+                    const float fc = 450.0f * std::pow (20.0f, tn);
+                    c.tone1.set (hiRate, fc);
+                    c.tone2.set (hiRate, fc);
+                }
+
+            for (int c = 0; c < n; ++c)
+            {
+                auto& s = chan[(size_t) c];
+                float up[detail::Oversampler::maxFactor];
+                oversampler.upsample (c, ch[c][i], up);
+                float decoded = 0.0f;
+
+                for (int k = 0; k < factor; ++k)
+                {
+                    float v = s.inHp.hp (up[k]) * g1;
+                    v = v >= 0.0f ? pedal::softLimit (v, 0.9f, 1.6f) : pedal::softLimit (v, 0.35f, 3.0f);   // stage one: lopsided
+                    v = s.couple.hp (v) * g2;
+                    v = v >= 0.0f ? pedal::softLimit (v, 0.5f, 3.0f) : pedal::softLimit (v, 0.8f, 1.6f);    // stage two: the other way round
+                    v = s.tone2.lp (s.tone1.lp (v));
+                    oversampler.push (c, k, v, decoded);
+                }
+
+                ch[c][i] = s.outHp.hp (decoded) * scale;
+            }
+        }
+    }
+
+private:
+    // Gain in dB that holds the loudness of a 0.1 sine at 1 kHz, for fuzz = 0, 0.1, ... 1 (measured by tests/pedal_match.cpp).
+    static constexpr float matchDb[11] = { -14.6f, -15.7f, -16.4f, -16.7f, -16.9f, -17.1f, -17.1f, -17.2f, -17.2f, -17.3f, -17.3f };
+
+    struct Chan { pedal::Pole inHp, couple, tone1, tone2, outHp; };
+
+    FuzzParams params;
+    unsigned counter = 0;
+    Smoothed fuzzAmount, toneAmount, levelGain;
     std::array<Chan, maxChannels> chan;
 };
 }

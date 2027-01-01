@@ -1,4 +1,4 @@
-// Checks for the four extra drive pedals (Jade, Lemon, Gilt, Gnaw) in the whole plugin: saved rigs, the board, MIDI, Reset and Undo, audio, and pictures.
+// Checks for the seven extra pedals (Jade, Lemon, Gilt, Gnaw, Fuzz, Octave, Harmonizer) in the whole plugin: saved rigs, the board, MIDI, Reset and Undo, audio, and pictures.
 //   cmake -S tests/pedal_check -B build-pedal-check -G "Visual Studio 17 2022" -A x64 ; cmake --build build-pedal-check --config Release
 //   build-pedal-check/PedalCheck_artefacts/Release/PedalCheck.exe <output folder>
 #include "PluginEditor.h"
@@ -12,7 +12,7 @@ namespace
 int failures = 0;
 void check (bool ok, const juce::String& what) { std::cout << (ok ? "   ok    " : "   FAIL  ") << what << '\n'; failures += ok ? 0 : 1; }
 void settle (int ms = 150) { juce::MessageManager::getInstance()->runDispatchLoopUntil (ms); }
-const int newBlocks[] = { blocks::Jade, blocks::Lemon, blocks::Gilt, blocks::Gnaw };
+const int newBlocks[] = { blocks::Jade, blocks::Lemon, blocks::Gilt, blocks::Gnaw, blocks::Fuzz, blocks::Octave, blocks::Harmonizer };
 
 void save (juce::Component& c, const juce::File& file, float scale)
 {
@@ -96,20 +96,20 @@ int main (int argc, char** argv)
             run (processor, 20);
         }
 
-        for (const char* id : { "drive.on", "jade.on", "lemon.on", "gilt.on", "gnaw.on" })
+        for (const char* id : { "drive.on", "jade.on", "lemon.on", "gilt.on", "gnaw.on", "fuzz.on", "octave.on", "harmonizer.on" })
             setParam (processor, id, 1.0f);
 
         const auto all = run (processor, 200);
-        check (all.second && all.first < 4.0f, "all five drives on at once: finite (peak " + juce::String (all.first, 3) + ")");
+        check (all.second && all.first < 4.0f, "all five drives, the octave and the harmonizer on at once: finite (peak " + juce::String (all.first, 3) + ")");
 
-        for (const char* id : { "drive.on", "jade.on", "lemon.on", "gilt.on", "gnaw.on" })
+        for (const char* id : { "drive.on", "jade.on", "lemon.on", "gilt.on", "gnaw.on", "fuzz.on", "octave.on", "harmonizer.on" })
             setParam (processor, id, 0.0f);
 
         run (processor, 20);
     }
 
     std::cout << "MIDI\n";
-    for (int i = 0; i < 4; ++i)
+    for (int i = 0; i < 7; ++i)
     {
         juce::MidiBuffer midi;
         midi.addEvent (juce::MidiMessage::controllerEvent (1, 34 + i, 127), 0);
@@ -132,7 +132,7 @@ int main (int argc, char** argv)
             {
                 const auto id = xml->getChildElement (i)->getStringAttribute ("id");
 
-                if (id.startsWith ("jade.") || id.startsWith ("lemon.") || id.startsWith ("gilt.") || id.startsWith ("gnaw."))
+                if (id.startsWith ("jade.") || id.startsWith ("lemon.") || id.startsWith ("gilt.") || id.startsWith ("gnaw.") || id.startsWith ("fuzz.") || id.startsWith ("octave.") || id.startsWith ("harmonizer."))
                     xml->removeChildElement (xml->getChildElement (i), true);
             }
 
@@ -193,7 +193,7 @@ int main (int argc, char** argv)
         editor->resized();
         settle();
 
-        for (int b : { (int) blocks::Gate, (int) blocks::Comp, (int) blocks::Boost, (int) blocks::Drive, (int) blocks::Jade, (int) blocks::Lemon, (int) blocks::Gilt, (int) blocks::Gnaw })
+        for (int b : { (int) blocks::Gate, (int) blocks::Comp, (int) blocks::Boost, (int) blocks::Drive, (int) blocks::Jade, (int) blocks::Lemon, (int) blocks::Gilt, (int) blocks::Gnaw, (int) blocks::Fuzz, (int) blocks::Octave, (int) blocks::Harmonizer })
         {
             processor.setBlockHidden (b, false);
             setParam (processor, blocks::info (b).onId, 1.0f);

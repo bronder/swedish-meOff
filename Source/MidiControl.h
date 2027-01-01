@@ -5,9 +5,9 @@
 
       Control change 20 to 30   press (value 64 or more) switches a block on or off, in the order the blocks were added:
                                 20 Comp, 21 Boost, 22 Drive, (23 is the amp, which has no switch), 24 Cabinet, 25 EQ, 26 Delay, 27 Reverb,
-                                28 Gate, 29 Tremolo, 30 Phaser, then 32 Chorus, 33 Flanger, 34 Jade, 35 Lemon, 36 Gilt and 37 Gnaw. Releasing (a value under 64) does nothing, so a momentary footswitch toggles once.
+                                28 Gate, 29 Tremolo, 30 Phaser, then 32 Chorus, 33 Flanger, 34 Jade, 35 Lemon, 36 Gilt, 37 Gnaw, 38 Fuzz, 39 Octave and 40 Harmonizer. Releasing (a value under 64) does nothing, so a momentary footswitch toggles once.
       Control change 31         press taps the tempo: the Metronome's tempo and the Delay's tempo follow (the average of the last five taps).
-      Program change 0 to 8     loads the factory preset with that number (in the order they are listed).
+      Program change 0 to 11    loads the factory preset with that number (in the order they are listed).
 
     A MIDI channel can be chosen (0 = any, 1 to 16). Everything else is ignored, so notes played into the plugin do nothing.
 */
@@ -48,7 +48,7 @@ inline Action parse (int status, int d1, int d2, int channel)
         if (d1 >= firstBlockCc && d1 <= lastBlockCc)
             return { Kind::ToggleBlock, d1 - firstBlockCc, 0.0 };
 
-        if (d1 >= 32 && d1 <= 37 && d1 != tapCc)   // the chorus, the flanger (blocks 11 and 12), then Jade, Lemon, Gilt and Gnaw (13 to 16), added after the tap
+        if (d1 >= 32 && d1 <= 40 && d1 != tapCc)   // the chorus, the flanger (blocks 11 and 12), then Jade, Lemon, Gilt and Gnaw (13 to 16), then Fuzz, Octave and Harmonizer (17 to 19), added after the tap
             return { Kind::ToggleBlock, 11 + (d1 - 32), 0.0 };
 
         if (d1 == tapCc)

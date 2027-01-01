@@ -1,6 +1,7 @@
 #include "PluginProcessor.h"
 #include "NamLibrary.h"
 
+#include <cstring>
 #include <map>
 #include "PluginEditor.h"
 #include "FactoryPresets.h"
@@ -33,11 +34,21 @@ juce::ParameterID withVersionHint (const char* identifier, int version = 1)
     return juce::ParameterID { identifier, version };
 }
 
-std::unique_ptr<juce::RangedAudioParameter> makeKnob (const char* identifier, const juce::String& name, float defaultValue, int version = 1)
+std::unique_ptr<juce::RangedAudioParameter> makeKnob (const char* identifier, const juce::String& name, float defaultValue, int version = 1, float step = 0.1f)
 {
     return std::make_unique<juce::AudioParameterFloat> (withVersionHint (identifier, version), name,
-                                                        juce::NormalisableRange<float> (0.0f, 10.0f, 0.1f),
+                                                        juce::NormalisableRange<float> (0.0f, 10.0f, step),
                                                         defaultValue);
+}
+
+// The Harmonizer's Key, Scale and Interval knobs click between their choices (12 keys, 6 scales, 8 intervals) rather than turning smoothly.
+float knobStepFor (const char* identifier)
+{
+    if (std::strcmp (identifier, "harmonizer.key") == 0)      return 10.0f / 11.0f;
+    if (std::strcmp (identifier, "harmonizer.scale") == 0)    return 10.0f / 5.0f;
+    if (std::strcmp (identifier, "harmonizer.interval") == 0) return 10.0f / 7.0f;
+
+    return 0.1f;
 }
 
 std::unique_ptr<juce::AudioBuffer<float>> makeBuiltinCab (double sampleRate)
@@ -511,7 +522,7 @@ AmpProcessor::AmpProcessor()
     }
 
     // The four extra drive pedals start off the board (a rig saved without them gets the same on load).
-    for (int b : { (int) blocks::Jade, (int) blocks::Lemon, (int) blocks::Gilt, (int) blocks::Gnaw })
+    for (int b : { (int) blocks::Jade, (int) blocks::Lemon, (int) blocks::Gilt, (int) blocks::Gnaw, (int) blocks::Fuzz, (int) blocks::Octave, (int) blocks::Harmonizer })
         setBlockHidden (b, true);
 
     modMode = apvts.getRawParameterValue ("mod.mode");
@@ -631,7 +642,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout AmpProcessor::createParamete
 
         for (int k = 0; k < info.numKnobs; ++k)
             if (std::strcmp (info.knobs[k].id, "room") != 0)   // the Room knob was declared with the first parameters
-                layout.add (makeKnob (info.knobs[k].id, juce::String (info.name) + " " + info.knobs[k].label, info.knobs[k].def, 2));
+                layout.add (makeKnob (info.knobs[k].id, juce::String (info.name) + " " + info.knobs[k].label, info.knobs[k].def, 2, knobStepFor (info.knobs[k].id)));
     }
 
     // The delay's extras: ping-pong or centred repeats, and a tempo mode (a tempo and a note division in place of the Time knob).
@@ -824,6 +835,9 @@ void AmpProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     lemon.prepare (sampleRate, maxBlock, 2);
     gilt.prepare (sampleRate, maxBlock, 2);
     gnaw.prepare (sampleRate, maxBlock, 2);
+    fuzz.prepare (sampleRate, maxBlock, 2);
+    octave.prepare (sampleRate, maxBlock, 2);
+    harmonizer.prepare (sampleRate, maxBlock, 2);
     eq.prepare (sampleRate, maxBlock, 2);
     delay.prepare (sampleRate, maxBlock, 2);
 
@@ -851,6 +865,9 @@ void AmpProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     slots[blocks::Lemon].latency = lemon.getLatencySamples();
     slots[blocks::Gilt].latency  = gilt.getLatencySamples();
     slots[blocks::Gnaw].latency  = gnaw.getLatencySamples();
+    slots[blocks::Fuzz].latency  = fuzz.getLatencySamples();
+    slots[blocks::Octave].latency = octave.getLatencySamples();
+    slots[blocks::Harmonizer].latency = harmonizer.getLatencySamples();
     slots[blocks::Eq].latency    = eq.getLatencySamples();
     slots[blocks::Delay].latency = delay.getLatencySamples();
 
@@ -862,7 +879,7 @@ void AmpProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 
     // The oversampling filters delay the audio; tell the host so it can line it back up. The room adds none.
     setLatencySamples (engine.getLatencySamples() + cabSim.getLatencySamples() + gate.getLatencySamples() + tremolo.getLatencySamples() + modulation.getLatencySamples() + chorus.getLatencySamples() + flanger.getLatencySamples() + compressor.getLatencySamples()
-                       + boost.getLatencySamples() + drive.getLatencySamples() + jade.getLatencySamples() + lemon.getLatencySamples() + gilt.getLatencySamples() + gnaw.getLatencySamples() + eq.getLatencySamples() + delay.getLatencySamples());
+                       + boost.getLatencySamples() + drive.getLatencySamples() + jade.getLatencySamples() + lemon.getLatencySamples() + gilt.getLatencySamples() + gnaw.getLatencySamples() + fuzz.getLatencySamples() + eq.getLatencySamples() + delay.getLatencySamples());
 }
 
 void AmpProcessor::releaseResources()
@@ -963,6 +980,9 @@ void AmpProcessor::resetEffects()
     lemon.reset();
     gilt.reset();
     gnaw.reset();
+    fuzz.reset();
+    octave.reset();
+    harmonizer.reset();
     eq.reset();
     delay.reset();
     doubler.reset();
@@ -1196,6 +1216,21 @@ void AmpProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuf
             case blocks::Gnaw:   // distortion, filter, volume
                 gnaw.setParams ({ knobValue (blocks::Gnaw, 0), knobValue (blocks::Gnaw, 1), knobValue (blocks::Gnaw, 2) });
                 runEffect (slots[b], gnaw, blockOn (blocks::Gnaw), channels, active, numSamples);
+                break;
+
+            case blocks::Fuzz:   // fuzz, tone, level
+                fuzz.setParams ({ knobValue (blocks::Fuzz, 0), knobValue (blocks::Fuzz, 1), knobValue (blocks::Fuzz, 2) });
+                runEffect (slots[b], fuzz, blockOn (blocks::Fuzz), channels, active, numSamples);
+                break;
+
+            case blocks::Octave:   // down, up, dry, tone
+                octave.setParams ({ knobValue (blocks::Octave, 0), knobValue (blocks::Octave, 1), knobValue (blocks::Octave, 2), knobValue (blocks::Octave, 3) });
+                runEffect (slots[b], octave, blockOn (blocks::Octave), channels, active, numSamples);
+                break;
+
+            case blocks::Harmonizer:   // key, scale, interval, harmony, tone
+                harmonizer.setParams ({ knobValue (blocks::Harmonizer, 0), knobValue (blocks::Harmonizer, 1), knobValue (blocks::Harmonizer, 2), knobValue (blocks::Harmonizer, 3), knobValue (blocks::Harmonizer, 4) });
+                runEffect (slots[b], harmonizer, blockOn (blocks::Harmonizer), channels, active, numSamples);
                 break;
 
             case blocks::Amp:
@@ -1785,7 +1820,7 @@ void AmpProcessor::applyState (const juce::ValueTree& loaded)
                 withId->setValueNotifyingHost (withId->getDefaultValue());
 
     // A rig saved before the four extra drive pedals existed keeps them off the board.
-    for (int b : { (int) blocks::Jade, (int) blocks::Lemon, (int) blocks::Gilt, (int) blocks::Gnaw })
+    for (int b : { (int) blocks::Jade, (int) blocks::Lemon, (int) blocks::Gilt, (int) blocks::Gnaw, (int) blocks::Fuzz, (int) blocks::Octave, (int) blocks::Harmonizer })
         if (! saved.contains (blocks::info (b).onId))
             setBlockHidden (b, true);
 

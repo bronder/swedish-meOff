@@ -71,6 +71,13 @@ rig, as files in `AmpSim/Presets`.
   a filter control from 32 kHz down to 475 Hz). The top of each class in `Source/dsp/fx/Pedals.h` says which numbers come from published analyses and which were set by ear.
   Level 5 is matched (a guitar-level signal comes out about as loud at every setting of the main knob); MIDI control changes 34 to 37 switch them. `tests/pedal_match.cpp` measures the
   level tables and `tools/pedal_clips` renders level-matched listening clips from a dry recording.
+- **Fuzz, Octave, Harmonizer** are three more pedals, off and off the board until you add them (the + button: Fuzz under Drive, the other two under Pitch). **Fuzz** is a
+  two-transistor fuzz (Fuzz, Tone, Level; level matched like the drives). **Octave** is the analogue kind: a flip-flop gives one voice an octave below and a rectifier one an octave above,
+  it follows a single note only and warbles on chords. **Harmonizer** adds a second voice in the key and scale you pick, at the interval you pick (3rd, 4th, 5th, 6th or octave, up or
+  down), for twin-guitar leads. It tracks the pitch of the note you play and re-sings it at the right scale step, so it needs a single note at a time and it is silent on chords.
+  It takes about 5 ms to lock on a high note and up to about 30 ms on the low E (your own note is never delayed); a bend of up to a tone or so is followed in tune, a bigger step
+  counts as a new note; a run of very short notes can get late or missing harmonies. MIDI control changes 38, 39, 40 switch them. `tests/pitch_check.cpp` checks the tuning and
+  timing on synthetic notes and `tools/pitch_clips` checks it against, and renders level-matched clips from, a real dry recording (kept out of the repository).
 - **Mod** (chorus, flanger, phaser: one block, picked with the **Mode** box) sits after the tremolo and before the delay (drag it anywhere). One slow sine sweep moves a copy of the sound
   (the right channel's sweep runs a quarter of a cycle behind the left's, so a stereo signal gets width). **Chorus** is the copy delayed 8 to 20 ms, which thickens the note; **Flanger** delays it 0.5 to 5 ms and feeds it back on
   itself (a fixed 50 percent), the jet-like comb; **Phaser** is four all-pass stages sweeping up from 300 Hz (up to 4.5 octaves) with a fixed 40 percent fed back, two moving notches. **Rate** runs 0.1 to 8 Hz, **Depth** is how far it

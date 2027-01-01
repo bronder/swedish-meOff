@@ -18,6 +18,7 @@
 #include "dsp/fx/Delay.h"
 #include "dsp/fx/Drive.h"
 #include "dsp/fx/Pedals.h"
+#include "dsp/fx/Pitch.h"
 #include "dsp/fx/Eq10.h"
 #include "dsp/fx/EqMeter.h"
 #include "dsp/fx/Doubler.h"
@@ -349,6 +350,9 @@ private:
     amp::fx::Lemon lemon;
     amp::fx::Gilt gilt;
     amp::fx::Gnaw gnaw;
+    amp::fx::Fuzz fuzz;
+    amp::fx::Octave octave;
+    amp::fx::Harmonizer harmonizer;
     amp::fx::Eq10 eq;
     amp::fx::Delay delay;
     FxSlot slots[blocks::Count];

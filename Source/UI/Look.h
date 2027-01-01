@@ -22,7 +22,7 @@ inline juce::Colour accentFor (int block)
 {
     switch (block)
     {
-        case blocks::Comp: case blocks::Boost: case blocks::Drive: case blocks::Jade: case blocks::Lemon: case blocks::Gilt: case blocks::Gnaw:  return juce::Colour (0xffe0a63c);
+        case blocks::Comp: case blocks::Boost: case blocks::Drive: case blocks::Jade: case blocks::Lemon: case blocks::Gilt: case blocks::Gnaw: case blocks::Fuzz:  return juce::Colour (0xffe0a63c);
         case blocks::Amp:                                           return juce::Colour (0xffe9e6df);
         case blocks::Cab:                                           return juce::Colour (0xff5cc3b2);
         default:                                                    return juce::Colour (0xff9aa4ff);
@@ -41,6 +41,9 @@ inline juce::Colour pedalBody (int block)
         case blocks::Lemon:  return juce::Colour (0xffe8d24a);   // lemon
         case blocks::Gilt:   return juce::Colour (0xffc7a867);   // champagne gold
         case blocks::Gnaw:   return juce::Colour (0xff2a2a2e);   // black
+        case blocks::Fuzz:   return juce::Colour (0xff4a2a8a);   // violet
+        case blocks::Octave: return juce::Colour (0xffcfc49a);   // cream
+        case blocks::Harmonizer: return juce::Colour (0xff9a2a55);   // wine red
         case blocks::Delay:  return juce::Colour (0xff2f7a56);   // bottle green
         case blocks::Reverb: return juce::Colour (0xff6a4aa0);   // violet
         case blocks::Trem:   return juce::Colour (0xffa84a6a);   // rose

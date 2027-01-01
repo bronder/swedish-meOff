@@ -1,0 +1,230 @@
+/*  pitch_check.cpp -- checks the Octave and the Harmonizer on synthetic plucked notes (saw-like, decaying), with the numbers printed.
+        g++ -std=c++17 -O2 -I Source tests/pitch_check.cpp Source/dsp/AmpDSP.cpp -o pitch_check
+    Exit code 1 if a check fails. The real-recording listening clips are made by tools/pedal_clips; this file needs no recording. */
+#include "dsp/fx/Pitch.h"
+
+#include <cstdio>
+#include <vector>
+
+using namespace amp::fx;
+
+namespace
+{
+constexpr double sr = 48000.0;
+int failures = 0;
+
+void check (bool ok, const char* what)
+{
+    std::printf ("%s  %s\n", ok ? "ok  " : "FAIL", what);
+
+    if (! ok)
+        ++failures;
+}
+
+/** A plucked-string-like note: harmonics falling off as 1/k, a sharp attack and an exponential decay. freq may glide (freqEnd). */
+std::vector<float> note (double f0, double seconds, double freqEnd = 0.0, double tau = 0.6, double startAt = 0.0, double total = 0.0)
+{
+    const int n = (int) ((total > 0.0 ? total : seconds) * sr), s0 = (int) (startAt * sr), len = (int) (seconds * sr);
+    std::vector<float> v ((size_t) n, 0.0f);
+    double phase = 0.0;
+
+    for (int i = s0; i < s0 + len && i < n; ++i)
+    {
+        const double t = (double) (i - s0) / sr, f = freqEnd > 0.0 ? f0 * std::pow (freqEnd / f0, t / seconds) : f0;
+        phase += amp::twoPi * f / sr;
+        double y = 0.0;
+
+        for (int k = 1; k <= 8 && f * k < 6000.0; ++k)
+            y += std::sin (k * phase + 0.3 * k) / k;
+
+        v[(size_t) i] = (float) (0.3 * y * std::exp (-t / tau) * std::min (1.0, t / 0.002));
+    }
+
+    return v;
+}
+
+template <class Fx>
+std::vector<float> run (Fx& fx, std::vector<float> in)
+{
+    for (size_t i = 0; i < in.size(); i += 64)
+    {
+        float* c[1] = { in.data() + i };
+        fx.process (c, 1, (int) std::min<size_t> (64, in.size() - i));
+    }
+
+    return in;
+}
+
+/** Frequency of the strongest partial between lo and hi Hz in x[from, to) by a windowed DFT scan, interpolated. */
+double peakFreq (const std::vector<float>& x, int from, int to, double lo, double hi)
+{
+    const int n = to - from;
+    double best = 0.0, bestF = 0.0;
+    std::vector<double> mag;
+
+    const double step = 0.25;
+    for (double f = lo; f <= hi; f += step)
+    {
+        double re = 0.0, im = 0.0;
+        for (int i = 0; i < n; i += 2)
+        {
+            const double w = 0.5 - 0.5 * std::cos (amp::twoPi * i / n), ph = amp::twoPi * f * (from + i) / sr;
+            re += w * x[(size_t) (from + i)] * std::cos (ph);
+            im += w * x[(size_t) (from + i)] * std::sin (ph);
+        }
+
+        const double m = re * re + im * im;
+        mag.push_back (m);
+
+        if (m > best) { best = m; bestF = f; }
+    }
+
+    return bestF;
+}
+
+double rms (const std::vector<float>& x, int from, int to)
+{
+    double e = 0.0;
+    for (int i = from; i < to; ++i) e += (double) x[(size_t) i] * x[(size_t) i];
+    return std::sqrt (e / std::max (1, to - from));
+}
+
+double cents (double f, double ref) { return 1200.0 * std::log2 (f / ref); }
+double db (double v) { return 20.0 * std::log10 (v + 1e-12); }
+}
+
+int main()
+{
+    {   // the table of intervals
+        using namespace pitch;
+        // A minor (key 9): A is 69. A third up from A is C (3 semitones), from B (71) is D (3), from C (72) is E (4), from G (67) is B-flat? no: G is the 7th degree, a third up is B (4).
+        check (harmonyInterval (69, 9, 1, 2) == 3 && harmonyInterval (71, 9, 1, 2) == 3 && harmonyInterval (72, 9, 1, 2) == 4 && harmonyInterval (67, 9, 1, 2) == 4,
+               "A minor, a third up: A->C 3, B->D 3, C->E 4, G->B 4 semitones");
+        check (harmonyInterval (69, 9, 0, 2) == 4 && harmonyInterval (71, 9, 0, 2) == 3,
+               "A major, a third up: A->C# 4, B->D 3");
+        check (harmonyInterval (69, 9, 1, 4) == 7 && harmonyInterval (71, 9, 1, 4) == 6, "A minor, a fifth up: A->E 7, B->F 6 (the scale's own fifth)");
+        check (harmonyInterval (69, 9, 1, -2) == -4 && harmonyInterval (72, 9, 1, -2) == -3, "A minor, a third down: A->F 4 down, C->A 3 down");
+        check (harmonyInterval (69, 9, 1, 7) == 12, "an octave is 12");
+        check (harmonyInterval (70, 9, 1, 2) == 3, "a note between scale notes (B-flat in A minor) takes the scale note just below (A: a third up is 3 semitones)");
+        check (harmonyInterval (57, 9, 1, 2) == 3 && harmonyInterval (45, 9, 1, 2) == 3, "the same in other octaves");
+    }
+
+    const double freqs[] = { 82.41, 110.0, 164.81, 220.0, 329.63, 440.0, 659.26, 880.0 };   // E2 A2 E3 A3 E4 A4 E5 A5
+
+    std::printf ("\nHarmonizer: A minor, third up. Harmony pitch error and onset lag, on a plucked note\n");
+    for (double f : freqs)
+    {
+        const double secs = 1.2;
+        auto in = note (f, secs, 0.0, 0.8, 0.10, secs + 0.1);
+        Harmonizer h;  h.prepare (sr, 64, 1);  h.setParams ({ 9.0f / 11.0f, 0.2f, 3.0f / 7.0f, 1.0f, 1.0f });
+        auto out = run (h, in);
+        std::vector<float> harm (out.size());
+        for (size_t i = 0; i < out.size(); ++i) harm[i] = out[i] - in[i];
+
+        // which interval is right? the nearest note of A minor to f
+        const double midi = 69.0 + 12.0 * std::log2 (f / 440.0);
+        const int m = (int) std::lround (midi);
+        const int iv = pitch::harmonyInterval (m, 9, 1, 2);
+        const double want = f * std::pow (2.0, iv / 12.0);
+
+        const int a = (int) (0.45 * sr), b = (int) (0.95 * sr);
+        const double got = peakFreq (harm, a, b, want * 0.9, want * 1.1);
+
+        // onset: first 2 ms window where the harmony rises above 25% of its later level
+        const double later = rms (harm, a, b);
+        int onset = -1;
+        for (int i = (int) (0.10 * sr); i + 96 < (int) out.size(); i += 16)
+            if (rms (harm, i, i + 96) > 0.25 * later) { onset = i; break; }
+
+        const double lagMs = onset < 0 ? -1.0 : (onset - 0.10 * sr) / sr * 1000.0;
+        std::printf ("  %6.1f Hz  want %7.2f  got %7.2f  (%+5.1f cents)  harmony level %5.1f dB vs dry %5.1f dB  onset lag %5.1f ms\n",
+                     f, want, got, cents (got, want), db (later), db (rms (in, a, b)), lagMs);
+        check (std::abs (cents (got, want)) < 12.0, "  harmony within 12 cents of the equal-tempered interval");
+        check (lagMs > 0.0 && lagMs < 45.0, "  harmony onset within 45 ms");
+    }
+
+    std::printf ("\nHarmonizer: a bend (A3 up a whole tone in 0.4 s) and a chord\n");
+    {
+        auto in = note (220.0, 1.2, 0.0, 5.0, 0.05, 1.4);   // a long one, then bend: build by hand
+        // steady 0.4 s, a glide up a tone over 0.4 s, steady
+        std::vector<float> v ((size_t) (1.4 * sr));
+        double phase = 0.0;
+        for (size_t i = 0; i < v.size(); ++i)
+        {
+            const double t = (double) i / sr, f = t < 0.4 ? 220.0 : t < 0.8 ? 220.0 * std::pow (2.0, (t - 0.4) / 0.4 * 2.0 / 12.0) : 220.0 * std::pow (2.0, 2.0 / 12.0);
+            phase += amp::twoPi * f / sr;
+            double y = 0.0; for (int k = 1; k <= 8; ++k) y += std::sin (k * phase) / k;
+            v[i] = (float) (0.3 * y * std::min (1.0, t / 0.002));
+        }
+        Harmonizer h;  h.prepare (sr, 64, 1);  h.setParams ({ 9.0f / 11.0f, 0.2f, 3.0f / 7.0f, 1.0f, 1.0f });
+        auto out = run (h, v);
+        std::vector<float> harm (out.size());
+        for (size_t i = 0; i < out.size(); ++i) harm[i] = out[i] - v[i];
+        const double g1 = peakFreq (harm, (int) (0.25 * sr), (int) (0.38 * sr), 200.0, 330.0);
+        const double g2 = peakFreq (harm, (int) (1.0 * sr), (int) (1.35 * sr), 200.0, 330.0);
+        const double w1 = 220.0 * std::pow (2.0, 3.0 / 12.0);
+        const double w2 = 246.94 * std::pow (2.0, 3.0 / 12.0);   // B: a third up in A minor is D (3 semitones)
+        std::printf ("  before the bend %7.2f (want %7.2f, %+5.1f cents)  after the bend %7.2f (want %7.2f, %+5.1f cents)\n", g1, w1, cents (g1, w1), g2, w2, cents (g2, w2));
+        check (std::abs (cents (g1, w1)) < 12.0 && std::abs (cents (g2, w2)) < 15.0, "  the harmony is in tune before and after a whole-tone bend");
+
+        // a chord: A2 + E3 + A3 + C4 together
+        auto c1 = note (110.0, 1.0, 0.0, 0.8, 0.05, 1.1), c2 = note (164.81, 1.0, 0.0, 0.8, 0.05, 1.1), c3 = note (220.0, 1.0, 0.0, 0.8, 0.05, 1.1), c4 = note (261.63, 1.0, 0.0, 0.8, 0.05, 1.1);
+        std::vector<float> chord (c1.size());
+        for (size_t i = 0; i < chord.size(); ++i) chord[i] = 0.5f * (c1[i] + c2[i] + c3[i] + c4[i]);
+        Harmonizer hc;  hc.prepare (sr, 64, 1);  hc.setParams ({ 9.0f / 11.0f, 0.2f, 3.0f / 7.0f, 1.0f, 1.0f });
+        auto outc = run (hc, chord);
+        std::vector<float> hch (outc.size());
+        for (size_t i = 0; i < outc.size(); ++i) hch[i] = outc[i] - chord[i];
+        const double chordHarm = rms (hch, (int) (0.3 * sr), (int) (0.9 * sr)), chordDry = rms (chord, (int) (0.3 * sr), (int) (0.9 * sr));
+        std::printf ("  chord: harmony %5.1f dB against the chord at %5.1f dB (a single note gives about the same level for both)\n", db (chordHarm), db (chordDry));
+        check (chordHarm < 0.3 * chordDry, "  on a chord the harmony is mostly silent (no single note to follow)");
+    }
+
+    std::printf("\nHarmonizer: silence and the dry path\n");
+    {
+        std::vector<float> silent ((size_t) sr, 0.0f);
+        Harmonizer h;  h.prepare (sr, 64, 1);  h.setParams ({});
+        auto out = run (h, silent);
+        check (rms (out, 0, (int) sr) == 0.0, "  silence in, silence out");
+        auto in = note (220.0, 0.5, 0.0, 0.6, 0.3, 0.8);   // 0.3 s of silence first, so the smoothed knobs have settled
+        Harmonizer h0;  h0.prepare (sr, 64, 1);  h0.setParams ({ 9.0f / 11.0f, 0.2f, 3.0f / 7.0f, 0.0f, 0.6f });
+        auto o0 = run (h0, in);
+        double worst = 0.0;
+        for (size_t i = 0; i < in.size(); ++i) worst = std::max (worst, (double) std::abs (o0[i] - in[i]));
+        check (worst < 1e-6, "  with Harmony at 0 the output is the input, bit for bit");
+    }
+
+    std::printf ("\nOctave: A2 (110 Hz) and E3 (164.8 Hz) and A3\n");
+    for (double f : { 110.0, 164.81, 220.0 })
+    {
+        auto in = note (f, 1.2, 0.0, 0.8);
+        const int a = (int) (0.3 * sr), b = (int) (1.0 * sr);
+
+        Octave d;  d.prepare (sr, 64, 1);  d.setParams ({ 1.0f, 0.0f, 0.0f, 1.0f });
+        auto down = run (d, in);
+        const double fd = peakFreq (down, a, b, f * 0.35, f * 0.75);
+        Octave u;  u.prepare (sr, 64, 1);  u.setParams ({ 0.0f, 1.0f, 0.0f, 1.0f });
+        auto up = run (u, in);
+        const double fu = peakFreq (up, a, b, f * 1.5, f * 2.5);
+        std::printf ("  %6.1f Hz: down voice %6.2f Hz (want %6.2f, %+5.1f cents) level %5.1f dB;  up voice %7.2f Hz (want %7.2f, %+5.1f cents) level %5.1f dB  (dry %5.1f dB)\n",
+                     f, fd, f / 2.0, cents (fd, f / 2.0), db (rms (down, a, b)), fu, f * 2.0, cents (fu, f * 2.0), db (rms (up, a, b)), db (rms (in, a, b)));
+        check (std::abs (cents (fd, f / 2.0)) < 30.0, "  the down voice is an octave below");
+        check (std::abs (cents (fu, f * 2.0)) < 30.0, "  the up voice is an octave above");
+    }
+
+    {
+        std::vector<float> silent ((size_t) sr, 0.0f);
+        Octave o;  o.prepare (sr, 64, 1);  o.setParams ({});
+        auto out = run (o, silent);
+        check (rms (out, 0, (int) sr) == 0.0, "Octave: silence in, silence out");
+        auto in = note (220.0, 0.5, 0.0, 0.6, 0.3, 0.8);
+        Octave o0;  o0.prepare (sr, 64, 1);  o0.setParams ({ 0.0f, 0.0f, 0.7f, 0.6f });
+        auto r = run (o0, in);
+        double worst = 0.0;
+        for (size_t i = 0; i < in.size(); ++i) worst = std::max (worst, (double) std::abs (r[i] - in[i]));
+        check (worst < 1e-6, "Octave: with both octaves at 0 and Dry at 7 the output is the input, bit for bit");
+    }
+
+    std::printf ("\n%s\n", failures == 0 ? "all checks passed" : "CHECKS FAILED");
+    return failures == 0 ? 0 : 1;
+}

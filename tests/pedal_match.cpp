@@ -22,7 +22,7 @@ template <class P, class Q> double loud (P& p, Q q, float amp = 0.1f, double f =
 int main()
 {
     const double target = 10.0 * std::log10 (0.1 * 0.1 / 2.0);   // a clean 0.1 peak sine: unity
-    Jade a; Lemon b; Gilt c; Gnaw d;
+    Jade a; Lemon b; Gilt c; Gnaw d; Fuzz e;
     std::printf ("// target %.2f dB (unity)\n", target);
     auto row = [&] (const char* name, auto& p, auto make)
     {
@@ -32,5 +32,6 @@ int main()
     row ("Jade ", a, [] (float k) { JadeParams q; q.drive = k; q.level = 0.5f; return q; });
     row ("Lemon", b, [] (float k) { LemonParams q; q.gain = k; q.level = 0.5f; return q; });
     row ("Gilt ", c, [] (float k) { GiltParams q; q.gain = k; q.level = 0.5f; return q; });
+    row ("Fuzz ", e, [] (float k) { FuzzParams q; q.fuzz = k; q.level = 0.5f; return q; });
     row ("Gnaw ", d, [] (float k) { GnawParams q; q.distortion = k; q.volume = 0.5f; return q; });
 }

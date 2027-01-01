@@ -303,7 +303,95 @@ def gnaw(w, h):
     return im
 
 
-MAKERS = {'jade': jade, 'lemon': lemon, 'gilt': gilt, 'gnaw': gnaw, 'drive': drive, 'gate': gate, 'comp': comp, 'boost': boost, 'trem': trem, 'chorus': chorus, 'flanger': flanger, 'mod': phaser, 'delay': delay, 'reverb': reverb}
+def fuzz(w, h):
+    im = canvas(w, h); d = ImageDraw.Draw(im)
+    rng = random.Random(11)
+    pale = C(0.92, 0.78, 1.0, 0.55); hot = C(1.0, 0.86, 0.45, 0.85); dim = C(0.75, 0.55, 0.95, 0.35)
+    # a sunburst behind the lower face, rays of two lengths from the footswitch
+    cx, cy = w / 2, 292
+    for a in range(0, 360, 12):
+        r1 = 150 if a % 24 == 0 else 112
+        x0, y0 = cx + 26 * math.cos(math.radians(a)), cy + 26 * math.sin(math.radians(a))
+        x1, y1 = cx + r1 * math.cos(math.radians(a)), cy + r1 * math.sin(math.radians(a))
+        thick(d, [(x0, y0), (x1, y1)], 1.3, dim)
+    # a sine driven into a square: the flat tops and bottoms grow fur (short hairs standing up off the clip)
+    y0, amp, left, right = 190, 22, 14, w - 14
+    path = []
+    n = 240
+    for i in range(n + 1):
+        t = i / n
+        x = left + t * (right - left)
+        v = math.sin(t * math.pi * 5) * 2.6
+        v = max(-1.0, min(1.0, v))
+        v = v - 0.08 * math.sin(t * math.pi * 40) * (abs(v) > 0.97)
+        path.append((x, y0 - v * amp))
+        if abs(v) > 0.97 and i % 2 == 0:
+            up = -1 if v > 0 else 1
+            hl = rng.uniform(3.0, 8.0)
+            thick(d, [(x, y0 - v * amp), (x + rng.uniform(-1.6, 1.6), y0 - v * amp + up * hl)], 1.0, hot)
+    thick(d, path, 2.6, hot)
+    thick(d, [(left, y0), (right, y0)], 0.8, pale)
+    # sparks at the corners
+    for x, y, r in ((22, 150, 3.0), (w - 22, 150, 3.0), (30, 262, 2.2), (w - 30, 262, 2.2), (w / 2 - 60, 160, 2.0), (w / 2 + 60, 160, 2.0)):
+        disc(d, x, y, r, hot)
+        thick(d, [(x - r * 2.2, y), (x + r * 2.2, y)], 0.8, hot); thick(d, [(x, y - r * 2.2), (x, y + r * 2.2)], 0.8, hot)
+    return im
+
+
+def octave(w, h):
+    im = canvas(w, h); d = ImageDraw.Draw(im)
+    ink = C(0.11, 0.09, 0.06, 0.55); red = C(0.72, 0.16, 0.10, 0.80); teal = C(0.05, 0.36, 0.40, 0.75)
+    # three waves of the same note: half the speed, the note, twice the speed (one octave each way), stacked across the lower face
+    for k, (y0, cycles, col, amp) in enumerate(((228, 1, teal, 12), (248, 2, ink, 10), (268, 4, red, 8))):
+        pts_ = []
+        n = 200
+        for i in range(n + 1):
+            t = i / n
+            pts_.append((16 + t * (w - 32), y0 + math.sin(t * math.pi * 2 * cycles * 1.5 + 0.4) * amp))
+        thick(d, pts_, 2.4 if k == 1 else 2.0, col)
+    # an arrow up and an arrow down either side of the lamp
+    for sx, up in ((38, True), (w - 38, False)):
+        col = red if up else teal
+        if up:
+            poly(d, [(sx, 156), (sx - 9, 172), (sx + 9, 172)], col)
+            thick(d, [(sx, 172), (sx, 198)], 3.2, col)
+        else:
+            poly(d, [(sx, 200), (sx - 9, 184), (sx + 9, 184)], col)
+            thick(d, [(sx, 158), (sx, 184)], 3.2, col)
+    # a ladder of short rungs down the middle between the knobs (the pitch scale)
+    for i in range(9):
+        y = 66 + i * 14
+        thick(d, [(w / 2 - (10 if i % 2 == 0 else 6), y), (w / 2 + (10 if i % 2 == 0 else 6), y)], 1.6, ink)
+    return im
+
+
+def harmonizer(w, h):
+    im = canvas(w, h); d = ImageDraw.Draw(im)
+    cream = C(0.99, 0.92, 0.80, 0.85); faint = C(0.99, 0.92, 0.80, 0.30); gold = C(1.0, 0.80, 0.40, 0.9)
+    # a staff across the face with four pairs of notes, each pair a third apart (the lead and its harmony), joined by a beam
+    top, gap = 232, 8
+    for i in range(5):
+        thick(d, [(12, top + i * gap), (w - 12, top + i * gap)], 1.1, cream)
+    xs = [50, 98, 148, 198]
+    steps = [(4, 2), (3, 1), (2, 0), (3, 1)]   # (lead, harmony) in half-lines up from the bottom line
+    beam = top - 18
+    for x, (a, b) in zip(xs, steps):
+        ya, yb = top + 4 * gap - a * gap / 2, top + 4 * gap - b * gap / 2
+        for yy, col in ((ya, cream), (yb, gold)):
+            d.ellipse(((x - 6.4) * K, (yy - 4.4) * K, (x + 6.4) * K, (yy + 4.4) * K), fill=col)
+        thick(d, [(x + 6.0, yb), (x + 6.0, beam)], 1.7, cream)
+    thick(d, [(xs[0] + 6.0, beam), (xs[-1] + 6.0, beam)], 3.6, cream)
+    # two interleaved waves rising from the staff to the top of the face behind the knobs: the player and the second voice
+    for phase, col in ((0.0, faint), (math.pi * 0.7, C(1.0, 0.80, 0.40, 0.28))):
+        pts_ = []
+        for i in range(121):
+            t = i / 120
+            pts_.append((w / 2 + math.sin(t * math.pi * 3 + phase) * 86 * (0.35 + 0.65 * t), 215 - t * 212))
+        thick(d, pts_, 2.2, col)
+    return im
+
+
+MAKERS = {'fuzz': fuzz, 'octave': octave, 'harmonizer': harmonizer, 'jade': jade, 'lemon': lemon, 'gilt': gilt, 'gnaw': gnaw, 'drive': drive, 'gate': gate, 'comp': comp, 'boost': boost, 'trem': trem, 'chorus': chorus, 'flanger': flanger, 'mod': phaser, 'delay': delay, 'reverb': reverb}
 
 
 def make(kind, w, h, outdir, margin=9.0, radius=16.0):
