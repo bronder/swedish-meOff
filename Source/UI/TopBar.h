@@ -40,7 +40,16 @@ public:
 
     juce::TextButton recButton { "Record" }, tunerButton { "Tuner" }, metroButton { "Metronome" }, midiButton { "MIDI" }, recorderButton { "Recorder" };
 
+    /** The processor's load for the small readout (0..1 is the range where the sound holds; above 1 it breaks up). Repaints only when the shown number changes. */
+    void setCpu (float load);
+    /** The readout's text, for instance "CPU 12%". */
+    static juce::String cpuText (float load);
+    int shownCpuPercent() const { return cpuPercent; }
+
     void paint (juce::Graphics&) override;
     void resized() override;
+
+private:
+    int cpuPercent = 0;
 };
 }

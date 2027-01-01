@@ -129,9 +129,30 @@ void ToolBar::resized()
     recorderButton.setBounds (6 + 398, 2, 104, 32);
 }
 
+juce::String ToolBar::cpuText (float load)
+{
+    return "CPU " + juce::String (juce::jlimit (0, 999, juce::roundToInt (load * 100.0f))) + "%";
+}
+
+void ToolBar::setCpu (float load)
+{
+    const int percent = juce::jlimit (0, 999, juce::roundToInt (load * 100.0f));
+
+    if (percent != cpuPercent)
+    {
+        cpuPercent = percent;
+        repaint();
+    }
+}
+
 void ToolBar::paint (juce::Graphics& g)
 {
     g.setColour (juce::Colour (0xff19191b));
     g.fillRoundedRectangle (getLocalBounds().toFloat(), 10.0f);
+
+    // How hard the processor is working: cream while there is room, amber from 60%, red from 85% (where the sound starts to break up).
+    g.setFont (fd::font (fd::Face::Medium, 13.0f, 0.05f));
+    g.setColour (cpuPercent >= 85 ? juce::Colour (0xffe8604c) : cpuPercent >= 60 ? juce::Colour (0xffe0a33a) : fd::creamDim());
+    g.drawText (cpuText ((float) cpuPercent * 0.01f), juce::Rectangle<float> (524.0f, 0.0f, 90.0f, (float) getHeight()), juce::Justification::centredLeft, false);
 }
 }

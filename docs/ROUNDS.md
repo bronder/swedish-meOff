@@ -572,3 +572,21 @@ The model window after Browse TONE3000 now has a tick box per model (Tick all / 
 
 **Next.** MIDI learn, or a hover help for every pedal.
 
+### Round 20: CPU readout on the bottom bar (2027-01-01)
+
+**Why this one.** Round 16 cut the whole board from 54% to 30% of a core, but nothing in the window tells a player how close a rig is to crackling, and with NAM, the Octave and the Harmonizer together that is the thing to watch (V4 C1 S2). The first idea on this list, making the reverb's convolution cheaper, I dropped after reading the room impulse: its tail is already 60 dB down at the Decay time and about 80 dB down where the impulse ends, so cutting it would save a few percent of 5% and change the sound for nothing.
+
+**Shipped.** `AmpProcessor::getCpuLoad()`: `processBlock` now times its own work (`processBlockInner` is the old body) and divides by the length of the block in time, smoothed to rise at once (half the difference per block) and fall over about a second. The bottom bar shows "CPU 36%" beside the tool buttons: cream under 60%, amber from 60%, red from 85%. It repaints only when the shown number changes. No saved state and no sound change.
+
+**Tests.** `pedal_check`: the load starts at 0; after 300 blocks of the default rig it is 13.6% (above 0, under 100); the text ("CPU 12%", "CPU 0%", clamps at 999 and at 0); the bar shows 62% after `setCpu (0.62)`. The picture of the full board (looked at) reads "CPU 36%", about what the round 16 measurement of 30% (on an isolated core, 64-sample blocks) plus the drawing and the test's own blocks would give. `pedal_check` now links with a 16 MB stack: three whole processors sit on its stack in the Sustainer section, and the extra frame from the new wrapper took the default 1 MB over (a stack overflow at exactly that check), which looked like a crash in the new code for a while. The layer check already had a big stack and passes.
+
+**CPU.** Two high-resolution clock reads per block (about 50 ns each) and one atomic store.
+
+**Listening clips.** None: no sound change.
+
+**Learned.** A test program that declares processors as locals is one added frame away from a stack overflow; the real plug-in's processor is on the heap and its audio thread frame is unchanged apart from the wrapper's few variables.
+
+**Not verified.** The number is the processor's own time per block, not the host's: a DAW's own load and a slow audio driver do not show in it. Not looked at at 1100 wide (the bar scales with the window). The Mac build was not compiled.
+
+**Next.** Preset search, hover help, or MIDI learn.
+

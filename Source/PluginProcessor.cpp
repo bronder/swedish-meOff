@@ -1035,6 +1035,21 @@ bool AmpProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
 //==============================================================================
 void AmpProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
 {
+    const auto started = juce::Time::getHighResolutionTicks();
+    const int samples = buffer.getNumSamples();
+    processBlockInner (buffer, midi);
+
+    if (samples > 0 && getSampleRate() > 0.0)
+    {
+        const double seconds = juce::Time::highResolutionTicksToSeconds (juce::Time::getHighResolutionTicks() - started);
+        const float load = (float) (seconds / ((double) samples / getSampleRate()));
+        const float now = cpuLoad.load (std::memory_order_relaxed);
+        cpuLoad.store (load > now ? now + (load - now) * 0.5f : now + (load - now) * 0.02f, std::memory_order_relaxed);   // up quickly, down over about a second
+    }
+}
+
+void AmpProcessor::processBlockInner (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
+{
     juce::ScopedNoDenormals noDenormals;
 
     // MIDI: read the messages that are controls, stamp them with where they fall, and queue them for the message thread.

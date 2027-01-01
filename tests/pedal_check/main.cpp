@@ -477,6 +477,23 @@ int main (int argc, char** argv)
         check (on > off + 2.0, "a chord through the rig: " + juce::String (on, 1) + " dB with Chords 10, " + juce::String (off, 1) + " dB with Chords 0");
     }
 
+    std::cout << "CPU readout\n";
+    {
+        AmpProcessor p;
+        p.setPlayConfigDetails (1, 2, 48000.0, 256);
+        p.prepareToPlay (48000.0, 256);
+        check (p.getCpuLoad() == 0.0f, "the load starts at nothing");
+        const auto busy = run (p, 300);
+        (void) busy;
+        const float load = p.getCpuLoad();
+        check (load > 0.0001f && load < 1.0f, "after 300 blocks of the default rig the load is " + juce::String (load * 100.0f, 2) + "% (above 0, under 100)");
+        check (ui::ToolBar::cpuText (0.124f) == "CPU 12%" && ui::ToolBar::cpuText (0.0f) == "CPU 0%" && ui::ToolBar::cpuText (1.5f) == "CPU 150%" && ui::ToolBar::cpuText (-1.0f) == "CPU 0%", "the readout text");
+        ui::ToolBar bar;
+        bar.setSize (1000, 36);
+        bar.setCpu (0.62f);
+        check (bar.shownCpuPercent() == 62, "the tool bar shows 62%");
+    }
+
     std::cout << "Saved rigs\n";
     {
         // A rig saved by the build before the pedals: take a current state, remove every trace of the four, load it.

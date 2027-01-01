@@ -50,6 +50,9 @@ public:
     void releaseResources() override;
     void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
 
+    /** How much of the time a block has the processor is using, 0..1 and more (1 is the limit before the sound breaks up): a quick rise, a slow fall, read by the window's CPU readout. */
+    float getCpuLoad() const { return cpuLoad.load(); }
+
     bool isBusesLayoutSupported (const BusesLayout& layouts) const override;
 
         /** Which shimmer is used: 0 the first one, 1 Glass, 2 Pad, 3 Dream. */
@@ -452,6 +455,8 @@ private:
     std::atomic<float>* midiChannel = nullptr;
     midictl::TapTempo midiTap;
     midictl::TapTempo keyTap;
+    void processBlockInner (juce::AudioBuffer<float>&, juce::MidiBuffer&);
+    std::atomic<float> cpuLoad { 0.0f };
     juce::String lastMidiResult;                   // message thread only (readable from the editor's thread too: it is the same one)
     std::unique_ptr<MidiPump> midiPump;
 

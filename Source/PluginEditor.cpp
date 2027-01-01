@@ -416,6 +416,7 @@ void AmpEditor::timerCallback()
     inputLevel  = juce::jmax (meterPosition (processor.takeInputPeak()),  inputLevel  - fall);
     outputLevel = juce::jmax (meterPosition (processor.takeOutputPeak()), outputLevel - fall);
     topBar.setLevels (inputLevel, outputLevel);
+    toolBar.setCpu (processor.getCpuLoad());
 
     if (recordWindow != nullptr)
         recordWindow->setLevel (outputLevel);

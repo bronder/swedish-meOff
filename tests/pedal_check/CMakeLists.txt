@@ -27,6 +27,10 @@ target_sources (PedalCheck PRIVATE
 include (${CMAKE_CURRENT_SOURCE_DIR}/../../cmake/FoundryArt.cmake)
 amp_use_foundry_art (PedalCheck)
 target_include_directories (PedalCheck PRIVATE ${SRC})
+# Several whole processors sit on this program's stack at once (a processor is a few hundred kB); Windows' default 1 MB is then only just enough.
+if (MSVC)
+    target_link_options (PedalCheck PRIVATE /STACK:16777216)
+endif ()
 target_compile_definitions (PedalCheck PUBLIC JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_USE_CAMERA=1 JUCE_MODAL_LOOPS_PERMITTED=1)
 target_compile_definitions (PedalCheck PRIVATE NAM_EXAMPLES="${SHRED_NAM_CORE_DIR}/example_models")
 target_link_libraries (PedalCheck PRIVATE
