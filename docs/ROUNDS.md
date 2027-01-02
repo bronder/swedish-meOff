@@ -1,6 +1,6 @@
 # Improvement rounds
 
-One round = one improvement, fully finished (sound, controls, saved state, a page in the app's look, tests), pushed to master.
+One round = one improvement, fully finished (sound, controls, saved state, a page in the app's look, tests), pushed to the branch you are on (master waits for Scott's OK).
 Scores are 1 to 5 each for **V**alue to a lead guitarist, **C**onfidence it can be finished in a round, and **S**mall size;
 the total is out of 15. Existing presets and sessions must load and sound the same, new effects start off, and parameter IDs
 are never renamed or removed.
@@ -9,6 +9,8 @@ Sound target (from Scott): singing sustain and attack with smooth mids, not thin
 choosing from short, labelled, level-matched clips of real guitar over describing a sound.
 
 ## Backlog
+
+**Removed on purpose, never to come back:** A/B compare and Copy to B (with MIDI 49), the Cab page's Manage menu and its old IR drop-down, Fav and Delete in the header (now in the preset manager), the tube section on the amp page. Log entries below that describe them are history.
 
 Checked against master and the other worktrees on 2026-12-29: none of these exist yet. Chord Studio and Song Builder are on
 `chord-song`, tabs are on `tab-ui` (on hold); neither is in this list.
@@ -20,11 +22,11 @@ Checked against master and the other worktrees on 2026-12-29: none of these exis
 | Factory presets (clean, crunch, lead, rhythm, with the gate set for each) | 4 | 4 | 4 | 12 | **Done in round 7** (nine; Scott's ears decide which to keep and how to voice them); **four more in round 24**; **seven more in round 13** for the newer pedals |
 | Chorus (then phaser, flanger on the same modulated delay) | 3 | 4 | 4 | 11 | **Done in round 8** (one block with a Mode box; the stereo-width control is done in round 23, tempo sync in round 27) |
 | Wah (pedal position, auto-wah by pick strength) | 4 | 4 | 3 | 11 | **Done in round 10** (Pedal, Peak, Auto, Level; CC 11 is the expression pedal, CC 42 switches it; heard by nobody yet) |
-| Undo / redo and A/B compare of the whole rig | 4 | 4 | 3 | 11 | **Done in round 6** (the slots and history are not saved with a session; saving them is the next slice) |
+| Undo / redo of the whole rig | 4 | 4 | 3 | 11 | **Done in round 6** (Undo and Redo stay; the A/B compare slots were removed later on purpose and are never coming back, so saving slots with a session is off the list) |
 | Preset browser with favourites and search (blocks and rigs) | 3 | 4 | 3 | 10 | **Favourites and next/previous done in round 17** (Fav, the arrows, MIDI CC 44 and 45); search done in round 22 |
 | IR favourites and search | 3 | 4 | 3 | 10 | **Done in round 26** (type to find a file; starred files list first) |
 | Play-along track with slow-down and loop | 5 | 3 | 2 | 10 | **Done in round 29** (own overlap-add time-stretch, no new library; a song by ear-slowing down is the practice tool players use most) |
-| MIDI footswitch control (switch blocks, tap tempo, next preset) | 4 | 3 | 3 | 10 | **Done in round 9** as a fixed map; next/previous preset in round 17, **learn mode in round 28** (A/B is left) |
+| MIDI footswitch control (switch blocks, tap tempo, next preset) | 4 | 3 | 3 | 10 | **Done in round 9** as a fixed map; next/previous preset in round 17, **learn mode in round 28** |
 | Looper | 4 | 3 | 2 | 9 | **Done** as the four-track recorder (`claude/project-thread-gchm5u`, commit 83775ce) |
 | ~~Sustain without more gain (a sustainer: compressor into gentle saturation with a release that blooms)~~ | 5 | 2 | 2 | 9 | Done in round 14 (Sustainer pedal) |
 | More drive types / amp voices | 4 | 2 | 2 | 8 | **Drives done** (Jade, Lemon, Gilt, Gnaw, Fuzz: `claude/project-thread-jmgnxq`, commits 8aebe58 and 43e5207); amp voices are left, and want Scott's ears |
@@ -52,7 +54,7 @@ Checked against master and the other worktrees on 2026-12-29: none of these exis
 | Play along [ and ] mark the loop | 3 | 4 | 5 | 12 | **Done in round 40** |
 | Limiter light (see when it is limiting, and by how much) | 3 | 5 | 5 | 13 | **Done in round 41** |
 | Compressor gain-reduction meter | 4 | 5 | 5 | 14 | **Done in round 42** |
-| MIDI for the amp channel, the Doubler and the Limiter (footswitch clean/gain) | 4 | 5 | 5 | 14 | **Done in rounds 43 and 45** (46 channel, 47 Doubler, 48 Limiter, 49 A/B flip) |
+| MIDI for the amp channel, the Doubler and the Limiter (footswitch clean/gain) | 4 | 5 | 5 | 14 | **Done in rounds 43 and 45** (46 channel, 47 Doubler, 48 Limiter; the 49 A/B flip went with the removed A/B slots) |
 | Clip lamps on the Input and Output ladders | 4 | 5 | 5 | 14 | **Done in round 44** |
 
 ## Round log
