@@ -94,6 +94,43 @@ inline void drawPill (juce::Graphics& g, juce::Rectangle<int> r, const juce::Str
     g.drawText (text, r, juce::Justification::centred);
 }
 
+/** Our own drawn stand-in for a tone picture that has not arrived or cannot be decoded (JUCE reads PNG, JPEG and GIF, not WebP). */
+inline void drawPlaceholder (juce::Graphics& g, juce::Rectangle<int> r, const juce::String& gear, const juce::String& title)
+{
+    g.setColour (juce::Colour (0xff0b0a07));
+    g.fillRect (r);
+    g.setColour (colours::line());
+    g.drawRect (r.reduced (6), 1);
+
+    const auto c = r.getCentre().toFloat();
+    const float u = (float) juce::jmin (r.getWidth(), r.getHeight()) / 10.0f;
+    g.setColour (colours::gold().withAlpha (0.55f));
+
+    if (gear == "pedal")
+    {
+        g.drawRoundedRectangle (c.x - 2 * u, c.y - 3 * u, 4 * u, 6 * u, u * 0.4f, 2.0f);
+        g.drawEllipse (c.x - 0.6f * u, c.y - 2.2f * u, 1.2f * u, 1.2f * u, 2.0f);
+        g.drawEllipse (c.x - 1.0f * u, c.y + 0.6f * u, 2.0f * u, 2.0f * u, 2.0f);
+    }
+    else if (gear == "cab" || gear == "ir")
+    {
+        g.drawRoundedRectangle (c.x - 3 * u, c.y - 3 * u, 6 * u, 6 * u, u * 0.3f, 2.0f);
+        g.drawEllipse (c.x - 2 * u, c.y - 2 * u, 4 * u, 4 * u, 2.0f);
+        g.drawEllipse (c.x - 0.6f * u, c.y - 0.6f * u, 1.2f * u, 1.2f * u, 2.0f);
+    }
+    else   // amp, amp + cab and the rest: a head with its knobs
+    {
+        g.drawRoundedRectangle (c.x - 4 * u, c.y - 2 * u, 8 * u, 4 * u, u * 0.3f, 2.0f);
+
+        for (int i = 0; i < 5; ++i)
+            g.drawEllipse (c.x - 3.2f * u + (float) i * 1.6f * u, c.y - 0.5f * u, u * 0.9f, u * 0.9f, 2.0f);
+    }
+
+    g.setColour (colours::dim());
+    g.setFont (juce::FontOptions (11.0f));
+    g.drawFittedText (title, r.reduced (10, 8), juce::Justification::centredBottom, 2);
+}
+
 inline int pillWidth (const juce::String& text) { return 16 + (int) juce::GlyphArrangement::getStringWidth (juce::FontOptions (11.0f, juce::Font::bold), text); }
 
 /** One grid of tones: picture, gear title, gear type, format, creator. Ends with the "discover more" card. */
@@ -147,10 +184,7 @@ public:
                 g.restoreState();
             }
             else
-            {
-                g.setColour (juce::Colour (0xff0b0a07));
-                g.fillRect (pic);
-            }
+                drawPlaceholder (g, pic, t.gear, {});
 
             auto text = r.withTrimmedTop (pic.getHeight() + 8).reduced (10, 0);
             g.setColour (colours::ink());
@@ -243,8 +277,28 @@ public:
         addAndMakeVisible (models);
         addAndMakeVisible (download);
         addAndMakeVisible (readMore);
+        addAndMakeVisible (tickView);
+        addAndMakeVisible (allButton);
+        addAndMakeVisible (noneButton);
+        tickView.setViewedComponent (&tickBox, false);
+        tickView.setScrollBarsShown (true, false);
+        allButton.onClick = [this] { for (auto* t : ticks) t->setToggleState (true, juce::dontSendNotification); updateDownloadText(); };
+        noneButton.onClick = [this] { for (auto* t : ticks) t->setToggleState (false, juce::dontSendNotification); updateDownloadText(); };
+        models.onChange = [this] { updateDownloadText(); };
         back.onClick = [this] { if (onBack) onBack(); };
-        download.onClick = [this] { if (onDownload && models.getSelectedItemIndex() >= 0) onDownload (models.getSelectedItemIndex()); };
+        download.onClick = [this]
+        {
+            if (! onDownload || models.getSelectedItemIndex() < 0)
+                return;
+
+            std::vector<int> picks { models.getSelectedItemIndex() };   // the one in the selector first: it is the one loaded into the channel
+
+            for (int i = 0; i < ticks.size(); ++i)
+                if (ticks[i]->getToggleState() && i != picks.front())
+                    picks.push_back (i);
+
+            onDownload (picks);
+        };
         readMore.onClick = [this] { expanded = ! expanded; readMore.setButtonText (expanded ? "Show less" : "Read more"); repaint(); };
         readMore.setColour (juce::HyperlinkButton::textColourId, colours::gold());
         download.setEnabled (false);
@@ -253,7 +307,7 @@ public:
     }
 
     std::function<void()> onBack;
-    std::function<void (int)> onDownload;
+    std::function<void (std::vector<int>)> onDownload;   // the model to load first, then any others ticked to keep
 
     void showLoading (const Listed& l)
     {
@@ -263,6 +317,7 @@ public:
         loading = true;
         models.clear (juce::dontSendNotification);
         models.setTextWhenNothingSelected ("Loading models...");
+        ticks.clear();
         download.setEnabled (false);
         expanded = false;
         readMore.setButtonText ("Read more");
@@ -279,10 +334,33 @@ public:
             models.addItem (t.models[i].modelName + (t.models[i].size.isNotEmpty() ? "  (" + t.models[i].size + ")" : juce::String()) + "  A" + juce::String (t.models[i].architecture), (int) i + 1);
 
         models.setSelectedItemIndex (0, juce::dontSendNotification);
+        ticks.clear();
+
+        for (size_t i = 0; i < t.models.size(); ++i)   // more than one model of a tone can be kept in one go
+        {
+            auto* box = ticks.add (new juce::ToggleButton (t.models[i].modelName + (t.models[i].size.isNotEmpty() ? "  (" + t.models[i].size + ")" : juce::String()) + "  A" + juce::String (t.models[i].architecture)));
+            box->setColour (juce::ToggleButton::textColourId, colours::ink());
+            box->setColour (juce::ToggleButton::tickColourId, colours::gold());
+            box->onClick = [this] { updateDownloadText(); };
+            tickBox.addAndMakeVisible (box);
+        }
+
+        updateDownloadText();
         const bool nam = t.format.isEmpty() || t.format == "nam";
         download.setEnabled (nam && ! t.models.empty());
         models.setTextWhenNothingSelected (t.models.empty() ? "No models to download" : juce::String());
         resized(); repaint();
+    }
+
+    void updateDownloadText()
+    {
+        int extra = 0;
+
+        for (int i = 0; i < ticks.size(); ++i)
+            if (ticks[i]->getToggleState() && i != models.getSelectedItemIndex())
+                ++extra;
+
+        download.setButtonText (extra == 0 ? juce::String ("Download and load") : "Download " + juce::String (extra + 1) + " models");
     }
 
     void setStatus (const juce::String& text) { status = text; repaint (statusArea); }
@@ -301,10 +379,7 @@ public:
             g.restoreState();
         }
         else
-        {
-            g.setColour (juce::Colour (0xff0b0a07));
-            g.fillRect (pic);
-        }
+            drawPlaceholder (g, pic, tone.gear, tone.title);
 
         g.setColour (colours::line());
         g.drawRect (pic, 1);
@@ -343,9 +418,13 @@ public:
         g.setFont (juce::FontOptions (11.0f, juce::Font::bold));
         g.drawText ("MODEL", 20, modelLabelY(), 200, 16, juce::Justification::centredLeft);
 
+        g.setColour (colours::gold());
+        g.setFont (juce::FontOptions (11.0f, juce::Font::bold));
+        g.drawText ("ALSO KEEP THESE IN YOUR LIBRARY (tick as many as you like)", 20, modelLabelY() + 58, getWidth() - 40, 16, juce::Justification::centredLeft);
+
         g.setColour (colours::dim());
         g.setFont (juce::FontOptions (12.0f));
-        g.drawFittedText (loading ? juce::String() : licenceText (tone.licence), 20, modelLabelY() + 64, getWidth() - 40, 34, juce::Justification::topLeft, 2);
+        g.drawFittedText (loading ? juce::String() : licenceText (tone.licence), 20, modelLabelY() + 78 + 84, getWidth() - 40, 16, juce::Justification::topLeft, 1);
 
         g.setColour (juce::Colour (0xff8fd0ff));
         g.drawFittedText (status, statusArea, juce::Justification::centredLeft, 2);
@@ -357,7 +436,16 @@ public:
         readMore.setBounds (284, 56 + 60 + 24 + 40 + 6 + 16 + (expanded ? 150 : 56), 90, 20);
         models.setBounds (20, modelLabelY() + 20, juce::jmin (getWidth() - 200, 460), 30);
         download.setBounds (models.getRight() + 10, models.getY(), 150, 30);
-        statusArea = { 20, getHeight() - 44, getWidth() - 40, 36 };
+        allButton.setBounds (getWidth() - 20 - 120, modelLabelY() + 56, 56, 20);
+        noneButton.setBounds (getWidth() - 20 - 58, modelLabelY() + 56, 56, 20);
+        tickView.setBounds (20, modelLabelY() + 78, getWidth() - 40, 80);
+        const int columnWidth = juce::jmax (200, (tickView.getMaximumVisibleWidth()) / 2);
+
+        for (int i = 0; i < ticks.size(); ++i)
+            ticks[i]->setBounds ((i % 2) * columnWidth, (i / 2) * 26, columnWidth - 6, 24);
+
+        tickBox.setSize (tickView.getMaximumVisibleWidth(), juce::jmax (80, ((ticks.size() + 1) / 2) * 26));
+        statusArea = { 20, getHeight() - 32, getWidth() - 40, 28 };
     }
 
 private:
@@ -368,7 +456,10 @@ private:
     bool loading = false, expanded = false;
     juce::String status;
     juce::Rectangle<int> statusArea;
-    juce::TextButton back { "< Back" }, download { "Download and load" };
+    juce::TextButton back { "< Back" }, download { "Download and load" }, allButton { "All" }, noneButton { "None" };
+    juce::OwnedArray<juce::ToggleButton> ticks;
+    juce::Viewport tickView;
+    juce::Component tickBox;
     juce::ComboBox models;
     juce::HyperlinkButton readMore { "Read more", juce::URL() };
     std::unique_ptr<juce::Drawable> mark;
@@ -378,8 +469,8 @@ private:
 class BrowseWindow : public juce::Component
 {
 public:
-    /** `loaded` is told about every model that arrives on disk; the first one of a session should be loaded into the channel. */
-    BrowseWindow (const Settings& settings, std::function<void (const juce::File&, const Tone&, const Choice&)> loaded, bool connect = true)
+    /** `loaded` is told about every model that arrives on disk; `intoChannel` is true for the first model of each download (the one picked in the selector). */
+    BrowseWindow (const Settings& settings, std::function<void (const juce::File&, const Tone&, const Choice&, bool intoChannel)> loaded, bool connect = true)
         : grid (pictures), details (pictures)
     {
         logo = brand::fullLogo();
@@ -409,10 +500,13 @@ public:
         grid.onDiscover = [this] { browse.onClick(); };
         grid.onMore = [this] { browser.requestList (kind, pageOf[(int) kind] + 1); };
         details.onBack = [this] { showList(); };
-        details.onDownload = [this] (int i)
+        details.onDownload = [this] (std::vector<int> picks)
         {
-            details.setStatus ("Downloading...");
-            browser.requestDownload (details.current(), i);
+            details.setStatus (picks.size() > 1 ? "Downloading " + juce::String ((int) picks.size()) + " models..." : juce::String ("Downloading..."));
+            loadNext = true;   // the first model of this download goes into the channel in use, the rest are kept in the library
+
+            for (int i : picks)
+                browser.requestDownload (details.current(), i);
         };
 
         browser.onUser = [safe = SafePointer (this)] (const Person& me)
@@ -445,7 +539,12 @@ public:
         browser.onStatus = [safe = SafePointer (this)] (const juce::String& text) { if (safe != nullptr) safe->status (text); };
         browser.onDownloaded = [safe = SafePointer (this), loaded] (const juce::File& file, const Tone& tone, const Choice& choice)
         {
-            if (loaded) loaded (file, tone, choice);
+            const bool intoChannel = safe != nullptr && safe->loadNext;
+
+            if (safe != nullptr)
+                safe->loadNext = false;
+
+            if (loaded) loaded (file, tone, choice, intoChannel);
             if (safe != nullptr) safe->details.setStatus ("Downloaded " + choice.modelName + " by " + tone.creator + ". It is in your NAM library, and loaded into the channel in use.");
         };
 
@@ -601,7 +700,7 @@ private:
     ToneGrid grid;
     ToneDetails details;
     Person user;
-    bool signedIn = false;
+    bool signedIn = false, loadNext = false;
     ListKind kind = ListKind::favorites;
     std::vector<Listed> tones[5];
     int pageOf[5] = {}, totalPages[5] = { 1, 1, 1, 1, 1 };

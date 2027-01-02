@@ -4951,6 +4951,40 @@ int main()
                 juce::Image sample (juce::Image::ARGB, 64, 64, true);
                 { juce::Graphics g (sample); g.fillAll (juce::Colours::darkorange); g.setColour (juce::Colours::black); g.fillEllipse (12, 12, 40, 40); }
 
+                {   // several models of one tone can be downloaded together; the one in the selector comes first (it is the one that gets loaded)
+                    tone3000::ui::Pictures noPictures;
+                    tone3000::ui::ToneDetails details (noPictures);
+                    details.setSize (860, 514);
+                    std::vector<int> asked;
+                    details.onDownload = [&] (std::vector<int> picks) { asked = picks; };
+                    details.show (tone);
+                    std::function<void (juce::Component&, std::vector<juce::ToggleButton*>&, juce::TextButton*&)> walk;
+                    std::vector<juce::ToggleButton*> boxes;
+                    juce::TextButton* go = nullptr;
+                    walk = [&] (juce::Component& c, std::vector<juce::ToggleButton*>& out, juce::TextButton*& button)
+                    {
+                        for (auto* child : c.getChildren())
+                        {
+                            if (auto* t = dynamic_cast<juce::ToggleButton*> (child)) out.push_back (t);
+                            else if (auto* b = dynamic_cast<juce::TextButton*> (child); b != nullptr && b->getButtonText().startsWith ("Download")) button = b;
+                            walk (*child, out, button);
+                        }
+                    };
+                    walk (details, boxes, go);
+                    check (boxes.size() == 2 && go != nullptr && go->getButtonText() == "Download and load", "the details list every model with a tick box, and Download and load with nothing ticked");
+                    boxes[1]->setToggleState (true, juce::dontSendNotification);
+                    boxes[1]->onClick();
+                    check (go->getButtonText() == "Download 2 models", "ticking another model says how many will be downloaded");
+                    go->onClick();
+                    check (asked.size() == 2 && asked[0] == 0 && asked[1] == 1, "Download asks for the selected model first, then the ticked ones");
+                    tone3000::ui::Pictures webp;
+                    webp.take ("https://example.test/p.webp", juce::MemoryBlock ("RIFF....WEBPVP8 ", 16));
+                    check (webp.get ("https://example.test/p.webp") == nullptr, "a picture that cannot be decoded (WebP) is left blank so the drawn stand-in shows");
+                    juce::Image stand (juce::Image::ARGB, 200, 200, true);
+                    { juce::Graphics g (stand); tone3000::ui::drawPlaceholder (g, stand.getBounds(), "amp-cab", "Plexi"); }
+                    check (stand.getPixelAt (100, 100).getAlpha() == 255, "the stand-in picture draws");
+                }
+
                 tone3000::ui::BrowseWindow window (tone3000::Settings(), {}, false);
                 for (const auto& l : page.tones) { window.samplePictures().have[l.imageUrl] = sample; window.samplePictures().have[l.creator.avatarUrl] = sample; }
                 window.samplePictures().have[me.avatarUrl] = sample;

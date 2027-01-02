@@ -526,16 +526,12 @@ void AmpPage::browseTone3000 (const juce::String& wantToneId, bool cabinet)
         }
 
         juce::Component::SafePointer<AmpPage> safeThis (this);
-        auto first = std::make_shared<bool> (false);
-        auto* content = new tone3000::ui::BrowseWindow (settings, [safeThis, first] (const juce::File& file, const tone3000::Tone&, const tone3000::Choice&)
+        auto* content = new tone3000::ui::BrowseWindow (settings, [safeThis] (const juce::File& file, const tone3000::Tone&, const tone3000::Choice&, bool intoChannel)
         {
             if (safeThis == nullptr) return;
 
-            if (! *first)   // the first model of a visit is loaded into the channel in use; every one is kept in the library
-            {
-                *first = true;
+            if (intoChannel)   // the model picked in the selector is loaded into the channel in use; every model downloaded is kept in the library
                 safeThis->chooseProfile (safeThis->processor.apvts.getRawParameterValue ("channel")->load() > 0.5f ? 1 : 0, file);
-            }
             else
                 safeThis->processor.namLibraryBroadcaster.sendChangeMessage();
         });
