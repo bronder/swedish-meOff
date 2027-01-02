@@ -1647,6 +1647,235 @@ private:
         Card& card;
     };
 
+    /** The big type selector that opens from a pedal's type name, with every name printed at a readable size. Chorus and Reverb: a fluted rotary selector with the names fanned
+        round it. Delay: a three-way toggle with the names beside it. Click a name to pick it, click the knob to step to the next, turn the wheel or use the arrow keys. */
+    class TypeSelector : public juce::Button
+    {
+    public:
+        enum class Look { Fan, Row, Toggle };
+
+        TypeSelector (Card& c, juce::String id, juce::StringArray choices, juce::String tip, Look l) : juce::Button ({}), card (c), paramId (id), names (choices), look (l)
+        {
+            setMouseCursor (juce::MouseCursor::PointingHandCursor);
+            setTitle (tip.upToFirstOccurrenceOf (":", false, false));
+            setTooltip (tip + " (click a name to pick it, or turn the mouse wheel)");
+            onClick = [this]
+            {
+                const int n = names.size(), now = current();
+                choose (hitSlot >= 0 ? hitSlot : (now + 1) % n);
+                if (onPicked) onPicked();
+            };
+        }
+
+        void choose (int next)
+        {
+            if (auto* p = card.board.processor.apvts.getParameter (paramId))
+            {
+                if (next == current())
+                    return;
+
+                p->beginChangeGesture();
+                p->setValueNotifyingHost (p->convertTo0to1 ((float) next));
+                p->endChangeGesture();
+                card.board.say (names[next]);
+            }
+        }
+
+        int current() const
+        {
+            if (auto* p = card.board.processor.apvts.getParameter (paramId))
+                return juce::jlimit (0, names.size() - 1, juce::roundToInt (p->convertFrom0to1 (p->getValue())));
+
+            return 0;
+        }
+
+        void refresh()
+        {
+            if (current() != shown)
+                repaint();
+        }
+
+        void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails& w) override
+        {
+            const int n = names.size();
+            const int step = w.deltaY > 0 ? 1 : -1;
+            if (w.deltaY != 0.0f)
+                choose (juce::jlimit (0, n - 1, current() + step));
+        }
+
+        bool keyPressed (const juce::KeyPress& k) override
+        {
+            const int n = names.size();
+
+            if (k == juce::KeyPress::leftKey || k == juce::KeyPress::upKey)   { choose ((current() + n - 1) % n); return true; }
+            if (k == juce::KeyPress::rightKey || k == juce::KeyPress::downKey) { choose ((current() + 1) % n); return true; }
+            return juce::Button::keyPressed (k);
+        }
+
+        void mouseDown (const juce::MouseEvent& e) override
+        {
+            hitSlot = slotAt (e.position);
+            juce::Button::mouseDown (e);
+        }
+
+        void paintButton (juce::Graphics& g, bool over, bool) override
+        {
+            shown = current();
+            const auto b = getLocalBounds().toFloat();
+            const int n = names.size();
+
+            if (look == Look::Fan)
+            {
+                const auto c = fanCentre();
+                const float kr = fanKnobRadius();
+
+                for (int i = 0; i < n; ++i)
+                {
+                    const auto p = fanLabel (i);
+                    const bool on = i == shown;
+                    const float lh = juce::jlimit (9.0f, 17.0f, b.getHeight() * 0.075f);
+                    g.setColour (on ? juce::Colour (0xffffd56b) : juce::Colours::white.withAlpha (0.92f));
+                    g.setFont (fd::font (on ? fd::Face::Bold : fd::Face::Medium, lh, 0.08f));
+                    const float w = ((float) names[i].length() + 1.0f) * lh * 0.85f;
+                    g.drawText (names[i].toUpperCase(), juce::Rectangle<float> (w, lh * 1.4f).withCentre (p), juce::Justification::centred, false);
+                    const auto d = fanDot (i);
+                    g.setColour (on ? juce::Colour (0xffffd56b) : juce::Colours::white.withAlpha (0.4f));
+                    g.fillEllipse (d.x - (on ? 2.6f : 1.6f), d.y - (on ? 2.6f : 1.6f), on ? 5.2f : 3.2f, on ? 5.2f : 3.2f);
+                }
+
+                // the fluted knob, its red pointer turned to the chosen name
+                g.setColour (juce::Colours::black.withAlpha (0.55f));
+                g.fillEllipse (c.x - kr - 1.5f, c.y - kr - 0.5f, (kr + 1.5f) * 2.0f, (kr + 1.5f) * 2.0f);
+
+                const float angle = fanAngle (shown);
+
+                for (int f = 0; f < 20; ++f)
+                {
+                    const float a = juce::MathConstants<float>::twoPi * (float) f / 20.0f;
+                    g.setColour (juce::Colour (0xff17171a));
+                    g.drawLine (c.x + std::sin (a) * kr * 0.9f, c.y - std::cos (a) * kr * 0.9f, c.x + std::sin (a) * (kr + 1.2f), c.y - std::cos (a) * (kr + 1.2f), 1.6f);
+                }
+
+                g.setColour (juce::Colour (0xff1c1c20));
+                g.fillEllipse (c.x - kr, c.y - kr, kr * 2.0f, kr * 2.0f);
+                g.setGradientFill (juce::ColourGradient (juce::Colour (0xfff2f2f2), c.x - kr * 0.6f, c.y - kr * 0.6f, juce::Colour (0xff8e8e92), c.x + kr * 0.7f, c.y + kr * 0.7f, false));
+                g.fillEllipse (c.x - kr * 0.68f, c.y - kr * 0.68f, kr * 1.36f, kr * 1.36f);
+                g.setColour (juce::Colours::white.withAlpha (over ? 0.95f : 0.6f));
+                g.drawEllipse (c.x - kr, c.y - kr, kr * 2.0f, kr * 2.0f, 1.0f);
+
+                juce::Path pointer;
+                pointer.addTriangle (0.0f, -kr * 0.95f, kr * 0.26f, -kr * 0.42f, -kr * 0.26f, -kr * 0.42f);
+                g.setColour (juce::Colour (0xffff5a3c));
+                g.fillPath (pointer, juce::AffineTransform::rotation (angle).translated (c.x, c.y));
+                return;
+            }
+
+            // Row and Toggle: the names evenly spaced in a dark slot; the chosen one lit.
+            const auto slot = b.reduced (0.5f);
+            g.setColour (juce::Colours::black.withAlpha (over ? 0.8f : 0.66f));
+            g.fillRoundedRectangle (slot, slot.getHeight() * 0.5f);
+            g.setColour (juce::Colours::white.withAlpha (over ? 0.7f : 0.38f));
+            g.drawRoundedRectangle (slot, slot.getHeight() * 0.5f, 1.0f);
+
+            for (int i = 0; i < n; ++i)
+            {
+                const auto cell = slotRect (i);
+                const bool on = i == shown;
+
+                if (on)
+                {
+                    const auto tab = cell.reduced (1.0f, 1.5f);
+
+                    if (look == Look::Toggle)
+                    {
+                        g.setGradientFill (juce::ColourGradient (juce::Colour (0xfff4f4f4), tab.getX(), tab.getY(), juce::Colour (0xff9b9b9f), tab.getX(), tab.getBottom(), false));
+                        g.fillRoundedRectangle (tab, tab.getHeight() * 0.5f);
+                        g.setColour (juce::Colours::black.withAlpha (0.6f));
+                        g.drawRoundedRectangle (tab, tab.getHeight() * 0.5f, 1.0f);
+                    }
+                    else
+                    {
+                        g.setColour (juce::Colour (0xffffd56b));
+                        g.fillRoundedRectangle (tab, tab.getHeight() * 0.5f);
+                    }
+                }
+
+                g.setColour (on ? juce::Colour (0xff1a1408) : juce::Colours::white.withAlpha (over ? 0.95f : 0.85f));
+                g.setFont (fd::font (on ? fd::Face::Bold : fd::Face::Medium, look == Look::Toggle ? juce::jlimit (8.0f, 17.0f, b.getHeight() * 0.3f) : juce::jmax (7.0f, b.getHeight() * 0.5f), 0.06f));
+                g.drawText (names[i].toUpperCase(), cell, juce::Justification::centred, false);
+            }
+        }
+
+        Card& card;
+        juce::String paramId;
+        juce::StringArray names;
+        Look look;
+        int shown = 0, hitSlot = -1;
+        std::function<void()> onPicked;
+
+    private:
+        // Row and Toggle: each name gets a share of the width in proportion to its length, so a long one (CATHEDRAL) is not squeezed.
+        juce::Rectangle<float> slotRect (int i) const
+        {
+            float total = 0.0f;
+            for (const auto& s : names)
+                total += (float) s.length() + 2.0f;
+
+            const auto b = getLocalBounds().toFloat().reduced (2.0f, 0.0f);
+            float x = b.getX();
+
+            for (int k = 0; k < i; ++k)
+                x += b.getWidth() * ((float) names[k].length() + 2.0f) / total;
+
+            return { x, b.getY(), b.getWidth() * ((float) names[i].length() + 2.0f) / total, b.getHeight() };
+        }
+
+        juce::Point<float> fanCentre() const { return { getWidth() * 0.5f, getHeight() * 0.5f }; }
+        float fanKnobRadius() const { return juce::jmin (getWidth() * 0.12f, getHeight() * 0.16f); }
+        float fanAngle (int i) const { return juce::degreesToRadians (-120.0f + 240.0f * (float) i / (float) juce::jmax (1, names.size() - 1)); }
+
+        juce::Point<float> fanDot (int i) const
+        {
+            const auto c = fanCentre();
+            const float a = fanAngle (i), r = fanKnobRadius() + 5.0f;
+            return { c.x + std::sin (a) * r, c.y - std::cos (a) * r };
+        }
+
+        juce::Point<float> fanLabel (int i) const
+        {
+            const auto c = fanCentre();
+            const float a = fanAngle (i);
+            const float rx = getWidth() * 0.33f, ry = getHeight() * 0.40f;
+            return { c.x + std::sin (a) * rx, c.y - std::cos (a) * ry };
+        }
+
+        int slotAt (juce::Point<float> p) const
+        {
+            const int n = names.size();
+
+            if (look == Look::Fan)
+            {
+                if (p.getDistanceFrom (fanCentre()) <= fanKnobRadius() + 3.0f)
+                    return -1;   // the knob itself: step to the next
+
+                int best = 0;
+                float bestD = 1.0e9f;
+
+                for (int i = 0; i < n; ++i)
+                    if (const float d = p.getDistanceFrom (fanLabel (i)); d < bestD)
+                        bestD = d, best = i;
+
+                return best;
+            }
+
+            for (int i = 0; i < n; ++i)
+                if (slotRect (i).expanded (0.0f, 4.0f).contains (p))
+                    return i;
+
+            return -1;
+        }
+    };
+
     /** The reverb's type: a small window on the face with the name (ROOM, PLATE, HALL, CATHEDRAL, SPRING) and an arrow each side. Click the left half for the one before, the right for the next. */
     class TypeButton : public juce::Button
     {
@@ -1655,7 +1884,7 @@ private:
         {
             setMouseCursor (juce::MouseCursor::PointingHandCursor);
             setTitle (tip.upToFirstOccurrenceOf (":", false, false));
-            setTooltip (tip + " (arrows step through them, click the name for the whole list)");
+            setTooltip (tip + " (arrows step through them, click the name to open the selector with every name on it)");
             onClick = [this]
             {
                 if (auto* p = card.board.processor.apvts.getParameter (paramId))
@@ -1664,26 +1893,35 @@ private:
 
                     if (clickedMiddle)
                     {
-                        // the name opens the whole list
-                        juce::PopupMenu menu;
-                        menu.setLookAndFeel (&getLookAndFeel());
-
-                        for (int i = 0; i < n; ++i)
-                            menu.addItem (i + 1, names[i], true, i == now);
-
-                        juce::Component::SafePointer<TypeButton> safe (this);
-                        menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this).withMinimumWidth (juce::jmax (140, getWidth())),
-                                            [safe] (int chosen)
-                                            {
-                                                if (chosen > 0 && safe != nullptr)
-                                                    safe->choose (chosen - 1);
-                                            });
+                        // the name opens the big selector, with every name printed at a readable size
+                        openSelector();
                         return;
                     }
 
                     choose ((now + (clickedLeft ? n - 1 : 1)) % n);
                 }
             };
+        }
+
+        bool keyPressed (const juce::KeyPress& k) override
+        {
+            if (k == juce::KeyPress::downKey)
+            {
+                openSelector();
+                return true;
+            }
+
+            return juce::Button::keyPressed (k);
+        }
+
+        void openSelector()
+        {
+            const bool toggle = paramId == "delay.mode";
+            auto* panel = new TypeSelector (card, paramId, names, getTooltip().upToFirstOccurrenceOf (" (", false, false),
+                                            toggle ? TypeSelector::Look::Toggle : TypeSelector::Look::Fan);
+            panel->setSize (toggle ? 380 : 380, toggle ? 64 : 270);
+            auto& out = juce::CallOutBox::launchAsynchronously (std::unique_ptr<juce::Component> (panel), getScreenBounds(), nullptr);
+            panel->onPicked = [safe = juce::Component::SafePointer<juce::Component> (&out)] { if (safe != nullptr) safe->exitModalState (0); };
         }
 
         void choose (int next)
