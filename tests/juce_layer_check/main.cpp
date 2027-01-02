@@ -2749,7 +2749,7 @@ int main()
     }
 
     //----------------------------------------------------------------------------------------------------
-    std::cout << "\nUndo / redo and A/B compare of the whole rig\n";
+    std::cout << "\nUndo / redo of the whole rig\n";
     {
         const auto set = [] (AmpProcessor& p, const char* id, float v) { auto* q = p.apvts.getParameter (id); q->setValueNotifyingHost (q->convertTo0to1 (v)); };
         const auto get = [] (AmpProcessor& p, const char* id) { auto* q = p.apvts.getParameter (id); return q->convertFrom0to1 (q->getValue()); };
@@ -2759,7 +2759,7 @@ int main()
             AmpProcessor p;
             prepare (p, 48000.0, 64);
             p.resetRigHistory();
-            check (! p.canUndoRig() && ! p.canRedoRig() && p.getRigSlot() == 0, "a fresh rig has nothing to undo or redo, and A is active");
+            check (! p.canUndoRig() && ! p.canRedoRig(), "a fresh rig has nothing to undo or redo");
 
             const float gain0 = get (p, "gain2");
             set (p, "gain2", 8.0f);
@@ -2852,51 +2852,7 @@ int main()
                    "a knob turned for a while is one step, back to where it began");
         }
 
-        {
-            // A / B.
-            AmpProcessor p;
-            prepare (p, 48000.0, 64);
-            p.resetRigHistory();
-            set (p, "gain2", 3.0f);
-            set (p, "drive.on", 1.0f);
-            p.flushRigHistory (true);
-            check (! p.rigSlotsDiffer(), "before B is used, the slots are the same");
-            p.switchRigSlot (1);
-            check (p.getRigSlot() == 1 && closeTo (get (p, "gain2"), 3.0f) && get (p, "drive.on") > 0.5f && ! p.canUndoRig(), "B starts as a copy of A, with a history of its own");
-            set (p, "gain2", 8.0f);
-            set (p, "drive.on", 0.0f);
-            p.setChainOrder (blocks::moved (p.getChainOrder(), blocks::Gate, blocks::Delay));
-            p.flushRigHistory (true);
-            check (p.rigSlotsDiffer(), "the slots differ once B is changed");
-            p.switchRigSlot (0);
-            check (p.getRigSlot() == 0 && closeTo (get (p, "gain2"), 3.0f) && get (p, "drive.on") > 0.5f && p.getChainOrder() == blocks::defaultOrder(), "A comes back exactly as it was left (knobs, switches, order of the blocks)");
-            check (p.canUndoRig() && ! p.canRedoRig(), "A has its own history (the steps from before B)");
-            p.switchRigSlot (1);
-            check (closeTo (get (p, "gain2"), 8.0f) && get (p, "drive.on") < 0.5f && p.getChainOrder() != blocks::defaultOrder(), "and B as it was left");
-            p.undoRig();
-            check (closeTo (get (p, "gain2"), 3.0f) && p.getRigSlot() == 1 && ! p.canUndoRig(), "undo in B undoes B's changes only");
-            p.redoRig();
 
-            // Copy: the other slot becomes this one, and that can be undone there.
-            p.switchRigSlot (0);
-            set (p, "gain2", 6.0f);
-            p.flushRigHistory (true);
-            p.copyRigToOtherSlot();
-            check (! p.rigSlotsDiffer(), "Copy to B makes the slots the same");
-            p.switchRigSlot (1);
-            check (closeTo (get (p, "gain2"), 6.0f), "B has A's rig");
-            p.undoRig();
-            check (closeTo (get (p, "gain2"), 8.0f), "and undo in B takes the copy back to what B had");
-
-            // A rig flipped between slots keeps the same values after many flips, and a loaded session starts afresh.
-            for (int i = 0; i < 25; ++i)
-                p.switchRigSlot (i % 2);
-            check (p.getRigSlot() == 0 && closeTo (get (p, "gain2"), 6.0f), "flipping 25 times leaves each slot as it was");
-            juce::MemoryBlock state;
-            p.getStateInformation (state);
-            p.setStateInformation (state.getData(), (int) state.getSize());
-            check (! p.canUndoRig() && ! p.canRedoRig() && p.getRigSlot() == 0 && ! p.rigSlotsDiffer(), "loading a session or host state starts with no history and slot A");
-        }
 
         {
             // The number of steps is capped, and every step is kept up to it.
@@ -2914,7 +2870,7 @@ int main()
         }
 
         {
-            // Flipping slots and undoing while audio runs: finite, bounded, no latency change.
+            // Undoing while audio runs: finite, bounded, no latency change.
             AmpProcessor p;
             prepare (p, 48000.0, 64);
             setClean (p);
@@ -2922,7 +2878,6 @@ int main()
             p.resetRigHistory();
             set (p, "drive.on", 1.0f);
             p.flushRigHistory (true);
-            p.switchRigSlot (1);
             set (p, "gain2", 9.0f);
             set (p, "reverb.on", 1.0f);
             p.flushRigHistory (true);
@@ -2933,7 +2888,6 @@ int main()
 
             for (int b = 0; b < 2000; ++b)
             {
-                if (b % 7 == 0) p.switchRigSlot ((b / 7) % 2);
                 if (b % 11 == 0) { p.undoRig(); p.redoRig(); }
                 juce::AudioBuffer<float> buffer (2, 64);
                 buffer.clear();
@@ -2952,7 +2906,7 @@ int main()
                     }
             }
 
-            check (finite && loudest < 8.0f && p.getLatencySamples() == latency0, "switching slots and undoing while audio runs: finite, bounded, no change in latency");
+            check (finite && loudest < 8.0f && p.getLatencySamples() == latency0, "undoing while audio runs: finite, bounded, no change in latency");
         }
     }
 
@@ -3644,6 +3598,7 @@ int main()
             prepare (rig);
             setClean (rig);
             set (rig, "color.mode", (float) mode);
+            set (rig, "color.on", amount > 0.0f ? 1.0f : 0.0f);
             set (rig, "color.amount", amount);
             juce::MidiBuffer midi;
             juce::Random random (21);
@@ -3692,6 +3647,7 @@ int main()
                 setClean (rig);
                 set (rig, "channel", 1.0f);
                 set (rig, "color.mode", (float) mode);
+                set (rig, "color.on", amount > 0.0f ? 1.0f : 0.0f);
                 set (rig, "color.amount", amount);
                 juce::MidiBuffer midi;
                 juce::Random random (33);
@@ -3743,7 +3699,7 @@ int main()
 
             for (int blockIndex = 0; blockIndex < 200; ++blockIndex)
             {
-                if (blockIndex == 20) set (rig, "color.amount", 8.0f);
+                if (blockIndex == 20) { set (rig, "color.on", 1.0f); set (rig, "color.amount", 8.0f); }
                 if (blockIndex == 100) set (rig, "color.amount", 0.0f);
 
                 juce::AudioBuffer<float> buffer (2, blockSize);
@@ -3770,6 +3726,7 @@ int main()
             prepare (a);
             prepare (b);
             set (a, "color.mode", 1.0f);
+            set (a, "color.on", 1.0f);
             set (a, "color.amount", 7.5f);
             juce::MemoryBlock state;
             a.getStateInformation (state);
@@ -3789,7 +3746,24 @@ int main()
             juce::MemoryBlock oldState;
             AmpProcessor::copyXmlToBinary (*oldXml, oldState);
             b.setStateInformation (oldState.getData(), (int) oldState.getSize());
-            check (get (b, "color.amount") == 0.0f && get (b, "color.mode") == 0.0f, "a rig saved before Color existed loads with Color off");
+            check (get (b, "color.amount") == 0.0f && get (b, "color.mode") == 0.0f && get (b, "color.on") < 0.5f, "a rig saved before Color existed loads with Color off");
+
+            // A rig saved when Color had no switch of its own, with the knob up: it loads with the switch on, so it sounds as it did.
+            {
+                auto xml2 = AmpProcessor::getXmlFromBinary (state.getData(), (int) state.getSize());
+                auto tree2 = juce::ValueTree::fromXml (*xml2);
+
+                for (int i = tree2.getNumChildren() - 1; i >= 0; --i)
+                    if (tree2.getChild (i).getProperty ("id").toString() == "color.on")
+                        tree2.removeChild (i, nullptr);
+
+                auto xml3 = tree2.createXml();
+                juce::MemoryBlock noSwitch;
+                AmpProcessor::copyXmlToBinary (*xml3, noSwitch);
+                set (b, "color.on", 0.0f);
+                b.setStateInformation (noSwitch.getData(), (int) noSwitch.getSize());
+                check (get (b, "color.on") > 0.5f && std::abs (get (b, "color.amount") - 7.5f) < 0.01f, "a rig saved before Color had a switch, with Color above 0, loads with it on");
+            }
 
             a.resetRigHistory();
             set (a, "color.amount", 2.0f);

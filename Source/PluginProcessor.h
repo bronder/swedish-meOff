@@ -246,17 +246,13 @@ public:
     void moveRigPreset (const juce::String& name, int delta);                        // one of yours up (-1) or down (+1) the order
     juce::ChangeBroadcaster presetBroadcaster;   // a preset was loaded: pages that hold values outside the parameters may refresh
 
-    // Undo / redo and A/B compare of the whole rig (every knob, switch, the order of the blocks and the chosen IRs; the metronome
-    // and the other tools are left out, so undoing never changes the click). Each of the two slots, A and B, has its own history.
+    // Undo / redo of the whole rig (every knob, switch, the order of the blocks and the chosen IRs; the metronome
+    // and the other tools are left out, so undoing never changes the click). 
     // A change is one step once the knobs have been still for a third of a second. Message thread only.
     bool canUndoRig() const;
     bool canRedoRig() const;
     bool undoRig();
     bool redoRig();
-    int getRigSlot() const;                    // 0 = A, 1 = B
-    void switchRigSlot (int slot);             // keeps the rig as it is in the slot being left, and loads the other one
-    void copyRigToOtherSlot();                 // the other slot becomes a copy of this one (undoable there)
-    bool rigSlotsDiffer() const;               // the two slots would sound different
     // MIDI control (see MidiControl.h): the audio thread queues what it reads, the message thread applies it (the editor does not need to be open).
     void applyMidiActions();                    // the plugin's own timer calls this; tests call it directly
     int getMidiMessageCount() const { return midiCount.load(); }
@@ -486,7 +482,7 @@ private:
     std::atomic<double> hostBpm { 0.0 };
     std::atomic<float>* inputLevelDb = nullptr, * outputLevelDb = nullptr;
     std::atomic<float>* doublerOn = nullptr, * doublerMs = nullptr;
-    std::atomic<float>* colorAmount = nullptr, * colorMode = nullptr, * spaceAmount = nullptr;
+    std::atomic<float>* colorAmount = nullptr, * colorMode = nullptr, * colorOn = nullptr, * spaceAmount = nullptr;
     std::atomic<float>* limiterOn = nullptr;
     std::atomic<float> limiterLowest { 1.0f };   // the lowest limiter gain since the window last took it (1 = nothing limited)
     juce::SmoothedValue<float> inputGain { 1.0f }, outputGain { 1.0f };

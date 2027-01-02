@@ -134,7 +134,7 @@ const juce::Identifier AmpProcessor::rigPresetProperty { "rigPreset" };
 
 //==============================================================================
 //==============================================================================
-// Undo / redo and A/B compare of the whole rig.
+// Undo / redo of the whole rig.
 // Applies what the audio thread read from MIDI (see MidiControl.h) a few times a second on the message thread, whether or not the editor is open.
 class MidiPump : private juce::Timer
 {
@@ -218,44 +218,6 @@ public:
         s.redo.pop_back();
         apply (s.current);
         return true;
-    }
-
-    void switchSlot (int slot)
-    {
-        slot = juce::jlimit (0, 1, slot);
-        commit (true);
-
-        if (slot == active)
-            return;
-
-        if (! slots[slot].current.isValid())
-            slots[slot].current = slots[active].current.createCopy();   // the first time, B starts as a copy of A
-
-        active = slot;
-        apply (slots[active].current);
-    }
-
-    void copyToOther()
-    {
-        commit (true);
-        auto& from = slots[active];
-        auto& to = slots[1 - active];
-
-        if (to.current.isValid() && ! same (to.current, from.current))
-        {
-            to.undo.push_back (to.current);
-            trim (to.undo);
-        }
-
-        to.current = from.current.createCopy();
-        to.redo.clear();
-        owner.historyBroadcaster.sendChangeMessage();
-    }
-
-    bool slotsDiffer()
-    {
-        commit (true);
-        return slots[1 - active].current.isValid() && ! same (slots[0].current, slots[1].current);
     }
 
     void commit (bool force)
@@ -463,14 +425,6 @@ void AmpProcessor::applyMidiActions()
             static const char* ids[3] = { "channel", "double.on", "limit.on" };
             static const char* names[3] = { "Amp channel", "Doubler", "Limiter" };
 
-            if (a.index == 3)   // A/B: the rig in the other slot
-            {
-                const int to = 1 - getRigSlot();
-                switchRigSlot (to);
-                lastMidiResult = what + ": rig " + (to == 0 ? "A" : "B");
-                continue;
-            }
-
             auto* parameter = apvts.getParameter (ids[juce::jlimit (0, 2, a.index)]);
 
             if (parameter != nullptr)
@@ -544,10 +498,6 @@ bool AmpProcessor::canUndoRig() const { return rigHistory != nullptr && rigHisto
 bool AmpProcessor::canRedoRig() const { return rigHistory != nullptr && rigHistory->canRedo(); }
 bool AmpProcessor::undoRig() { return rigHistory != nullptr && rigHistory->undo(); }
 bool AmpProcessor::redoRig() { return rigHistory != nullptr && rigHistory->redo(); }
-int AmpProcessor::getRigSlot() const { return rigHistory != nullptr ? rigHistory->getSlot() : 0; }
-void AmpProcessor::switchRigSlot (int slot) { if (rigHistory != nullptr) rigHistory->switchSlot (slot); }
-void AmpProcessor::copyRigToOtherSlot() { if (rigHistory != nullptr) rigHistory->copyToOther(); }
-bool AmpProcessor::rigSlotsDiffer() const { return rigHistory != nullptr && rigHistory->slotsDiffer(); }
 void AmpProcessor::flushRigHistory (bool force) { if (rigHistory != nullptr) rigHistory->commit (force); }
 void AmpProcessor::resetRigHistory() { if (rigHistory != nullptr) rigHistory->reset(); }
 
@@ -643,7 +593,6 @@ juce::String AmpProcessor::midiTargetLabel (int cc)
     if (cc == midictl::channelCc)    return "Amp channel (clean or gain)";
     if (cc == midictl::doublerCc)    return "Doubler on or off";
     if (cc == midictl::limiterCc)    return "Limiter on or off";
-    if (cc == midictl::abCc)         return "Flip rig A / B";
     if (cc == 44)                    return "Next preset";
     if (cc == 45)                    return "Previous preset";
 
@@ -781,6 +730,7 @@ AmpProcessor::AmpProcessor()
     doublerMs = apvts.getRawParameterValue ("double.ms");
     colorAmount = apvts.getRawParameterValue ("color.amount");
     colorMode = apvts.getRawParameterValue ("color.mode");
+    colorOn = apvts.getRawParameterValue ("color.on");
     spaceAmount = apvts.getRawParameterValue ("space.amount");
     limiterOn = apvts.getRawParameterValue ("limit.on");
 
@@ -864,6 +814,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout AmpProcessor::createParamete
     // Color: a little tape, tube or exciter character after the amp and cabinet. 0 is not in the sound at all (bit for bit), so every older rig sounds as it did.
     layout.add (makeKnob ("color.amount", "Color", 0.0f, 2));
     layout.add (std::make_unique<juce::AudioParameterChoice> (withVersionHint ("color.mode", 2), "Color Type", juce::StringArray { "Tape", "Tube", "Exciter" }, 0));
+    layout.add (std::make_unique<juce::AudioParameterBool> (withVersionHint ("color.on", 2), "Color On", false));   // off keeps the knob where it is; a rig saved before this switch existed has it on when Color was above 0
 
     // Space: a real stereo room after the cabinet (on the Cab page). 0 is not in the sound at all (bit for bit), so every older rig sounds as it did.
     layout.add (makeKnob ("space.amount", "Space", 0.0f, 2));
@@ -1700,7 +1651,7 @@ void AmpProcessor::processBlockInner (juce::AudioBuffer<float>& buffer, juce::Mi
 
             case blocks::Cab:
                 processCabinet (channels, active, numSamples);
-                color.setParams ({ juce::jlimit (0, 2, (int) (colorMode->load() + 0.5f)), colorAmount->load() * 0.1f });
+                color.setParams ({ juce::jlimit (0, 2, (int) (colorMode->load() + 0.5f)), colorOn->load() > 0.5f ? colorAmount->load() * 0.1f : 0.0f });
                 color.process (channels, active, numSamples);   // off (0) leaves the samples alone
 
                 space.setAmount (spaceAmount->load() * 0.1f);
@@ -2388,6 +2339,11 @@ void AmpProcessor::applyState (const juce::ValueTree& loaded)
             if (! saved.contains (withId->getParameterID()))
                 withId->setValueNotifyingHost (withId->getDefaultValue());
 
+    // A rig saved before Color had its own switch: Color is on when its knob was above 0, so it sounds as it did.
+    if (! saved.contains ("color.on"))
+        if (auto* on = apvts.getParameter ("color.on"))
+            on->setValueNotifyingHost (apvts.getRawParameterValue ("color.amount")->load() > 0.0f ? 1.0f : 0.0f);
+
     // A rig saved before the four extra drive pedals existed keeps them off the board.
     for (int b : { (int) blocks::Jade, (int) blocks::Lemon, (int) blocks::Gilt, (int) blocks::Gnaw, (int) blocks::Fuzz, (int) blocks::Octave, (int) blocks::Harmonizer, (int) blocks::Contour, (int) blocks::Wah, (int) blocks::Sustain })
         if (! saved.contains (blocks::info (b).onId))
@@ -2862,7 +2818,7 @@ juce::StringArray AmpProcessor::blockParameterIds (int block)
     const auto& info = blocks::info (block);
 
     if (block == blocks::Amp)
-        ids.addArray ({ "channel", "gain1", "volume1", "gain2", "volume2", "bass", "mid", "treble", "presence", "color.amount", "color.mode" });
+        ids.addArray ({ "channel", "gain1", "volume1", "gain2", "volume2", "bass", "mid", "treble", "presence", "color.amount", "color.mode", "color.on" });
 
     for (int k = 0; k < info.numKnobs; ++k)
         ids.add (info.knobs[k].id);
@@ -3189,7 +3145,7 @@ AmpProcessor::PresetResult AmpProcessor::loadPreset (int block, const juce::Stri
         if (xml->getTagName() != "BlockPreset" || xml->getStringAttribute ("block") != blocks::info (block).key)
             return { false, "\"" + name + "\" is not a " + blocks::info (block).name + " preset." };
 
-        bool hasBoostBass = false, hasBoostOut = false, hasColor = false, hasSpace = false;
+        bool hasBoostBass = false, hasBoostOut = false, hasColor = false, hasSpace = false, hasColorOn = false;
 
         for (auto* param : xml->getChildWithTagNameIterator ("PARAM"))
         {
@@ -3197,6 +3153,7 @@ AmpProcessor::PresetResult AmpProcessor::loadPreset (int block, const juce::Stri
             hasBoostBass = hasBoostBass || id == "boost.bass";
             hasBoostOut = hasBoostOut || id == "boost.out";
             hasColor = hasColor || id == "color.amount";
+            hasColorOn = hasColorOn || id == "color.on";
             hasSpace = hasSpace || id == "space.amount";
 
             if (auto* parameter = apvts.getParameter (id))
@@ -3210,6 +3167,10 @@ AmpProcessor::PresetResult AmpProcessor::loadPreset (int block, const juce::Stri
         if (block == blocks::Amp && ! hasColor)   // an amp preset from before Color existed: Color off, so it sounds as it did
             if (auto* colorKnob = apvts.getParameter ("color.amount"))
                 colorKnob->setValueNotifyingHost (0.0f);
+
+        if (block == blocks::Amp && ! hasColorOn)   // an amp preset from before Color had a switch: on when its Color was above 0
+            if (auto* colorSwitch = apvts.getParameter ("color.on"))
+                colorSwitch->setValueNotifyingHost (apvts.getRawParameterValue ("color.amount")->load() > 0.0f ? 1.0f : 0.0f);
 
         if (block == blocks::Cab && ! hasSpace)   // a cabinet preset from before Space existed: Space off, so it sounds as it did
             if (auto* spaceKnob = apvts.getParameter ("space.amount"))
@@ -3341,6 +3302,7 @@ void AmpProcessor::resetChain()
     };
 
     setKnob ("color.amount", 0.0f);
+    setKnob ("color.on", 0.0f);
     setKnob ("space.amount", 0.0f);
 
     for (const char* id : { "gain1", "volume1", "gain2", "volume2", "bass", "mid", "treble", "presence",

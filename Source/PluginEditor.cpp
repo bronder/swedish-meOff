@@ -142,7 +142,6 @@ AmpEditor::AmpEditor (AmpProcessor& p)
     content.addChildComponent (boardPost);
     content.addAndMakeVisible (statusLine);
     content.addAndMakeVisible (toolBar);
-    content.addAndMakeVisible (historyBar.copyButton);   // "Copy to B" sits in the bottom bar
 
     // The Cab and EQ pages fill their own tab; the pedals' pages (and the big Amp page, for TONE3000) open over the stage.
     for (int b = 0; b < blocks::Count; ++b)
@@ -545,7 +544,6 @@ void AmpEditor::resized()
     boardPost.setBounds (0, 158, designWidth, 654);
     statusLine.setBounds (30, 816, designWidth - 60, 18);
     toolBar.setBounds (24, 838, designWidth - 48, 36);
-    historyBar.copyButton.setBounds (designWidth - 24 - 6 - 104, 840, 104, 32);
 
     overlay.setBounds (0, 68, designWidth, 768);
     overlayPresets.setBounds (400 + inset, 30, 560, 44);

@@ -267,6 +267,57 @@ private:
     juce::ParameterAttachment attachment;
 };
 
+// A small lamp that is also a switch (Color's on/off, the noise gate's): click it to turn the thing on or off; the lamp is lit while it is on.
+class AmpPage::PowerLed : public juce::Component, public juce::SettableTooltipClient
+{
+public:
+    PowerLed (juce::AudioProcessorValueTreeState& apvts, const char* parameterId, const juce::String& title, const juce::String& tip)
+        : attachment (*apvts.getParameter (parameterId), [this] (float v) { on = v > 0.5f; repaint(); if (onChange) onChange (on); })
+    {
+        setTitle (title);
+        setTooltip (tip);
+        setMouseCursor (juce::MouseCursor::PointingHandCursor);
+        attachment.sendInitialUpdate();
+    }
+
+    bool isOn() const { return on; }
+    void setOn (bool v) { attachment.setValueAsCompleteGesture (v ? 1.0f : 0.0f); }
+    std::function<void (bool)> onChange;
+
+    void mouseEnter (const juce::MouseEvent&) override { over = true; repaint(); }
+    void mouseExit (const juce::MouseEvent&) override { over = false; repaint(); }
+    void mouseUp (const juce::MouseEvent& e) override { if (getLocalBounds().contains (e.getPosition())) setOn (! on); }
+
+    void paint (juce::Graphics& g) override
+    {
+        const auto c = getLocalBounds().toFloat().getCentre();
+        const float r = 6.0f;
+
+        if (on)   // a soft glow, then the lamp
+        {
+            g.setColour (fd::lampOn().withAlpha (0.22f));
+            g.fillEllipse (c.x - r - 4.0f, c.y - r - 4.0f, 2.0f * (r + 4.0f), 2.0f * (r + 4.0f));
+        }
+
+        g.setColour (juce::Colour (0xff0d0b09));
+        g.fillEllipse (c.x - r - 2.2f, c.y - r - 2.2f, 2.0f * (r + 2.2f), 2.0f * (r + 2.2f));
+        g.setColour (over ? juce::Colour (0xffe6e0d2) : juce::Colour (0xffa59f92));
+        g.drawEllipse (c.x - r - 2.2f, c.y - r - 2.2f, 2.0f * (r + 2.2f), 2.0f * (r + 2.2f), 1.4f);
+        g.setColour (on ? fd::lampOn() : juce::Colour (0xff3a1a16));
+        g.fillEllipse (c.x - r, c.y - r, 2.0f * r, 2.0f * r);
+
+        if (on)
+        {
+            g.setColour (juce::Colours::white.withAlpha (0.55f));
+            g.fillEllipse (c.x - r * 0.5f, c.y - r * 0.7f, r * 0.7f, r * 0.5f);
+        }
+    }
+
+private:
+    bool on = false, over = false;
+    juce::ParameterAttachment attachment;
+};
+
 // The name of Color's type under its knob (Tape, Tube or Exciter): click for a menu, or turn the wheel over it. Drawn in ink on the plate.
 class AmpPage::ColorType : public juce::Component, public juce::SettableTooltipClient
 {
@@ -367,10 +418,39 @@ AmpPage::AmpPage (AmpProcessor& p, bool headOnly)
         colorKnob->setTooltip ("Color: a touch of tape, tube or exciter character after the amp and the cabinet. 0 is off: the sound is untouched. The name under the knob picks the type.");
         colorKnob->setSkin (fd::Skin::Amp);
         colorKnob->setShowText (false, false);
-        colorKnob->onValueChange = [this] { repaint(); };
+        colorKnob->onValueChange = [this]
+        {
+            repaint();
+
+            if (colorLed != nullptr && ! colorLed->isOn() && colorKnob->isMouseOverOrDragging())   // turning an off Color knob switches it on, so it never seems dead
+                colorLed->setOn (true);
+        };
         addAndMakeVisible (*colorKnob);
         colorType = std::make_unique<ColorType> (p.apvts, juce::Colour (0xff2b2418));
         addAndMakeVisible (*colorType);
+        colorLed = std::make_unique<PowerLed> (p.apvts, "color.on", "Color on or off",
+                                               "Color on or off. Off leaves the sound untouched and keeps the knob where it is. Turning the knob switches it on.");
+        colorLed->onChange = [this] (bool on) { colorKnob->setAlpha (on ? 1.0f : 0.5f); colorType->setAlpha (on ? 1.0f : 0.5f); };
+        colorLed->onChange (colorLed->isOn());
+        addAndMakeVisible (*colorLed);
+
+        // The noise gate's Threshold, for the NAM unit: the Gate pedal's own knob, read in dB as Gateway does. Its lamp is the gate's switch.
+        gateKnob = std::make_unique<fd::Knob> (p.apvts, "gate.threshold", "Threshold");
+        gateKnob->setXL (false);
+        gateKnob->setSkin (fd::Skin::Nam);
+        gateKnob->setShowText (false, false);
+        gateKnob->textFromValueFunction = [] (double v) { return juce::String (-75.0 + 4.5 * v, 1) + " dB"; };   // the Gate pedal's range: -75 dB at 0 to -30 dB at 10
+        gateKnob->updateText();
+        gateKnob->setAlwaysValue (true);
+        gateKnob->setTooltip ("Noise gate threshold: how quiet the playing has to get before the gate closes. It is the Gate pedal's Threshold. The lamp above turns the gate on or off.");
+        gateKnob->onValueChange = [this] { repaint(); };
+        gateKnob->setVisible (false);
+        addChildComponent (*gateKnob);
+        gateLed = std::make_unique<PowerLed> (p.apvts, "gate.on", "Noise gate on or off", "Noise gate on or off (the same gate as the Gate pedal). Threshold sets where it closes.");
+        gateLed->onChange = [this] (bool on) { gateKnob->setAlpha (on ? 1.0f : 0.45f); };
+        gateLed->onChange (gateLed->isOn());
+        gateLed->setVisible (false);
+        addChildComponent (*gateLed);
     }
 
     pad1 = std::make_unique<ChannelPad> (p.apvts, 0, "1", "Clean");
@@ -391,6 +471,7 @@ AmpPage::AmpPage (AmpProcessor& p, bool headOnly)
     for (int i = 0; i < 2; ++i)
     {
         gainText[(size_t) i] = knobs[(size_t) (i == 0 ? 0 : 2)]->textFromValueFunction;
+        levelText[(size_t) i] = knobs[(size_t) (i == 0 ? 1 : 3)]->textFromValueFunction;
         auto& row = rows[(size_t) i];
         row.builtIn.setClickingTogglesState (false);
         row.profile.setClickingTogglesState (false);
@@ -900,7 +981,10 @@ void AmpPage::paint (juce::Graphics& g)
     if (head)
     {
         // The head is a rendered picture (AmpBackdrop); only the knobs and the switch are live. Color is not in the picture, so its name and marks are drawn here in the same ink.
-        const auto ink = namMode ? juce::Colour (0xff26292c) : juce::Colour (0xff2b2418);
+        if (namMode)
+            return;   // the NAM unit's picture has Color's name and its marks (and Threshold's) on it
+
+        const auto ink = juce::Colour (0xff2b2418);
         const juce::Point<float> centre { colorCentreX, 80.0f };
         g.setColour (ink);
         g.setFont (fd::font (fd::Face::Bold, 9.5f, 0.16f));
@@ -965,29 +1049,42 @@ void AmpPage::resized()
         if (namMode)
         {
             // The NAM unit: this channel's trim and level, then the tone (the amp's tone stack still shapes a profile).
+            // Input, Threshold, Level, Color, then the tone: the same order as Gateway, with Color after the profile's own knobs. All the same size (the picture has a ring for each).
             const int trim = namChannel == 0 ? 0 : 2, level = trim + 1;
-            const float xs[6] = { 310.0f, 420.0f, 620.0f, 740.0f, 860.0f, 980.0f };
-            const int order[6] = { trim, level, 4, 5, 6, 7 };
+            const float xs[8] = { 304.0f, 396.0f, 488.0f, 580.0f, 698.0f, 790.0f, 882.0f, 974.0f };
 
             for (int i = 0; i < 8; ++i)
             {
                 const bool shown = i == trim || i == level || i >= 4;
                 knobs[(size_t) i]->setVisible (shown);
                 knobs[(size_t) i]->setSkin (fd::Skin::Nam);
+                knobs[(size_t) i]->setAlwaysValue (i == trim || i == level);
             }
 
-            for (int k = 0; k < 6; ++k)
-                knobs[(size_t) order[k]]->setBox (juce::Rectangle<float> (58.0f, 58.0f).withCentre ({ xs[k], 80.0f }));
+            for (int i : { 1, 3 })   // Level reads in dB: the volume is a squared taper, 10 is 0 dB
+                knobs[(size_t) i]->textFromValueFunction = i == level ? std::function<juce::String (double)> ([] (double v) { return v <= 0.0 ? juce::String ("-inf dB") : juce::String (40.0 * std::log10 (v / 10.0), 1) + " dB"; })
+                                                                      : levelText[(size_t) (i == 1 ? 0 : 1)];
 
-            // Color sits in the gap between the profile's knobs and the tone knobs.
-            colorCentreX = 524.0f;
+            knobs[(size_t) level]->updateText();
+            knobs[(size_t) trim]->setBox (juce::Rectangle<float> (58.0f, 58.0f).withCentre ({ xs[0], 80.0f }));
+            gateKnob->setBox (juce::Rectangle<float> (58.0f, 58.0f).withCentre ({ xs[1], 80.0f }));
+            knobs[(size_t) level]->setBox (juce::Rectangle<float> (58.0f, 58.0f).withCentre ({ xs[2], 80.0f }));
+            colorCentreX = xs[3];
             colorKnob->setSkin (fd::Skin::Nam);
-            colorKnob->setBox (juce::Rectangle<float> (46.0f, 46.0f).withCentre ({ colorCentreX, 80.0f }));
-            colorType->setInk (juce::Colour (0xff26292c));
-            colorType->setBounds (juce::Rectangle<int> (72, 15).withCentre ({ (int) colorCentreX, 118 }));
+            colorKnob->setBox (juce::Rectangle<float> (58.0f, 58.0f).withCentre ({ colorCentreX, 80.0f }));
 
-            knobs[(size_t) trim]->setTooltip ("Input trim: how hard your guitar hits the profile (centre is 0 dB, plus or minus 12 dB)");
-            knobs[(size_t) level]->setTooltip ("Level: this channel's output level");
+            for (int k = 4; k < 8; ++k)
+                knobs[(size_t) k]->setBox (juce::Rectangle<float> (58.0f, 58.0f).withCentre ({ xs[k], 80.0f }));
+
+            gateKnob->setVisible (true);
+            gateLed->setVisible (true);
+            gateLed->setBounds (juce::Rectangle<int> (30, 24).withCentre ({ (int) xs[1], 13 }));
+            colorLed->setBounds (juce::Rectangle<int> (30, 24).withCentre ({ (int) colorCentreX, 13 }));
+            colorType->setInk (juce::Colour (0xff26292c));
+            colorType->setBounds (juce::Rectangle<int> (72, 15).withCentre ({ (int) colorCentreX, 120 }));
+
+            knobs[(size_t) trim]->setTooltip ("Input: how hard your guitar hits the profile, in dB (0 dB in the middle, plus or minus 12 dB)");
+            knobs[(size_t) level]->setTooltip ("Level: this channel's output level, in dB (10 is 0 dB)");
             channelSwitch->setBounds (160, 28, 102, 96);
             return;
         }
@@ -997,7 +1094,14 @@ void AmpPage::resized()
             k->setVisible (true);
             k->setSkin (fd::Skin::Amp);
             k->setTooltip ({});
+            k->setAlwaysValue (false);
         }
+
+        knobs[1]->textFromValueFunction = levelText[0];
+        knobs[3]->textFromValueFunction = levelText[1];
+        gateKnob->setVisible (false);
+        gateLed->setVisible (false);
+        colorLed->setBounds (juce::Rectangle<int> (30, 24).withCentre ({ 641, 17 }));
 
         // The knobs sit on the rendered plate (tools/amp_art/render_amp.py, KNOBS and TOGGLE): this component starts 236 px down the picture.
         const float xs[8] = { 300.0f, 392.0f, 484.0f, 576.0f, 706.0f, 800.0f, 894.0f, 988.0f };
@@ -3640,6 +3744,70 @@ void drawPresetAction (juce::Graphics& g, int kind, juce::Rectangle<float> r, ju
     }
 }
 
+// A row of gain buttons (Clean, Edge, Crunch, Lead, High Gain) that can be combined: none lit means every gain level. Used by the library and by the Presets list.
+class GainChips : public juce::Component
+{
+public:
+    GainChips()
+    {
+        const auto groups = namlib::gainGroups();
+
+        for (int i = 0; i < groups.size(); ++i)
+        {
+            auto* b = buttons.add (new juce::TextButton (groups[i]));
+            b->setClickingTogglesState (true);
+            b->setTooltip ("Show " + groups[i] + (groups[i] == "High Gain" ? " amps" : " amps") + ". Press several to see more than one; press none to see every gain level.");
+            b->onClick = [this] { if (onChange) onChange(); };
+            addAndMakeVisible (b);
+        }
+    }
+
+    juce::StringArray selected() const
+    {
+        juce::StringArray s;
+
+        for (auto* b : buttons)
+            if (b->getToggleState())
+                s.add (b->getButtonText());
+
+        return s;
+    }
+
+    void setSelected (const juce::StringArray& names)
+    {
+        for (auto* b : buttons)
+            b->setToggleState (names.contains (b->getButtonText()), juce::dontSendNotification);
+    }
+
+    void clear() { setSelected ({}); }
+    juce::Button* button (const juce::String& name) const { for (auto* b : buttons) if (b->getButtonText() == name) return b; return nullptr; }
+
+    /** Whether a thing with this gain name passes: anything does while no button is lit. */
+    bool allows (const juce::String& gainName) const
+    {
+        const auto s = selected();
+        return s.isEmpty() || s.contains (gainName);
+    }
+
+    std::function<void()> onChange;
+
+    void resized() override
+    {
+        auto r = getLocalBounds();
+        const int gap = 6, n = buttons.size();
+        const int w = n > 0 ? (getWidth() - gap * (n - 1)) / n : 0;
+
+        for (int i = 0; i < n; ++i)
+        {
+            buttons[i]->setBounds (i == n - 1 ? r : r.removeFromLeft (w));
+            r.removeFromLeft (gap);
+        }
+    }
+
+private:
+    juce::OwnedArray<juce::TextButton> buttons;
+};
+
 class PresetManagerPanel : public juce::Component,
                            private juce::ListBoxModel,
                            private juce::ChangeListener,
@@ -3671,17 +3839,6 @@ public:
         search.onTextChange = [this] { rebuild(); };
         addAndMakeVisible (search);
 
-        gainBox.addItem ("All gain levels", 1);
-
-        {
-            const auto groups = namlib::gainGroups();
-
-            for (int i = 0; i < groups.size(); ++i)
-                gainBox.addItem (groups[i], i + 2);
-        }
-
-        gainBox.setSelectedId (1, juce::dontSendNotification);
-        gainBox.setTooltip ("Show only the presets that play a clean, edge, crunch, lead or high gain amp");
         gainBox.onChange = [this] { rebuild(); };
         addAndMakeVisible (gainBox);
 
@@ -3724,7 +3881,12 @@ public:
     void selectByKey (const juce::String& key) { for (int i = 0; i < rows.size(); ++i) if (rows[i].key == key) list.selectRow (i); }
     void doAction (const juce::String& key, int action) { for (int i = 0; i < rows.size(); ++i) if (rows[i].key == key) act (i, (Action) action); }
     void setSearchText (const juce::String& text) { search.setText (text, false); rebuild(); }
-    void setGainFilter (int id) { gainBox.setSelectedId (id, juce::dontSendNotification); rebuild(); }
+    void setGainFilter (int id)   // 1 = every gain level, 2 and up: that one (Clean, Edge, ...)
+    {
+        const auto groups = namlib::gainGroups();
+        gainBox.setSelected (id > 1 && id - 2 < groups.size() ? juce::StringArray (groups[id - 2]) : juce::StringArray());
+        rebuild();
+    }
     void renameTo (const juce::String& key, const juce::String& to) { const auto r = processor.renameRigPreset (key, to); say (r.ok ? "Renamed to " + r.message + "." : r.message); rebuild (r.ok ? r.message : key); }
     juce::Point<int> actionCentre (int row, int action) const
     {
@@ -3745,9 +3907,9 @@ public:
     {
         auto c = getLocalBounds();
         auto top = c.removeFromTop (38);
-        gainBox.setBounds (top.removeFromRight (170));
-        top.removeFromRight (8);
         search.setBounds (top);
+        c.removeFromTop (8);
+        gainBox.setBounds (c.removeFromTop (30));
         c.removeFromTop (10);
         auto bar = c.removeFromBottom (36);
         c.removeFromBottom (6);
@@ -3807,7 +3969,7 @@ private:
         ownCount = processor.listPresets (-1).size();
         rows.clear();
         const auto words = juce::StringArray::fromTokens (search.getText().trim(), " ", "");
-        const auto wantedGain = gainBox.getSelectedId() > 1 ? gainBox.getText() : juce::String();
+        const auto wantedGain = gainBox.selected();
         const auto marked = processor.favouriteNames (-1);
         const auto& library = entries();
 
@@ -3864,7 +4026,7 @@ private:
 
             r.gain = gain;
 
-            if (wantedGain.isNotEmpty() && gain != wantedGain)
+            if (wantedGain.size() > 0 && ! wantedGain.contains (gain))
                 return;
 
             const auto hay = name + " " + r.line2 + " " + (factory ? "factory" : "") + " " + gain;
@@ -3884,7 +4046,7 @@ private:
             for (const auto& n : AmpProcessor::factoryPresetNames())
                 add (AmpProcessor::factoryPrefix + n, n, true);
 
-        filtered = words.size() > 0 || wantedGain.isNotEmpty();
+        filtered = words.size() > 0 || wantedGain.size() > 0;
         emptyNote.setText (group == mine && ownCount == 0 ? "You have not saved any presets yet.\n\nSet the sound up, then press Save current sound."
                            : group == favourites ? "No favorites yet. Press the star on a preset to keep it here."
                            : "Nothing matches. Clear the search or the gain filter.", juce::dontSendNotification);
@@ -4263,7 +4425,7 @@ private:
     std::function<const juce::Array<namlib::Entry>&()> entries;
     juce::ListBox list;
     juce::TextEditor search;
-    juce::ComboBox gainBox;
+    GainChips gainBox;
     juce::TextButton saveButton { "Save current sound" }, importButton { "Import..." };
     juce::Label message, emptyNote;
     juce::Array<Row> rows;
@@ -4324,6 +4486,8 @@ public:
         kindBox.setSelectedId (1, juce::dontSendNotification);
         kindBox.setTooltip ("Show only whole amp and cab captures, or only amps without a cabinet. The kind comes from TONE3000 or from the profile file; click a profile's tag to set it yourself.");
         kindBox.onChange = [this] { rebuild(); };
+        gainChips.onChange = [this] { rebuild(); };
+        addChildComponent (gainChips);
         creatorBox.setTooltip ("Show only the profiles from one creator");
         creatorBox.onChange = [this] { rebuild(); };
         emptyNote.setJustificationType (juce::Justification::centred);
@@ -4515,9 +4679,9 @@ public:
 
                 bits.add (sizeText (e.file));
                 bits.add ("added " + e.file.getLastModificationTime().formatted ("%d %b %Y"));
-                g.drawText (bits.joinIntoString ("   \xc2\xb7   "), inner.getX(), inner.getY() + 21, inner.getWidth(), 16, juce::Justification::centredLeft, true);
+                g.drawText (bits.joinIntoString (juce::String::fromUTF8 ("   \xc2\xb7   ")), inner.getX(), inner.getY() + 21, inner.getWidth(), 16, juce::Justification::centredLeft, true);
                 g.setColour (fd::cream().withAlpha (0.65f));
-                g.drawFittedText (tone3000::licenceText (e.licence) + (e.source.isNotEmpty() ? "   \xc2\xb7   " + e.source : juce::String()),
+                g.drawFittedText (tone3000::licenceText (e.licence) + (e.source.isNotEmpty() ? juce::String::fromUTF8 ("   \xc2\xb7   ") + e.source : juce::String()),
                                   inner.getX(), inner.getY() + 39, inner.getWidth(), 28, juce::Justification::topLeft, 2, 1.0f);
             }
             else
@@ -4579,7 +4743,10 @@ public:
         }
 
         search.setBounds (top);
-        c.removeFromTop (10);
+        c.removeFromTop (8);
+        gainRow = c.removeFromTop (gainChips.isVisible() ? 30 : 0);
+        gainChips.setBounds (gainRow);
+        c.removeFromTop (gainChips.isVisible() ? 8 : 2);
         crumbArea = c.removeFromTop (28);
         auto res = c.removeFromTop (26);
         resultsArea = res.removeFromLeft (160);
@@ -5039,7 +5206,7 @@ private:
         presetMode = on;
         presets->setVisible (on);
 
-        for (auto* c : std::initializer_list<juce::Component*> { &list, &sortBox, &creatorBox, &counts, &load1, &load2, &trash, &addFiles, &addFolder, &recommended, &message })
+        for (auto* c : std::initializer_list<juce::Component*> { &list, &sortBox, &creatorBox, &gainChips, &counts, &load1, &load2, &trash, &addFiles, &addFolder, &recommended, &message })
             c->setVisible (! on);
 
         if (on)
@@ -5101,6 +5268,8 @@ private:
         const int mode = juce::jmax (0, sortBox.getSelectedId() - 1);
         const bool ampsHere = scope.section == 1;
         const int kind = ampsHere ? kindBox.getSelectedId() : 1;
+        const bool gainHere = scope.section == 0 || scope.section == 1 || scope.section == 3;   // pedals and cabinets have no gain level
+        const auto gainPick = gainHere ? gainChips.selected() : juce::StringArray();
         std::vector<namlib::Entry> passing;
 
         for (const auto& e : all)
@@ -5111,6 +5280,7 @@ private:
             if (creatorWanted.isNotEmpty() && e.creator != creatorWanted)
                 continue;
 
+            if (gainPick.size() > 0 && ! gainPick.contains (e.gain.isEmpty() ? juce::String ("Not sorted") : e.gain)) continue;
             if (kind == 2 && e.gear != "ampcab") continue;
             if (kind == 3 && e.gear != "amp")    continue;
 
@@ -5147,7 +5317,7 @@ private:
             juce::StringArray bits;
             bits.add (r.entry.amp);
             if (r.entry.creator.isNotEmpty()) bits.add (r.entry.creator);
-            r.meta = bits.joinIntoString ("  \xc2\xb7  ");
+            r.meta = bits.joinIntoString (juce::String::fromUTF8 ("  \xc2\xb7  "));
             rows.add (r);
         }
 
@@ -5158,12 +5328,18 @@ private:
             for (const auto& e : all)
                 irs += e.gear == "cab" ? 1 : 0;
 
-            counts.setText (juce::String (all.size() - irs) + (all.size() - irs == 1 ? " profile" : " profiles") + "   \xc2\xb7   " + juce::String (ampCount()) + (ampCount() == 1 ? " amp" : " amps")
-                                + "   \xc2\xb7   " + juce::String (irs) + (irs == 1 ? " cabinet IR" : " cabinet IRs"), juce::dontSendNotification);
+            counts.setText (juce::String (all.size() - irs) + (all.size() - irs == 1 ? " profile" : " profiles") + juce::String::fromUTF8 ("   \xc2\xb7   ") + juce::String (ampCount()) + (ampCount() == 1 ? " amp" : " amps")
+                                + juce::String::fromUTF8 ("   \xc2\xb7   ") + juce::String (irs) + (irs == 1 ? " cabinet IR" : " cabinet IRs"), juce::dontSendNotification);
         }
         emptyNote.setText (all.isEmpty() ? "Your library is empty.\n\nUse Browse TONE3000 in the app, Add files... or Add folder..., or drop .nam files here."
                                          : "Nothing matches. Clear the search or the filters, or pick another folder.", juce::dontSendNotification);
         emptyNote.setVisible (rows.isEmpty());
+
+        if (gainChips.isVisible() != gainHere)
+        {
+            gainChips.setVisible (gainHere);
+            resized();
+        }
 
         if (kindBox.isVisible() != ampsHere)
         {
@@ -5681,6 +5857,8 @@ private:
 
     fd::Look look;
     juce::ComboBox sortBox, kindBox, creatorBox;
+    GainChips gainChips;   // Clean ... High Gain, above the list (amps only; the cabinets and pedals have no gain level)
+    juce::Rectangle<int> gainRow;
     juce::Label emptyNote, counts;
     juce::Rectangle<int> sideArea, dividerArea, contentArea, crumbArea, resultsArea, detailArea;
     int sideWidth = 292, dragStartWidth = 0;
@@ -5849,8 +6027,8 @@ private:
         g.drawText (pack.title, 18, 6, w - 360, 22, juce::Justification::centredLeft, true);
         g.setColour (fd::creamDim());
         g.setFont (fd::font (fd::Face::Medium, 12.5f));
-        g.drawText (juce::String (pack.creator) + "  \xc2\xb7  " + kindOf (pack.gear) + "  \xc2\xb7  " + juce::String (pack.models) + (pack.models == 1 ? " model" : " models")
-                        + "  \xc2\xb7  " + (juce::String (pack.licence) == "t3k" ? juce::String ("TONE3000 licence") : juce::String (pack.licence)), 18, 30, w - 360, 20, juce::Justification::centredLeft, true);
+        g.drawText (juce::String (pack.creator) + juce::String::fromUTF8 ("  \xc2\xb7  ") + kindOf (pack.gear) + juce::String::fromUTF8 ("  \xc2\xb7  ") + juce::String (pack.models) + (pack.models == 1 ? " model" : " models")
+                        + juce::String::fromUTF8 ("  \xc2\xb7  ") + (juce::String (pack.licence) == "t3k" ? juce::String ("TONE3000 licence") : juce::String (pack.licence)), 18, 30, w - 360, 20, juce::Justification::centredLeft, true);
 
         const auto box = buttonBox (w, h);
 

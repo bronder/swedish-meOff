@@ -67,6 +67,7 @@ private:
 
 /** What the NAM unit's display shows and does: the profile on the channel in use, previous and next, the library, TONE3000, the cab choice and the level match. */
 class NamFace : public juce::Component,
+                public juce::SettableTooltipClient,
                 private juce::Timer
 {
 public:
@@ -141,9 +142,11 @@ private:
 
 /** The profiles: your favourites (a click loads one into the channel chosen with the Load into switch), the library, level matching, TONE3000. */
 class ProfilesPanel : public juce::Component,
+                      public juce::TooltipClient,
                       private juce::Timer
 {
 public:
+    juce::String getTooltip() override;   // the whole name of the profile under the mouse
     ProfilesPanel (AmpProcessor&, std::function<void (int, const juce::File&)> loadInto);
     ~ProfilesPanel() override;
 

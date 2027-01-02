@@ -130,6 +130,8 @@ public:
     void setLabelText (const juce::String& t) { labelText = t; setTitle (t); repaint(); }
     void setXL (bool isXL) { xl = isXL; repaint(); }  // bigger value text, as the amp's gain knobs and the pedals' main knob
     void setShowText (bool label, bool value) { showLabel = label; showValue = value; repaint(); }
+    /** On the amp's rendered knobs the value shows only under the mouse; this keeps it showing (the NAM unit's Input, Threshold and Level, in dB). */
+    void setAlwaysValue (bool on) { if (alwaysValue != on) { alwaysValue = on; repaint(); } }
     /** Moves the name down, for knobs whose rings reach past their box. */
     void setLabelDrop (float px) { labelDrop = px; repaint(); }
     void setSkin (Skin s) { skin = s; repaint(); }
@@ -161,6 +163,7 @@ private:
     juce::String labelText;
     bool xl = false, showLabel = true, showValue = true;
     float labelDrop = 0.0f;
+    bool alwaysValue = false;
     Skin skin = Skin::Gold;
     juce::Colour faderCap = juce::Colour (0xffd8d9dc);
     juce::String spriteArt;
