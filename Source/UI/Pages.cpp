@@ -1313,6 +1313,18 @@ void PedalPage::setUpModulationControls()
     divisionBox.setTooltip ("How long one sweep lasts in tempo mode.");
     addAndMakeVisible (divisionBox);
 
+    if (block == blocks::Chorus)
+    {
+        // The chorus's type: Classic (the chorus it always was), or Single, Triple, Warm or Wide.
+        for (int i = 0; i < amp::fx::chorusTypeCount; ++i)
+            delayModeBox.addItem (amp::fx::chorusTypeNames[i], i + 1);
+
+        delayModeAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (apvts, "chorus.type", delayModeBox);
+        delayModeBox.setTitle ("Chorus type");
+        delayModeBox.setTooltip ("Chorus type: Classic is the chorus it always was. Single is one dark, smooth voice. Triple is three voices, lusher. Warm is two voices panned left and right. Wide is three voices with a slow random drift. Width, tempo mode, Low cut and Tone work on all of them.");
+        addAndMakeVisible (delayModeBox);
+    }
+
     for (auto* b : { &syncButton, &hostButton })
         b->onStateChange = [this] { updateTremoloControls(); };
 
@@ -1502,7 +1514,7 @@ void PedalPage::paintSideText (juce::Graphics& g, juce::Rectangle<float> column,
             "Shuts the sound off between notes, so the hiss and hum in front of a high-gain amp are not turned up. Threshold is how loud a note must be to open it, Release how slowly it fades, Depth how far it closes. It opens fast enough to keep the pick. Hold is how long it waits once you are quiet before it starts to close, so a long note that rings down is not chopped.",
             "The level rising and falling, like the tremolo in an old amp. Rate is how fast, Depth how far the level falls (the top is always full level, so it never gets louder), Shape goes from a smooth sine through a triangle to a soft square chop. Pan (under More controls) swings the right side half a cycle behind the left, so the sound moves from side to side. Tempo makes one cycle one note.",
             "Sweeps two notches through your sound. Rate is how fast they travel, Depth how far, Feedback how sharp and ringing they get (turn it up for a more vocal, stronger sweep), Mix how much of the effect is added. Low cut (under More controls) takes the low end out of the effect only, so the low strings stay solid. Width (under More controls) is how far the right side's sweep runs behind the left's: mono puts them together (no width), 90 degrees is as it always was, 180 degrees sweeps them opposite, the widest. Tempo makes one sweep a set length at the tempo (2 bars down to an eighth note).",
-            "Thickens the note by mixing in a copy that is a little late and a little detuned, drifting slowly. Rate is how fast it drifts, Depth how far, Mix how much of the copy you hear. No feedback, so it stays smooth and never rings. Low cut (under More controls) takes the low end out of the copy only, so the low strings stay solid while the top swirls. Width (under More controls) is how far the right side's sweep runs behind the left's: mono puts them together (no width), 90 degrees is as it always was, 180 degrees sweeps them opposite, the widest. Tempo makes one sweep a set length at the tempo (2 bars down to an eighth note).",
+            "Thickens the note by mixing in a copy that is a little late and a little detuned, drifting slowly. Pick a type (Classic, Single, Triple, Warm, Wide); Tone softens the highs of the effect. Rate is how fast it drifts, Depth how far, Mix how much of the copy you hear. No feedback, so it stays smooth and never rings. Low cut (under More controls) takes the low end out of the copy only, so the low strings stay solid while the top swirls. Width (under More controls) is how far the right side's sweep runs behind the left's: mono puts them together (no width), 90 degrees is as it always was, 180 degrees sweeps them opposite, the widest. Tempo makes one sweep a set length at the tempo (2 bars down to an eighth note).",
             "A very short echo that sweeps, so the sound whooshes like a jet. Manual is where the sweep starts (low is metallic and bright, high is hollow), Rate how fast, Depth how far, Feedback how hard it rings (past 7 it gets very vocal), Mix how much is added. Low cut (under More controls) takes the low end out of the effect only, so the low strings stay solid. Width (under More controls) is how far the right side's sweep runs behind the left's: mono puts them together (no width), 90 degrees is as it always was, 180 degrees sweeps them opposite, the widest. Tempo makes one sweep a set length at the tempo (2 bars down to an eighth note).",
             "A mid-hump overdrive in the green-pedal style: it rounds off the lows and the fizz and pushes the middle, which lets a lead sing and keeps chords clear. Drive is how hard, Tone how bright, Level how loud (matched, so 5 is as loud as with it off).",
             "A plain two-knob overdrive built round an old op-amp: bare, a little rough, and it gets thicker and louder at the top. Gain is how hard, Level how loud (matched at 5). No tone control, as on the pedals it follows.",
@@ -2562,9 +2574,13 @@ void PedalPage::layoutDesigned()
             y += 24.0f;
             rowOf ({ &attackSlow, &attackFast }, { 90.0f, 90.0f });
             break;
+        case blocks::Chorus:
+            rowOf ({ &delayModeBox }, { 170.0f });
+            rowOf ({ &syncButton, &hostButton }, { 104.0f, 84.0f });
+            rowOf ({ &divisionBox }, { 170.0f });
+            break;
         case blocks::Trem:
         case blocks::Mod:
-        case blocks::Chorus:
         case blocks::Flanger:
             rowOf ({ &syncButton, &hostButton }, { 104.0f, 84.0f });
             rowOf ({ &divisionBox }, { 170.0f });
@@ -2812,6 +2828,9 @@ std::function<juce::String (double)> formatFor (const juce::String& id)
 
     if (id == "chorus.lowcut" || id == "mod.lowcut" || id == "flanger.lowcut")
         return [] (double v) { return v < 0.05 ? juce::String ("off") : juce::String (juce::roundToInt (50.0 * std::pow (2.0, 0.35 * v))) + " Hz"; };
+
+    if (id == "chorus.tone")
+        return [] (double v) { return v >= 9.95 ? juce::String ("open") : juce::String (juce::roundToInt (1400.0 * std::pow (2.0, 0.38 * v))) + " Hz"; };
 
     if (id == "delay.lowcut")
         return [] (double v) { return juce::String (juce::roundToInt (60.0 * std::pow (10.0, v * 0.1))) + " Hz"; };

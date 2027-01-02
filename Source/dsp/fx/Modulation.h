@@ -18,6 +18,7 @@
    mix are smoothed (20 ms). No latency, no allocation on the audio thread (the delay lines are sized in prepare). */
 #pragma once
 #include "LowCut.h"
+#include "ChorusTypes.h"
 #include <algorithm>
 #include <atomic>
 #include <cmath>
@@ -42,6 +43,8 @@ struct ModulationParams
     float width = 0.5f;     // 0..1: how far the right channel's sweep runs behind the left's, 0 = together (no width) through 0.5 = a quarter of a cycle (as it always was) to 1 = half a cycle (opposite)
     float hz = 0.0f;        // above 0: cycles a second, in place of rate (tempo mode)
     float lowCut = 0.0f;    // 0..1: a highpass on the effect only (the dry is not touched): off at 0, 64 Hz at 0.1, 566 Hz at 1 (the reverb's Low cut map); keeps the swirl off the low strings
+    int   chorusType = 0;   // the Chorus pedal's type (chorusTypeNames): 0 Classic is the chorus it always was, the rest are the voicings in ChorusTypes.h
+    float tone = 10.0f;     // the Chorus's Tone knob (0..10): a lowpass on the effect only, out of the path at 10 (chorusToneHz)
 };
 
 inline float modulationRateHz (float rate01) { return 0.1f * std::pow (80.0f, clamp01 (rate01)); }
@@ -124,6 +127,8 @@ public:
                 line[m][c].assign ((size_t) lineSize, 0.0f);
 
         for (auto& w : wetCut) w.prepare (rate);
+        for (auto& t : toneCut) t.prepare (rate);
+        bank.prepare (rate);
         rateSm.setup (rate);
         depthSm.setup (rate);
         mixSm.setup (rate);
@@ -148,6 +153,10 @@ public:
         }
 
         for (auto& w : wetCut) w.reset();
+        for (auto& t : toneCut) t.reset();
+        bank.reset();
+        curType = prevType = params.chorusType;
+        typeFade = 1.0f;
         writePos = 0;
         phase = 0.0f;
         mode = current = params.mode;
@@ -165,6 +174,7 @@ public:
     {
         params = p;
         params.mode = std::max (0, std::min (modModeCount - 1, p.mode));
+        params.chorusType = std::max (0, std::min (chorusTypeCount - 1, p.chorusType));
         rateSm.setTarget ((p.hz > 0.0f ? std::min (16.0f, p.hz) : modulationRateHz (p.rate)) / (float) rate);
         depthSm.setTarget (clamp01 (p.depth));
         mixSm.setTarget (clamp01 (p.mix));
@@ -186,6 +196,15 @@ public:
             clearMode (current);
         }
 
+        // A change of the Chorus's type: the new one starts from silence and the old one fades out under it (30 ms).
+        if (params.mode == (int) ModMode::Chorus && params.chorusType != curType)
+        {
+            prevType = curType;
+            curType = params.chorusType;
+            typeFade = 0.0f;
+            bank.start (curType);
+        }
+
         const float fadeStep = 1.0f / (float) std::max (1.0, rate * 0.030);
 
         for (int c = 0; c < n; ++c)
@@ -193,9 +212,18 @@ public:
 
         const bool cutting = wetCut[0].active() || (n > 1 && wetCut[1].active());
 
+        // The Chorus's Tone: a lowpass on the effect only, off the path at 10.
+        const bool isChorus = current == (int) ModMode::Chorus;
+
+        for (int c = 0; c < n; ++c)
+            toneCut[(size_t) c].setKnob (isChorus ? params.tone : 10.0f);
+
+        const bool toning = isChorus && (toneCut[0].active() || (n > 1 && toneCut[1].active()));
+
         for (int i = 0; i < numSamples; ++i)
         {
-            phase += rateSm.next();
+            const float inc = rateSm.next();
+            phase += inc;
 
             if (phase >= 1.0f)
                 phase -= std::floor (phase);
@@ -206,15 +234,28 @@ public:
             curFeedback = feedbackSm.next();
             const float rightBehind = 0.5f * widthSm.next();   // in cycles: 0.25 at the default width
             const bool fading = fade < 1.0f;
+            const bool typed = isChorus && (curType != 0 || typeFade < 1.0f);   // a chorus type other than Classic is (or was just) running
+
+            if (typed)
+            {
+                if (curType != 0)
+                    bank.advance (curType, inc);
+
+                if (typeFade < 1.0f && prevType != 0)
+                    bank.advance (prevType, inc);
+            }
 
             for (int c = 0; c < n; ++c)
             {
                 const float lfo = std::sin (6.2831853f * (phase - (c == 1 ? rightBehind : 0.0f)));   // -1..1
                 const float x = ch[c][i];
-                float wet = renderMode (current, c, x, lfo, depth);
+                float wet = typed ? typedWet (c, x, lfo, depth, rightBehind) : renderMode (current, c, x, lfo, depth);
 
                 if (fading)
                     wet = renderMode (mode, c, x, lfo, depth) * (1.0f - fade) + wet * fade;
+
+                if (toning)
+                    wet = toneCut[(size_t) c].processSample (wet);
 
                 if (cutting)
                     wet = wetCut[(size_t) c].processSample (wet);
@@ -225,6 +266,9 @@ public:
 
             if (fading)
                 fade = std::min (1.0f, fade + fadeStep);
+
+            if (typed && typeFade < 1.0f)
+                typeFade = std::min (1.0f, typeFade + fadeStep);
 
             if (++writePos >= lineSize)
                 writePos = 0;
@@ -265,6 +309,26 @@ private:
         buf[(size_t) writePos] = x + flush (fb * feedback[which][c]);
         feedback[which][c] = flush (out);
         return out;
+    }
+
+    /** The Chorus with a type picked: Classic (the original voice) or one of the banks, crossfaded for 30 ms after a change. The banks read the
+        same 30 ms line Classic writes, so the input goes into it here. */
+    float typedWet (int c, float x, float lfo, float depth, float behind)
+    {
+        auto& buf = line[0][c];
+        buf[(size_t) writePos] = x;   // the same sample Classic writes (it has no feedback)
+
+        const auto one = [&] (int t)
+        {
+            return t == 0 ? renderMode ((int) ModMode::Chorus, c, x, lfo, depth) : bank.wet (t, c, buf.data(), lineSize, writePos, behind, depth);
+        };
+
+        float wet = one (curType);
+
+        if (typeFade < 1.0f)
+            wet = one (prevType) * (1.0f - typeFade) + wet * typeFade;
+
+        return wet;
     }
 
     float phaser (int c, float x, float lfo, float depth)
@@ -318,6 +382,10 @@ private:
     float stage[maxChannels][4] {};
     float phaserFeedback[maxChannels] {};
     ReverbLowCut wetCut[maxChannels];
+    ChorusTone toneCut[maxChannels];
+    ChorusBank bank;
+    int curType = 0, prevType = 0;
+    float typeFade = 1.0f;
     float phase = 0.0f;
     int mode = 0, current = 0;
     float fade = 1.0f;

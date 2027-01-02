@@ -759,6 +759,7 @@ AmpProcessor::AmpProcessor()
     }
     delayPingPong = apvts.getRawParameterValue ("delay.pingpong");   // kept for rigs saved before the delay had a mode
     delayMode = apvts.getRawParameterValue ("delay.mode");
+    chorusType = apvts.getRawParameterValue ("chorus.type");
     delaySync = apvts.getRawParameterValue ("delay.sync");
     delayHost = apvts.getRawParameterValue ("delay.host");
     delayTempo = apvts.getRawParameterValue ("delay.tempo");
@@ -923,6 +924,16 @@ juce::AudioProcessorValueTreeState::ParameterLayout AmpProcessor::createParamete
             types.add (name);
 
         layout.add (std::make_unique<juce::AudioParameterChoice> (withVersionHint ("reverb.type", 2), "Reverb Type", types, 0));
+    }
+
+    // The Chorus pedal's type: Classic (the chorus it always was) or one of four voicings. Rigs saved before it have Classic.
+    {
+        juce::StringArray types;
+
+        for (const char* name : amp::fx::chorusTypeNames)
+            types.add (name);
+
+        layout.add (std::make_unique<juce::AudioParameterChoice> (withVersionHint ("chorus.type", 2), "Chorus Type", types, 0));
     }
 
     // The old modulation block's mode (chorus, flanger or phaser). The three are pedals of their own now; this stays only so a saved rig that has it can be moved over.
@@ -1595,7 +1606,8 @@ void AmpProcessor::processBlockInner (juce::AudioBuffer<float>& buffer, juce::Mi
             {
                 const float hz = modulationSyncHz (1);
                 modulationHz[1].store (hz > 0.0f ? hz : amp::fx::modulationRateHz (knobValue (blocks::Chorus, 0)));
-                chorus.setParams ({ knobValue (blocks::Chorus, 0), knobValue (blocks::Chorus, 1), knobValue (blocks::Chorus, 2), (int) amp::fx::ModMode::Chorus, -1.0f, 0.0f, knobValue (blocks::Chorus, 3), hz, knobValue (blocks::Chorus, 4) });
+                chorus.setParams ({ knobValue (blocks::Chorus, 0), knobValue (blocks::Chorus, 1), knobValue (blocks::Chorus, 2), (int) amp::fx::ModMode::Chorus, -1.0f, 0.0f, knobValue (blocks::Chorus, 3), hz, knobValue (blocks::Chorus, 4),
+                                  (int) (chorusType->load() + 0.5f), 10.0f * knobValue (blocks::Chorus, 5) });
                 runEffect (slots[b], chorus, blockOn (blocks::Chorus), channels, active, numSamples);
                 break;
             }
@@ -2666,6 +2678,9 @@ juce::StringArray AmpProcessor::blockParameterIds (int block)
 
     if (block == blocks::Reverb)
         ids.add ("reverb.type");
+
+    if (block == blocks::Chorus)
+        ids.add ("chorus.type");
 
     if (block == blocks::Trem)
         ids.addArray ({ "trem.sync", "trem.host", "trem.division" });
