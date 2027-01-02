@@ -56,10 +56,13 @@ int main()
     check (fromString (toString (moved (d, Mod, Comp))) == moved (d, Mod, Comp) && isValid (moved (d, Mod, Comp)), "a moved modulation block survives saving and loading (44 bits)");
     check (indexOf (moved (d, Mod, Amp), Mod) == indexOf (moved (d, Mod, Amp), Amp) - 1, "the modulation block can sit right before the amp");
     check (moved (d, Mod, -1)[Count - 1] == Mod, "the modulation block can go to the very end");
-    check (info (Mod).numKnobs == 5 && std::string (info (Mod).knobs[4].id) == "mod.width" && std::string (info (Mod).knobs[0].id) == "mod.rate" && std::string (info (Mod).knobs[2].id) == "mod.mix" && std::string (info (Mod).knobs[3].id) == "mod.feedback" && std::string (info (Mod).onId) == "mod.on",
-           "the phaser keeps its ids (mod.on, mod.rate, mod.depth, mod.mix) and gains mod.feedback and mod.width");
-    check (info (Chorus).numKnobs == 4 && std::string (info (Chorus).knobs[3].id) == "chorus.width" && std::string (info (Chorus).onId) == "chorus.on" && info (Flanger).numKnobs == 6 && std::string (info (Flanger).knobs[5].id) == "flanger.width" && std::string (info (Flanger).knobs[3].id) == "flanger.manual" && std::string (info (Flanger).knobs[4].id) == "flanger.feedback",
-           "the chorus has rate, depth, mix and width; the flanger adds manual, feedback and width");
+    check (info (Mod).numKnobs == 6 && std::string (info (Mod).knobs[0].id) == "mod.rate" && std::string (info (Mod).knobs[2].id) == "mod.mix" && std::string (info (Mod).knobs[3].id) == "mod.feedback" &&
+           std::string (info (Mod).knobs[4].id) == "mod.width" && std::string (info (Mod).knobs[5].id) == "mod.lowcut" && std::string (info (Mod).onId) == "mod.on",
+           "the phaser keeps its ids (mod.on, mod.rate, mod.depth, mod.mix) and gains mod.feedback, mod.width and mod.lowcut");
+    check (info (Chorus).numKnobs == 6 && std::string (info (Chorus).knobs[3].id) == "chorus.width" && std::string (info (Chorus).knobs[4].id) == "chorus.lowcut" && std::string (info (Chorus).knobs[5].id) == "chorus.tone" &&
+           std::string (info (Chorus).onId) == "chorus.on" && info (Flanger).numKnobs == 7 && std::string (info (Flanger).knobs[5].id) == "flanger.width" && std::string (info (Flanger).knobs[6].id) == "flanger.lowcut" &&
+           std::string (info (Flanger).knobs[3].id) == "flanger.manual" && std::string (info (Flanger).knobs[4].id) == "flanger.feedback",
+           "the chorus has rate, depth, mix, width, low cut and tone; the flanger adds manual, feedback, width and low cut");
     check (Count == 23 && Wah == 21 && Sustain == 22 && Mod == 10 && Chorus == 11 && Flanger == 12 && Jade == 13 && Gnaw == 16 && Fuzz == 17 && Octave == 18 && Harmonizer == 19 && Contour == 20 && Wah == 21, "the modulation block takes the next id after the tremolo, so no earlier block's id changed");
 
     const Order eqFirst = moved (d, Eq, Comp);

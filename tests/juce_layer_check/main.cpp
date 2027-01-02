@@ -1506,7 +1506,8 @@ int main()
                 const std::string mine = prefixes[mode];
                 const bool movedAway = mode != 2;
                 check (value (loaded, (mine + ".on").c_str()) > 0.5f && std::abs (value (loaded, (mine + ".rate").c_str()) - 2.5f) < 0.05f
-                           && std::abs (value (loaded, (mine + ".depth").c_str()) - 8.0f) < 0.05f && std::abs (value (loaded, (mine + ".mix").c_str()) - 3.0f) < 0.05f
+                           && std::abs (value (loaded, (mine + ".depth").c_str()) - 8.0f) < 0.05f && (mode == 0 ? std::abs (amp::fx::chorusMixAmount (value (loaded, "chorus.mix") * 0.1f) - 0.3f) < 0.01f   // the chorus's Mix is on a curve now: it must give the same amount of effect (0.3 on the old scale), whatever the knob reads
+                                          : std::abs (value (loaded, (mine + ".mix").c_str()) - 3.0f) < 0.05f)
                            && (value (loaded, "mod.on") < 0.5f) == movedAway,
                        std::string ("an old session with the Modulation block in ") + (mode == 0 ? "Chorus" : mode == 1 ? "Flanger" : "Phaser") + " moves to that pedal, on, with its knobs");
                 check (movedAway ? blocks::indexOf (loaded.getChainOrder(), mode == 0 ? blocks::Chorus : blocks::Flanger) == blocks::indexOf (loaded.getChainOrder(), blocks::Mod) - 1
