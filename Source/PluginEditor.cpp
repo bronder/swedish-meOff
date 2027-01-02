@@ -426,9 +426,11 @@ void AmpEditor::timerCallback()
 
     // Meters rise at once and fall at about 27 dB a second (the timer runs 30 times a second).
     const float fall = meterFallPerTick;
+    const float outputPeakNow = processor.takeOutputPeak();
     inputLevel  = juce::jmax (meterPosition (processor.takeInputPeak()),  inputLevel  - fall);
-    outputLevel = juce::jmax (meterPosition (processor.takeOutputPeak()), outputLevel - fall);
+    outputLevel = juce::jmax (meterPosition (outputPeakNow), outputLevel - fall);
     topBar.setLevels (inputLevel, outputLevel);
+    topBar.setClipPeaks (processor.takeRawInputPeak(), outputPeakNow);
     toolBar.setCpu (processor.getCpuLoad());
     toolBar.setLimiterGain (processor.takeLimiterGain());
 

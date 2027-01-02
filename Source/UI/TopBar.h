@@ -18,6 +18,11 @@ public:
     void setLevels (float input, float output);
     float shownInput() const  { return inLevel; }    // what the ladders are showing (the checks read these)
     float shownOutput() const { return outLevel; }
+    /** Clip lamps beside the ladders, called once a tick (30 a second) with the loudest raw sample of the guitar at the input (before the Input knob) and of the output since the last call.
+        A lamp comes on when the input reaches -0.1 dBFS or more (the interface itself is clipping) or the output is at or over full scale (a recording would clip), and stays on for 3 s. */
+    void setClipPeaks (float rawInputPeak, float outputPeak);
+    bool inputClipLit() const  { return inClipHold > 0; }
+    bool outputClipLit() const { return outClipHold > 0; }
     /** Where the two ladders are drawn, in this component's own pixels (they move right as the window widens). */
     juce::Rectangle<int> laddersArea() const;
 
@@ -34,6 +39,7 @@ private:
     juce::TextButton doubleButton { "Doubler" };
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> doubleAttachment;
     float inLevel = 0.0f, outLevel = 0.0f;
+    int inClipHold = 0, outClipHold = 0;   // ticks left
 };
 
 /** The row of tools under the preset bar: Record / Tuner / Metronome. */

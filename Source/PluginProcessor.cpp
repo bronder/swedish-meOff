@@ -1467,14 +1467,17 @@ void AmpProcessor::processBlockInner (juce::AudioBuffer<float>& buffer, juce::Mi
     if (recording.load() || countInActive.load())
         guitarCopy.copyFrom (0, 0, channels[0], numSamples);
 
+    // The loudest raw sample, before the input level, for the clip lamp and for "Set level".
+    float raw = 0.0f;
+
+    for (int n = 0; n < numSamples; ++n)
+        raw = juce::jmax (raw, std::abs (channels[0][n]));
+
+    raisePeak (rawInputPeak, raw);
+
     // "Set level" listens to the raw guitar, before the input level (and stops by itself when its time is up).
     if (levelListening.load())
     {
-        float raw = 0.0f;
-
-        for (int n = 0; n < numSamples; ++n)
-            raw = juce::jmax (raw, std::abs (channels[0][n]));
-
         raisePeak (levelRawPeak, raw);
         const auto left = levelSamplesLeft.load() - numSamples;
         levelSamplesLeft.store (left > 0 ? left : 0);

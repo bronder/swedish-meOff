@@ -1396,6 +1396,51 @@ int main (int argc, char** argv)
         }
     }
 
+    std::cout << "Clip lamps\n";
+    {
+        // The processor: the loudest raw sample before the Input knob, read and cleared.
+        const auto rawPeak = [] (float amplitude, float inputDb)
+        {
+            auto p = std::make_unique<AmpProcessor>(); p->setPlayConfigDetails (1, 2, 48000.0, 256); p->prepareToPlay (48000.0, 256);
+            setParam (*p, "input.level", inputDb);
+            juce::MidiBuffer midi;
+            for (int b = 0; b < 20; ++b)
+            {
+                juce::AudioBuffer<float> buf (2, 256);
+                buf.clear();
+                for (int i = 0; i < 256; ++i) buf.setSample (0, i, amplitude * std::sin (6.2831853f * 220.0f * (float) (b * 256 + i) / 48000.0f));
+                p->processBlock (buf, midi);
+            }
+            const float first = p->takeRawInputPeak();
+            return std::make_pair (first, p->takeRawInputPeak());
+        };
+        const auto quiet = rawPeak (0.2f, 0.0f), full = rawPeak (1.0f, -18.0f), hot = rawPeak (0.2f, 18.0f);
+        std::cout << "   raw peak: 0.2 sine " << quiet.first << ", full scale with Input -18 dB " << full.first << ", 0.2 sine with Input +18 dB " << hot.first << ", read again " << quiet.second << "\n";
+        check (std::abs (quiet.first - 0.2f) < 0.005f && quiet.second == 0.0f, "the raw peak is the note as it arrives, and reading it clears it");
+        check (full.first > 0.995f, "a full-scale note shows as full scale even with the Input knob at -18 dB (" + juce::String (full.first, 3) + ")");
+        check (std::abs (hot.first - 0.2f) < 0.005f, "and the Input knob does not change what is measured (" + juce::String (hot.first, 3) + ")");
+
+        // The bar's lamps.
+        auto barProcessor = std::make_unique<AmpProcessor>();
+        ui::TopBar bar (*barProcessor);
+        bar.setSize (1200, 70);
+        check (! bar.inputClipLit() && ! bar.outputClipLit(), "both lamps start dark");
+        bar.setClipPeaks (0.5f, 0.5f);
+        check (! bar.inputClipLit() && ! bar.outputClipLit(), "a strong but clean signal lights nothing");
+        bar.setClipPeaks (0.99f, 0.95f);
+        check (bar.inputClipLit() && ! bar.outputClipLit(), "an input at -0.09 dBFS lights the input lamp only");
+        bar.setClipPeaks (0.0f, 1.0f);
+        check (bar.inputClipLit() && bar.outputClipLit(), "an output at full scale lights the output lamp, the input lamp stays on");
+        for (int t = 0; t < 88; ++t) bar.setClipPeaks (0.0f, 0.0f);
+        check (bar.inputClipLit() && bar.outputClipLit(), "they stay on for 3 s (30 ticks a second)");
+        bar.setClipPeaks (0.0f, 0.0f);
+        check (! bar.inputClipLit() && bar.outputClipLit(), "the input lamp goes out after 90 ticks, the output one a tick later (it was lit a tick later)");
+        bar.setClipPeaks (0.0f, 0.0f);
+        check (! bar.inputClipLit() && ! bar.outputClipLit(), "and then both are dark");
+        bar.setClipPeaks (1.0f, 1.5f);
+        save (bar, folder.getChildFile ("clip_lamps.png"), 1.0f);
+    }
+
     std::cout << "Compressor gain-reduction meter\n";
     {
         // A steady 220 Hz sine of the given peak through a fresh processor with only the Compressor (default knobs: threshold -27 dB, ratio 7) on; the meter reading after the last block.

@@ -82,7 +82,7 @@ TopBar::TopBar (AmpProcessor& p)
 juce::Rectangle<int> TopBar::laddersArea() const
 {
     const int dx = getWidth() - 1200;   // the right-hand group sits at the right edge of a wider window
-    return { 792 + dx - 6, 22, (936 - 792) + 8 * 9 + 12, 28 };
+    return { 792 + dx - 6, 22, (936 - 792) + 8 * 9 + 12 + 16, 28 };
 }
 
 void TopBar::setLevels (float input, float output)
@@ -95,6 +95,18 @@ void TopBar::setLevels (float input, float output)
 
     if (changed)
         repaint (laddersArea());   // only the ladders, and only when a segment lights or goes out
+}
+
+void TopBar::setClipPeaks (float rawInputPeak, float outputPeak)
+{
+    const bool wasIn = inClipHold > 0, wasOut = outClipHold > 0;
+    constexpr int hold = 90;   // 3 s
+
+    if (rawInputPeak >= 0.989f)  inClipHold = hold;  else if (inClipHold > 0)  --inClipHold;
+    if (outputPeak >= 0.9999f)   outClipHold = hold; else if (outClipHold > 0) --outClipHold;
+
+    if (wasIn != (inClipHold > 0) || wasOut != (outClipHold > 0))
+        repaint (laddersArea());
 }
 
 void TopBar::resized()
@@ -122,6 +134,23 @@ void TopBar::paint (juce::Graphics& g)
     g.drawText ("TIME", juce::Rectangle<float> (1130.0f + dx, 1.0f, 68.0f, 16.0f), juce::Justification::centred, false);
     drawLadder (g, 792.0f + dx, 28.0f, inLevel);
     drawLadder (g, 936.0f + dx, 28.0f, outLevel);
+
+    // Clip lamps at the end of each ladder: a dark dot while all is well, a red one (with a glow) for 3 s after a clip.
+    const auto lamp = [&] (float x, bool lit)
+    {
+        const juce::Rectangle<float> r (x, 32.0f, 8.0f, 8.0f);
+
+        if (lit)
+        {
+            g.setColour (juce::Colour (0xffe8321c).withAlpha (0.25f));
+            g.fillEllipse (r.expanded (3.0f));
+        }
+
+        g.setColour (lit ? juce::Colour (0xffe8321c) : juce::Colour (0xff2a1512));
+        g.fillEllipse (r);
+    };
+    lamp (868.0f + dx, inClipHold > 0);
+    lamp (1012.0f + dx, outClipHold > 0);
 }
 
 ToolBar::ToolBar()

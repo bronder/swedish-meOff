@@ -53,6 +53,7 @@ Checked against master and the other worktrees on 2026-12-29: none of these exis
 | Limiter light (see when it is limiting, and by how much) | 3 | 5 | 5 | 13 | **Done in round 41** |
 | Compressor gain-reduction meter | 4 | 5 | 5 | 14 | **Done in round 42** |
 | MIDI for the amp channel, the Doubler and the Limiter (footswitch clean/gain) | 4 | 5 | 5 | 14 | **Done in round 43** (A/B compare is left) |
+| Clip lamps on the Input and Output ladders | 4 | 5 | 5 | 14 | **Done in round 44** |
 
 ## Round log
 
@@ -996,4 +997,16 @@ Asked for by Scott. **Shipped:** `RecorderPanel::handleKey`, handed the keys by 
 **Not verified.** No physical footswitch or MIDI device was used: the messages were injected in a processor block. Whether the channel flip is click-free on a live NAM profile was not listened to (the channel switch has always been the same parameter the front panel toggles). The Mac build was not compiled.
 
 **Next.** Clip lights on the Input and Output ladders.
+
+### Round 44: Clip lamps on the Input and Output ladders (2027-01-02)
+
+**Why this one.** The ladders stop at 0 dBFS with no sign that the top was hit, and a guitar that clips at the interface is the commonest way to get a harsh, fizzy sound that no knob in the app can fix; the NAM calibration work made that more important (V4 C5 S5).
+
+**Shipped.** A small lamp at the end of each ladder in the top bar: dark while all is well, red with a glow for 3 s after a clip. **Input** lights when the guitar reaches -0.1 dBFS or more as it arrives, measured before the Input knob (so it is the interface clipping and turning the Input knob down does not hide it); **Output** lights when the finished output reaches full scale (the Limiter keeps it dark when it is on). The processor now keeps the loudest raw sample per block (`takeRawInputPeak()`, the loop "Set level" already ran for its own peak is shared), the editor's timer hands it and the output peak to `TopBar::setClipPeaks`. No change to the sound. README: a sentence in the Controls paragraph on the ladders.
+
+**Tests.** `pedal_check` "Clip lamps": through the real processor a 0.2 sine reads 0.2 raw and a second read gives 0; a full-scale note reads 1.000 with the Input knob at -18 dB; a 0.2 sine reads 0.2 with the knob at +18 dB (the knob does not change what is measured); the bar: dark at the start, 0.5 lights nothing, 0.99 at the input lights only the input lamp, full scale at the output lights that one, both stay lit 88 ticks, the input lamp goes out on tick 90 and the output lamp one tick after, then both dark. Picture `clip_lamps.png` was looked at. The whole layer check passes.
+
+**Not verified.** Not looked at in the running app this round: a game was in front of the app window when I tried, so I did not click (the drive script now skips a click unless the app's window is in front). No real clipping signal was played, and the -0.1 dBFS threshold was not compared with what the Volt 476's own clip light does. The Mac build was not compiled.
+
+**Next.** MIDI control for the A/B compare slots.
 

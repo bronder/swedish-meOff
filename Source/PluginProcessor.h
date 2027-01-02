@@ -175,6 +175,8 @@ public:
 
     // Loudest sample since the editor last asked, for its level meters.
     float takeInputPeak()  { return inputPeak.exchange (0.0f); }
+    /** The loudest raw sample of the guitar (before the Input level) since the last call, for the clip lamp. */
+    float takeRawInputPeak() { return rawInputPeak.exchange (0.0f); }
 
     // "Set level": listen to the raw guitar for a few seconds, then set the Input level so the loudest peak lands where the rig was
     // voiced (amp::fx::InputLevel). The audio thread only measures; pollInputLevel() (the editor's timer) does the setting.
@@ -465,7 +467,7 @@ private:
     void publishOrder (const blocks::Order&);
     bool orderFadingOut = false;
     juce::SmoothedValue<float> orderGain;
-    std::atomic<float> inputPeak { 0.0f }, outputPeak { 0.0f };
+    std::atomic<float> inputPeak { 0.0f }, outputPeak { 0.0f }, rawInputPeak { 0.0f };
     std::atomic<float> levelRawPeak { 0.0f };          // the loudest raw sample while "Set level" listens
     std::atomic<long long> levelSamplesLeft { 0 };
     std::atomic<bool> levelListening { false };
