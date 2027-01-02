@@ -30,6 +30,7 @@
 #include "dsp/fx/EqMeter.h"
 #include "dsp/fx/Color.h"
 #include "dsp/fx/Space.h"
+#include "dsp/fx/RoomConvolver.h"
 #include "dsp/fx/Doubler.h"
 #include "dsp/fx/SpringReverb.h"
 #include "dsp/fx/Limiter.h"
@@ -380,12 +381,13 @@ private:
     };
 
     static std::unique_ptr<juce::AudioBuffer<float>> makeRoomBuffer (double sampleRate, float decay, float size, float tone, int type = 0);
+    static std::unique_ptr<amp::fx::roomconv::Engine> makeRoomEngine (double sampleRate, float decay, float size, float tone, int type);
     void readRoomKnobs (float (&out)[4]) const;   // decay, size, tone (0..1) and the type (0..4)
     void applyPendingRoom (double sampleRate);
 
     std::unique_ptr<RoomBuilder> roomBuilder;
     juce::SpinLock roomLock;
-    std::unique_ptr<juce::AudioBuffer<float>> pendingRoom;
+    std::unique_ptr<amp::fx::roomconv::Engine> pendingRoom;   // built (spectra and all) on the builder thread
     std::atomic<double> roomRate { 0.0 };
     std::atomic<float> roomApplied[4] { 0.5f, 0.5f, 0.5f, 0.0f };   // the knob values (0..1) the loaded impulse was built for
 
@@ -493,7 +495,7 @@ private:
     }
 
     amp::fx::CabSim cabSim;                        // the cabinet: two IR slots and the voicing after them
-    juce::dsp::Convolution room { juce::dsp::Convolution::Latency { amp::roomConvolutionLatency } };   // the reverb: a synthesised room, mixed in after the cabinet (a head block of 256 samples: cheaper, and the impulse is trimmed to match)
+    amp::fx::RoomConvolver room;   // the reverb: a synthesised room, mixed in after the cabinet (a head block of 256 samples: cheaper, and the impulse is trimmed to match)
 
     juce::AudioBuffer<float> dryCopy;              // the amp's output, kept for the cabinet's on/off crossfade
     amp::fx::SpringReverb springReverb;   // the Spring type of the reverb (the other types are the convolution above)

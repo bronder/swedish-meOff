@@ -10,6 +10,8 @@
 #include <juce_audio_devices/juce_audio_devices.h>
 #include "PluginProcessor.h"
 #include "dsp/AmpDSP.h"
+#include "dsp/fx/RoomConvolver.h"
+#include <juce_dsp/juce_dsp.h>
 
 #include <algorithm>
 #include <cmath>
@@ -243,6 +245,65 @@ int main (int argc, char** argv)
                     setKnob (p, "room", 0.5f);
                     setKnob (p, "reverb.shimmer", (float) sh / 10.0f);
                 });
+        return 0;
+    }
+
+    if (only == "RoomConv")   // the new convolver against JUCE's, on every room type, for one and two channels: same sound, same latency
+    {
+        for (int type = 0; type < 5; ++type)
+            for (int chans = 1; chans <= 2; ++chans)
+            {
+                if (type == 4) continue;   // Spring is not a convolution
+                auto left = amp::makeRoomImpulse (rate, 1, 0.5f, 0.5f, 0.5f, type), right = amp::makeRoomImpulse (rate, 2, 0.5f, 0.5f, 0.5f, type);
+                const int trim = std::min (amp::roomConvolutionLatency, amp::roomLeadingSilence (left, right));
+                const int length = (int) left.size() - trim;
+                juce::AudioBuffer<float> ir (2, length);
+                ir.copyFrom (0, 0, left.data() + trim, length);
+                ir.copyFrom (1, 0, right.data() + trim, length);
+
+                juce::dsp::Convolution ref { juce::dsp::Convolution::Latency { amp::roomConvolutionLatency } };
+                juce::dsp::ProcessSpec spec { rate, (juce::uint32) block, 2 };
+                ref.prepare (spec);
+                juce::AudioBuffer<float> irCopy (ir);
+                ref.loadImpulseResponse (std::move (irCopy), rate, juce::dsp::Convolution::Stereo::yes, juce::dsp::Convolution::Trim::no, juce::dsp::Convolution::Normalise::no);
+                ref.prepare (spec);
+                juce::Thread::sleep (1500);
+
+                amp::fx::RoomConvolver mine;
+                mine.prepare (block);
+                mine.setNow (amp::fx::roomconv::makeEngine (ir.getReadPointer (0), ir.getReadPointer (1), (size_t) length));
+
+                juce::Random rng (3);
+                double err = 0, sig = 0, peakErr = 0;
+                const int total = (int) (rate * 6 / block);
+                std::vector<double> usMine, usRef;
+                for (int i = 0; i < total; ++i)
+                {
+                    juce::AudioBuffer<float> a (2, block), b (2, block);
+                    for (int n = 0; n < block; ++n)
+                    {
+                        const float v = (i < 200 ? 0.3f : 0.0f) * (rng.nextFloat() * 2.0f - 1.0f), w = (i < 200 ? 0.3f : 0.0f) * (rng.nextFloat() * 2.0f - 1.0f);
+                        a.setSample (0, n, v); a.setSample (1, n, w); b.setSample (0, n, v); b.setSample (1, n, w);
+                    }
+                    juce::dsp::AudioBlock<float> ab (a.getArrayOfWritePointers(), (size_t) chans, (size_t) block);
+                    auto t0 = juce::Time::getHighResolutionTicks();
+                    ref.process (juce::dsp::ProcessContextReplacing<float> (ab));
+                    usRef.push_back (juce::Time::highResolutionTicksToSeconds (juce::Time::getHighResolutionTicks() - t0) * 1e6);
+                    t0 = juce::Time::getHighResolutionTicks();
+                    mine.process (b.getArrayOfWritePointers(), chans, block);
+                    usMine.push_back (juce::Time::highResolutionTicksToSeconds (juce::Time::getHighResolutionTicks() - t0) * 1e6);
+                    for (int c = 0; c < chans; ++c)
+                        for (int n = 0; n < block; ++n)
+                        {
+                            const double d = (double) a.getSample (c, n) - (double) b.getSample (c, n);
+                            err += d * d; sig += (double) a.getSample (c, n) * a.getSample (c, n); peakErr = std::max (peakErr, std::abs (d));
+                        }
+                }
+                std::sort (usMine.begin(), usMine.end()); std::sort (usRef.begin(), usRef.end());
+                const auto avg = [] (const std::vector<double>& v) { double s = 0; for (auto x : v) s += x; return s / (double) v.size(); };
+                std::printf ("type %d, %d ch, IR %d samples: difference %.1f dB below the sound (worst sample %.2g) | JUCE mean %5.1f worst %6.1f us | new mean %5.1f worst %6.1f us\n",
+                             type, chans, length, 10.0 * std::log10 (std::max (1e-30, err) / std::max (1e-30, sig)), peakErr, avg (usRef), usRef.back(), avg (usMine), usMine.back());
+            }
         return 0;
     }
 

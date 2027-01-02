@@ -1056,10 +1056,8 @@ void AmpProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
             pendingRoom.reset();   // anything built for an earlier sample rate
         }
 
-        room.prepare (spec);
-        room.loadImpulseResponse (std::move (*makeRoomBuffer (sampleRate, knobs[0], knobs[1], knobs[2], (int) (knobs[3] + 0.5f))), sampleRate,
-                                  juce::dsp::Convolution::Stereo::yes, juce::dsp::Convolution::Trim::no, juce::dsp::Convolution::Normalise::no);
-        room.prepare (spec);   // completes the load
+        room.prepare (maxBlock);
+        room.setNow (makeRoomEngine (sampleRate, knobs[0], knobs[1], knobs[2], (int) (knobs[3] + 0.5f)));
 
         for (int i = 0; i < 4; ++i)
             roomApplied[i].store (knobs[i]);
@@ -1225,6 +1223,12 @@ std::unique_ptr<juce::AudioBuffer<float>> AmpProcessor::makeRoomBuffer (double s
     return ir;
 }
 
+std::unique_ptr<amp::fx::roomconv::Engine> AmpProcessor::makeRoomEngine (double sampleRate, float decay, float size, float tone, int type)
+{
+    auto ir = makeRoomBuffer (sampleRate, decay, size, tone, type);
+    return amp::fx::roomconv::makeEngine (ir->getReadPointer (0), ir->getReadPointer (1), (size_t) ir->getNumSamples());
+}
+
 // Watches the reverb's Decay, Size and Tone. When they have changed and held still for a moment, builds the new
 // impulse here, off the audio thread, and leaves it for the audio thread to load.
 void AmpProcessor::RoomBuilder::run()
@@ -1234,6 +1238,9 @@ void AmpProcessor::RoomBuilder::run()
     while (! threadShouldExit())
     {
         wait (80);
+
+        while (auto old = owner.room.takeRetired())   // rooms the audio thread has finished with are freed here, not there
+            old.reset();
 
         const double rate = owner.roomRate.load();
 
@@ -1253,7 +1260,7 @@ void AmpProcessor::RoomBuilder::run()
         if (! changedFromLoaded || ! held)
             continue;
 
-        auto ir = makeRoomBuffer (rate, now[0], now[1], now[2], (int) (now[3] + 0.5f));
+        auto ir = makeRoomEngine (rate, now[0], now[1], now[2], (int) (now[3] + 0.5f));
 
         {
             const juce::SpinLock::ScopedLockType lock (owner.roomLock);
@@ -1268,7 +1275,8 @@ void AmpProcessor::RoomBuilder::run()
 // Audio thread (or prepareToPlay): load the impulse the builder left, if any.
 void AmpProcessor::applyPendingRoom (double sampleRate)
 {
-    std::unique_ptr<juce::AudioBuffer<float>> ir;
+    juce::ignoreUnused (sampleRate);
+    std::unique_ptr<amp::fx::roomconv::Engine> ir;
 
     {
         const juce::SpinLock::ScopedTryLockType lock (roomLock);
@@ -1278,8 +1286,7 @@ void AmpProcessor::applyPendingRoom (double sampleRate)
     }
 
     if (ir != nullptr)
-        room.loadImpulseResponse (std::move (*ir), sampleRate, juce::dsp::Convolution::Stereo::yes,
-                                  juce::dsp::Convolution::Trim::no, juce::dsp::Convolution::Normalise::no);
+        room.swapIn (std::move (ir));
 }
 
 juce::File AmpProcessor::spaceRoomFile()
@@ -2112,8 +2119,8 @@ void AmpProcessor::runRoom (juce::dsp::AudioBlock<float> block, int numChannels)
         springActive = false;
     }
 
-    juce::dsp::ProcessContextReplacing<float> context (block);
-    room.process (context);
+    float* chans[2] = { block.getChannelPointer (0), numChannels > 1 ? block.getChannelPointer (1) : nullptr };
+    room.process (chans, numChannels, (int) block.getNumSamples());
 }
 
 // The room reverb, added to the sound. At 0 (or switched off) it is bypassed outright, and its memory cleared so it
