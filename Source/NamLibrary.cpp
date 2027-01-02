@@ -366,6 +366,7 @@ juce::Array<Entry> scan()
         e.creator = note.isObject() ? note["creator"].toString() : juce::String();
         e.licence = note.isObject() ? note["license"].toString() : juce::String();
         e.source = note.isObject() ? note["source"].toString() : juce::String();
+        e.toneId = note.isObject() ? note["tone_id"].toString() : juce::String();
         e.favorite = note.isObject() && (bool) note["favorite"];
 
         // The type: what the player set wins, then what TONE3000 called it, then what the file says about itself.

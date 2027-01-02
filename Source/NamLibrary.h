@@ -23,6 +23,7 @@ struct Entry
     bool favorite = false;
     juce::String gear;       // "ampcab", "amp", "pedal", or empty when nobody has said; "cab" for a cabinet IR (a .wav)
     bool gearFromYou = false;
+    juce::String toneId;     // the TONE3000 tone it came from, when its note says
     juce::String gain;       // the gain folder of an amp: "Clean", "Edge", "Crunch", "Lead", "High Gain", or empty (Not sorted)
     juce::String gainHow;    // where it came from: "you", "name", "pack" (the pack's title), "type" (the profile's own tone type), "gain" (its gain setting), or "none"
 };

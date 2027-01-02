@@ -93,7 +93,12 @@ struct NamLibraryProbe
 /** Brings the library window to the profile that is loaded in the channel in use (selected, in view, its group open, its details showing). */
 void showLoadedInNamLibrary (juce::DocumentWindow&);
 
-std::unique_ptr<juce::DocumentWindow> makeNamLibraryWindow (AmpProcessor&, std::function<void (int, const juce::File&)> loadInto, std::function<int()> channelInUse);
+std::unique_ptr<juce::DocumentWindow> makeNamLibraryWindow (AmpProcessor&, std::function<void (int, const juce::File&)> loadInto, std::function<int()> channelInUse,
+                                                            std::function<void()> openRecommended = {});
+
+/** The recommended packs: a list of the tones worth having, which are installed, and a Download button for each that is not (one pack at a time).
+    download (tone id) starts the same TONE3000 flow as Browse TONE3000; status () is what that flow last said. */
+std::unique_ptr<juce::DocumentWindow> makeRecommendedPacksWindow (AmpProcessor&, std::function<void (const juce::String&)> download, std::function<juce::String()> status);
 
 class Page : public juce::Component
 {
@@ -112,8 +117,9 @@ public:
     explicit AmpPage (AmpProcessor&, bool headOnly = false);
     ~AmpPage() override;
 
-    void browseTone3000();   // the Browse TONE3000 button's action (its progress shows on the full page)
+    void browseTone3000 (const juce::String& wantToneId = {});   // with an id: that tone only (the recommended list); without: TONE3000's catalogue   // the Browse TONE3000 button's action (its progress shows on the full page)
     void openLibrary();
+    void openRecommended();
     bool browseRunning() const { return tone3000Session != nullptr && tone3000Session->running(); }
     juce::String browseStatusText() const { return browseStatus; }   // what the TONE3000 flow last said (the Stage's NAM unit shows it too)
     void toggleMatchLevels();
@@ -169,7 +175,7 @@ private:
     std::array<Row, 2> rows;
     juce::TextButton matchButton { "Match levels" };
     juce::TextButton libraryButton { "Library..." };
-    std::unique_ptr<juce::DocumentWindow> libraryWindow;
+    std::unique_ptr<juce::DocumentWindow> libraryWindow, recommendedWindow;
     juce::TextButton browseButton { "Browse TONE3000" };
     juce::ComboBox browseKind;   // which kinds of tone TONE3000 shows: all, amp + cab, amp, pedal
     juce::HyperlinkButton creditLink { "Powered by TONE3000", juce::URL ("https://www.tone3000.com") };

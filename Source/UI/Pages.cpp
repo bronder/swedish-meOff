@@ -1,5 +1,7 @@
 #include "Pages.h"
 #include "../NamLibrary.h"
+#include "../RecommendedPacks.h"
+#include <map>
 #include "Tone3000Brand.h"
 
 // What the file manager calls the place deleted files go.
@@ -462,7 +464,7 @@ private:
 };
 }
 
-void AmpPage::browseTone3000()
+void AmpPage::browseTone3000 (const juce::String& wantToneId)
 {
     if (tone3000Session != nullptr && tone3000Session->running())
     {
@@ -473,7 +475,8 @@ void AmpPage::browseTone3000()
         return;
     }
 
-    const auto settings = tone3000::Settings::load();
+    auto settings = tone3000::Settings::load();
+    settings.loadToneId = wantToneId;
 
     if (settings.clientId.isEmpty())
     {
@@ -492,7 +495,7 @@ void AmpPage::browseTone3000()
         options.useNativeTitleBar = false;
         options.resizable = false;
         auto* window = options.launchAsync();
-        splash->onDone = [window, safe = juce::Component::SafePointer<AmpPage> (this)] (bool carryOn)
+        splash->onDone = [window, wantToneId, safe = juce::Component::SafePointer<AmpPage> (this)] (bool carryOn)
         {
             if (carryOn)
             {
@@ -501,10 +504,10 @@ void AmpPage::browseTone3000()
                 s.save();
             }
 
-            juce::MessageManager::callAsync ([win = juce::Component::SafePointer<juce::DialogWindow> (window), safe, carryOn]
+            juce::MessageManager::callAsync ([win = juce::Component::SafePointer<juce::DialogWindow> (window), safe, carryOn, wantToneId]
             {
                 if (win != nullptr) win->exitModalState (0);
-                if (carryOn && safe != nullptr) safe->browseTone3000();
+                if (carryOn && safe != nullptr) safe->browseTone3000 (wantToneId);
             });
         };
         return;
@@ -601,12 +604,26 @@ void AmpPage::openLibrary()
     if (libraryWindow == nullptr)
         libraryWindow = makeNamLibraryWindow (processor,
                                               [this] (int channel, const juce::File& file) { chooseProfile (channel, file); },
-                                              [this] { return processor.apvts.getRawParameterValue ("channel")->load() > 0.5f ? 1 : 0; });
+                                              [this] { return processor.apvts.getRawParameterValue ("channel")->load() > 0.5f ? 1 : 0; },
+                                              [this] { openRecommended(); });
     else
     {
         libraryWindow->setVisible (true);
         libraryWindow->toFront (true);
         showLoadedInNamLibrary (*libraryWindow);
+    }
+}
+
+void AmpPage::openRecommended()
+{
+    if (recommendedWindow == nullptr)
+        recommendedWindow = makeRecommendedPacksWindow (processor,
+                                                        [this] (const juce::String& id) { browseTone3000 (id); },
+                                                        [this] { return browseStatus; });
+    else
+    {
+        recommendedWindow->setVisible (true);
+        recommendedWindow->toFront (true);
     }
 }
 
@@ -3388,6 +3405,8 @@ class NamLibraryManager : public juce::Component,
                           private juce::Timer
 {
 public:
+    std::function<void()> openRecommended;
+
     NamLibraryManager (AmpProcessor& p, std::function<void (int, const juce::File&)> loadInto, std::function<int()> channelInUse)
         : processor (p), load (std::move (loadInto)), inUse (std::move (channelInUse))
     {
@@ -3441,9 +3460,11 @@ public:
         addAndMakeVisible (counts);
         addChildComponent (emptyNote);
 
-        for (auto* b : { &addFiles, &addFolder, &load1, &load2, &trash, &showFolder })
+        for (auto* b : { &addFiles, &addFolder, &load1, &load2, &trash, &showFolder, &recommended })
             addAndMakeVisible (b);
 
+        recommended.onClick = [this] { if (openRecommended) openRecommended(); };
+        recommended.setTooltip ("The packs worth having: see which you already have, and download the others one at a time");
         addFiles.onClick = [this] { chooseFiles(); };
         addFolder.onClick = [this] { chooseFolder(); };
         load1.onClick = [this] { loadSelected (0); };
@@ -3632,7 +3653,7 @@ public:
 
         // sidebar: the list, and the three buttons that put captures in
         auto s = sideArea.reduced (8, 10);
-        auto buttons = s.removeFromBottom (96);
+        auto buttons = s.removeFromBottom (130);
         s.removeFromBottom (6);
         sideList.setBounds (s);
         addFiles.setBounds (buttons.removeFromTop (28));
@@ -3640,6 +3661,8 @@ public:
         addFolder.setBounds (buttons.removeFromTop (28));
         buttons.removeFromTop (6);
         showFolder.setBounds (buttons.removeFromTop (28));
+        buttons.removeFromTop (6);
+        recommended.setBounds (buttons.removeFromTop (28));
 
         auto c = contentArea.reduced (24, 18);
         c.removeFromTop (46);
@@ -4591,7 +4614,7 @@ private:
     static juce::File sideWidthFile() { return windowStateFolder().getChildFile ("window_nam_library_side.txt"); }
     int shownCount = 0;
     juce::TextButton addFiles { "Add files..." }, addFolder { "Add folder..." },
-                     load1 { "Load into CH 1" }, load2 { "Load into CH 2" }, trash { "Move to " SHRED_BIN_NAME }, showFolder { "Open folder" };
+                     load1 { "Load into CH 1" }, load2 { "Load into CH 2" }, trash { "Move to " SHRED_BIN_NAME }, showFolder { "Open folder" }, recommended { "Recommended packs..." };
     juce::Label message;
     std::unique_ptr<juce::FileChooser> chooser;
 };
@@ -4599,11 +4622,12 @@ private:
 class NamLibraryWindow : public juce::DocumentWindow
 {
 public:
-    NamLibraryWindow (AmpProcessor& p, std::function<void (int, const juce::File&)> loadInto, std::function<int()> channelInUse)
+    NamLibraryWindow (AmpProcessor& p, std::function<void (int, const juce::File&)> loadInto, std::function<int()> channelInUse, std::function<void()> openRecommended)
         : juce::DocumentWindow ("NAM library", juce::Colour (0xff0d0e11), juce::DocumentWindow::closeButton)
     {
         setUsingNativeTitleBar (true);
         content = new NamLibraryManager (p, std::move (loadInto), std::move (channelInUse));
+        content->openRecommended = std::move (openRecommended);
         setContentOwned (content, true);
         setResizable (true, false);
         setResizeLimits (900, 520, 1800, 1400);
@@ -4628,9 +4652,192 @@ void showLoadedInNamLibrary (juce::DocumentWindow& window)
             m->showLoaded();
 }
 
-std::unique_ptr<juce::DocumentWindow> makeNamLibraryWindow (AmpProcessor& p, std::function<void (int, const juce::File&)> loadInto, std::function<int()> channelInUse)
+std::unique_ptr<juce::DocumentWindow> makeNamLibraryWindow (AmpProcessor& p, std::function<void (int, const juce::File&)> loadInto, std::function<int()> channelInUse, std::function<void()> openRecommended)
 {
-    return std::make_unique<NamLibraryWindow> (p, std::move (loadInto), std::move (channelInUse));
+    return std::make_unique<NamLibraryWindow> (p, std::move (loadInto), std::move (channelInUse), std::move (openRecommended));
+}
+
+// ---- Recommended packs ---------------------------------------------------------------------------------------------------------
+namespace
+{
+class RecommendedPacks : public juce::Component, private juce::ListBoxModel, private juce::ChangeListener, private juce::Timer
+{
+public:
+    RecommendedPacks (AmpProcessor& p, std::function<void (const juce::String&)> downloadFn, std::function<juce::String()> statusFn)
+        : processor (p), download (std::move (downloadFn)), status (std::move (statusFn))
+    {
+        list.setModel (this);
+        list.setRowHeight (56);
+        list.setColour (juce::ListBox::backgroundColourId, juce::Colours::transparentBlack);
+        list.setColour (juce::ListBox::outlineColourId, juce::Colours::transparentBlack);
+        addAndMakeVisible (list);
+        onlyMissing.setButtonText ("Only the ones I do not have");
+        onlyMissing.onClick = [this] { rebuild(); };
+        addAndMakeVisible (onlyMissing);
+        statusLabel.setColour (juce::Label::textColourId, fd::creamDim());
+        statusLabel.setFont (fd::font (fd::Face::Medium, 13.0f));
+        addAndMakeVisible (statusLabel);
+        processor.namLibraryBroadcaster.addChangeListener (this);
+        rebuild();
+        startTimerHz (2);
+    }
+
+    ~RecommendedPacks() override { processor.namLibraryBroadcaster.removeChangeListener (this); stopTimer(); }
+
+    void paint (juce::Graphics& g) override
+    {
+        fd::drawQuietPanel (g, getLocalBounds().toFloat().reduced (10.0f));
+        g.setColour (fd::cream());
+        g.setFont (fd::font (fd::Face::Bold, 22.0f));
+        g.drawText ("Recommended packs", 28, 20, 400, 30, juce::Justification::centredLeft, false);
+        g.setColour (fd::creamDim());
+        g.setFont (fd::font (fd::Face::Medium, 13.0f));
+        g.drawFittedText ("Tones on TONE3000 worth having, with the ones already in your library marked. Each download opens TONE3000 in your browser to sign in, one pack at a time; "
+                          "the files stay on your computer and are not shared by this app.", 28, 52, getWidth() - 56, 36, juce::Justification::topLeft, 2);
+    }
+
+    void resized() override
+    {
+        auto r = getLocalBounds().reduced (24, 20);
+        r.removeFromTop (74);
+        auto top = r.removeFromTop (26);
+        onlyMissing.setBounds (top.removeFromLeft (260));
+        statusLabel.setBounds (top);
+        r.removeFromTop (6);
+        list.setBounds (r);
+    }
+
+private:
+    struct Row { int pack; int have; };
+
+    static juce::String kindOf (const juce::String& gear) { return gear == "pedal" ? "Pedal" : gear == "cab" ? "Cabinet IRs" : gear == "amp-cab" ? "Amp + cab" : "Amp"; }
+
+    void rebuild()
+    {
+        std::map<juce::String, int> haveByTone;
+
+        for (const auto& e : namlib::scan())
+            if (e.toneId.isNotEmpty())
+                ++haveByTone[e.toneId];
+
+        rows.clear();
+        int missing = 0;
+
+        for (int i = 0; i < recommended::numPacks; ++i)
+        {
+            const auto it = haveByTone.find (recommended::packs[i].toneId);
+            const int have = it == haveByTone.end() ? 0 : it->second;
+            missing += have == 0 ? 1 : 0;
+
+            if (! onlyMissing.getToggleState() || have == 0)
+                rows.push_back ({ i, have });
+        }
+
+        summary = juce::String (recommended::numPacks - missing) + " of " + juce::String (recommended::numPacks) + " packs are in your library.";
+        list.updateContent();
+        list.repaint();
+    }
+
+    int getNumRows() override { return (int) rows.size(); }
+
+    juce::Rectangle<int> buttonBox (int w, int h) const { return { w - 120, h / 2 - 15, 100, 30 }; }
+
+    void paintListBoxItem (int row, juce::Graphics& g, int w, int h, bool) override
+    {
+        if (row < 0 || row >= (int) rows.size())
+            return;
+
+        const auto& pack = recommended::packs[rows[(size_t) row].pack];
+        const int have = rows[(size_t) row].have;
+        g.setColour (fd::creamDim().withAlpha (0.12f));
+        g.fillRect (12, h - 1, w - 24, 1);
+        g.setColour (fd::cream());
+        g.setFont (fd::font (fd::Face::SemiBold, 15.0f));
+        g.drawText (pack.title, 18, 6, w - 360, 22, juce::Justification::centredLeft, true);
+        g.setColour (fd::creamDim());
+        g.setFont (fd::font (fd::Face::Medium, 12.5f));
+        g.drawText (juce::String (pack.creator) + "  \xc2\xb7  " + kindOf (pack.gear) + "  \xc2\xb7  " + juce::String (pack.models) + (pack.models == 1 ? " model" : " models")
+                        + "  \xc2\xb7  " + (juce::String (pack.licence) == "t3k" ? juce::String ("TONE3000 licence") : juce::String (pack.licence)), 18, 30, w - 360, 20, juce::Justification::centredLeft, true);
+
+        const auto box = buttonBox (w, h);
+        const bool isCab = juce::String (pack.gear) == "cab";
+
+        if (have > 0)
+        {
+            g.setColour (fd::goldHi());
+            g.setFont (fd::font (fd::Face::SemiBold, 13.0f));
+            g.drawText ("In your library (" + juce::String (have) + ")", box.withX (box.getX() - 120).withWidth (220), juce::Justification::centredRight, false);
+        }
+        else if (isCab)
+        {
+            g.setColour (fd::creamDim().withAlpha (0.8f));
+            g.setFont (fd::font (fd::Face::Medium, 12.5f));
+            g.drawText ("Cabinet packs can't be downloaded here yet", box.withX (box.getX() - 260).withWidth (360), juce::Justification::centredRight, false);
+        }
+        else
+        {
+            g.setColour (fd::gold().withAlpha (0.18f));
+            g.fillRoundedRectangle (box.toFloat(), 6.0f);
+            g.setColour (fd::gold());
+            g.drawRoundedRectangle (box.toFloat().reduced (0.5f), 6.0f, 1.2f);
+            g.setFont (fd::font (fd::Face::SemiBold, 13.0f));
+            g.drawText ("Download", box, juce::Justification::centred, false);
+        }
+    }
+
+    void listBoxItemClicked (int row, const juce::MouseEvent& e) override
+    {
+        if (row < 0 || row >= (int) rows.size())
+            return;
+
+        const auto& pack = recommended::packs[rows[(size_t) row].pack];
+
+        if (rows[(size_t) row].have == 0 && juce::String (pack.gear) != "cab" && buttonBox (list.getViewport()->getViewWidth(), 56).contains (e.getPosition()) && download)
+            download (pack.toneId);
+    }
+
+    void changeListenerCallback (juce::ChangeBroadcaster*) override { rebuild(); }
+
+    void timerCallback() override
+    {
+        const auto text = status ? status() : juce::String();
+        statusLabel.setText (text.isNotEmpty() ? text : summary, juce::dontSendNotification);
+    }
+
+    AmpProcessor& processor;
+    std::function<void (const juce::String&)> download;
+    std::function<juce::String()> status;
+    juce::ListBox list;
+    juce::ToggleButton onlyMissing;
+    juce::Label statusLabel;
+    std::vector<Row> rows;
+    juce::String summary;
+};
+
+class RecommendedPacksWindow : public juce::DocumentWindow
+{
+public:
+    RecommendedPacksWindow (AmpProcessor& p, std::function<void (const juce::String&)> download, std::function<juce::String()> status)
+        : juce::DocumentWindow ("Recommended packs", juce::Colour (0xff0d0e11), juce::DocumentWindow::closeButton)
+    {
+        setUsingNativeTitleBar (true);
+        setContentOwned (new RecommendedPacks (p, std::move (download), std::move (status)), true);
+        setResizable (true, false);
+        setResizeLimits (620, 420, 1400, 1200);
+        remembered = std::make_unique<RememberedBounds> (*this, "recommended_packs", 860, 680);
+        setVisible (true);
+    }
+
+    void closeButtonPressed() override { setVisible (false); }
+
+private:
+    std::unique_ptr<RememberedBounds> remembered;
+};
+}
+
+std::unique_ptr<juce::DocumentWindow> makeRecommendedPacksWindow (AmpProcessor& p, std::function<void (const juce::String&)> download, std::function<juce::String()> status)
+{
+    return std::make_unique<RecommendedPacksWindow> (p, std::move (download), std::move (status));
 }
 
 

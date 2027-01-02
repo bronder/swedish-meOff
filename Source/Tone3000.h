@@ -26,7 +26,7 @@ juce::String makeState();
 
 /** The address the player's browser is sent to. `prompt=select_tone` opens TONE3000's catalogue browser. */
 juce::URL authorizeUrl (const juce::String& clientId, const juce::String& redirectUri, const juce::String& challenge,
-                        const juce::String& state, const juce::String& gears = "amp_amp-cab_pedal");
+                        const juce::String& state, const juce::String& gears = "amp_amp-cab_pedal", const juce::String& toneId = {});
 
 struct Callback
 {
@@ -65,6 +65,7 @@ struct Settings
     juce::String clientId;      // the publishable key: the app's own (built in, see builtInClientId), or one the player pasted or set in the environment
     bool splashSeen = false;    // the partnership splash has been shown and continued past once
     int port = 53682;           // the loopback port the redirect address uses
+    juce::String loadToneId;    // not saved: when set, the browser is sent straight to this tone (TONE3000's Load Tone flow) instead of the catalogue
     juce::String gears = "amp_amp-cab_pedal";   // which kinds of tone the catalogue shows: "amp-cab", "amp", "pedal", or all three joined by _
     juce::String redirectUri() const { return "http://127.0.0.1:" + juce::String (port) + "/callback"; }
     static juce::File file();

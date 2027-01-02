@@ -35,18 +35,20 @@ juce::String challengeFor (const juce::String& verifier)
     return base64Url (raw.getData(), raw.getSize());
 }
 
-juce::URL authorizeUrl (const juce::String& clientId, const juce::String& redirectUri, const juce::String& challenge, const juce::String& state, const juce::String& gears)
+juce::URL authorizeUrl (const juce::String& clientId, const juce::String& redirectUri, const juce::String& challenge, const juce::String& state, const juce::String& gears, const juce::String& toneId)
 {
-    return juce::URL (juce::String (apiBase) + "/oauth/authorize")
+    auto url = juce::URL (juce::String (apiBase) + "/oauth/authorize")
         .withParameter ("client_id", clientId)
         .withParameter ("redirect_uri", redirectUri)
         .withParameter ("response_type", "code")
         .withParameter ("code_challenge", challenge)
         .withParameter ("code_challenge_method", "S256")
         .withParameter ("state", state)
-        .withParameter ("prompt", "select_tone")
+        .withParameter ("prompt", toneId.isNotEmpty() ? "load_tone" : "select_tone")
         .withParameter ("format", "nam")
         .withParameter ("gears", gears.isNotEmpty() ? gears : juce::String ("amp_amp-cab_pedal"));
+
+    return toneId.isNotEmpty() ? url.withParameter ("tone_id", toneId) : url;
 }
 
 Callback parseCallback (const juce::String& text, const juce::String& expectedState)
@@ -342,7 +344,7 @@ void Session::run()
 
     say ("Opening TONE3000 in your browser: sign in and pick a tone...");
 
-    if (! authorizeUrl (settings.clientId, redirect, challengeFor (verifier), state, settings.gears).launchInDefaultBrowser())
+    if (! authorizeUrl (settings.clientId, redirect, challengeFor (verifier), state, settings.gears, settings.loadToneId).launchInDefaultBrowser())
     {
         say ("Could not open your browser.");
         return;
@@ -359,6 +361,12 @@ void Session::run()
     if (answer.canceled)
     {
         say ("Nothing was picked.");
+        return;
+    }
+
+    if (settings.loadToneId.isNotEmpty() && answer.toneId != settings.loadToneId)   // a private or removed tone can come back as a different one
+    {
+        say ("TONE3000 sent back a different tone (" + answer.toneId + ") than the one asked for (" + settings.loadToneId + "); nothing was downloaded.");
         return;
     }
 

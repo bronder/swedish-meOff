@@ -78,6 +78,12 @@ int main (int argc, char** argv)
 
         settle (400);
         save (*c, juce::File (outPath), 1.0f);
+        if (juce::SystemStats::getEnvironmentVariable ("SHRED_SHOT_RECOMMENDED", {}).isNotEmpty())
+        {
+            auto rec = ui::makeRecommendedPacksWindow (processor, [] (const juce::String&) {}, [] { return juce::String(); });
+            settle (800);
+            save (*rec->getContentComponent(), juce::File (outPath).withFileExtension ("recommended.png"), 1.0f);
+        }
         return 0;
     }
 
