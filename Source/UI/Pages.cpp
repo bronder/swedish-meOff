@@ -6199,7 +6199,7 @@ void MidiPanel::timerCallback()
 void MidiPanel::resized()
 {
     glass = { 44.0f, 28.0f, 1056.0f, 110.0f };
-    mapArea = { 44.0f, 156.0f, 1056.0f, 454.0f };
+    mapArea = { 44.0f, 156.0f, 1056.0f, 500.0f };
     channelStepper->setBounds (juce::Rectangle<float> (886.0f, 50.0f, 190.0f, 66.0f).toNearestInt());
     learnButton.setBounds (juce::Rectangle<float> (640.0f, 64.0f, 110.0f, 34.0f).toNearestInt());
     clearButton.setBounds (juce::Rectangle<float> (758.0f, 64.0f, 110.0f, 34.0f).toNearestInt());
@@ -6242,8 +6242,8 @@ void MidiPanel::paint (juce::Graphics& g)
     };
 
     float y = mapArea.getY() + 16.0f;
-    heading ("Control change 20 to 30 and 32 to 43: press to switch a block on or off", y);
-    y += 28.0f;
+    heading ("Control change 20 to 30, 32 to 43 and 46 to 48: press to switch on or off", y);
+    y += 26.0f;
     juce::String row;
 
     for (int cc = midictl::firstBlockCc; cc <= midictl::lastBlockCc; ++cc)
@@ -6271,21 +6271,25 @@ void MidiPanel::paint (juce::Graphics& g)
     line (row, y);
     y += 22.0f;
     row.clear();
+    row << "46  Amp channel (clean or gain)      47  Doubler      48  Limiter";
+    line (row, y);
+    y += 22.0f;
+    row.clear();
 
     line ("A value of 64 or more counts as a press; letting go does nothing, so a footswitch that sends 127 and then 0 switches once.", y);
-    y += 34.0f;
+    y += 28.0f;
     heading ("Control change 11: the wah pedal", y);
     y += 28.0f;
     line ("An expression pedal moves the Wah's Pedal knob, heel (0) to toe (127), and the knob on its page follows. Switch the Wah on with control change 42.", y);
-    y += 34.0f;
+    y += 28.0f;
     heading ("Control change 31: tap the tempo", y);
     y += 28.0f;
     line ("Tap a few times. The Metronome's tempo and the Delay's tempo follow the average of the last five taps (40 to 240 BPM).", y);
-    y += 34.0f;
+    y += 28.0f;
     heading ("Control change 44 and 45: next and previous preset", y);
     y += 28.0f;
     line ("A press steps through your favourites (the Fav button on the preset bar), or through all presets if you have none.", y);
-    y += 34.0f;
+    y += 28.0f;
     const auto names = AmpProcessor::factoryPresetNames();
     heading ("Program change 0 to " + juce::String (names.size() - 1) + ": factory presets", y);
     y += 28.0f;
@@ -6303,7 +6307,7 @@ void MidiPanel::paint (juce::Graphics& g)
         }
     }
 
-    y += 16.0f;
+    y += 10.0f;
     g.setColour (fd::creamDim());
     g.setFont (fd::font (fd::Face::Medium, 13.5f));
     g.drawText ("In the standalone app pick your MIDI input in the app's audio settings; in a DAW send a MIDI track to the plugin. Notes and other messages are ignored.",

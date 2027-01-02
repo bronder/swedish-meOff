@@ -52,6 +52,7 @@ Checked against master and the other worktrees on 2026-12-29: none of these exis
 | Play along [ and ] mark the loop | 3 | 4 | 5 | 12 | **Done in round 40** |
 | Limiter light (see when it is limiting, and by how much) | 3 | 5 | 5 | 13 | **Done in round 41** |
 | Compressor gain-reduction meter | 4 | 5 | 5 | 14 | **Done in round 42** |
+| MIDI for the amp channel, the Doubler and the Limiter (footswitch clean/gain) | 4 | 5 | 5 | 14 | **Done in round 43** (A/B compare is left) |
 
 ## Round log
 
@@ -981,4 +982,18 @@ Asked for by Scott. **Shipped:** `RecorderPanel::handleKey`, handed the keys by 
 **Not verified.** The meter was not compared with a hardware meter or watched while playing; the bar's 30 dB a second fall was chosen by eye. The Sustainer page has its own live gain dot and was not changed. The Mac build was not compiled.
 
 **Next.** MIDI control for the amp channel.
+
+### Round 43: MIDI for the amp channel, the Doubler and the Limiter (2027-01-02)
+
+**Why this one.** A footswitch board could switch every pedal but not the thing a lead player reaches for most, clean to gain on the amp; the Doubler and the Limiter had no switch either (V4 C5 S5).
+
+**Shipped.** Three more control changes, a press (64 or more) each, letting go does nothing: **46** switches the amp channel (Channel 1 clean to Channel 2 gain and back), **47** the Doubler, **48** the Limiter. They follow the MIDI channel choice, show in the page's "last message" line ("CC 46 = 127: Amp channel 2 (gain)") and can be taught with **Learn...** (29 jobs now, each named in the list). `Source/MidiControl.h` has the new `Kind::ToggleSwitch` (index 0, 1, 2) and `isTarget`; the processor flips the parameter with a change gesture, so a host sees it and Undo records it as any knob turn. The MIDI page lists them (one row in the first section) and its text box is taller and closer-set: at 20 factory presets the old box was already overflowing (the last lines ran under the bottom bar), now everything sits inside the frame at 1200 wide.
+
+**Tests.** `midi_tests` (plain g++): 46 to 48 parse as `ToggleSwitch` with index 0 to 2 on a press of 64 or more only, follow the MIDI channel, are targets for learn, 49 and 50 are not controls (the old "46 is not a control" check moved to 49). `pedal_check` "Sustainer" section (through the real processor, MIDI in a block): each of CC 46, 47, 48 flips `channel`, `double.on`, `limit.on`, letting go leaves it, a second press flips it back, and the page's message names it. The MIDI page picture was looked at. The whole layer check passes.
+
+**Tried by hand.** The standalone (build-43) opened and a real click on MIDI shows the new rows and a tidy box. No MIDI device was connected, so no real message was sent.
+
+**Not verified.** No physical footswitch or MIDI device was used: the messages were injected in a processor block. Whether the channel flip is click-free on a live NAM profile was not listened to (the channel switch has always been the same parameter the front panel toggles). The Mac build was not compiled.
+
+**Next.** Clip lights on the Input and Output ladders.
 

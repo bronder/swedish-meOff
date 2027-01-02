@@ -185,6 +185,27 @@ int main (int argc, char** argv)
         settle (200);
         check (std::abs (param (processor, "sustain.on") - before) < 0.5f, "and a second press switches it back");
 
+        // CC 46, 47 and 48 switch the amp channel, the Doubler and the Limiter (a press only), each back again on the next press.
+        for (const auto& [cc, id] : { std::pair<int, const char*> { 46, "channel" }, { 47, "double.on" }, { 48, "limit.on" } })
+        {
+            const float was = param (processor, id);
+            juce::MidiBuffer press, release;
+            press.addEvent (juce::MidiMessage::controllerEvent (1, cc, 127), 0);
+            release.addEvent (juce::MidiMessage::controllerEvent (1, cc, 0), 0);
+            run (processor, 2, press);
+            settle (150);
+            const float after = param (processor, id);
+            run (processor, 2, release);
+            settle (150);
+            check (std::abs (after - (1.0f - was)) < 0.5f && std::abs (param (processor, id) - after) < 0.01f, "CC " + juce::String (cc) + " switches " + juce::String (id) + " on a press and letting go does nothing");
+            juce::MidiBuffer again;
+            again.addEvent (juce::MidiMessage::controllerEvent (1, cc, 127), 0);
+            run (processor, 2, again);
+            settle (150);
+            check (std::abs (param (processor, id) - was) < 0.5f, "and a second press of CC " + juce::String (cc) + " switches it back");
+            std::cout << "   " << processor.getLastMidiText() << "\n";
+        }
+
         // A note dying at 20 dB a second through the whole rig: with the Sustainer at 10 the tail is held up.
         const auto tail = [] (bool sustainOn)
         {

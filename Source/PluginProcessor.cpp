@@ -458,6 +458,21 @@ void AmpProcessor::applyMidiActions()
             parameter->endChangeGesture();
             lastMidiResult = what + ": " + juce::String (blocks::info (block).name) + (on ? " on" : " off");
         }
+        else if (a.kind == midictl::Kind::ToggleSwitch)
+        {
+            static const char* ids[3] = { "channel", "double.on", "limit.on" };
+            static const char* names[3] = { "Amp channel", "Doubler", "Limiter" };
+            auto* parameter = apvts.getParameter (ids[juce::jlimit (0, 2, a.index)]);
+
+            if (parameter != nullptr)
+            {
+                const bool on = parameter->getValue() < 0.5f;
+                parameter->beginChangeGesture();
+                parameter->setValueNotifyingHost (on ? 1.0f : 0.0f);
+                parameter->endChangeGesture();
+                lastMidiResult = what + ": " + (a.index == 0 ? juce::String (on ? "Amp channel 2 (gain)" : "Amp channel 1 (clean)") : juce::String (names[a.index]) + (on ? " on" : " off"));
+            }
+        }
         else if (a.kind == midictl::Kind::Tap)
         {
             const double bpm = midiTap.tap (a.time);
@@ -616,6 +631,9 @@ juce::String AmpProcessor::midiTargetLabel (int cc)
 {
     if (cc == midictl::expressionCc) return "Wah pedal (a continuous control)";
     if (cc == midictl::tapCc)        return "Tap tempo";
+    if (cc == midictl::channelCc)    return "Amp channel (clean or gain)";
+    if (cc == midictl::doublerCc)    return "Doubler on or off";
+    if (cc == midictl::limiterCc)    return "Limiter on or off";
     if (cc == 44)                    return "Next preset";
     if (cc == 45)                    return "Previous preset";
 
