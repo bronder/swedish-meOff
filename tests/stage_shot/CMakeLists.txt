@@ -27,6 +27,10 @@ target_sources (StageShots PRIVATE
 include (${CMAKE_CURRENT_SOURCE_DIR}/../../cmake/FoundryArt.cmake)
 amp_use_foundry_art (StageShots)
 target_include_directories (StageShots PRIVATE ${SRC})
+# main() holds every picture and check, so its stack frame is large: give the program a bigger stack than the 1 MB default.
+if (MSVC)
+    target_link_options (StageShots PRIVATE /STACK:16777216)
+endif ()
 target_compile_definitions (StageShots PUBLIC JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_USE_CAMERA=1 JUCE_MODAL_LOOPS_PERMITTED=1)
 target_compile_definitions (StageShots PRIVATE NAM_EXAMPLES="${SHRED_NAM_CORE_DIR}/example_models")
 target_link_libraries (StageShots PRIVATE

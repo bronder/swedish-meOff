@@ -81,6 +81,7 @@ struct NamLibraryProbe
     virtual void loadSelectedInto (int channel) = 0;
     virtual void trashSelectedProfiles() = 0;
     virtual void addAll (const juce::Array<juce::File>&) = 0;
+    virtual void showSection (int section, const juce::String& folder) = 0;   // 0 whole library, 1 amps, 2 pedals, 3 type not set
 };
 
 /** The NAM library window: loadInto (channel, file) puts a profile on a channel; channelInUse () says which one a double-click should use. */

@@ -2,6 +2,9 @@
 
 #include "Tone3000.h"
 
+#include <map>
+#include <vector>
+
 namespace namlib
 {
 namespace
@@ -25,7 +28,7 @@ void writeNote (const juce::File& nam, const juce::var& note)
 juce::String folderLabel (const juce::File& nam)
 {
     const auto parent = nam.getParentDirectory();
-    return parent == root() ? juce::String ("Other") : parent.getFileName();
+    return parent == root() || parent == cabinetRoot() ? juce::String ("Other") : parent.getFileName();
 }
 
 // What a .nam file says about itself: the start of the file holds {"version":..,"metadata":{..,"gear_type":"amp"|"pedal"|"amp_cab"|..}, ...} before the long list of weights.
@@ -63,13 +66,32 @@ juce::File root()
     return juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory).getChildFile ("shred-meOff").getChildFile ("NAM Profiles");
 }
 
+juce::File cabinetRoot()
+{
+    if (const auto over = juce::SystemStats::getEnvironmentVariable ("SHRED_IR_FOLDER", {}); over.isNotEmpty())
+        return juce::File (over).getChildFile ("Cabinet packs");
+
+    return juce::File::getSpecialLocation (juce::File::userHomeDirectory).getChildFile ("AmpSim").getChildFile ("IRs").getChildFile ("Cabinet packs");
+}
+
 bool isInLibrary (const juce::File& file)
 {
     return file != juce::File {} && file.isAChildOf (root());
 }
 
+juce::var packInfoFor (const juce::File& source)
+{
+    // A TONE3000 pack folder (one tone, several models) carries .tonegrid-tone3000.json: title, creator, licence, type, link and the model names.
+    const auto info = source.getParentDirectory().getChildFile (".tonegrid-tone3000.json");
+    const auto json = info.existsAsFile() ? juce::JSON::parse (info) : juce::var();
+    return json.isObject() ? json : juce::var();
+}
+
 juce::String ampNameFor (const juce::File& source)
 {
+    if (const auto pack = packInfoFor (source); pack.isObject() && pack["title"].toString().trim().isNotEmpty())
+        return pack["title"].toString().trim();
+
     const auto parent = source.getParentDirectory();
     const auto name = parent.getFileName().trim();
 
@@ -139,15 +161,81 @@ bool importFile (const juce::File& source, juce::File& result, juce::String& pro
     note->setProperty ("title", amp);
     note->setProperty ("model", dest.getFileNameWithoutExtension());
     note->setProperty ("source", "added from this PC");
+
+    if (const auto pack = packInfoFor (source); pack.isObject())   // a TONE3000 pack keeps its creator, licence, type and link with each model
+    {
+        juce::String model = source.getFileNameWithoutExtension();
+
+        if (const auto* models = pack["models"].getArray())
+            for (const auto& m : *models)
+                if (m["file"].toString().equalsIgnoreCase (source.getFileName()) && m["name"].toString().isNotEmpty())
+                    model = m["name"].toString();
+
+        note->setProperty ("model", model);
+        note->setProperty ("creator", pack["creator"].toString());
+        note->setProperty ("creator_id", pack["creator_id"].toString());
+        note->setProperty ("license", pack["license"].toString());
+        note->setProperty ("gear", pack["gear"].toString());
+        note->setProperty ("tone_id", pack["tone_id"]);
+        note->setProperty ("source", pack["url"].toString().isNotEmpty() ? pack["url"].toString() : pack["source"].toString());
+    }
+
     writeNote (dest, juce::var (note));
     result = dest;
     return true;
+}
+
+// A cabinet pack: a folder of IRs (.wav) with .tonegrid-cabinet.json beside them (title, creator, licence, link, the IRs' names).
+static void importCabinetPack (const juce::File& dir, int& added, int& already)
+{
+    const auto info = juce::JSON::parse (dir.getChildFile (".tonegrid-cabinet.json"));
+
+    if (! info.isObject())
+        return;
+
+    const auto title = info["title"].toString().trim().isNotEmpty() ? info["title"].toString().trim() : dir.getFileName();
+    const auto dest = cabinetRoot().getChildFile (tone3000::safeFileName (title));
+
+    for (const auto& wav : dir.findChildFiles (juce::File::findFiles, false, "*.wav"))
+    {
+        const auto target = dest.getChildFile (wav.getFileName());
+
+        if (target.existsAsFile() && target.getSize() == wav.getSize())
+        {
+            ++already;
+            continue;
+        }
+
+        if (! dest.createDirectory().wasOk() || ! wav.copyFileTo (target))
+            continue;
+
+        juce::String model = wav.getFileNameWithoutExtension();
+
+        if (const auto* models = info["models"].getArray())
+            for (const auto& m : *models)
+                if (m["file"].toString().equalsIgnoreCase (wav.getFileName()) && m["name"].toString().isNotEmpty())
+                    model = m["name"].toString();
+
+        auto* note = new juce::DynamicObject();
+        note->setProperty ("title", title);
+        note->setProperty ("model", model);
+        note->setProperty ("creator", info["creator"].toString());
+        note->setProperty ("license", info["license"].toString());
+        note->setProperty ("gear", "cab");
+        note->setProperty ("tone_id", info["tone_id"]);
+        note->setProperty ("source", info["source"].toString());
+        writeNote (target, juce::var (note));
+        ++added;
+    }
 }
 
 int importFolder (const juce::File& folder, int& already)
 {
     int added = 0;
     already = 0;
+
+    for (const auto& marker : folder.findChildFiles (juce::File::findFiles, true, ".tonegrid-cabinet.json"))
+        importCabinetPack (marker.getParentDirectory(), added, already);
 
     for (const auto& f : folder.findChildFiles (juce::File::findFiles, true, "*.nam"))
     {
@@ -183,8 +271,46 @@ juce::Array<Entry> scan()
 
     juce::Array<Entry> list;
 
-    for (const auto& f : root().findChildFiles (juce::File::findFiles, true, "*.nam"))
+    // A library of thousands is scanned every few seconds while the window is open, so what was read from a profile and its note is kept
+    // until either file changes.
+    struct Cached { juce::Time fileTime, noteTime; juce::int64 size = 0; Entry entry; };
+    static juce::CriticalSection lock;
+    static std::map<juce::String, Cached> cache;
+    const juce::ScopedLock sl (lock);
+    std::map<juce::String, Cached> kept;
+
+    // One walk of the folder gives every profile's size and time and every note's time, with no further file calls for the ones that have not changed.
+    struct Found { juce::File file; juce::Time time; juce::int64 size; };
+    std::vector<Found> profiles;
+    std::map<juce::String, juce::Time> noteTimes;
+
+    for (const auto& where : { root(), cabinetRoot() })
+    for (const auto& entry : juce::RangedDirectoryIterator (where, true, "*", juce::File::findFiles))
     {
+        const auto name = entry.getFile().getFileName();
+
+        if (name.endsWithIgnoreCase (".nam") || (name.endsWithIgnoreCase (".wav") && where != root()))
+            profiles.push_back ({ entry.getFile(), entry.getModificationTime(), entry.getFileSize() });
+        else if (name.endsWithIgnoreCase (".t3k.json"))
+            noteTimes[entry.getFile().getFullPathName()] = entry.getModificationTime();
+    }
+
+    for (const auto& found : profiles)
+    {
+        const auto& f = found.file;
+        const auto key = f.getFullPathName();
+        const auto noteFile = tone3000::noteFor (f);
+        const auto fileTime = found.time;
+        const auto noteIt = noteTimes.find (noteFile.getFullPathName());
+        const auto noteTime = noteIt != noteTimes.end() ? noteIt->second : juce::Time();
+
+        if (const auto hit = cache.find (key); hit != cache.end() && hit->second.fileTime == fileTime && hit->second.noteTime == noteTime && hit->second.size == found.size)
+        {
+            list.add (hit->second.entry);
+            kept[key] = hit->second;
+            continue;
+        }
+
         const auto note = readNote (f);
         Entry e;
         e.file = f;
@@ -196,7 +322,9 @@ juce::Array<Entry> scan()
         e.favorite = note.isObject() && (bool) note["favorite"];
 
         // The type: what the player set wins, then what TONE3000 called it, then what the file says about itself.
-        if (note.isObject() && note["gear_user"].toString().isNotEmpty())
+        if (f.hasFileExtension (".wav"))
+            e.gear = "cab";   // a cabinet IR
+        else if (note.isObject() && note["gear_user"].toString().isNotEmpty())
         {
             e.gear = normaliseGear (note["gear_user"].toString());
             e.gearFromYou = true;
@@ -210,7 +338,12 @@ juce::Array<Entry> scan()
         }
 
         list.add (e);
+        Cached c;
+        c.fileTime = fileTime; c.noteTime = noteTime; c.size = found.size; c.entry = e;
+        kept[key] = c;
     }
+
+    cache.swap (kept);
 
     struct Order
     {
@@ -248,7 +381,7 @@ juce::String normaliseGear (const juce::String& text)
 
 juce::String gearLabel (const juce::String& gear)
 {
-    return gear == "ampcab" ? "Amp + cab" : gear == "amp" ? "Amp" : gear == "pedal" ? "Pedal" : "Not set";
+    return gear == "ampcab" ? "Amp + cab" : gear == "amp" ? "Amp" : gear == "pedal" ? "Pedal" : gear == "cab" ? "Cabinet" : "Not set";
 }
 
 void setGear (const juce::File& file, const juce::String& gear)

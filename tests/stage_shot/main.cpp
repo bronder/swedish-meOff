@@ -35,6 +35,40 @@ void settle (int ms = 120) { juce::MessageManager::getInstance()->runDispatchLoo
 int main (int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI gui;
+
+    // SHRED_IMPORT_PACKS=<folder>: copies every .nam under the folder into the real NAM library (TONE3000 pack folders keep their creator, licence and type), then stops.
+    if (const auto packs = juce::SystemStats::getEnvironmentVariable ("SHRED_IMPORT_PACKS", {}); packs.isNotEmpty())
+    {
+        int already = 0;
+        const int added = namlib::importFolder (juce::File (packs), already);
+        std::cout << "imported " << added << ", already there " << already << "; library now has " << namlib::scan().size() << " profiles\n";
+        return 0;
+    }
+
+    // SHRED_REAL_LIBRARY_SHOT=<out.png> [SHRED_SHOT_SECTION=n SHRED_SHOT_FOLDER=name]: a picture of the real library window (nothing in it is changed), and how long a scan takes.
+    if (const auto outPath = juce::SystemStats::getEnvironmentVariable ("SHRED_REAL_LIBRARY_SHOT", {}); outPath.isNotEmpty())
+    {
+        auto realProcessor = std::make_unique<AmpProcessor>();   // on the heap: it is too big for main's stack frame
+        auto& processor = *realProcessor;
+        processor.setPlayConfigDetails (1, 2, 48000.0, 256);
+        const auto t0 = juce::Time::getMillisecondCounterHiRes();
+        const int n = namlib::scan().size();
+        const auto t1 = juce::Time::getMillisecondCounterHiRes();
+        namlib::scan();
+        const auto t2 = juce::Time::getMillisecondCounterHiRes();
+        std::cout << "scan of " << n << " profiles: first " << juce::String (t1 - t0, 0) << " ms, again " << juce::String (t2 - t1, 0) << " ms\n";
+        auto lib = ui::makeNamLibraryWindow (processor, [] (int, const juce::File&) {}, [] { return 0; });
+        auto* c = lib->getContentComponent();
+        settle (400);
+
+        if (auto* probe = dynamic_cast<ui::NamLibraryProbe*> (c))
+            probe->showSection (juce::SystemStats::getEnvironmentVariable ("SHRED_SHOT_SECTION", "0").getIntValue(), juce::SystemStats::getEnvironmentVariable ("SHRED_SHOT_FOLDER", {}));
+
+        settle (400);
+        save (*c, juce::File (outPath), 1.0f);
+        return 0;
+    }
+
     // The pictures never touch the real NAM library: it is pointed at a folder of fake profiles of every kind.
     const auto libraryFolder = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("shred_stage_shot_library");
     libraryFolder.deleteRecursively();
@@ -55,6 +89,9 @@ int main (int argc, char** argv)
         fake ("Studio Thing", "desk.nam", "studio", "");
     }
     _putenv_s ("SHRED_NAM_LIBRARY", libraryFolder.getFullPathName().toRawUTF8());
+    const auto irFolderForShots = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("shred_stage_shot_irs");
+    irFolderForShots.deleteRecursively();
+    _putenv_s ("SHRED_IR_FOLDER", irFolderForShots.getFullPathName().toRawUTF8());
     const juce::File folder (argc > 1 ? juce::String (argv[1]) : juce::String ("."));
     folder.createDirectory();
     const int width = argc > 2 ? juce::String (argv[2]).getIntValue() : 1200;
@@ -723,6 +760,32 @@ int main (int argc, char** argv)
                 probe->setSearch ({});
                 const int again = probe->numProfilesShown();
                 std::cout << "library window: search narrows to nothing and back: " << (none == 0 && again == all ? "ok" : "FAIL") << " (" << all << " profiles shown)\n";
+
+                // The sidebar's parts: amps (amp and amp + cab), pedals, type not set, favourites, and a folder inside a part.
+                probe->showSection (1, {});
+                const int amps = probe->numProfilesShown();
+                probe->showSection (2, {});
+                const int pedals = probe->numProfilesShown();
+                probe->showSection (3, {});
+                const int unset = probe->numProfilesShown();
+                probe->showSection (1, "Marshall JCM800");
+                const int folderRows = probe->numProfilesShown();
+                probe->showSection (4, {});
+                const int cabs = probe->numProfilesShown();
+                probe->setFavoritesOnly (true);
+                const int favs = probe->numProfilesShown();
+                probe->showSection (0, {});
+                int wantAmps = 0, wantPedals = 0, wantUnset = 0, wantFolder = 0;
+
+                for (const auto& e : namlib::scan())
+                {
+                    if (e.gear == "amp" || e.gear == "ampcab") { ++wantAmps; wantFolder += e.amp == "Marshall JCM800" ? 1 : 0; }
+                    else if (e.gear == "pedal") ++wantPedals;
+                    else if (e.gear.isEmpty()) ++wantUnset;
+                }
+
+                const bool okParts = all == wantAmps + wantPedals + wantUnset && amps == wantAmps && pedals == wantPedals && unset == wantUnset && folderRows == wantFolder && cabs == 0 && favs == 0 && probe->numProfilesShown() == all;
+                std::cout << "library window sidebar: " << all << " profiles = " << amps << " amps, " << pedals << " pedals, " << unset << " not set; folder " << folderRows << ", cabinets " << cabs << ", favourites " << favs << (okParts ? " ok" : " FAIL") << '\n';
             }
         }
     }
@@ -1061,6 +1124,35 @@ int main (int argc, char** argv)
         namlib::setGear (who, "");
         const bool okClear = gearOf ("who").isEmpty();
         std::cout << "nam library types: read from the file and TONE3000 " << (okTypes ? "ok" : "FAIL") << ", set by you " << (okSet ? "ok" : "FAIL") << ", cleared " << (okClear ? "ok" : "FAIL") << '\n';
+
+        // A TONE3000 pack folder (one amp pack, one cabinet pack) imports with its creator, licence, type and the model names, and a second import adds nothing.
+        const auto packs = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("shred_stage_shot_packs");
+        packs.deleteRecursively();
+        const auto ampPack = packs.getChildFile ("Amp Pack (123)");
+        const auto cabPack = packs.getChildFile ("Cab Pack (456)");
+        ampPack.createDirectory();
+        cabPack.createDirectory();
+        ampPack.getChildFile ("a.nam").replaceWithText ("{\"version\":\"0.5.4\",\"metadata\":{},\"architecture\":\"WaveNet\",\"config\":{},\"weights\":[0.1]}");
+        ampPack.getChildFile (".tonegrid-tone3000.json").replaceWithText ("{\"title\":\"Test Amp: Lead?\",\"creator\":\"Some Maker\",\"license\":\"t3k\",\"gear\":\"amp-cab\",\"tone_id\":123,\"url\":\"https://example.invalid/tones/123\",\"models\":[{\"file\":\"a.nam\",\"name\":\"Lead - bright\"}]}");
+        cabPack.getChildFile ("c.wav").replaceWithText ("RIFFxxxxWAVEfake");
+        cabPack.getChildFile (".tonegrid-cabinet.json").replaceWithText ("{\"title\":\"Test Cab 4x12\",\"creator\":\"Cab Maker\",\"license\":\"t3k\",\"gear\":\"cab\",\"tone_id\":\"456\",\"source\":\"https://example.invalid/tones/456\",\"models\":[{\"file\":\"c.wav\",\"name\":\"Close SM57\"}]}");
+        int already = 0;
+        const int added = namlib::importFolder (packs, already);
+        int already2 = 0;
+        const int addedAgain = namlib::importFolder (packs, already2);
+        bool amp = false, cab = false;
+
+        for (const auto& e : namlib::scan())
+        {
+            amp = amp || (e.model == "Lead - bright" && e.creator == "Some Maker" && e.licence == "t3k" && e.gear == "ampcab" && e.amp == juce::File::createLegalFileName ("Test Amp: Lead?") && e.source.contains ("tones/123"));
+            cab = cab || (e.model == "Close SM57" && e.creator == "Cab Maker" && e.gear == "cab" && e.amp == "Test Cab 4x12" && e.file.isAChildOf (namlib::cabinetRoot()));
+        }
+
+        std::cout << "nam library packs: imported " << added << ", again " << addedAgain << " (already " << already2 << "), amp pack keeps its details " << (amp ? "ok" : "FAIL")
+                  << ", cabinet pack keeps its details " << (cab ? "ok" : "FAIL") << ((added == 2 && addedAgain == 0 && already2 == 2) ? " ok" : " FAIL") << '\n';
+        packs.deleteRecursively();
+        for (const auto& e : namlib::scan())
+            if (e.model == "Lead - bright" || e.model == "Close SM57") { e.file.deleteFile(); e.file.withFileExtension ("t3k.json").deleteFile(); }
 
         auto window = ui::makeNamLibraryWindow (processor, [] (int, const juce::File&) {}, [] { return 0; });
         settle (400);
