@@ -2640,11 +2640,20 @@ void AmpProcessor::stopRecording()
 
 //==============================================================================
 // Presets
+juce::File AmpProcessor::presetRoot()
+{
+    if (const auto overridden = juce::SystemStats::getEnvironmentVariable ("SHRED_PRESET_FOLDER", {}); overridden.isNotEmpty())
+        return juce::File (overridden);
+
+    return juce::File::getSpecialLocation (juce::File::userHomeDirectory).getChildFile ("AmpSim").getChildFile ("Presets");
+}
+
 juce::File AmpProcessor::presetFolder (int block)
 {
-    const auto root = juce::File::getSpecialLocation (juce::File::userHomeDirectory).getChildFile ("AmpSim").getChildFile ("Presets");
-    return root.getChildFile (block < 0 ? juce::String ("Rig") : juce::String (blocks::info (block).key));
+    return presetRoot().getChildFile (block < 0 ? juce::String ("Rig") : juce::String (blocks::info (block).key));
 }
+
+juce::File AmpProcessor::favouritesFilePath() { return presetRoot().getChildFile ("favourites.txt"); }
 
 juce::StringArray AmpProcessor::listPresets (int block) const
 {
@@ -2654,7 +2663,207 @@ juce::StringArray AmpProcessor::listPresets (int block) const
         names.add (file.getFileNameWithoutExtension());
 
     names.sortNatural();
+
+    if (block < 0)   // the whole-rig list keeps the order the player gave it; presets it does not name follow in name order
+    {
+        juce::StringArray ordered;
+
+        for (const auto& line : juce::StringArray::fromLines (presetOrderFile().loadFileAsString()))
+            if (line.startsWith ("rig|") && names.contains (line.substring (4)))
+                ordered.addIfNotAlreadyThere (line.substring (4));
+
+        for (const auto& name : names)
+            ordered.addIfNotAlreadyThere (name);
+
+        return ordered;
+    }
+
     return names;
+}
+
+juce::File AmpProcessor::presetOrderFile()
+{
+    return presetRoot().getChildFile ("order.txt");
+}
+
+void AmpProcessor::moveRigPreset (const juce::String& name, int delta)
+{
+    auto names = listPresets (-1);
+    const int at = names.indexOf (name);
+    const int to = at + delta;
+
+    if (at < 0 || to < 0 || to >= names.size())
+        return;
+
+    names.move (at, to);
+    juce::StringArray lines;
+
+    for (const auto& n : names)
+        lines.add ("rig|" + n);
+
+    presetOrderFile().getParentDirectory().createDirectory();
+    presetOrderFile().replaceWithText (lines.joinIntoString ("\n") + "\n");
+}
+
+AmpProcessor::RigPresetInfo AmpProcessor::rigPresetInfo (const juce::String& name) const
+{
+    RigPresetInfo info;
+
+    if (name.startsWith (factoryPrefix))
+    {
+        for (const auto& preset : factory::presets())
+            if (name.substring (factoryPrefix.length()) == preset.name)
+            {
+                info.valid = true;
+
+                for (const auto& v : preset.values)
+                    if (juce::String (v.id) == "channel")
+                        info.channel = v.value > 0.5f ? 1 : 0;
+
+                for (const auto& v : preset.values)
+                    if (juce::String (v.id) == (info.channel == 0 ? "gain1" : "gain2"))
+                        info.gain = v.value;
+            }
+
+        return info;
+    }
+
+    auto xml = juce::XmlDocument::parse (presetFolder (-1).getChildFile (juce::File::createLegalFileName (name) + ".ampsimpreset"));
+
+    if (xml == nullptr)
+        return info;
+
+    info.valid = true;
+    float source[2] = { 0.0f, 0.0f }, gain[2] = { 5.0f, 5.0f };
+
+    if (auto* p = apvts.getParameter ("gain1")) gain[0] = p->convertFrom0to1 (p->getDefaultValue());
+    if (auto* p = apvts.getParameter ("gain2")) gain[1] = p->convertFrom0to1 (p->getDefaultValue());
+
+    for (auto* param : xml->getChildWithTagNameIterator ("PARAM"))
+    {
+        const auto id = param->getStringAttribute ("id");
+        const auto value = (float) param->getDoubleAttribute ("value");
+
+        if (id == "channel")      info.channel = value > 0.5f ? 1 : 0;
+        else if (id == "amp.source1") source[0] = value;
+        else if (id == "amp.source2") source[1] = value;
+        else if (id == "gain1")   gain[0] = value;
+        else if (id == "gain2")   gain[1] = value;
+    }
+
+    info.namPath = xml->getStringAttribute (info.channel == 0 ? namPathProperty1.toString() : namPathProperty2.toString());
+    info.nam = source[info.channel] > 0.5f && info.namPath.isNotEmpty();
+    info.gain = gain[info.channel];
+    return info;
+}
+
+AmpProcessor::PresetResult AmpProcessor::renameRigPreset (const juce::String& from, const juce::String& to)
+{
+    const auto clean = juce::File::createLegalFileName (to.trim());
+
+    if (clean.isEmpty())
+        return { false, "Give the preset a name." };
+
+    const auto folder = presetFolder (-1);
+    const auto source = folder.getChildFile (juce::File::createLegalFileName (from) + ".ampsimpreset");
+    const auto target = folder.getChildFile (clean + ".ampsimpreset");
+
+    if (! source.existsAsFile())
+        return { false, "There is no preset called \"" + from + "\"." };
+
+    if (clean == juce::File::createLegalFileName (from))
+        return { true, clean };
+
+    const bool onlyCase = clean.equalsIgnoreCase (juce::File::createLegalFileName (from));
+
+    if (target.existsAsFile() && ! onlyCase)
+        return { false, "There is already a preset called \"" + clean + "\"." };
+
+    if (onlyCase)
+    {
+        const auto temp = folder.getChildFile (clean + ".renaming");
+
+        if (! source.moveFileTo (temp) || ! temp.moveFileTo (target))
+            return { false, "Couldn't rename the preset file." };
+    }
+    else if (! source.moveFileTo (target))
+        return { false, "Couldn't rename the preset file." };
+
+    const auto rewrite = [&] (const juce::File& file)
+    {
+        if (! file.existsAsFile())
+            return;
+
+        juce::StringArray lines;
+
+        for (const auto& line : juce::StringArray::fromLines (file.loadFileAsString()))
+            if (line.isNotEmpty())
+                lines.add (line == "rig|" + juce::File::createLegalFileName (from) ? "rig|" + clean : line);
+
+        file.replaceWithText (lines.joinIntoString ("\n") + "\n");
+    };
+
+    rewrite (presetOrderFile());
+    rewrite (favouritesFilePath());
+
+    if (currentRigPreset() == juce::File::createLegalFileName (from))
+        apvts.state.setProperty (rigPresetProperty, clean, nullptr);
+
+    return { true, clean };
+}
+
+AmpProcessor::PresetResult AmpProcessor::duplicateRigPreset (const juce::String& name)
+{
+    const auto folder = presetFolder (-1);
+    const bool isFactory = name.startsWith (factoryPrefix);
+    const auto base = isFactory ? name.substring (factoryPrefix.length()) : juce::File::createLegalFileName (name);
+    std::unique_ptr<juce::XmlElement> xml;
+
+    if (isFactory)
+    {
+        const auto tree = factoryTree (base);
+
+        if (! tree.isValid())
+            return { false, "There is no factory preset called \"" + base + "\"." };
+
+        xml = tree.createXml();
+    }
+    else
+        xml = juce::XmlDocument::parse (folder.getChildFile (base + ".ampsimpreset"));
+
+    if (xml == nullptr)
+        return { false, "Couldn't read the preset \"" + base + "\"." };
+
+    juce::String copy = base + " copy";
+
+    for (int n = 2; folder.getChildFile (juce::File::createLegalFileName (copy) + ".ampsimpreset").existsAsFile(); ++n)
+        copy = base + " copy " + juce::String (n);
+
+    copy = juce::File::createLegalFileName (copy);
+
+    if (! folder.createDirectory() || ! xml->writeTo (folder.getChildFile (copy + ".ampsimpreset")))
+        return { false, "Couldn't write the preset file." };
+
+    // the copy goes right under the original, when that is one of yours
+    if (! isFactory)
+    {
+        auto names = listPresets (-1);
+        const int at = names.indexOf (copy), after = names.indexOf (base);
+
+        if (at >= 0 && after >= 0)
+        {
+            names.move (at, juce::jmin (after + 1, names.size() - 1));
+            juce::StringArray lines;
+
+            for (const auto& n : names)
+                lines.add ("rig|" + n);
+
+            presetOrderFile().getParentDirectory().createDirectory();
+            presetOrderFile().replaceWithText (lines.joinIntoString ("\n") + "\n");
+        }
+    }
+
+    return { true, copy };
 }
 
 // The parameters a block preset holds: the block's knobs, and for some blocks the extras that live beside them.
@@ -2823,7 +3032,7 @@ namespace
 {
 juce::File favouritesFile()
 {
-    return juce::File::getSpecialLocation (juce::File::userHomeDirectory).getChildFile ("AmpSim").getChildFile ("Presets").getChildFile ("favourites.txt");
+    return AmpProcessor::favouritesFilePath();
 }
 
 // Block -1 is the whole-rig list; -2 is the cabinet impulse responses (the name is the file's full path).

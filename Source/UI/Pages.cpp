@@ -732,6 +732,19 @@ void AmpPage::openLibrary()
     }
 }
 
+void AmpPage::openLibraryOnPresets()
+{
+    if (libraryWindow == nullptr)
+        libraryWindow = makeNamLibraryWindow (processor,
+                                              [this] (int channel, const juce::File& file) { chooseProfile (channel, file); },
+                                              [this] { return processor.apvts.getRawParameterValue ("channel")->load() > 0.5f ? 1 : 0; },
+                                              [this] { openRecommended(); });
+
+    libraryWindow->setVisible (true);
+    libraryWindow->toFront (true);
+    showPresetsInNamLibrary (*libraryWindow);
+}
+
 void AmpPage::openRecommended()
 {
     if (recommendedWindow == nullptr)
@@ -3553,6 +3566,14 @@ void drawLibIcon (juce::Graphics& g, int kind, juce::Rectangle<float> r, juce::C
         for (int k = 0; k < 4; ++k)
             g.fillEllipse (r.getX() + 5.0f + (float) k * (r.getWidth() - 12.0f) / 3.0f, r.getY() + 10.0f, 2.6f, 2.6f);
     }
+    else if (kind == 6)     // a list with a note: the presets
+    {
+        for (int i = 0; i < 3; ++i)
+            g.drawLine (r.getX() + 2.0f, r.getY() + 5.0f + (float) i * 6.0f, r.getX() + (i == 2 ? 9.0f : 13.0f), r.getY() + 5.0f + (float) i * 6.0f, 1.6f);
+
+        g.fillEllipse (r.getRight() - 9.0f, r.getBottom() - 9.0f, 5.5f, 4.5f);
+        g.drawLine (r.getRight() - 4.0f, r.getBottom() - 7.0f, r.getRight() - 4.0f, r.getY() + 4.0f, 1.5f);
+    }
     else if (kind == 5)     // a speaker cabinet
     {
         g.drawRoundedRectangle (r.getX() + 2.0f, r.getY() + 1.0f, r.getWidth() - 4.0f, r.getHeight() - 2.0f, 2.5f, 1.6f);
@@ -3572,6 +3593,704 @@ void drawLibIcon (juce::Graphics& g, int kind, juce::Rectangle<float> r, juce::C
         g.drawText ("?", r.toNearestInt(), juce::Justification::centred, false);
     }
 }
+
+// ---- the Presets section of the library window: every whole-rig preset, yours and the ones that come with the app ----
+/** The small pictures on a preset row's buttons: 0 star, 1 load, 2 rename, 3 duplicate, 4 up, 5 down, 6 delete. */
+void drawPresetAction (juce::Graphics& g, int kind, juce::Rectangle<float> r, juce::Colour c, bool filled = false)
+{
+    g.setColour (c);
+    const juce::PathStrokeType stroke (1.6f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded);
+    const auto m = r.reduced (7.0f);
+
+    if (kind == 0)
+    {
+        juce::Path s;
+        s.addStar (r.getCentre(), 5, r.getWidth() * 0.17f, r.getWidth() * 0.42f);
+
+        if (filled)
+            g.fillPath (s);
+        else
+            g.strokePath (s, stroke);
+    }
+    else if (kind == 1)        // a triangle: play this sound
+    {
+        juce::Path t;
+        t.addTriangle (m.getX() + 2.0f, m.getY(), m.getX() + 2.0f, m.getBottom(), m.getRight(), m.getCentreY());
+        g.fillPath (t);
+    }
+    else if (kind == 2)        // a pencil
+    {
+        juce::Path p;
+        p.startNewSubPath (m.getX() + 1.0f, m.getBottom() - 1.0f);
+        p.lineTo (m.getX() + 1.0f, m.getBottom() - 4.5f);
+        p.lineTo (m.getRight() - 3.5f, m.getY() + 1.0f);
+        p.lineTo (m.getRight(), m.getY() + 4.5f);
+        p.lineTo (m.getX() + 4.5f, m.getBottom() - 1.0f);
+        p.closeSubPath();
+        g.strokePath (p, stroke);
+    }
+    else if (kind == 3)        // two sheets
+    {
+        g.drawRoundedRectangle (m.getX(), m.getY() + 3.0f, m.getWidth() - 3.0f, m.getHeight() - 3.0f, 1.8f, 1.5f);
+        g.drawRoundedRectangle (m.getX() + 3.0f, m.getY(), m.getWidth() - 3.0f, m.getHeight() - 3.0f, 1.8f, 1.5f);
+    }
+    else if (kind == 4 || kind == 5)   // an arrow up or down
+    {
+        const float dir = kind == 4 ? 1.0f : -1.0f;
+        const float cx = m.getCentreX(), top = kind == 4 ? m.getY() : m.getBottom(), bottom = kind == 4 ? m.getBottom() : m.getY();
+        juce::Path p;
+        p.startNewSubPath (cx, bottom);
+        p.lineTo (cx, top);
+        p.startNewSubPath (cx - 4.0f, top + 4.0f * dir);
+        p.lineTo (cx, top);
+        p.lineTo (cx + 4.0f, top + 4.0f * dir);
+        g.strokePath (p, stroke);
+    }
+    else                       // a bin
+    {
+        g.drawLine (m.getX(), m.getY() + 2.0f, m.getRight(), m.getY() + 2.0f, 1.6f);
+        g.drawLine (m.getCentreX() - 2.5f, m.getY(), m.getCentreX() + 2.5f, m.getY(), 1.6f);
+        juce::Path p;
+        p.startNewSubPath (m.getX() + 1.5f, m.getY() + 4.0f);
+        p.lineTo (m.getX() + 2.5f, m.getBottom());
+        p.lineTo (m.getRight() - 2.5f, m.getBottom());
+        p.lineTo (m.getRight() - 1.5f, m.getY() + 4.0f);
+        g.strokePath (p, stroke);
+    }
+}
+
+class PresetManagerPanel : public juce::Component,
+                           private juce::ListBoxModel,
+                           private juce::ChangeListener,
+                           private juce::Timer
+{
+public:
+    enum Group { mine = 0, factoryGroup = 1, favourites = 2 };
+    enum Action { aStar = 0, aLoad, aRename, aCopy, aUp, aDown, aDelete, numActions };
+
+    PresetManagerPanel (AmpProcessor& p, std::function<const juce::Array<namlib::Entry>&()> entriesFn)
+        : processor (p), entries (std::move (entriesFn))
+    {
+        list.setModel (this);
+        list.setRowHeight (64);
+        list.setColour (juce::ListBox::backgroundColourId, juce::Colour (0xff070605));
+        list.setColour (juce::ListBox::outlineColourId, fd::gold().withAlpha (0.25f));
+        list.setOutlineThickness (1);
+        list.getVerticalScrollBar().setColour (juce::ScrollBar::thumbColourId, fd::gold().withAlpha (0.8f));
+        addAndMakeVisible (list);
+        list.getViewport()->getViewedComponent()->addMouseListener (this, true);
+
+        search.setTextToShowWhenEmpty ("Search presets, amps, profiles...", fd::cream().withAlpha (0.45f));
+        search.setColour (juce::TextEditor::backgroundColourId, juce::Colour (0xff0d0b09));
+        search.setColour (juce::TextEditor::textColourId, fd::cream());
+        search.setColour (juce::TextEditor::outlineColourId, fd::gold().withAlpha (0.45f));
+        search.setColour (juce::TextEditor::focusedOutlineColourId, fd::gold().withAlpha (0.9f));
+        search.setFont (fd::font (fd::Face::Medium, 15.0f));
+        search.setIndents (32, 10);
+        search.onTextChange = [this] { rebuild(); };
+        addAndMakeVisible (search);
+
+        gainBox.addItem ("All gain levels", 1);
+
+        {
+            const auto groups = namlib::gainGroups();
+
+            for (int i = 0; i < groups.size(); ++i)
+                gainBox.addItem (groups[i], i + 2);
+        }
+
+        gainBox.setSelectedId (1, juce::dontSendNotification);
+        gainBox.setTooltip ("Show only the presets that play a clean, edge, crunch, lead or high gain amp");
+        gainBox.onChange = [this] { rebuild(); };
+        addAndMakeVisible (gainBox);
+
+        saveButton.setTooltip ("Save the sound you have now as a preset (an existing name is replaced)");
+        saveButton.onClick = [this] { askNameAndSave(); };
+        importButton.setTooltip ("Add presets from files you were given (.ampsimpreset)");
+        importButton.onClick = [this] { importPresets(); };
+        addAndMakeVisible (saveButton);
+        addAndMakeVisible (importButton);
+
+        message.setJustificationType (juce::Justification::centredLeft);
+        message.setColour (juce::Label::textColourId, fd::cream());
+        message.setMinimumHorizontalScale (1.0f);
+        message.setInterceptsMouseClicks (false, false);
+        addAndMakeVisible (message);
+
+        emptyNote.setJustificationType (juce::Justification::centred);
+        emptyNote.setColour (juce::Label::textColourId, fd::cream().withAlpha (0.6f));
+        emptyNote.setInterceptsMouseClicks (false, false);
+        addChildComponent (emptyNote);
+
+        processor.presetBroadcaster.addChangeListener (this);
+        rebuild();
+        startTimer (500);
+    }
+
+    ~PresetManagerPanel() override { processor.presetBroadcaster.removeChangeListener (this); stopTimer(); }
+
+    void setGroup (int g)
+    {
+        group = g;
+        rebuild();
+    }
+
+    void refreshNow() { rebuild(); }
+
+    /** For the checks. */
+    int numShown() const { return rows.size(); }
+    juce::String nameAt (int row) const { return juce::isPositiveAndBelow (row, rows.size()) ? rows[row].key : juce::String(); }
+    void selectByKey (const juce::String& key) { for (int i = 0; i < rows.size(); ++i) if (rows[i].key == key) list.selectRow (i); }
+    void doAction (const juce::String& key, int action) { for (int i = 0; i < rows.size(); ++i) if (rows[i].key == key) act (i, (Action) action); }
+    void setSearchText (const juce::String& text) { search.setText (text, false); rebuild(); }
+    void setGainFilter (int id) { gainBox.setSelectedId (id, juce::dontSendNotification); rebuild(); }
+    void renameTo (const juce::String& key, const juce::String& to) { const auto r = processor.renameRigPreset (key, to); say (r.ok ? "Renamed to " + r.message + "." : r.message); rebuild (r.ok ? r.message : key); }
+    juce::Point<int> actionCentre (int row, int action) const
+    {
+        const auto at = list.getRowPosition (row, true).getTopLeft();
+        return list.getPosition() + at + actionRect (list.getVisibleRowWidth(), list.getRowHeight(), action).getCentre();
+    }
+
+    void paintOverChildren (juce::Graphics& g) override
+    {
+        const auto b = search.getBounds().toFloat();
+        const auto c = juce::Point<float> (b.getX() + 17.0f, b.getCentreY() - 1.0f);
+        g.setColour (fd::creamDim());
+        g.drawEllipse (c.x - 6.0f, c.y - 6.0f, 11.0f, 11.0f, 1.6f);
+        g.drawLine (c.x + 2.5f, c.y + 2.5f, c.x + 7.0f, c.y + 7.0f, 1.8f);
+    }
+
+    void resized() override
+    {
+        auto c = getLocalBounds();
+        auto top = c.removeFromTop (38);
+        gainBox.setBounds (top.removeFromRight (170));
+        top.removeFromRight (8);
+        search.setBounds (top);
+        c.removeFromTop (10);
+        auto bar = c.removeFromBottom (36);
+        c.removeFromBottom (6);
+        message.setBounds (c.removeFromBottom (24));
+        c.removeFromBottom (4);
+        list.setBounds (c);
+        emptyNote.setBounds (c.reduced (30, 0));
+        saveButton.setBounds (bar.removeFromLeft (170));
+        bar.removeFromLeft (8);
+        importButton.setBounds (bar.removeFromLeft (130));
+    }
+
+private:
+    struct Row
+    {
+        juce::String key;        // the file's name, or "factory:Name"
+        juce::String name;
+        bool factory = false, favourite = false;
+        juce::String line2, gear, seed, gain;
+    };
+
+    static juce::Rectangle<int> actionRect (int width, int height, int action)
+    {
+        const int size = 32, gap = 2;
+        const int x = width - 12 - (numActions - action) * (size + gap) + gap;
+        return { x, height / 2 - size / 2, size, size };
+    }
+
+    void changeListenerCallback (juce::ChangeBroadcaster*) override { rebuild(); }
+
+    void timerCallback() override
+    {
+        // the header's Save and the arrows change what is playing and what is in the folder: follow them
+        juce::String signature = processor.currentRigPreset() + (processor.rigPresetEdited (processor.currentRigPreset()) ? "*" : "") + "|"
+                                 + processor.listPresets (-1).joinIntoString ("\n") + "|" + processor.favouriteNames (-1).joinIntoString ("\n");
+
+        if (signature != lastSignature)
+            rebuild();
+    }
+
+    void say (const juce::String& text)
+    {
+        baseMessage = text;
+        message.setText (text, juce::dontSendNotification);
+    }
+
+    void rebuild (const juce::String& keepKey = {})
+    {
+        auto keep = keepKey;
+
+        if (keep.isEmpty() && list.getSelectedRow() >= 0 && list.getSelectedRow() < rows.size())
+            keep = rows[list.getSelectedRow()].key;
+
+        current = processor.currentRigPreset();
+        edited = current.isNotEmpty() && processor.rigPresetEdited (current);
+        lastSignature = current + (edited ? "*" : "") + "|" + processor.listPresets (-1).joinIntoString ("\n") + "|" + processor.favouriteNames (-1).joinIntoString ("\n");
+        ownCount = processor.listPresets (-1).size();
+        rows.clear();
+        const auto words = juce::StringArray::fromTokens (search.getText().trim(), " ", "");
+        const auto wantedGain = gainBox.getSelectedId() > 1 ? gainBox.getText() : juce::String();
+        const auto marked = processor.favouriteNames (-1);
+        const auto& library = entries();
+
+        const auto add = [&] (const juce::String& key, const juce::String& name, bool factory)
+        {
+            Row r;
+            r.key = key;
+            r.name = name;
+            r.factory = factory;
+            r.favourite = marked.contains (key);
+
+            if (group == favourites && ! r.favourite) return;
+            if (group == mine && factory) return;
+            if (group == factoryGroup && ! factory) return;
+
+            const auto info = processor.rigPresetInfo (key);
+            juce::String gain;
+
+            if (info.nam)
+            {
+                juce::File file (info.namPath);
+
+                if (! file.existsAsFile())
+                    file = namlib::resolve (file);
+
+                const namlib::Entry* found = nullptr;
+
+                for (const auto& e : library)
+                    if (e.file == file || e.file.getFullPathName() == info.namPath)
+                        found = &e;
+
+                if (found != nullptr)
+                {
+                    r.line2 = found->amp + juce::String (juce::CharPointer_UTF8 ("  \xe2\x80\x94  ")) + found->model;
+                    r.gear = found->gear.isEmpty() ? juce::String ("ampcab") : found->gear;
+                    r.seed = found->amp;
+                    gain = found->gain;
+                }
+                else
+                {
+                    const auto where = juce::File (info.namPath);
+                    r.line2 = where.getParentDirectory().getFileName() + juce::String (juce::CharPointer_UTF8 ("  \xe2\x80\x94  ")) + where.getFileNameWithoutExtension() + "  (not in the library)";
+                    r.gear = "ampcab";
+                    r.seed = where.getParentDirectory().getFileName();
+                }
+            }
+            else
+            {
+                r.line2 = juce::String ("Built-in amp, channel ") + (info.channel == 0 ? "1 (clean)" : "2 (gain)");
+                r.gear = "amp";
+                r.seed = info.channel == 0 ? "built-in clean" : "built-in gain";
+                gain = info.valid ? namlib::gainFromSetting ((double) info.gain / 10.0) : juce::String();
+            }
+
+            r.gain = gain;
+
+            if (wantedGain.isNotEmpty() && gain != wantedGain)
+                return;
+
+            const auto hay = name + " " + r.line2 + " " + (factory ? "factory" : "") + " " + gain;
+
+            for (const auto& w : words)
+                if (! hay.containsIgnoreCase (w))
+                    return;
+
+            rows.add (r);
+        };
+
+        if (group != factoryGroup)
+            for (const auto& n : processor.listPresets (-1))
+                add (n, n, false);
+
+        if (group != mine)
+            for (const auto& n : AmpProcessor::factoryPresetNames())
+                add (AmpProcessor::factoryPrefix + n, n, true);
+
+        filtered = words.size() > 0 || wantedGain.isNotEmpty();
+        emptyNote.setText (group == mine && ownCount == 0 ? "You have not saved any presets yet.\n\nSet the sound up, then press Save current sound."
+                           : group == favourites ? "No favorites yet. Press the star on a preset to keep it here."
+                           : "Nothing matches. Clear the search or the gain filter.", juce::dontSendNotification);
+        emptyNote.setVisible (rows.isEmpty());
+        list.updateContent();
+        list.deselectAllRows();
+
+        for (int i = 0; i < rows.size(); ++i)
+            if (rows[i].key == keep)
+            {
+                list.selectRow (i, false, false);
+                list.scrollToEnsureRowIsOnscreen (i);
+                break;
+            }
+
+        if (baseMessage.isEmpty())
+            say (group == mine ? juce::String (ownCount) + (ownCount == 1 ? " preset of yours" : " presets of yours") + ". Double-click one to play it; the arrows in the header step through them in this order."
+                 : group == factoryGroup ? "These come with the app. Copy one to make your own version of it."
+                 : "Your starred presets. The header's arrows step through these when you have any.");
+
+        list.repaint();
+        repaint();
+    }
+
+    int getNumRows() override { return rows.size(); }
+
+    bool enabledFor (int row, int action) const
+    {
+        const auto& r = rows[row];
+
+        switch ((Action) action)
+        {
+            case aRename: case aDelete: return ! r.factory;
+            case aUp:   return ! r.factory && ! filtered && group == mine && row > 0;
+            case aDown: return ! r.factory && ! filtered && group == mine && row < rows.size() - 1;
+            default:    return true;
+        }
+    }
+
+    static const char* hintFor (int action, bool factory)
+    {
+        switch ((Action) action)
+        {
+            case aStar:   return "Star it: the header's arrows then step through your starred presets only";
+            case aLoad:   return "Play this preset";
+            case aRename: return factory ? "A factory preset cannot be renamed: copy it first" : "Rename this preset";
+            case aCopy:   return factory ? "Copy it to your own presets, to change and save" : "Make a copy of this preset";
+            case aUp:     return "Move up (the header's arrows follow this order)";
+            case aDown:   return "Move down (the header's arrows follow this order)";
+            case aDelete: return factory ? "A factory preset is part of the app and cannot be deleted" : "Delete this preset";
+            default:      return "";
+        }
+    }
+
+    void paintListBoxItem (int row, juce::Graphics& g, int width, int height, bool selected) override
+    {
+        if (! juce::isPositiveAndBelow (row, rows.size()))
+            return;
+
+        const auto& r = rows.getReference (row);
+        const bool playing = r.key == current && current.isNotEmpty();
+
+        if (selected)
+        {
+            g.fillAll (juce::Colour (0xff201909));
+            g.setColour (fd::gold());
+            g.fillRect (0, 0, 3, height);
+        }
+        else if (row % 2 == 1)
+            g.fillAll (juce::Colours::white.withAlpha (0.025f));
+
+        if (playing)
+        {
+            g.setColour (fd::lampOn().withAlpha (0.10f));
+            g.fillRect (0, 0, width, height);
+            g.setColour (fd::lampOn());
+            g.fillRect (0, 6, 3, height - 12);
+        }
+
+        g.setColour (juce::Colours::white.withAlpha (0.05f));
+        g.drawHorizontalLine (height - 1, 0.0f, (float) width);
+        drawCaptureArt (g, { 16.0f, (float) height * 0.5f - 20.0f, 60.0f, 40.0f }, r.gear, r.seed);
+
+        const int textX = 94, textRight = actionRect (width, height, aStar).getX() - 14;
+        const auto titleFont = fd::font (fd::Face::Bold, 16.0f);
+        g.setColour (fd::cream());
+        g.setFont (titleFont);
+        int chipX = textX;
+        const int titleW = juce::jmin (textRight - textX - 10, (int) std::ceil (libTextWidth (titleFont, r.name)) + 4);
+        g.drawText (r.name, textX, 10, juce::jmax (40, titleW), 22, juce::Justification::centredLeft, true);
+        chipX = textX + juce::jmax (40, titleW) + 8;
+
+        const auto chip = [&] (const juce::String& text, juce::Colour c)
+        {
+            const auto f = fd::font (fd::Face::SemiBold, 11.0f);
+            const int w = (int) std::ceil (libTextWidth (f, text)) + 14;
+
+            if (chipX + w > textRight)
+                return;
+
+            g.setColour (c.withAlpha (0.18f));
+            g.fillRoundedRectangle ((float) chipX, 14.0f, (float) w, 16.0f, 8.0f);
+            g.setColour (c);
+            g.setFont (f);
+            g.drawText (text, chipX, 14, w, 16, juce::Justification::centred, false);
+            chipX += w + 6;
+        };
+
+        if (r.factory)
+            chip ("Factory", fd::goldHi());
+
+        if (playing)
+            chip (edited ? "Playing, changed" : "Playing", fd::lampOn());
+
+        if (r.gain.isNotEmpty())
+            chip (r.gain, fd::creamDim());
+
+        g.setColour (fd::goldHi().withAlpha (0.85f));
+        g.setFont (fd::font (fd::Face::Medium, 13.0f));
+        g.drawText (r.line2, textX, 34, juce::jmax (40, textRight - textX), 20, juce::Justification::centredLeft, true);
+
+        for (int a = 0; a < numActions; ++a)
+        {
+            const auto box = actionRect (width, height, a).toFloat();
+            const bool on = enabledFor (row, a);
+            const bool hot = a == hoverAction && row == hoverRow && on;
+
+            if (hot)
+            {
+                g.setColour (juce::Colours::white.withAlpha (0.09f));
+                g.fillRoundedRectangle (box.reduced (1.0f), 6.0f);
+            }
+
+            const auto colour = a == aStar && r.favourite ? fd::gold()
+                              : on ? (hot ? fd::cream() : fd::cream().withAlpha (0.75f))
+                                   : fd::creamDim().withAlpha (0.25f);
+            drawPresetAction (g, a, box, colour, a == aStar && r.favourite);
+        }
+    }
+
+    int actionAt (int width, int height, juce::Point<int> p) const
+    {
+        for (int a = 0; a < numActions; ++a)
+            if (actionRect (width, height, a).contains (p))
+                return a;
+
+        return -1;
+    }
+
+    void mouseMove (const juce::MouseEvent& e) override
+    {
+        const auto inList = e.getEventRelativeTo (&list).getPosition();
+        const int row = list.getRowContainingPosition (inList.x, inList.y);
+        int action = -1;
+
+        if (row >= 0 && row < rows.size())
+        {
+            const auto top = list.getRowPosition (row, true).getTopLeft();
+            action = actionAt (list.getVisibleRowWidth(), list.getRowHeight(), inList - top);
+        }
+
+        if (action != hoverAction || row != hoverRow)
+        {
+            hoverAction = action;
+            hoverRow = row;
+            list.repaint();
+            message.setText (action >= 0 ? juce::String (hintFor (action, rows[row].factory)) : baseMessage, juce::dontSendNotification);
+        }
+    }
+
+    void mouseExit (const juce::MouseEvent&) override
+    {
+        if (hoverAction != -1)
+        {
+            hoverAction = hoverRow = -1;
+            list.repaint();
+            message.setText (baseMessage, juce::dontSendNotification);
+        }
+    }
+
+    void listBoxItemClicked (int row, const juce::MouseEvent& e) override
+    {
+        if (! juce::isPositiveAndBelow (row, rows.size()))
+            return;
+
+        const int a = actionAt (list.getVisibleRowWidth(), list.getRowHeight(), e.getPosition());
+
+        if (a >= 0 && enabledFor (row, a))
+            act (row, (Action) a);
+    }
+
+    void listBoxItemDoubleClicked (int row, const juce::MouseEvent& e) override
+    {
+        if (juce::isPositiveAndBelow (row, rows.size()) && actionAt (list.getVisibleRowWidth(), list.getRowHeight(), e.getPosition()) < 0)
+            act (row, aLoad);
+    }
+
+    void returnKeyPressed (int row) override { if (juce::isPositiveAndBelow (row, rows.size())) act (row, aLoad); }
+    void deleteKeyPressed (int row) override { if (juce::isPositiveAndBelow (row, rows.size()) && enabledFor (row, aDelete)) act (row, aDelete); }
+
+    void act (int row, Action a)
+    {
+        if (! juce::isPositiveAndBelow (row, rows.size()))
+            return;
+
+        const auto r = rows[row];
+
+        switch (a)
+        {
+            case aStar:
+                processor.setFavouritePreset (-1, r.key, ! r.favourite);
+                rebuild (r.key);
+                break;
+
+            case aLoad:
+            {
+                const auto result = r.factory ? processor.loadFactoryPreset (r.name) : processor.loadPreset (-1, r.name);
+                say (! result.ok ? result.message : result.message.isNotEmpty() ? result.message : "Playing " + r.name + ".");
+                rebuild (r.key);
+                break;
+            }
+
+            case aRename: askNewName (r); break;
+
+            case aCopy:
+            {
+                const auto result = processor.duplicateRigPreset (r.key);
+                say (result.ok ? "Made \"" + result.message + "\"." + (r.factory ? " It is in My presets." : juce::String()) : result.message);
+
+                if (result.ok && r.factory)
+                {
+                    group = mine;   // the copy of a factory preset is one of yours: show it there
+                    groupChanged();
+                }
+
+                rebuild (result.ok ? result.message : r.key);
+                break;
+            }
+
+            case aUp: case aDown:
+                processor.moveRigPreset (r.name, a == aUp ? -1 : 1);
+                rebuild (r.key);
+                break;
+
+            case aDelete: confirmDelete (r); break;
+            default: break;
+        }
+    }
+
+    void askNewName (const Row& r)
+    {
+        auto* window = new juce::AlertWindow ("Rename preset", "New name for \"" + r.name + "\":", juce::MessageBoxIconType::NoIcon);
+        window->addTextEditor ("name", r.name, {});
+        window->addButton ("Rename", 1, juce::KeyPress (juce::KeyPress::returnKey));
+        window->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+        juce::Component::SafePointer<PresetManagerPanel> safe (this);
+        const auto key = r.key;
+        window->enterModalState (true, juce::ModalCallbackFunction::create ([safe, window, key] (int result)
+        {
+            const auto name = window->getTextEditorContents ("name");
+
+            if (result == 1 && safe != nullptr)
+                safe->renameTo (key, name);
+        }), true);
+    }
+
+    void confirmDelete (const Row& r)
+    {
+        juce::Component::SafePointer<PresetManagerPanel> safe (this);
+        const auto name = r.name;
+        juce::AlertWindow::showAsync (juce::MessageBoxOptions()
+                                          .withIconType (juce::MessageBoxIconType::QuestionIcon)
+                                          .withTitle ("Delete preset")
+                                          .withMessage ("Delete the preset \"" + name + "\"? This can't be undone.")
+                                          .withButton ("Delete", 1)
+                                          .withButton ("Keep", 0),
+                                      [safe, name] (int result)
+                                      {
+                                          if (result == 1 && safe != nullptr)
+                                          {
+                                              safe->processor.deletePreset (-1, name);
+                                              safe->say ("Deleted \"" + name + "\".");
+                                              safe->rebuild();
+                                          }
+                                      });
+    }
+
+    void askNameAndSave()
+    {
+        const auto now = processor.currentRigPreset();
+        auto* window = new juce::AlertWindow ("Save preset", "Name for the preset (an existing name is replaced):", juce::MessageBoxIconType::NoIcon);
+        window->addTextEditor ("name", now.isNotEmpty() && ! now.startsWith (AmpProcessor::factoryPrefix) ? now : juce::String ("My preset"), {});
+        window->addButton ("Save", 1, juce::KeyPress (juce::KeyPress::returnKey));
+        window->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+        juce::Component::SafePointer<PresetManagerPanel> safe (this);
+        window->enterModalState (true, juce::ModalCallbackFunction::create ([safe, window] (int result)
+        {
+            const auto name = window->getTextEditorContents ("name");
+
+            if (result == 1 && safe != nullptr)
+                safe->saveAs (name);
+        }), true);
+    }
+
+public:
+    void saveAs (const juce::String& name)
+    {
+        const auto result = processor.savePreset (-1, name);
+        say (result.ok ? "Saved \"" + juce::File::createLegalFileName (name.trim()) + "\"." : result.message);
+
+        if (result.ok)
+        {
+            group = mine;
+            groupChanged();
+        }
+
+        rebuild (result.ok ? juce::File::createLegalFileName (name.trim()) : juce::String());
+    }
+
+    std::function<void()> onGroupChanged;   // the panel moved to another group by itself (a copy of a factory preset lands in My presets)
+
+private:
+    void groupChanged() { if (onGroupChanged) onGroupChanged(); }
+
+    void importPresets()
+    {
+        chooser = std::make_unique<juce::FileChooser> ("Add presets", juce::File::getSpecialLocation (juce::File::userHomeDirectory).getChildFile ("Downloads"), "*.ampsimpreset");
+        chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles | juce::FileBrowserComponent::canSelectMultipleItems,
+                              [this] (const juce::FileChooser& fc) { addFiles (fc.getResults()); });
+    }
+
+public:
+    void addFiles (const juce::Array<juce::File>& files)
+    {
+        int added = 0, skipped = 0;
+        const auto folder = AmpProcessor::presetFolder (-1);
+        juce::String last;
+
+        for (const auto& f : files)
+        {
+            auto xml = juce::XmlDocument::parse (f);
+
+            if (xml == nullptr || xml->getTagName() != processor.apvts.state.getType().toString())
+            {
+                ++skipped;   // not a whole-rig preset (or not a preset at all)
+                continue;
+            }
+
+            auto name = juce::File::createLegalFileName (f.getFileNameWithoutExtension());
+
+            for (int n = 2; folder.getChildFile (name + ".ampsimpreset").existsAsFile(); ++n)
+                name = juce::File::createLegalFileName (f.getFileNameWithoutExtension()) + " (" + juce::String (n) + ")";
+
+            if (folder.createDirectory() && xml->writeTo (folder.getChildFile (name + ".ampsimpreset")))
+            {
+                ++added;
+                last = name;
+            }
+            else
+                ++skipped;
+        }
+
+        say ("Added " + juce::String (added) + (added == 1 ? " preset" : " presets") + (skipped > 0 ? ", " + juce::String (skipped) + " skipped (not a rig preset)" : juce::String()) + ".");
+
+        if (added > 0)
+        {
+            group = mine;
+            groupChanged();
+        }
+
+        rebuild (last);
+    }
+
+private:
+    AmpProcessor& processor;
+    std::function<const juce::Array<namlib::Entry>&()> entries;
+    juce::ListBox list;
+    juce::TextEditor search;
+    juce::ComboBox gainBox;
+    juce::TextButton saveButton { "Save current sound" }, importButton { "Import..." };
+    juce::Label message, emptyNote;
+    juce::Array<Row> rows;
+    juce::String current, lastSignature, baseMessage;
+    bool edited = false, filtered = false;
+    int group = mine, ownCount = 0, hoverAction = -1, hoverRow = -1;
+    std::unique_ptr<juce::FileChooser> chooser;
+};
 
 // The NAM library window: every profile in the app's NAM folder, with a sidebar (the whole library, favourites, amps, pedals, each with the
 // folders inside it), search, a path to click back along, and one click to load into channel 1 or 2. Profiles loaded from anywhere on the PC
@@ -3661,7 +4380,7 @@ public:
         load1.onClick = [this] { loadSelected (0); };
         load2.onClick = [this] { loadSelected (1); };
         trash.onClick = [this] { trashSelected(); };
-        showFolder.onClick = [this] { const auto folder = scope.section == 4 ? namlib::irRoot() : namlib::root(); folder.createDirectory(); folder.revealToUser(); };
+        showFolder.onClick = [this] { const auto folder = scope.section == 4 ? namlib::irRoot() : scope.section == 5 ? AmpProcessor::presetFolder (-1) : namlib::root(); folder.createDirectory(); folder.revealToUser(); };
         addFiles.setTooltip ("Copy .nam files from anywhere into the library (the originals stay where they are)");
         addFolder.setTooltip ("Copy every .nam file under a folder into the library, grouped by the folder they were in");
         trash.setTooltip ("Move the selected profiles to the " SHRED_BIN_NAME " (Delete key). Restore them from there if you change your mind.");
@@ -3674,6 +4393,10 @@ public:
 
         if (sideWidthFile().existsAsFile())
             sideWidth = juce::jlimit (200, 520, sideWidthFile().loadFileAsString().trim().getIntValue());
+
+        presets = std::make_unique<PresetManagerPanel> (processor, [this]() -> const juce::Array<namlib::Entry>& { return all; });
+        presets->onGroupChanged = [this] { scope = Scope { 5, false, {}, "mine" }; rebuildSide(); repaint(); };
+        addChildComponent (*presets);
 
         processor.namLibraryBroadcaster.addChangeListener (this);
         processor.irBroadcaster.addChangeListener (this);
@@ -3710,6 +4433,7 @@ public:
         else if (scope.section == 2)       { title = "Pedals";    sub = "Pedal captures"; }
         else if (scope.section == 4)       { title = "Cabinets";  sub = "Speaker cabinet impulse responses"; }
         else if (scope.section == 3)       { title = "Type not set"; sub = "Click a tag to say what each one is"; }
+        else if (scope.section == 5)       { title = "Presets";   sub = "Your saved sounds and the ones that come with the app"; }
 
         const auto head = contentArea.reduced (24, 18);
         g.setColour (fd::cream());
@@ -3723,6 +4447,7 @@ public:
 
         // the path: Library > Amps > folder, each part but the last clickable
         crumbRects.clear();
+        if (! presetMode)
         {
             juce::Array<std::pair<juce::String, Scope>> parts;
             parts.add ({ "Library", Scope {} });
@@ -3772,10 +4497,12 @@ public:
 
         g.setColour (fd::creamDim());
         g.setFont (fd::font (fd::Face::Medium, 14.0f));
-        g.drawText ("Results: " + juce::String (shownCount), resultsArea, juce::Justification::centredLeft, false);
+
+        if (! presetMode)
+            g.drawText ("Results: " + juce::String (shownCount), resultsArea, juce::Justification::centredLeft, false);
 
         // What is known about the profile that is selected, under the list.
-        if (! detailArea.isEmpty())
+        if (! presetMode && ! detailArea.isEmpty())
         {
             const auto box = detailArea.toFloat();
             g.setColour (juce::Colour (0xff0d0b09));
@@ -3856,6 +4583,7 @@ public:
         recommended.setBounds (buttons.removeFromTop (28));
 
         auto c = contentArea.reduced (24, 18);
+        presets->setBounds (c.withTrimmedTop (46));
         c.removeFromTop (46);
         auto top = c.removeFromTop (38);
         sortBox.setBounds (top.removeFromRight (142));
@@ -4019,6 +4747,12 @@ public:
     juce::Point<int> dividerCentre() const override { return dividerArea.getCentre(); }
     void clickSidebar (const juce::String& label) override { for (int i = 0; i < side.size(); ++i) if (side[i].label == label) { clickSide (i); return; } }
     void showSection (int section, const juce::String& folder) override { scope = Scope { section, false, folder }; rebuild(); }
+    void presetsShow (int group) override { goTo (Scope { 5, false, {}, group == 1 ? "factory" : group == 2 ? "fav" : "mine" }); }
+    int presetsShown() const override { return presets->numShown(); }
+    juce::String presetKeyAt (int row) const override { return presets->nameAt (row); }
+    void presetsDo (const juce::String& key, int action) override { presets->doAction (key, action); }
+    void presetsRename (const juce::String& key, const juce::String& to) override { presets->renameTo (key, to); }
+    void presetsSearch (const juce::String& text, int gainId) override { presets->setSearchText (text); presets->setGainFilter (gainId); }
 
 private:
     // What part of the library is showing: everything, the favourites, one type (amps, pedals, type not set) and, inside it, favourites or one folder.
@@ -4059,6 +4793,9 @@ private:
         }
 
         scope = s;
+
+        if (s.section == 5 && s.gain.isEmpty())
+            scope.gain = "mine";
 
         if (s.amp.isNotEmpty())
             ampNamesOpen = true;
@@ -4136,6 +4873,18 @@ private:
         {
             favs += e.favorite ? 1 : 0;
             ++inSection[sectionOf (e)];
+        }
+
+        {
+            const int own = processor.listPresets (-1).size(), factoryN = AmpProcessor::factoryPresetNames().size(), favN = processor.favouritePresets (-1).size();
+            side.add ({ 1, 6, "Presets", own + factoryN, Scope { 5, false, {}, {} } });
+
+            if (scope.section == 5 && ! sideFolded[5])
+            {
+                side.add ({ 2, 0, "My presets", own, Scope { 5, false, {}, "mine" } });
+                side.add ({ 2, 0, "Factory presets", factoryN, Scope { 5, false, {}, "factory" } });
+                side.add ({ 2, 1, "Favorites", favN, Scope { 5, false, {}, "fav" } });
+            }
         }
 
         side.add ({ 0, 0, "All profiles", all.size(), Scope {} });
@@ -4301,8 +5050,41 @@ private:
         goTo (item.scope);
     }
 
+    void setPresetMode (bool on)
+    {
+        if (presetMode == on)
+            return;
+
+        presetMode = on;
+        presets->setVisible (on);
+
+        for (auto* c : std::initializer_list<juce::Component*> { &list, &sortBox, &creatorBox, &counts, &load1, &load2, &trash, &addFiles, &addFolder, &recommended, &message })
+            c->setVisible (! on);
+
+        if (on)
+        {
+            kindBox.setVisible (false);
+            builtinCab.setVisible (false);
+            emptyNote.setVisible (false);
+        }
+
+        showFolder.setTooltip (on ? "Open the presets folder: " + AmpProcessor::presetFolder (-1).getFullPathName()
+                                  : "Open the library folder: " + namlib::root().getFullPathName());
+        repaint();
+    }
+
     void rebuild()
     {
+        if (scope.section == 5)
+        {
+            setPresetMode (true);
+            presets->setGroup (scope.gain == "factory" ? PresetManagerPanel::factoryGroup : scope.gain == "fav" ? PresetManagerPanel::favourites : PresetManagerPanel::mine);
+            rebuildSide();
+            repaint();
+            return;
+        }
+
+        setPresetMode (false);
         juce::Array<juce::File> keep;
 
         for (int i = 0; i < rows.size(); ++i)
@@ -4639,6 +5421,15 @@ public:
         repaint (detailArea);
     }
 
+    void showPresets()
+    {
+        cabSlot = -1;
+        sideFolded[5] = false;
+        goTo (Scope { 5, false, {}, "mine" });
+    }
+
+    PresetManagerPanel* presetPanel() const { return presets.get(); }
+
     void showLoaded()
     {
         cabSlot = -1;
@@ -4748,7 +5539,7 @@ private:
         load2.setEnabled (n == 1);
         load1.setTooltip (cab ? "Put the selected cabinet in the first cab slot" : "Put the selected profile on channel 1");
         load2.setTooltip (cab ? "Put the selected cabinet in the second cab slot (blended with the first)" : "Put the selected profile on channel 2");
-        builtinCab.setVisible (cab);   // the way back to the built-in cabinet (slot 1), or to an empty second slot
+        builtinCab.setVisible (cab && ! presetMode);   // the way back to the built-in cabinet (slot 1), or to an empty second slot
         builtinCab.setButtonText (cabSlot == 1 ? "Empty Cab 2" : "Built-in cabinet");
         builtinCab.setTooltip (cabSlot == 1 ? "Take the impulse response out of the second cab slot" : "Use the built-in cabinet in the first cab slot");
         load1.setButtonText (cab ? "Load into Cab 1" : "Load into CH 1");
@@ -4913,7 +5704,9 @@ private:
     juce::Rectangle<int> sideArea, dividerArea, contentArea, crumbArea, resultsArea, detailArea;
     int sideWidth = 292, dragStartWidth = 0;
     bool draggingDivider = false;
-    bool sideFolded[5] = { false, false, false, false, false };
+    bool sideFolded[6] = { false, false, false, false, false, false };
+    bool presetMode = false;
+    std::unique_ptr<PresetManagerPanel> presets;
     bool ampNamesOpen = false;   // the amps' own folders, under "By amp"
     static juce::File sideWidthFile() { return windowStateFolder().getChildFile ("window_nam_library_side.txt"); }
     int shownCount = 0;
@@ -4955,6 +5748,13 @@ void showLoadedInNamLibrary (juce::DocumentWindow& window)
     if (auto* w = dynamic_cast<NamLibraryWindow*> (&window))
         if (auto* m = w->manager())
             m->showLoaded();
+}
+
+void showPresetsInNamLibrary (juce::DocumentWindow& window)
+{
+    if (auto* w = dynamic_cast<NamLibraryWindow*> (&window))
+        if (auto* m = w->manager())
+            m->showPresets();
 }
 
 void showCabinetsInNamLibrary (juce::DocumentWindow& window, int slot)
@@ -7049,6 +7849,12 @@ PresetBar::PresetBar (AmpProcessor& p, int blockId, const juce::String& caption)
     };
     addAndMakeVisible (list);
 
+    if (block < 0)   // the header's bar: the name opens the preset manager, which has the list, favourites, rename, delete and the order
+    {
+        list.takeOver = [this] { if (openManager) openManager(); };
+        list.setTooltip ("Open the preset manager: all your presets, with search, rename, delete, copy, order and favorites");
+    }
+
     favButton.setClickingTogglesState (false);
     favButton.setTooltip ("Mark the selected preset as a favourite: it goes to the top of the list, and the arrows (and MIDI control change 44 and 45) step through your favourites only");
     favButton.onClick = [this] { toggleFavourite(); };
@@ -7074,6 +7880,8 @@ PresetBar::PresetBar (AmpProcessor& p, int blockId, const juce::String& caption)
     // The whole-rig bar shows the preset the rig came from, and whether it has been changed since.
     if (block < 0)
     {
+        favButton.setVisible (false);
+        deleteButton.setVisible (false);
         showRigState();
         startTimerHz (2);
     }
@@ -7350,12 +8158,23 @@ void PresetBar::resized()
     auto area = getLocalBounds();
     const auto centred = [&] (juce::Rectangle<int> r, int h) { return r.withSizeKeepingCentre (r.getWidth(), h); };
 
-    deleteButton.setBounds (centred (area.removeFromRight (67), 32));
-    area.removeFromRight (10);
+    const bool compact = block < 0;   // the header's bar: arrows, the name, Save
+
+    if (! compact)
+    {
+        deleteButton.setBounds (centred (area.removeFromRight (67), 32));
+        area.removeFromRight (10);
+    }
+
     saveButton.setBounds (centred (area.removeFromRight (59), 32));
     area.removeFromRight (10);
-    favButton.setBounds (centred (area.removeFromRight (50), 32));
-    area.removeFromRight (10);
+
+    if (! compact)
+    {
+        favButton.setBounds (centred (area.removeFromRight (50), 32));
+        area.removeFromRight (10);
+    }
+
     // The caption is a pill at the bar's left; a long name (Reverb, Cabinet) narrows the list rather than sticking out.
     const int pill = (int) std::ceil (fd::textWidth (fd::font (fd::Face::Bold, 12.5f), captionText)) + 22;
     const int arrows = 2 * 32 + 6 + 10;   // the two step buttons and the gaps round them

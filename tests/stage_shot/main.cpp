@@ -153,6 +153,9 @@ int main (int argc, char** argv)
     const auto irFolderForShots = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("shred_stage_shot_irs");
     irFolderForShots.deleteRecursively();
     _putenv_s ("SHRED_IR_FOLDER", irFolderForShots.getFullPathName().toRawUTF8());
+    const auto presetFolderForShots = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("shred_shots_presets");
+    presetFolderForShots.deleteRecursively();
+    _putenv_s ("SHRED_PRESET_FOLDER", presetFolderForShots.getFullPathName().toRawUTF8());   // the checks never touch the real presets
     const auto windowFolderForShots = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("shred_stage_shot_windows");
     windowFolderForShots.deleteRecursively();
     windowFolderForShots.createDirectory();
@@ -1345,6 +1348,50 @@ int main (int argc, char** argv)
         auto window = ui::makeNamLibraryWindow (processor, [] (int, const juce::File&) {}, [] { return 0; });
         settle (400);
         save (*window->getContentComponent(), folder.getChildFile ("nam_library.png"), scale);
+        window.reset();
+    }
+
+    {
+        // The preset manager (its own folder: the real presets are never touched).
+        processor.savePreset (-1, "Alpha");
+        processor.savePreset (-1, "Beta");
+        processor.savePreset (-1, "Gamma");
+        auto window = ui::makeNamLibraryWindow (processor, [] (int, const juce::File&) {}, [] { return 0; });
+        ui::showPresetsInNamLibrary (*window);
+        settle (300);
+        auto* probe = dynamic_cast<ui::NamLibraryProbe*> (window->getContentComponent());
+        const bool listed = probe != nullptr && probe->presetsShown() == 3;
+        probe->presetsDo ("Gamma", 4);   // up
+        const auto order1 = processor.listPresets (-1).joinIntoString (",");
+        processor.loadPreset (-1, "Alpha");
+        const auto stepped = processor.stepRigPreset (1).message;   // the arrows follow the manager's order
+        probe->presetsDo ("Beta", 0);    // star
+        probe->presetsRename ("Beta", "Delta");
+        const auto names = processor.listPresets (-1);
+        const bool renamed = names.contains ("Delta") && ! names.contains ("Beta") && processor.isFavouritePreset (-1, "Delta") && ! processor.isFavouritePreset (-1, "Beta")
+                             && names.joinIntoString (",") == "Alpha,Gamma,Delta";
+        processor.loadPreset (-1, "Delta");
+        const bool same = ! processor.rigPresetEdited ("Delta") && processor.currentRigPreset() == "Delta";
+        probe->presetsDo ("Alpha", 3);   // copy
+        const bool copied = processor.listPresets (-1).joinIntoString (",") == "Alpha,Alpha copy,Gamma,Delta";
+        probe->presetsShow (1);
+        settle (200);
+        const bool factoryShown = probe->presetsShown() == (int) AmpProcessor::factoryPresetNames().size();
+        probe->presetsDo (AmpProcessor::factoryPrefix + AmpProcessor::factoryPresetNames()[0], 3);   // copy a factory one
+        const bool factoryCopied = processor.listPresets (-1).contains (AmpProcessor::factoryPresetNames()[0] + " copy");
+        probe->presetsShow (0);
+        settle (200);
+        probe->presetsSearch ("gamma", 1);
+        const bool searched = probe->presetsShown() == 1;
+        probe->presetsSearch ("", 1);
+        save (*window->getContentComponent(), folder.getChildFile ("presets_mine.png"), scale);
+        probe->presetsShow (1);
+        settle (200);
+        save (*window->getContentComponent(), folder.getChildFile ("presets_factory.png"), scale);
+        std::cout << "preset manager: lists " << (listed ? "ok" : "FAIL") << ", order after Up " << order1 << ", the arrow steps to " << stepped << ", rename keeps star and order "
+                  << (renamed ? "ok" : "FAIL") << ", renamed one loads unchanged " << (same ? "ok" : "FAIL") << ", copy sits under the original " << (copied ? "ok" : "FAIL")
+                  << ", factory group " << (factoryShown ? "ok" : "FAIL") << ", factory copy is yours " << (factoryCopied ? "ok" : "FAIL") << ", search " << (searched ? "ok" : "FAIL")
+                  << ((listed && order1 == "Alpha,Gamma,Beta" && stepped == "Gamma" && renamed && same && copied && factoryShown && factoryCopied && searched) ? " ok" : " FAIL") << '\n';
         window.reset();
     }
 
