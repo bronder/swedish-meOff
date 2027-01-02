@@ -27,7 +27,7 @@ if (NOT TARGET ShredNam)
         target_compile_definitions (ShredNam PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
     endif ()
     if (MSVC)
-        target_compile_options (ShredNam PRIVATE /W1 /wd4244 /wd4267 /EHsc)
+        target_compile_options (ShredNam PRIVATE /W1 /wd4244 /wd4267 /EHsc /arch:AVX2)   # Eigen (the profile maths) then uses 256-bit AVX2 and FMA instead of 128-bit SSE2
     endif ()
     set (SHRED_NAM_CORE_DIR "${namcore_SOURCE_DIR}" CACHE INTERNAL "NeuralAmpModelerCore source folder")
 endif ()

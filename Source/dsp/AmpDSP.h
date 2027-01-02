@@ -23,6 +23,7 @@ constexpr double twoPi = 6.283185307179586;
 
 inline float decibelsToGain (float dB) { return std::pow (10.0f, dB * 0.05f); }
 
+
 /** Normalised control values. Everything is in 0..1; the tone controls are flat at 0.5. */
 struct Params
 {
@@ -63,6 +64,8 @@ public:
 
     void setTarget (float newTarget) { target = newTarget; }
     void snap()                     { current = target; }
+    float value() const             { return current; }
+    float targetValue() const       { return target; }
 
     float next()
     {
@@ -678,6 +681,16 @@ private:
     float lastGain1 = -1.0f, lastGain2 = -1.0f;
     std::array<float, 4> lastTone { { -1.0f, -1.0f, -1.0f, -1.0f } };
     bool needsSnap = true;
+
+    // A preamp nobody can hear (its channel is faded out, or a profile stands in for it) is not run: its state is set to rest, which is where
+    // it sits after a pause in playing (every stage gives exactly 0 for an input of 0). The tone stack and the oversampling filters keep running
+    // for about half a second after the last preamp goes quiet, so the tail of what was playing rings out as it did before, then they rest too.
+public:
+    bool keepAllRunning = true;   // for checks: run every preamp all the time, as the amp did before this saving
+private:
+    bool cleanRunning = true, driveRunning = true;
+    int pathTail = 0;
+    int pathTailLength = 24000;
 };
 
 namespace detail

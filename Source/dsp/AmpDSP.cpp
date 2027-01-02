@@ -47,6 +47,8 @@ void Amp::reset()
     for (auto& t : tone)   t.reset();
     for (auto& t : toneExternal)  t.reset();
     for (auto& d : extDelay)  std::fill (d.begin(), d.end(), 0.0f);
+    cleanRunning = driveRunning = true;
+    pathTail = 0;
     needsSnap = true;
 }
 
@@ -159,6 +161,16 @@ void Amp::process (float* const* channels, int numChannelsIn, int numSamples, co
         }
     }
 
+    // Which preamps can be heard in this block: a profile stands in for a channel, and a channel that is fully faded out adds nothing.
+    const float mixLow = std::min (channelRamp.value(), channelRamp.targetValue()), mixHigh = std::max (channelRamp.value(), channelRamp.targetValue());
+    const bool cleanHeard = keepAllRunning || (! use1 && mixLow < 1.0f);
+    const bool driveHeard = keepAllRunning || (! use2 && mixHigh > 0.0f);
+
+    if (! cleanHeard && cleanRunning)  { for (auto& c : clean) c.reset();  cleanRunning = false; }
+    if (! driveHeard && driveRunning)  { for (auto& c : drive) c.reset();  driveRunning = false; }
+    cleanRunning = cleanRunning || cleanHeard;
+    driveRunning = driveRunning || driveHeard;
+
     for (int n = 0; n < numSamples; ++n)
     {
         advanceControls();
@@ -169,15 +181,33 @@ void Amp::process (float* const* channels, int numChannelsIn, int numSamples, co
         const float driveGain   = mix;
         const float volumeTrim  = outputGain * outputGain;   // audio taper: -inf .. 0 dB
 
+        if (cleanHeard || driveHeard)
+            pathTail = pathTailLength;
+        else if (pathTail > 0 && --pathTail == 0)
+        {
+            oversampler.reset();
+            for (auto& t : tone) t.reset();
+        }
+
+        if (pathTail == 0)   // only a profile is heard, and what the built-in path was playing has died away
+        {
+            for (int c = 0; c < numChannels; ++c)
+                channels[c][n] = toneExternal[c].process ((use1 ? cleanGain * ext[0][n] : 0.0f) + (use2 ? driveGain * ext[1][n] : 0.0f)) * volumeTrim;
+
+            continue;
+        }
+
         for (int c = 0; c < numChannels; ++c)
         {
             oversampler.upsample (c, channels[c][n], up);
 
             for (int k = 0; k < factor; ++k)
             {
-                // Both built-in preamps keep running (their state stays warm), but a channel that runs a profile is left out of the mix here.
-                const float y = (use1 ? 0.0f : cleanGain) * clean[c].process (up[k])
-                              + (use2 ? 0.0f : driveGain) * drive[c].process (up[k]);
+                // A preamp that can be heard runs; one that cannot is left out (its state is at rest, see the header).
+                float y = 0.0f;
+
+                if (cleanHeard) y += (use1 ? 0.0f : cleanGain) * clean[c].process (up[k]);
+                if (driveHeard) y += (use2 ? 0.0f : driveGain) * drive[c].process (up[k]);
 
                 float out = 0.0f;
 
