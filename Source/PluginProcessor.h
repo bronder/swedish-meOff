@@ -203,7 +203,10 @@ public:
     // block's on/off switch alone). `block` is a blocks::Id, or -1 for the whole rig. Call these on the message thread.
     struct PresetResult { bool ok = false; juce::String message; };   // message: the error, or a warning when ok
 
+    static juce::File presetRoot();   // AmpSim/Presets in the home folder (SHRED_PRESET_FOLDER points it somewhere else; the checks use that)
     static juce::File presetFolder (int block);
+    static juce::File presetOrderFile();
+    static juce::File favouritesFilePath();
     juce::StringArray listPresets (int block) const;
     PresetResult savePreset (int block, const juce::String& name);
     PresetResult loadPreset (int block, const juce::String& name);
@@ -226,6 +229,21 @@ public:
     juce::StringArray favouriteNames (int block) const;   // all of a block's favourites in one read (-2 is the cabinet IRs, by full path)
     void setFavouritePreset (int block, const juce::String& name, bool favourite);
     PresetResult stepRigPreset (int direction);                                       // +1 next, -1 previous; the name of the one loaded is in PresetResult::message when ok
+
+    // The preset manager (the Presets section of the library window). Your own whole-rig presets keep the order you give them (AmpSim/Presets/order.txt, one "rig|Name" a line;
+    // ones it does not name follow in name order), and the arrows step through them in that order. The factory ones keep theirs.
+    struct RigPresetInfo
+    {
+        bool valid = false;
+        int channel = 0;            // 0 or 1: the channel the preset plays
+        bool nam = false;           // that channel plays a NAM profile (and has one named)
+        juce::String namPath;       // the profile's file, as saved
+        float gain = 0.0f;          // the channel's Gain knob (0..10)
+    };
+    RigPresetInfo rigPresetInfo (const juce::String& name) const;                    // a name, or "factory:Name"
+    PresetResult renameRigPreset (const juce::String& from, const juce::String& to); // your own presets only; favourites and the loaded one follow the new name
+    PresetResult duplicateRigPreset (const juce::String& name);                      // a copy of yours (or of a factory one) as "<name> copy"; its name is in PresetResult::message when ok
+    void moveRigPreset (const juce::String& name, int delta);                        // one of yours up (-1) or down (+1) the order
     juce::ChangeBroadcaster presetBroadcaster;   // a preset was loaded: pages that hold values outside the parameters may refresh
 
     // Undo / redo and A/B compare of the whole rig (every knob, switch, the order of the blocks and the chosen IRs; the metronome

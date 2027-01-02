@@ -87,6 +87,13 @@ struct NamLibraryProbe
     virtual juce::Point<int> dividerCentre() const = 0;
     virtual void clickSidebar (const juce::String& label) = 0;   // what a click on that row of the sidebar does
     virtual void showSection (int section, const juce::String& folder) = 0;   // 0 whole library, 1 amps, 2 pedals, 3 type not set
+    // The preset manager (the Presets section). group: 0 mine, 1 factory, 2 favourites. action: 0 star, 1 load, 2 rename, 3 copy, 4 up, 5 down.
+    virtual void presetsShow (int group) = 0;
+    virtual int presetsShown() const = 0;
+    virtual juce::String presetKeyAt (int row) const = 0;
+    virtual void presetsDo (const juce::String& key, int action) = 0;
+    virtual void presetsRename (const juce::String& key, const juce::String& to) = 0;
+    virtual void presetsSearch (const juce::String& text, int gainId) = 0;   // gainId 1 is all, 2 the first gain level
 };
 
 /** The NAM library window: loadInto (channel, file) puts a profile on a channel; channelInUse () says which one a double-click should use. */
@@ -95,6 +102,9 @@ void showLoadedInNamLibrary (juce::DocumentWindow&);
 
 /** The same window on its Cabinets section, for a cab slot (0 or 1): a double-click loads into that slot and the IR it has now is selected. */
 void showCabinetsInNamLibrary (juce::DocumentWindow&, int slot);
+
+/** The same window on its Presets section (the preset manager). */
+void showPresetsInNamLibrary (juce::DocumentWindow&);
 
 std::unique_ptr<juce::DocumentWindow> makeNamLibraryWindow (AmpProcessor&, std::function<void (int, const juce::File&)> loadInto, std::function<int()> channelInUse,
                                                             std::function<void()> openRecommended = {});
@@ -123,6 +133,7 @@ public:
     void browseTone3000 (const juce::String& wantToneId = {}, bool cabinet = false);   // with an id: that tone only (the recommended list); without: TONE3000's catalogue   // the Browse TONE3000 button's action (its progress shows on the full page)
     void openLibrary();
     void openLibraryOnCabinets (int slot);   // the cab page's Load button
+    void openLibraryOnPresets();             // the header's preset name: the preset manager
     void openRecommended();
     bool browseRunning() const { return tone3000Session != nullptr && tone3000Session->running(); }
     juce::String browseStatusText() const { return browseStatus; }   // what the TONE3000 flow last said (the Stage's NAM unit shows it too)
@@ -665,6 +676,9 @@ public:
 
     void setBlock (int newBlock, const juce::String& caption);
     void setShowCaption (bool show) { showCaption = show; resized(); repaint(); }
+    /** The whole-rig bar's name box opens the preset manager (set by the editor) instead of a list; Fav and Delete live in the manager. */
+    std::function<void()> openManager;
+    juce::Rectangle<int> nameBoxBounds() const { return list.getBounds(); }
     void resized() override;
     void paint (juce::Graphics&) override;
 

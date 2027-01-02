@@ -204,6 +204,7 @@ AmpEditor::AmpEditor (AmpProcessor& p)
     }
 
     namFace.onLibrary = [this] { largeAmp()->openLibrary(); };
+    rigPresets.openManager = [this] { largeAmp()->openLibraryOnPresets(); };
     if (auto* cabPage = dynamic_cast<ui::CabPage*> (pages[(size_t) blocks::Cab].get()))
         cabPage->openLibraryOnCabinets = [this] (int slot) { largeAmp()->openLibraryOnCabinets (slot); };
     // Browsing TONE3000 stays on the Stage: the flow runs in the large Amp page, which stays hidden, and what it says is shown on the NAM unit.
@@ -351,7 +352,7 @@ void AmpEditor::showTab (int tab)
 
     const int block = tab == 1 ? (int) blocks::Amp : tab == 2 ? (int) blocks::Cab : tab == 3 ? (int) blocks::Eq : -1;
     tabPresets.setVisible (block >= 0);
-    tabPresets.setBounds (846 + inset, 780, 330, 32);   // a small menu at the bottom right of the Amp, Cab and EQ tabs
+    tabPresets.setBounds (646 + inset, 780, 530, 32);   // a small menu at the bottom right of the Amp, Cab and EQ tabs
 
     if (block >= 0)
         tabPresets.setBlock (block, blocks::info (block).shortName);
