@@ -6242,7 +6242,7 @@ void MidiPanel::paint (juce::Graphics& g)
     };
 
     float y = mapArea.getY() + 16.0f;
-    heading ("Control change 20 to 30, 32 to 43 and 46 to 48: press to switch on or off", y);
+    heading ("Control change 20 to 30, 32 to 43 and 46 to 49: press to switch on or off", y);
     y += 26.0f;
     juce::String row;
 
@@ -6271,7 +6271,7 @@ void MidiPanel::paint (juce::Graphics& g)
     line (row, y);
     y += 22.0f;
     row.clear();
-    row << "46  Amp channel (clean or gain)      47  Doubler      48  Limiter";
+    row << "46  Amp channel (clean or gain)      47  Doubler      48  Limiter      49  Rig A / B (flips slots)";
     line (row, y);
     y += 22.0f;
     row.clear();

@@ -206,6 +206,32 @@ int main (int argc, char** argv)
             std::cout << "   " << processor.getLastMidiText() << "\n";
         }
 
+        // CC 49 flips the rig between the A and B slots (a fresh processor: A is the rig as it is, B starts as a copy of it on the first flip).
+        {
+            auto p = std::make_unique<AmpProcessor>(); p->setPlayConfigDetails (1, 2, 48000.0, 256); p->prepareToPlay (48000.0, 256);
+            setParam (*p, "output.level", -6.0f);
+            p->resetRigHistory();
+            const auto flip = [&] (int value)
+            {
+                juce::MidiBuffer m;
+                m.addEvent (juce::MidiMessage::controllerEvent (1, 49, value), 0);
+                run (*p, 2, m);
+                p->applyMidiActions();
+                settle (150);
+            };
+            check (p->getRigSlot() == 0, "a fresh rig is on slot A");
+            flip (0);
+            check (p->getRigSlot() == 0, "letting go of CC 49 does nothing");
+            flip (127);
+            check (p->getRigSlot() == 1 && std::abs (param (*p, "output.level") + 6.0f) < 0.05f, "CC 49 goes to B, which starts as a copy of A (Output -6 dB)");
+            std::cout << "   " << p->getLastMidiText() << "\n";
+            setParam (*p, "output.level", 3.0f);
+            flip (127);
+            check (p->getRigSlot() == 0 && std::abs (param (*p, "output.level") + 6.0f) < 0.05f, "the next press is back on A with its Output -6 dB");
+            flip (127);
+            check (p->getRigSlot() == 1 && std::abs (param (*p, "output.level") - 3.0f) < 0.05f, "and B has kept its own Output +3 dB");
+        }
+
         // A note dying at 20 dB a second through the whole rig: with the Sustainer at 10 the tail is held up.
         const auto tail = [] (bool sustainOn)
         {

@@ -462,6 +462,15 @@ void AmpProcessor::applyMidiActions()
         {
             static const char* ids[3] = { "channel", "double.on", "limit.on" };
             static const char* names[3] = { "Amp channel", "Doubler", "Limiter" };
+
+            if (a.index == 3)   // A/B: the rig in the other slot
+            {
+                const int to = 1 - getRigSlot();
+                switchRigSlot (to);
+                lastMidiResult = what + ": rig " + (to == 0 ? "A" : "B");
+                continue;
+            }
+
             auto* parameter = apvts.getParameter (ids[juce::jlimit (0, 2, a.index)]);
 
             if (parameter != nullptr)
@@ -634,6 +643,7 @@ juce::String AmpProcessor::midiTargetLabel (int cc)
     if (cc == midictl::channelCc)    return "Amp channel (clean or gain)";
     if (cc == midictl::doublerCc)    return "Doubler on or off";
     if (cc == midictl::limiterCc)    return "Limiter on or off";
+    if (cc == midictl::abCc)         return "Flip rig A / B";
     if (cc == 44)                    return "Next preset";
     if (cc == 45)                    return "Previous preset";
 

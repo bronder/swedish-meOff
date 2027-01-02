@@ -52,7 +52,7 @@ Checked against master and the other worktrees on 2026-12-29: none of these exis
 | Play along [ and ] mark the loop | 3 | 4 | 5 | 12 | **Done in round 40** |
 | Limiter light (see when it is limiting, and by how much) | 3 | 5 | 5 | 13 | **Done in round 41** |
 | Compressor gain-reduction meter | 4 | 5 | 5 | 14 | **Done in round 42** |
-| MIDI for the amp channel, the Doubler and the Limiter (footswitch clean/gain) | 4 | 5 | 5 | 14 | **Done in round 43** (A/B compare is left) |
+| MIDI for the amp channel, the Doubler and the Limiter (footswitch clean/gain) | 4 | 5 | 5 | 14 | **Done in rounds 43 and 45** (46 channel, 47 Doubler, 48 Limiter, 49 A/B flip) |
 | Clip lamps on the Input and Output ladders | 4 | 5 | 5 | 14 | **Done in round 44** |
 
 ## Round log
@@ -1009,4 +1009,16 @@ Asked for by Scott. **Shipped:** `RecorderPanel::handleKey`, handed the keys by 
 **Not verified.** Not looked at in the running app this round: a game was in front of the app window when I tried, so I did not click (the drive script now skips a click unless the app's window is in front). No real clipping signal was played, and the -0.1 dBFS threshold was not compared with what the Volt 476's own clip light does. The Mac build was not compiled.
 
 **Next.** MIDI control for the A/B compare slots.
+
+### Round 45: MIDI control for the A/B rig slots (2027-01-02)
+
+**Why this one.** Round 6's A/B slots are the natural live tool (rhythm on A, lead on B) but needed a mouse; round 43 left it as the next MIDI job (V4 C5 S5: the slot switch already existed in the processor).
+
+**Shipped.** **Control change 49** flips the whole rig between slot A and slot B on a press (64 or more; letting go does nothing), the same as pressing the other of the A and B buttons: the first flip makes B a copy of A, each slot keeps its own settings and history. It follows the MIDI channel choice, shows in the page's last-message line ("CC 49 = 127: rig B"), can be taught with **Learn...** (30 jobs, named "Flip rig A / B") and is on the MIDI page with the other switches. `Kind::ToggleSwitch` index 3 in `Source/MidiControl.h`; the processor calls `switchRigSlot` from the same place the block switches are applied.
+
+**Tests.** `midi_tests`: 49 parses as `ToggleSwitch` index 3 on a press only, is a learn target, 50 and 51 are not controls. `pedal_check` (real processor, MIDI in a block, `applyMidiActions`): a fresh rig is on A; CC 49 with value 0 does nothing; 127 goes to B with B a copy of A (Output -6 dB); after setting B's Output to +3 dB the next press is back on A at -6 and the next at B at +3; the page's message reads "rig B". MIDI page picture looked at. The whole layer check passes.
+
+**Not verified.** Not clicked in the running app this round either (a game window was in front of it and my drive script, which now checks that, skipped the click). No MIDI device was used (messages injected in a block). The flip loads a whole rig on the message thread, the same work a click on A or B does; how it feels mid-song on a big rig (a NAM profile load, if B uses another) was not timed. The Mac build was not compiled.
+
+**Next.** Preset rename, or the play-along bar counter.
 
