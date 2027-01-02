@@ -254,6 +254,19 @@ int main (int argc, char**)
         std::printf ("  (mix 0: %0.0f ns)\n", nsPerSample (off));
     }
 
+    std::printf ("the Mix curve\n");
+    check (chorusMixAmount (0.0f) == 0.0f && chorusMixAmount (1.0f) == 1.0f, "Mix 0 is nothing and Mix 10 is what it always was");
+    bool rises = true, inverse = true;
+    for (int i = 1; i <= 100; ++i)
+    {
+        rises = rises && chorusMixAmount ((float) i / 100.0f) > chorusMixAmount ((float) (i - 1) / 100.0f);
+        inverse = inverse && std::abs (chorusMixAmount (chorusMixKnobFor ((float) i / 100.0f)) - (float) i / 100.0f) < 1.0e-4f;
+    }
+    check (rises, "the curve rises across the whole knob");
+    check (inverse, "an old Mix moved to the curve gives the same amount back");
+    std::printf ("  knob 2 gives %.2f, 3 gives %.2f, 5 gives %.2f, 7 gives %.2f of the old scale\n", chorusMixAmount (0.2f), chorusMixAmount (0.3f), chorusMixAmount (0.5f), chorusMixAmount (0.7f));
+    check (chorusMixAmount (0.2f) > 0.38f && chorusMixAmount (0.3f) > 0.55f && chorusMixAmount (0.5f) > 0.78f, "clear by 2 or 3, full by 5");
+
     std::printf ("%d passed, %d failed\n", passes, failures);
     return failures == 0 ? 0 : 1;
 }

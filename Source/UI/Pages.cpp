@@ -1991,7 +1991,7 @@ void PedalPage::paintPicture (juce::Graphics& g, juce::Rectangle<float> area)
         const float top = py + 14.0f, bottom = py + ph - 8.0f, left = px, width = pw;
         const bool on = foot->getToggleState();
         const int mode = block == blocks::Chorus ? (int) amp::fx::ModMode::Chorus : block == blocks::Flanger ? (int) amp::fx::ModMode::Flanger : (int) amp::fx::ModMode::Phaser;
-        const float depth = (float) knobValue (1) / 10.0f, mix = (float) knobValue (2) / 10.0f;
+        const float depth = (float) knobValue (1) / 10.0f, mix = block == blocks::Chorus ? amp::fx::chorusMixAmount ((float) knobValue (2) / 10.0f) : (float) knobValue (2) / 10.0f;
         const float feedback = block == blocks::Flanger ? (float) knobValue (4) / 10.0f : block == blocks::Mod ? (float) knobValue (3) / 10.0f : -1.0f;
         const float manual = block == blocks::Flanger ? (float) knobValue (3) / 10.0f : 0.0f;
         const float lfo = on ? std::sin (6.2831853f * processor.getModulationPhase (block)) : 0.0f;

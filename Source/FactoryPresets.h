@@ -114,7 +114,7 @@ inline const std::vector<Preset>& presets()
         { "Chorus Clean", "A shimmering clean with a slow chorus, for arpeggios and ballads",
           { { "channel", 0 }, { "gain1", 2.5f }, { "volume1", 8.0f }, { "bass", 4.8f }, { "mid", 4.8f }, { "treble", 5.5f }, { "presence", 5.0f },
             { "comp.on", 1 }, { "comp.sustain", 3.0f }, { "comp.level", 5.0f }, { "comp.attack", 10.0f }, { "comp.blend", 7.0f },
-            { "chorus.on", 1 }, { "chorus.rate", 3.0f }, { "chorus.depth", 5.0f }, { "chorus.mix", 5.5f },
+            { "chorus.on", 1 }, { "chorus.rate", 3.0f }, { "chorus.depth", 5.0f }, { "chorus.mix", 2.8f },
             { "reverb.decay", 6.0f }, { "reverb.size", 5.5f }, { "cab.level", 6.6f }, { "room", 5.0f } } },
 
         { "Jade Crunch", "A green mid-hump overdrive into a clean amp: pushes the front of the amp without fizz",
@@ -150,7 +150,7 @@ inline const std::vector<Preset>& presets()
         { "Wide Chorus", "A clean with the chorus swept opposite on the two sides (Width 10): the widest on headphones, thin on a mono speaker",
           { { "channel", 0 }, { "gain1", 2.5f }, { "volume1", 8.0f }, { "bass", 4.8f }, { "mid", 4.8f }, { "treble", 5.5f }, { "presence", 5.0f },
             { "comp.on", 1 }, { "comp.sustain", 3.0f }, { "comp.level", 5.0f }, { "comp.attack", 10.0f }, { "comp.blend", 7.0f },
-            { "chorus.on", 1 }, { "chorus.rate", 2.5f }, { "chorus.depth", 6.0f }, { "chorus.mix", 6.0f }, { "chorus.width", 10.0f },
+            { "chorus.on", 1 }, { "chorus.rate", 2.5f }, { "chorus.depth", 6.0f }, { "chorus.mix", 3.2f }, { "chorus.width", 10.0f },
             { "reverb.decay", 6.0f }, { "reverb.size", 5.5f }, { "cab.level", 6.9f }, { "room", 5.0f } } },
     };
 

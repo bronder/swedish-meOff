@@ -455,6 +455,7 @@ private:
     static int modSlot (int block) { return block == blocks::Mod ? 0 : block == blocks::Chorus ? 1 : block == blocks::Flanger ? 2 : -1; }
     std::atomic<float> modulationHz[3] { { 0.0f }, { 0.0f }, { 0.0f } };
     std::atomic<float>* modSync[3] {}, * modHost[3] {}, * modDivision[3] {};
+    void moveChorusMixToCurve();
     float modulationSyncHz (int slot) const;   // 0 unless the block is in tempo mode
     std::atomic<float> wahPosition { 0.5f };
     std::atomic<float> sustainLevelDb { -120.0f }, sustainGainDb { 0.0f }, compReductionDb { 0.0f };
