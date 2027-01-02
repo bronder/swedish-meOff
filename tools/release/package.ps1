@@ -7,7 +7,7 @@ $art = Join-Path $Build 'AmpSim_artefacts/Release'
 $stage = Join-Path $Out "shred-meOff-$Version-win64"
 Remove-Item $stage -Recurse -Force -ErrorAction SilentlyContinue
 New-Item -ItemType Directory $stage | Out-Null
-Copy-Item "$art/Standalone/shred-meOff.exe" $stage
+Copy-Item "$art/Standalone/shred-meOff.exe", "$art/Standalone/shrednam_base.dll", "$art/Standalone/shrednam_avx2.dll" $stage
 Copy-Item "$art/VST3/shred-meOff.vst3" $stage -Recurse
 Copy-Item "$root/LICENSE", "$PSScriptRoot/README.txt", "$PSScriptRoot/THIRD-PARTY-NOTICES.txt" $stage
 $zip = "$stage.zip"; Remove-Item $zip -ErrorAction SilentlyContinue

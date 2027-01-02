@@ -54,5 +54,7 @@ private:
     Model();
     std::unique_ptr<Impl> impl;
     Info modelInfo;
+    int cachedLatency = 0;      // only used by the program's side of the DLL split (NamModelProxy.cpp)
+    float cachedGain = 1.0f;
 };
 }

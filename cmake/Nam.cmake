@@ -29,12 +29,25 @@ if (NOT TARGET ShredNam)
     if (MSVC)
         target_compile_options (ShredNam PRIVATE /W1 /wd4244 /wd4267 /EHsc)
     endif ()
-    # The profile maths (Eigen) runs about 13% cheaper built for AVX2 and FMA (every PC since about 2013-2015). Turn off with -DSHRED_NAM_AVX2=OFF for a build that
-    # also runs on older CPUs. The standalone program checks at start-up (Source/dsp/CpuCheck.cpp) and says so, rather than crashing, on a PC without AVX2.
-    option (SHRED_NAM_AVX2 "Build the profile (NAM) maths for AVX2" ON)
-    if (MSVC AND SHRED_NAM_AVX2)
-        target_compile_options (ShredNam PRIVATE /arch:AVX2)
-        set (SHRED_NAM_NEEDS_AVX2 ON CACHE INTERNAL "the NAM object files need AVX2")
+    # The profile maths (Eigen) runs about 13% cheaper built for AVX2 and FMA (every PC since about 2013-2015), but a program built that way stops on older PCs.
+    # So on Windows the program ships the engine twice, as two DLLs beside it built from the same sources (shrednam_avx2.dll and shrednam_base.dll), and
+    # picks one at start-up from what the processor can run (Source/dsp/NamModelProxy.cpp). The program itself carries no NAM code; only the tests and the
+    # bench link the ShredNam object library above (built for any PC).
+    if (WIN32 AND MSVC)
+        foreach (variant base avx2)
+            add_library (shrednam_${variant} SHARED ${CMAKE_CURRENT_LIST_DIR}/../Source/dsp/NamExports.cpp
+                         ${CMAKE_CURRENT_LIST_DIR}/../Source/dsp/NamModel.cpp ${NAM_SOURCES_TOP} ${NAM_SOURCES_SUB})
+            target_compile_features (shrednam_${variant} PRIVATE cxx_std_20)
+            set_target_properties (shrednam_${variant} PROPERTIES CXX_EXTENSIONS OFF
+                                   MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>"   # no Visual C++ runtime to install
+                                   PREFIX "")
+            target_include_directories (shrednam_${variant} PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../Source/dsp "${namcore_SOURCE_DIR}" "${namcore_SOURCE_DIR}/NAM"
+                                        "${namcore_SOURCE_DIR}/Dependencies/nlohmann")
+            target_include_directories (shrednam_${variant} SYSTEM PRIVATE "${namcore_SOURCE_DIR}/Dependencies/eigen")
+            target_compile_definitions (shrednam_${variant} PRIVATE NAM_SAMPLE_FLOAT NAM_ENABLE_A2_FAST NOMINMAX WIN32_LEAN_AND_MEAN)
+            target_compile_options (shrednam_${variant} PRIVATE /W1 /wd4244 /wd4267 /EHsc)
+        endforeach ()
+        target_compile_options (shrednam_avx2 PRIVATE /arch:AVX2)
     endif ()
     set (SHRED_NAM_CORE_DIR "${namcore_SOURCE_DIR}" CACHE INTERNAL "NeuralAmpModelerCore source folder")
 endif ()

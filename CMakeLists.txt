@@ -106,6 +106,14 @@ endif ()
 
 include (cmake/FoundryArt.cmake)
 include (cmake/Nam.cmake)
+if (TARGET shrednam_base)
+    add_library (ShredNamApi INTERFACE)
+    target_include_directories (ShredNamApi INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/Source/dsp)
+    target_compile_definitions (ShredNamApi INTERFACE SHRED_NAM=1)
+    set (SHRED_NAM_LINK ShredNamApi)
+else ()
+    set (SHRED_NAM_LINK ShredNam)
+endif ()
 amp_use_foundry_art (AmpSim)
 
 target_link_libraries (AmpSim PRIVATE
@@ -114,22 +122,29 @@ target_link_libraries (AmpSim PRIVATE
     juce::juce_audio_formats    # decoding IR files
     juce::juce_video            # the webcam (Windows DirectShow, nothing extra to ship)
     juce::juce_dsp
-    ShredNam
+    ${SHRED_NAM_LINK}
     ShredSpring
     juce::juce_recommended_config_flags
     juce::juce_recommended_warning_flags)
 
-# AmpSim is a static library that the Standalone and VST3 targets link. The NAM model types register themselves in static initialisers that nothing
-# refers to, so the linker would drop them from that library (the app then said "No config parser registered for architecture: ..." for most
-# profiles). Put the NAM object files straight into each final target, where nothing is dropped.
-foreach (t AmpSim_Standalone AmpSim_VST3)
-    if (TARGET ${t})
-        target_sources (${t} PRIVATE $<TARGET_OBJECTS:ShredNam>)
-    endif ()
-endforeach ()
-
-if (TARGET AmpSim_Standalone AND SHRED_NAM_NEEDS_AVX2)
-    target_sources (AmpSim_Standalone PRIVATE Source/dsp/CpuCheck.cpp)
+# The profile (NAM) engine. On Windows it lives in two DLLs beside the program (see cmake/Nam.cmake); the program only has the small proxy that picks one.
+# Elsewhere the NAM object files go straight into each final target: the model types register themselves in static initialisers that nothing refers to, so
+# a static library would drop them (the app then said "No config parser registered for architecture: ...").
+if (TARGET shrednam_base)
+    target_sources (AmpSim PRIVATE Source/dsp/NamModelProxy.cpp)
+    foreach (t AmpSim_Standalone AmpSim_VST3)
+        if (TARGET ${t})
+            add_dependencies (${t} shrednam_base shrednam_avx2)
+            add_custom_command (TARGET ${t} POST_BUILD
+                COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:shrednam_base> $<TARGET_FILE:shrednam_avx2> $<TARGET_FILE_DIR:${t}>)
+        endif ()
+    endforeach ()
+else ()
+    foreach (t AmpSim_Standalone AmpSim_VST3)
+        if (TARGET ${t})
+            target_sources (${t} PRIVATE $<TARGET_OBJECTS:ShredNam>)
+        endif ()
+    endforeach ()
 endif ()
 
 # The tab engine (Source/Tab, plain C++, no JUCE). Off by default: nothing in the app uses it yet, and it needs the two libraries kept out of git

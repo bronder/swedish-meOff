@@ -6,7 +6,7 @@ $ErrorActionPreference='Stop'
 $root=Resolve-Path "$PSScriptRoot/../.."
 $layout=Join-Path $Out 'layout'; Remove-Item $layout -Recurse -Force -ErrorAction SilentlyContinue
 New-Item -ItemType Directory "$layout/Assets" -Force | Out-Null
-Copy-Item "$Build/AmpSim_artefacts/Release/Standalone/shred-meOff.exe" $layout
+Copy-Item "$Build/AmpSim_artefacts/Release/Standalone/shred-meOff.exe","$Build/AmpSim_artefacts/Release/Standalone/shrednam_base.dll","$Build/AmpSim_artefacts/Release/Standalone/shrednam_avx2.dll" $layout
 Copy-Item "$root/LICENSE","$root/tools/release/THIRD-PARTY-NOTICES.txt" $layout
 $png="$root/Source/UI/icon/shred-meoff-512.png"
 Add-Type -AssemblyName System.Drawing
