@@ -58,6 +58,7 @@ Checked against master and the other worktrees on 2026-12-29: none of these exis
 | Clip lamps on the Input and Output ladders | 4 | 5 | 5 | 14 | **Done in round 44** |
 | Gate Set threshold (listen to the hiss, set Threshold just above it) | 4 | 5 | 5 | 14 | **Done in round 46** |
 | Output Mono switch (one speaker, PA, phone) | 3 | 5 | 5 | 13 | **Done in round 47** |
+| Play along bar counter (bar and beat from a tempo you give and a beat 1 you mark) | 3 | 4 | 4 | 11 | **Done in round 48** (looping by bars and saving the counter per track are left) |
 
 ## Round log
 
@@ -1058,3 +1059,19 @@ Asked for by Scott. **Shipped:** `RecorderPanel::handleKey`, handed the keys by 
 **Not verified.** Not heard on a speaker. The click in the real standalone did not land: the posted mouse click at the bar's bottom edge did nothing in my copy (the same method worked on the tab buttons), so the real-app pass covers launch and the button being drawn, not the toggle; the toggle is covered through the real editor in `pedal_check`. No MIDI control was added on purpose (it is a set-up switch, not a live one). The Mac build was not compiled.
 
 **Next.** Play along bar counter.
+
+### Round 48: Play along bar counter (2027-01-02)
+
+**Why this one.** "Go back to bar 17" is how players talk about a song; the page only showed minutes and seconds. It had been the recommended next job for seven rounds (V3 C4 S4).
+
+**Shipped.** A **BAR COUNTER** group right of the transport buttons on the Play along page, all visible and labelled: **-** and **+** (44 by 44, 1 BPM a press), a tempo readout, **Tap** (132 by 44), **Beat 1 here** (190 by 44) and **4 beats** (steps 2 to 7), and a 30-point reading under them: "Bar 12  beat 3", or "Count-in" before the marked beat. Rule in `Source/dsp/fx/BarCounter.h` (tempo 40 to 240, 2 to 7 beats); the state lives in the processor, so it survives closing and reopening the window, and a new track or Remove puts it back to 120 BPM, four beats, beat 1 at 0. It counts in the file's own time, so the speed chips do not change the bar. The page only reads the position it already had; nothing new runs in the audio thread.
+
+**Also fixed.** On the same page the hint under the picture was cut off at "mark the loo" (its box was 700 wide; now 1016), and "Slower keeps the pitch." moved under the speed chips, where it no longer runs into the counter.
+
+**Tests.** `tests/barcounter_check.cpp` (plain g++, 21 checks): count-in before the first beat, bar 1 beat 1 at the mark, beat 2 at +0.5 s at 120 BPM, bar 2 at +2 s, bar 100 beat 2 far in, 3/4 bars, limits (2 to 7 beats, 40 to 240 BPM), `startOfBar` and `locate` agree, a hair before a bar is the last beat before it. `pedal_check` "Play along" (real processor and page, 14 new checks): starts at 120 BPM/4/0; 0.1 s is bar 1 beat 1; 5.2 s at 120 BPM is bar 3 beat 3; the + and - buttons step 1 BPM; at 60 BPM 9.0 s is bar 3 beat 2; the beats button goes 4, 5, 7, 2 and says so; Beat 1 here marks 3.00 s, before it reads Count-in, 11 s is bar 3 beat 2; loading a track resets everything. Pictures looked at at 1144 and 1100 wide. Whole `pedal_check` passes (376 ok); the JUCE layer check passes (1199 ok); Release standalone and VST3 build.
+
+**CPU.** None beyond a text redraw of the page while it is open (the page already repainted on every position change).
+
+**Not verified.** The **Tap** button uses the wall clock and was not tapped (the tap rule itself is the one the metronome's tap uses, tested in `midi_tests`). Not used on a real song, so the "count stays right over a long song" claim rests on the arithmetic test, not on ears; a song whose tempo drifts will drift from the counter. Not clicked in the real standalone (see round 47: posted clicks near the bottom of the window did not land, and the Play along page needs a track file chosen in a dialog). The Mac build was not compiled.
+
+**Next.** Loop by bars: **Loop bars from / to** fields that set the loop from the counter.

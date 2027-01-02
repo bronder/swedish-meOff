@@ -615,6 +615,11 @@ public:
     juce::TextButton& backButton() { return back5Button; }
     juce::TextButton& loopToggle() { return loopButton; }
     juce::TextButton& forwardButton() { return fwd5Button; }
+    juce::TextButton& barTempoDownButton() { return barTempoDown; }
+    juce::TextButton& barTempoUpButton() { return barTempoUp; }
+    juce::TextButton& barMarkButton() { return barMark; }
+    juce::TextButton& barBeatsButton() { return barBeats; }
+    juce::TextButton& barTapButton() { return barTap; }
 
 private:
     void timerCallback() override;
@@ -625,6 +630,12 @@ private:
     AmpProcessor& processor;
     juce::TextButton openButton { "Open track..." }, removeButton { "Remove" }, playButton { "Play" }, rewindButton { "|<" }, back5Button { "-5 s" }, fwd5Button { "+5 s" }, loopButton { "Loop" }, clearLoopButton { "Whole track" };
     juce::TextButton speedChips[7];
+    // The bar counter (right of the transport): the song's tempo, a Tap for it, the beat 1 mark and the beats in a bar.
+    juce::TextButton barTempoDown { "-" }, barTempoUp { "+" }, barTap { "Tap" }, barMark { "Beat 1 here" }, barBeats { "4 beats" };
+    juce::Rectangle<float> barArea, barTempoArea;
+    midictl::TapTempo barTapper;
+    void restartBarCounter();
+    void setBarTempo (double bpm);
     juce::Slider levelSlider { juce::Slider::LinearHorizontal, juce::Slider::NoTextBox };
     juce::Rectangle<float> glass, waveArea;
     juce::String notice;

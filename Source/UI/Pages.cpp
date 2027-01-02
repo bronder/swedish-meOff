@@ -7535,7 +7535,7 @@ PlayAlongPanel::PlayAlongPanel (AmpProcessor& p) : processor (p)
     openButton.setTooltip ("Choose a song or backing track to play along with (or drop a file here). WAV, AIFF, FLAC or OGG, up to 10 minutes.");
     openButton.onClick = [this] { openChooser(); };
     removeButton.setTooltip ("Take the track out of memory");
-    removeButton.onClick = [this] { processor.clearPlayAlong(); notice = {}; repaint(); };
+    removeButton.onClick = [this] { processor.clearPlayAlong(); restartBarCounter(); notice = {}; repaint(); };
     playButton.getProperties().set ("accent", true);
     playButton.onClick = [this] { togglePlay(); };
     rewindButton.setTooltip ("Back to the start of the loop (or the start of the track)");
@@ -7574,6 +7574,30 @@ PlayAlongPanel::PlayAlongPanel (AmpProcessor& p) : processor (p)
         addAndMakeVisible (chip);
     }
 
+    barTempoDown.setTooltip ("Song tempo down by 1 BPM (the bar counter uses it)");
+    barTempoDown.onClick = [this] { setBarTempo (std::round (processor.getBarCounter().bpm) - 1.0); };
+    barTempoUp.setTooltip ("Song tempo up by 1 BPM (the bar counter uses it)");
+    barTempoUp.onClick = [this] { setBarTempo (std::round (processor.getBarCounter().bpm) + 1.0); };
+    barTap.setTooltip ("Tap the song's beat (two taps or more) to set its tempo for the bar counter");
+    barTap.onClick = [this]
+    {
+        const double bpm = barTapper.tap (juce::Time::getMillisecondCounterHiRes() * 0.001);
+
+        if (bpm > 0.0)
+            setBarTempo (std::round (bpm));
+    };
+    barMark.setTooltip ("Press on the song's first beat (or pause on it): the counter calls this bar 1, beat 1");
+    barMark.onClick = [this] { processor.getBarCounter().firstBeat = processor.getPlayAlong().getPosition(); repaint(); };
+    barBeats.setTooltip ("How many beats are in a bar: click to go 2, 3, 4 ... 7 and round again");
+    barBeats.onClick = [this]
+    {
+        auto& counter = processor.getBarCounter();
+        counter.setBeatsPerBar (counter.beatsPerBar >= 7 ? 2 : counter.beatsPerBar + 1);
+        barBeats.setButtonText (juce::String (counter.beatsPerBar) + " beats");
+        repaint();
+    };
+    barBeats.setButtonText (juce::String (processor.getBarCounter().beatsPerBar) + " beats");
+
     levelSlider.setColour (juce::Slider::thumbColourId, fd::goldHi());
     levelSlider.setColour (juce::Slider::trackColourId, fd::gold().withAlpha (0.7f));
     levelSlider.setColour (juce::Slider::backgroundColourId, juce::Colour (0xff26282d));
@@ -7582,7 +7606,7 @@ PlayAlongPanel::PlayAlongPanel (AmpProcessor& p) : processor (p)
     levelSlider.setTooltip ("How loud the track is. It has its own level: the Output knob does not change it.");
     levelSlider.onValueChange = [this] { processor.getPlayAlong().setLevel ((float) levelSlider.getValue() * 0.1f); };
 
-    for (auto* c : std::initializer_list<juce::Component*> { &openButton, &removeButton, &playButton, &rewindButton, &back5Button, &fwd5Button, &loopButton, &clearLoopButton, &levelSlider })
+    for (auto* c : std::initializer_list<juce::Component*> { &openButton, &removeButton, &playButton, &rewindButton, &back5Button, &fwd5Button, &loopButton, &clearLoopButton, &levelSlider, &barTempoDown, &barTempoUp, &barTap, &barMark, &barBeats })
         addAndMakeVisible (*c);
 
     setSpeedChip (juce::roundToInt (processor.getPlayAlong().getSpeed() * 100.0f));
@@ -7623,9 +7647,23 @@ juce::String PlayAlongPanel::load (const juce::File& file)
     notice = result.wasOk() ? juce::String() : result.getErrorMessage();
     processor.getPlayAlong().setLoop (false, 0.0, processor.getPlayAlong().getLength());
     loopButton.setToggleState (false, juce::dontSendNotification);
+    restartBarCounter();
     shownPosition = -1.0;
     repaint();
     return notice;
+}
+
+// A new track starts the counter over: 120 BPM, four beats, beat 1 at the start of the file.
+void PlayAlongPanel::restartBarCounter()
+{
+    processor.getBarCounter() = {};
+    barBeats.setButtonText ("4 beats");
+}
+
+void PlayAlongPanel::setBarTempo (double bpm)
+{
+    processor.getBarCounter().setBpm (bpm);
+    repaint (barArea.toNearestInt());
 }
 
 void PlayAlongPanel::togglePlay()
@@ -7769,6 +7807,15 @@ void PlayAlongPanel::resized()
         speedChips[i].setBounds (juce::Rectangle<float> (64.0f + 88.0f * (float) i, 482.0f, 80.0f, 40.0f).toNearestInt());
 
     levelSlider.setBounds (juce::Rectangle<float> (64.0f, 582.0f, 400.0f, 30.0f).toNearestInt());
+
+    // The bar counter, right of the transport buttons: tempo row, then the beat 1 mark and beats in a bar, then the reading.
+    barArea = { 720.0f, 356.0f, 360.0f, 268.0f };
+    barTempoDown.setBounds (juce::Rectangle<float> (720.0f, 392.0f, 44.0f, 44.0f).toNearestInt());
+    barTempoArea = { 770.0f, 392.0f, 120.0f, 44.0f };
+    barTempoUp.setBounds (juce::Rectangle<float> (896.0f, 392.0f, 44.0f, 44.0f).toNearestInt());
+    barTap.setBounds (juce::Rectangle<float> (948.0f, 392.0f, 132.0f, 44.0f).toNearestInt());
+    barMark.setBounds (juce::Rectangle<float> (720.0f, 446.0f, 190.0f, 44.0f).toNearestInt());
+    barBeats.setBounds (juce::Rectangle<float> (918.0f, 446.0f, 162.0f, 44.0f).toNearestInt());
 }
 
 void PlayAlongPanel::paint (juce::Graphics& g)
@@ -7790,6 +7837,27 @@ void PlayAlongPanel::paint (juce::Graphics& g)
     g.drawText (notice.isNotEmpty() ? notice : has ? clock (player.getPosition()) + " of " + clock (player.getLength()) + "   at " + juce::String (shownSpeed) + "% speed"
                                                    : juce::String ("Open a song or drop a file here; it plays after your sound, and is never in a take."),
                 juce::Rectangle<float> (glass.getX() + 16.0f, glass.getY() + 74.0f, 840.0f, 24.0f), juce::Justification::centredLeft, true);
+
+    // The bar counter: its name, the song's tempo, and where the song is now in bars and beats.
+    {
+        auto& counter = processor.getBarCounter();
+        g.setColour (fd::creamDim());
+        g.setFont (fd::font (fd::Face::Bold, 11.5f, 0.2f));
+        g.drawText ("BAR COUNTER", juce::Rectangle<float> (barArea.getX(), barArea.getY(), barArea.getWidth(), 16.0f), juce::Justification::centredLeft, false);
+        g.setColour (fd::cream());
+        g.setFont (fd::font (fd::Face::SemiBold, 17.0f));
+        g.drawText (juce::String (juce::roundToInt (counter.bpm)) + " BPM", barTempoArea, juce::Justification::centred, false);
+        const auto place = counter.locate (player.getPosition());
+        const juce::String reading = ! has ? juce::String ("no track") : place.beforeStart ? "Count-in"
+                                   : "Bar " + juce::String (place.bar) + "  beat " + juce::String (place.beat);
+        g.setColour (has ? fd::goldHi() : fd::creamDim());
+        g.setFont (fd::font (fd::Face::Bold, 30.0f));
+        g.drawText (reading, juce::Rectangle<float> (barArea.getX(), 504.0f, barArea.getWidth(), 40.0f), juce::Justification::centredLeft, false);
+        g.setColour (fd::creamDim());
+        g.setFont (fd::font (fd::Face::Medium, 12.0f));
+        g.drawFittedText ("Set the song's tempo (or tap it), play or pause on its first beat and press Beat 1 here. The count follows the song, at any speed.",
+                          juce::Rectangle<int> ((int) barArea.getX(), 550, (int) barArea.getWidth(), 36), juce::Justification::topLeft, 2);
+    }
 
     // The picture of the track, on dark glass so no text sits on the flames.
     const auto panel = waveArea.expanded (16.0f, 14.0f);
@@ -7837,7 +7905,7 @@ void PlayAlongPanel::paint (juce::Graphics& g)
         g.fillRect (juce::Rectangle<float> (xOf (player.getPosition()) - 1.0f, waveArea.getY() - 6.0f, 2.0f, waveArea.getHeight() + 12.0f));
         g.setColour (fd::creamDim());
         g.setFont (fd::font (fd::Face::Medium, 12.0f));
-        g.drawText ("Drag across the picture to loop a passage. Click to move the play position. Space plays, Left and Right skip 5 s, [ and ] mark the loop start and end.", juce::Rectangle<float> (waveArea.getX(), waveArea.getBottom() + 12.0f, 700.0f, 18.0f), juce::Justification::centredLeft, false);
+        g.drawText ("Drag across the picture to loop a passage. Click to move the play position. Space plays, Left and Right skip 5 s, [ and ] mark the loop start and end.", juce::Rectangle<float> (waveArea.getX(), waveArea.getBottom() + 12.0f, 1016.0f, 18.0f), juce::Justification::centredLeft, false);
 
         if (player.isLooping() || dragging)
         {
@@ -7860,7 +7928,7 @@ void PlayAlongPanel::paint (juce::Graphics& g)
     g.drawText ("Track level", juce::Rectangle<float> (64.0f, 552.0f, 200.0f, 22.0f), juce::Justification::centredLeft, false);
     g.setColour (fd::creamDim());
     g.setFont (fd::font (fd::Face::Medium, 13.0f));
-    g.drawText ("Slower keeps the pitch.", juce::Rectangle<float> (64.0f + 630.0f, 482.0f, 400.0f, 40.0f), juce::Justification::centredLeft, true);
+    g.drawText ("Slower keeps the pitch.", juce::Rectangle<float> (64.0f, 526.0f, 600.0f, 24.0f), juce::Justification::centredLeft, true);
     g.drawText ("Its own level; the Output knob does not move it. It is not recorded in a take.", juce::Rectangle<float> (64.0f + 420.0f, 582.0f, 590.0f, 30.0f), juce::Justification::centredLeft, true);
 }
 

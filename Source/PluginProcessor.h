@@ -12,6 +12,7 @@
 #include "dsp/fx/Compressor.h"
 #include "dsp/fx/Gate.h"
 #include "dsp/fx/GateSet.h"
+#include "dsp/fx/BarCounter.h"
 #include "dsp/fx/Tremolo.h"
 #include "dsp/fx/Multitrack.h"
 #include "dsp/fx/PlayAlong.h"
@@ -346,6 +347,8 @@ public:
     amp::fx::PlayAlong& getPlayAlong() { return playAlong; }
     juce::Result loadPlayAlongFile (const juce::File& file);   // message thread; reads, resamples to the current rate and hands the track over
     void clearPlayAlong();
+    /** Play along's bar counter: the song's tempo, beats per bar and where beat 1 falls. Message thread only; put back to its start when a track is loaded or removed. */
+    amp::fx::BarCounter& getBarCounter() { return barCounter; }
     juce::File getPlayAlongFile() const { return playAlongFile; }
     const std::vector<float>& getPlayAlongPeaks() const { return playAlongPeaks; }   // 0..1, a picture of the track (message thread)
     static constexpr double maxPlayAlongSeconds = 600.0;
@@ -567,6 +570,7 @@ private:
     std::atomic<bool> learnDone { false };
     void loadMidiMap();
     void saveMidiMap() const;
+    amp::fx::BarCounter barCounter;
     midictl::TapTempo midiTap;
     midictl::TapTempo keyTap;
     void processBlockInner (juce::AudioBuffer<float>&, juce::MidiBuffer&);

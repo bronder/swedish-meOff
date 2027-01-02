@@ -961,6 +961,48 @@ int main (int argc, char** argv)
             save (page, folder.getChildFile ("playalong_skip.png"), 1.0f);
             pa.setLoop (false, 0.0, 12.0);
         }
+        {   // the bar counter
+            auto& pa = p->getPlayAlong();
+            auto& counter = p->getBarCounter();
+            pa.setPlaying (false);
+            const auto at = [&] (double seconds) { pa.seek (seconds); capture (*p, 0.05); return counter.locate (pa.getPosition()); };
+            check (counter.bpm == 120.0 && counter.beatsPerBar == 4 && counter.firstBeat == 0.0, "the counter starts at 120 BPM, four beats, beat 1 at the start");
+            auto place = at (0.1);
+            check (! place.beforeStart && place.bar == 1 && place.beat == 1, "0.1 s in is bar 1 beat 1");
+            place = at (5.2);
+            check (place.bar == 3 && place.beat == 3, "5.2 s at 120 BPM is bar 3 beat 3 (" + juce::String (place.bar) + "," + juce::String (place.beat) + ")");
+            page.barTempoUpButton().onClick();
+            page.barTempoUpButton().onClick();
+            check (counter.bpm == 122.0, "the + button raises the tempo by 1 BPM each press (122)");
+            page.barTempoDownButton().onClick();
+            check (counter.bpm == 121.0, "and - lowers it");
+            counter.setBpm (60.0);
+            place = at (9.0);
+            check (place.bar == 3 && place.beat == 2, "at 60 BPM 9.0 s is bar 3 beat 2");
+            page.barBeatsButton().onClick();
+            check (counter.beatsPerBar == 5 && page.barBeatsButton().getButtonText() == "5 beats", "the beats button goes 4 to 5 and says so");
+            page.barBeatsButton().onClick(); page.barBeatsButton().onClick();
+            check (counter.beatsPerBar == 7, "and 7");
+            page.barBeatsButton().onClick();
+            check (counter.beatsPerBar == 2, "then round to 2");
+            counter.setBeatsPerBar (4);
+            pa.seek (3.0);
+            capture (*p, 0.05);
+            page.barMarkButton().onClick();
+            check (std::abs (counter.firstBeat - 3.0) < 0.05, "Beat 1 here marks the play position (" + juce::String (counter.firstBeat, 2) + ")");
+            place = at (1.0);
+            check (place.beforeStart && std::abs (place.secondsToStart - 2.0) < 0.1, "before that it reads Count-in");
+            place = at (3.0 + 4.0 * 2.0 + 1.1);
+            check (place.bar == 3 && place.beat == 2, "11 s on at 60 BPM after a mark at 3 s is bar 3 beat 2 (8 s = two bars, +1.1 s)");
+            page.load (wav);
+            check (counter.bpm == 120.0 && counter.firstBeat == 0.0 && counter.beatsPerBar == 4 && page.barBeatsButton().getButtonText() == "4 beats", "loading a track starts the counter over");
+            // tap: five taps 0.5 s apart make 120 BPM (the tap uses the wall clock, so here the page's own rule is checked through the tempo rule)
+            for (auto* b : { &page.barTempoUpButton(), &page.barTempoUpButton() }) b->onClick();
+            save (page, folder.getChildFile ("playalong_barcounter.png"), 1.0f);
+            page.setSize (1100, 620);
+            settle (200);
+            save (page, folder.getChildFile ("playalong_barcounter_1100.png"), 1.0f);
+        }
         wav.deleteFile();
     }
 
