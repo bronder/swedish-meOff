@@ -3,6 +3,7 @@
 #include "UI/RecordWindow.h"
 #include "UI/Pages.h"
 #include "NamLibrary.h"
+#include "Tone3000.h"
 #include <juce_audio_utils/juce_audio_utils.h>
 #include "UI/Stage.h"
 
@@ -80,7 +81,7 @@ int main (int argc, char** argv)
         save (*c, juce::File (outPath), 1.0f);
         if (juce::SystemStats::getEnvironmentVariable ("SHRED_SHOT_RECOMMENDED", {}).isNotEmpty())
         {
-            auto rec = ui::makeRecommendedPacksWindow (processor, [] (const juce::String&) {}, [] { return juce::String(); });
+            auto rec = ui::makeRecommendedPacksWindow (processor, [] (const juce::String&, bool) {}, [] { return juce::String(); });
             settle (800);
             save (*rec->getContentComponent(), juce::File (outPath).withFileExtension ("recommended.png"), 1.0f);
         }
@@ -1214,6 +1215,35 @@ int main (int argc, char** argv)
             cab = cab || (e.model == "Close SM57" && e.creator == "Cab Maker" && e.gear == "cab" && e.amp == "Test Cab 4x12" && e.file.isAChildOf (namlib::cabinetRoot()));
         }
 
+    {
+        // Downloading a cabinet pack and then again (a local file stands in for TONE3000's model_url; the real service is not contacted).
+        juce::File wav = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("shred_fake_download.wav");
+        wav.replaceWithText ("RIFF-not-really-audio");
+        tone3000::Tone tone;
+        tone.id = "99901"; tone.title = "Test Cabs"; tone.creator = "Tester"; tone.licence = "t3k"; tone.gear = "cab"; tone.format = "ir";
+        tone3000::Choice choice;
+        choice.modelName = "Close 1"; choice.url = juce::URL (wav).toString (true);
+        tone3000::Session session;
+        int status = 0;
+        const auto alive = std::make_shared<std::atomic<bool>> (true);
+        const bool first = session.downloadModel (tone, choice, "token", status, alive);
+        juce::File found;
+        int copies = 0;
+        for (const auto& e : namlib::scan()) if (e.toneId == "99901") { found = e.file; ++copies; }
+        const bool isCab = copies == 1 && found.hasFileExtension ("wav") && found.isAChildOf (namlib::cabinetRoot());
+        namlib::setFavorite (found, true);
+        namlib::setGain (found, "Lead");
+        wav.replaceWithText ("RIFF-second-download");
+        const bool second = session.downloadModel (tone, choice, "token", status, alive);
+        int copies2 = 0; bool fav = false; juce::int64 size = 0;
+        for (const auto& e : namlib::scan()) if (e.toneId == "99901") { ++copies2; fav = e.favorite; size = e.file.getSize(); }
+        const auto url = tone3000::authorizeUrl ("id", "http://127.0.0.1/cb", "c", "s", "cab", "99901", "ir").toString (true);
+        const bool urlOk = url.contains ("prompt=load_tone") && url.contains ("tone_id=99901") && url.contains ("format=ir") && url.contains ("gears=cab");
+        std::cout << "cabinet pack download (sample data): first " << (first ? "ok" : "no") << ", in Cabinet packs " << (isCab ? "yes" : "no") << ", again gives " << copies2
+                  << " file, favourite kept " << (fav ? "yes" : "no") << ", size " << size << ", address " << (urlOk ? "right" : "wrong")
+                  << ((first && second && isCab && copies2 == 1 && fav && size == 20 && urlOk) ? " ok" : " FAIL") << '\n';
+        found.deleteFile(); tone3000::noteFor (found).deleteFile(); wav.deleteFile();
+    }
         std::cout << "nam library packs: imported " << added << ", again " << addedAgain << " (already " << already2 << "), amp pack keeps its details " << (amp ? "ok" : "FAIL")
                   << ", cabinet pack keeps its details " << (cab ? "ok" : "FAIL") << ((added == 2 && addedAgain == 0 && already2 == 2) ? " ok" : " FAIL") << '\n';
         packs.deleteRecursively();

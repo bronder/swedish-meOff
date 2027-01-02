@@ -35,7 +35,7 @@ juce::String challengeFor (const juce::String& verifier)
     return base64Url (raw.getData(), raw.getSize());
 }
 
-juce::URL authorizeUrl (const juce::String& clientId, const juce::String& redirectUri, const juce::String& challenge, const juce::String& state, const juce::String& gears, const juce::String& toneId)
+juce::URL authorizeUrl (const juce::String& clientId, const juce::String& redirectUri, const juce::String& challenge, const juce::String& state, const juce::String& gears, const juce::String& toneId, const juce::String& format)
 {
     auto url = juce::URL (juce::String (apiBase) + "/oauth/authorize")
         .withParameter ("client_id", clientId)
@@ -45,7 +45,7 @@ juce::URL authorizeUrl (const juce::String& clientId, const juce::String& redire
         .withParameter ("code_challenge_method", "S256")
         .withParameter ("state", state)
         .withParameter ("prompt", toneId.isNotEmpty() ? "load_tone" : "select_tone")
-        .withParameter ("format", "nam")
+        .withParameter ("format", format.isNotEmpty() ? format : juce::String ("nam"))
         .withParameter ("gears", gears.isNotEmpty() ? gears : juce::String ("amp_amp-cab_pedal"));
 
     return toneId.isNotEmpty() ? url.withParameter ("tone_id", toneId) : url;
@@ -344,7 +344,8 @@ void Session::run()
 
     say ("Opening TONE3000 in your browser: sign in and pick a tone...");
 
-    if (! authorizeUrl (settings.clientId, redirect, challengeFor (verifier), state, settings.gears, settings.loadToneId).launchInDefaultBrowser())
+    if (! authorizeUrl (settings.clientId, redirect, challengeFor (verifier), state, settings.loadToneIsCabinet ? juce::String ("cab") : settings.gears, settings.loadToneId,
+                      settings.loadToneIsCabinet ? juce::String ("ir") : juce::String ("nam")).launchInDefaultBrowser())
     {
         say ("Could not open your browser.");
         return;
@@ -396,12 +397,18 @@ void Session::run()
         return;
     }
 
-    if (tone.format.isNotEmpty() && tone.format != "nam")
+    const bool isIr = tone.format == "ir";
+
+    if (tone.format.isNotEmpty() && tone.format != "nam" && ! isIr)
     {
-        say ("That tone is not a Neural Amp Modeler profile (" + tone.format + ").");
+        say ("That tone is neither a Neural Amp Modeler profile nor cabinet impulse responses (" + tone.format + ").");
         return;
     }
 
+    if (isIr)   // cabinet impulse responses: no architecture to choose, one list (from TONE3000's API page; not yet tried against the real service)
+        addModels (juce::JSON::parse (fetch (juce::URL (juce::String (apiBase) + "/models").withParameter ("tone_id", answer.toneId)
+                                                 .withParameter ("page_size", "300"), token, false, status)), tone);
+    else
     for (const char* arch : { "2", "1" })   // the A2 models and the A1 models are listed separately
         addModels (juce::JSON::parse (fetch (juce::URL (juce::String (apiBase) + "/models").withParameter ("tone_id", answer.toneId)
                                                  .withParameter ("page_size", "100").withParameter ("architecture", arch), token, false, status)), tone);
@@ -460,9 +467,22 @@ void Session::run()
 bool Session::downloadModel (const Tone& tone, const Choice& pick, const juce::String& token, int& status, const std::shared_ptr<std::atomic<bool>>& alive)
 {
 
-    auto folder = modelFolder().getChildFile (safeFileName (tone.title));   // the library groups by amp: one folder per tone
+    const bool isIr = tone.format == "ir";
+
+    // A file of this tone and model that is already in the library is replaced in place, so a second download never duplicates it
+    // and the favourite, type and gain folder the player set (kept in the note beside it) stay.
+    juce::File existing;
+
+    for (const auto& e : namlib::scan())
+        if (e.toneId == tone.id && e.model == pick.modelName && (e.gear == "cab") == isIr)
+        {
+            existing = e.file;
+            break;
+        }
+
+    auto folder = (isIr ? namlib::cabinetRoot() : modelFolder()).getChildFile (safeFileName (tone.title));   // the library groups by amp: one folder per tone
     folder.createDirectory();
-    const auto target = folder.getNonexistentChildFile (safeFileName (tone.creator + " - " + pick.modelName), ".nam", false);
+    const auto target = existing != juce::File() ? existing : folder.getNonexistentChildFile (safeFileName (tone.creator + " - " + pick.modelName), isIr ? ".wav" : ".nam", false);
     const auto partial = target.withFileExtension ("part");
 
     {
@@ -497,28 +517,30 @@ bool Session::downloadModel (const Tone& tone, const Choice& pick, const juce::S
             {
                 out.flush();
                 partial.deleteFile();
-                say ("That file is far bigger than a NAM model; stopped.");
+                say ("That file is far bigger than a model or an impulse response; stopped.");
                 return false;
             }
         }
     }
 
-    if (stop || partial.getSize() == 0 || ! partial.moveFileTo (target))
+    if (stop || partial.getSize() == 0 || ! (target.deleteFile() || ! target.existsAsFile()) || ! partial.moveFileTo (target))
     {
         partial.deleteFile();
         say ("The download did not finish.");
         return false;
     }
 
-    auto* note = new juce::DynamicObject();
+    // Keep whatever the player already set in the note (favourite, type, gain folder); refresh what TONE3000 says.
+    const auto before = juce::JSON::parse (noteFor (target));
+    auto* note = before.isObject() && before.getDynamicObject() != nullptr ? before.getDynamicObject() : new juce::DynamicObject();
     note->setProperty ("creator", tone.creator);
     note->setProperty ("title", tone.title);
     note->setProperty ("model", pick.modelName);
     note->setProperty ("license", tone.licence);
-    note->setProperty ("gear", tone.gear);
+    note->setProperty ("gear", isIr ? juce::String ("cab") : tone.gear);
     note->setProperty ("tone_id", tone.id);
     note->setProperty ("source", "https://www.tone3000.com");
-    noteFor (target).replaceWithText (juce::JSON::toString (juce::var (note)));
+    noteFor (target).replaceWithText (juce::JSON::toString (before.isObject() ? before : juce::var (note)));
 
     juce::MessageManager::callAsync ([cb = onDownloaded, target, tone, pick, alive = alive] { if (*alive && cb) cb (target, tone, pick); });
     return true;

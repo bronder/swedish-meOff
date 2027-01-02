@@ -26,7 +26,7 @@ juce::String makeState();
 
 /** The address the player's browser is sent to. `prompt=select_tone` opens TONE3000's catalogue browser. */
 juce::URL authorizeUrl (const juce::String& clientId, const juce::String& redirectUri, const juce::String& challenge,
-                        const juce::String& state, const juce::String& gears = "amp_amp-cab_pedal", const juce::String& toneId = {});
+                        const juce::String& state, const juce::String& gears = "amp_amp-cab_pedal", const juce::String& toneId = {}, const juce::String& format = "nam");
 
 struct Callback
 {
@@ -65,6 +65,7 @@ struct Settings
     juce::String clientId;      // the publishable key: the app's own (built in, see builtInClientId), or one the player pasted or set in the environment
     bool splashSeen = false;    // the partnership splash has been shown and continued past once
     int port = 53682;           // the loopback port the redirect address uses
+    bool loadToneIsCabinet = false;   // not saved: the tone asked for is a pack of cabinet impulse responses (format ir), not NAM profiles
     juce::String loadToneId;    // not saved: when set, the browser is sent straight to this tone (TONE3000's Load Tone flow) instead of the catalogue
     juce::String gears = "amp_amp-cab_pedal";   // which kinds of tone the catalogue shows: "amp-cab", "amp", "pedal", or all three joined by _
     juce::String redirectUri() const { return "http://127.0.0.1:" + juce::String (port) + "/callback"; }
@@ -98,10 +99,12 @@ public:
     static bool waitForCallback (int port, const juce::String& expectedState, Callback& result, int timeoutMs,
                                  const std::atomic<bool>& stop);
 
+    // Exposed so the checks can drive it with a local file as the "download".
+    bool downloadModel (const Tone&, const Choice&, const juce::String& token, int& status, const std::shared_ptr<std::atomic<bool>>& alive);
+
 private:
     void run() override;
     void say (const juce::String&);
-    bool downloadModel (const Tone&, const Choice&, const juce::String& token, int& status, const std::shared_ptr<std::atomic<bool>>& alive);
     juce::String fetch (const juce::URL&, const juce::String& bearer, bool post, int& status);
 
     Settings settings;

@@ -464,7 +464,7 @@ private:
 };
 }
 
-void AmpPage::browseTone3000 (const juce::String& wantToneId)
+void AmpPage::browseTone3000 (const juce::String& wantToneId, bool cabinet)
 {
     if (tone3000Session != nullptr && tone3000Session->running())
     {
@@ -477,6 +477,7 @@ void AmpPage::browseTone3000 (const juce::String& wantToneId)
 
     auto settings = tone3000::Settings::load();
     settings.loadToneId = wantToneId;
+    settings.loadToneIsCabinet = cabinet;
 
     if (settings.clientId.isEmpty())
     {
@@ -495,7 +496,7 @@ void AmpPage::browseTone3000 (const juce::String& wantToneId)
         options.useNativeTitleBar = false;
         options.resizable = false;
         auto* window = options.launchAsync();
-        splash->onDone = [window, wantToneId, safe = juce::Component::SafePointer<AmpPage> (this)] (bool carryOn)
+        splash->onDone = [window, wantToneId, cabinet, safe = juce::Component::SafePointer<AmpPage> (this)] (bool carryOn)
         {
             if (carryOn)
             {
@@ -504,10 +505,10 @@ void AmpPage::browseTone3000 (const juce::String& wantToneId)
                 s.save();
             }
 
-            juce::MessageManager::callAsync ([win = juce::Component::SafePointer<juce::DialogWindow> (window), safe, carryOn, wantToneId]
+            juce::MessageManager::callAsync ([win = juce::Component::SafePointer<juce::DialogWindow> (window), safe, carryOn, wantToneId, cabinet]
             {
                 if (win != nullptr) win->exitModalState (0);
-                if (carryOn && safe != nullptr) safe->browseTone3000 (wantToneId);
+                if (carryOn && safe != nullptr) safe->browseTone3000 (wantToneId, cabinet);
             });
         };
         return;
@@ -515,7 +516,7 @@ void AmpPage::browseTone3000 (const juce::String& wantToneId)
 
     tone3000Session = std::make_unique<tone3000::Session>();
     juce::Component::SafePointer<AmpPage> safe (this);
-    auto loadedFirst = std::make_shared<bool> (false);
+    auto loadedFirst = std::make_shared<bool> (wantToneId.isNotEmpty());   // a pack asked for from the recommended list is only kept in the library; nothing is loaded into a channel
     tone3000Session->onStatus =[safe] (const juce::String& text)
     {
         if (safe == nullptr) return;
@@ -530,7 +531,7 @@ void AmpPage::browseTone3000 (const juce::String& wantToneId)
 
         // A window, not a pop-up menu: a menu closes by itself when the app was not the front program a moment ago (the browser was), and that counted as "nothing chosen".
         juce::Process::makeForegroundProcess();
-        auto* window = new juce::AlertWindow (tone.title + " by " + tone.creator, tone3000::licenceText (tone.licence) + "\n\nTick the models you want (each is kept in your NAM library; the first is loaded):", juce::MessageBoxIconType::NoIcon, safe.getComponent());
+        auto* window = new juce::AlertWindow (tone.title + " by " + tone.creator, tone3000::licenceText (tone.licence) + "\n\nTick the models you want (each is kept in your NAM library; the first is loaded):", juce::MessageBoxIconType::NoIcon, safe.getComponent());   // (for the recommended list nothing gets loaded, only kept)
         window->setLookAndFeel (&safe->getLookAndFeel());   // the same dark and gold look as the rest of the app, not the plain system one
         juce::StringArray names;
 
@@ -550,7 +551,9 @@ void AmpPage::browseTone3000 (const juce::String& wantToneId)
     {
         if (safe == nullptr) return;
 
-        if (! *loadedFirst)   // several models in one go: all are kept in the library, the first is loaded into the channel in use
+        if (file.hasFileExtension ("wav"))   // a cabinet impulse response: kept in the library's Cabinets
+            safe->processor.namLibraryBroadcaster.sendChangeMessage();
+        else if (! *loadedFirst)   // several models in one go: all are kept in the library, the first is loaded into the channel in use
         {
             *loadedFirst = true;
             safe->chooseProfile (safe->processor.apvts.getRawParameterValue ("channel")->load() > 0.5f ? 1 : 0, file);
@@ -618,7 +621,7 @@ void AmpPage::openRecommended()
 {
     if (recommendedWindow == nullptr)
         recommendedWindow = makeRecommendedPacksWindow (processor,
-                                                        [this] (const juce::String& id) { browseTone3000 (id); },
+                                                        [this] (const juce::String& id, bool cabinet) { browseTone3000 (id, cabinet); },
                                                         [this] { return browseStatus; });
     else
     {
@@ -4663,7 +4666,7 @@ namespace
 class RecommendedPacks : public juce::Component, private juce::ListBoxModel, private juce::ChangeListener, private juce::Timer
 {
 public:
-    RecommendedPacks (AmpProcessor& p, std::function<void (const juce::String&)> downloadFn, std::function<juce::String()> statusFn)
+    RecommendedPacks (AmpProcessor& p, std::function<void (const juce::String&, bool)> downloadFn, std::function<juce::String()> statusFn)
         : processor (p), download (std::move (downloadFn)), status (std::move (statusFn))
     {
         list.setModel (this);
@@ -4740,7 +4743,7 @@ private:
 
     int getNumRows() override { return (int) rows.size(); }
 
-    juce::Rectangle<int> buttonBox (int w, int h) const { return { w - 120, h / 2 - 15, 100, 30 }; }
+    juce::Rectangle<int> buttonBox (int w, int h) const { return { w - 140, h / 2 - 15, 122, 30 }; }
 
     void paintListBoxItem (int row, juce::Graphics& g, int w, int h, bool) override
     {
@@ -4760,29 +4763,20 @@ private:
                         + "  \xc2\xb7  " + (juce::String (pack.licence) == "t3k" ? juce::String ("TONE3000 licence") : juce::String (pack.licence)), 18, 30, w - 360, 20, juce::Justification::centredLeft, true);
 
         const auto box = buttonBox (w, h);
-        const bool isCab = juce::String (pack.gear) == "cab";
 
         if (have > 0)
         {
             g.setColour (fd::goldHi());
             g.setFont (fd::font (fd::Face::SemiBold, 13.0f));
-            g.drawText ("In your library (" + juce::String (have) + ")", box.withX (box.getX() - 120).withWidth (220), juce::Justification::centredRight, false);
+            g.drawText ("In your library (" + juce::String (have) + ")", box.withX (box.getX() - 210).withWidth (200), juce::Justification::centredRight, false);
         }
-        else if (isCab)
-        {
-            g.setColour (fd::creamDim().withAlpha (0.8f));
-            g.setFont (fd::font (fd::Face::Medium, 12.5f));
-            g.drawText ("Cabinet packs can't be downloaded here yet", box.withX (box.getX() - 260).withWidth (360), juce::Justification::centredRight, false);
-        }
-        else
-        {
-            g.setColour (fd::gold().withAlpha (0.18f));
-            g.fillRoundedRectangle (box.toFloat(), 6.0f);
-            g.setColour (fd::gold());
-            g.drawRoundedRectangle (box.toFloat().reduced (0.5f), 6.0f, 1.2f);
-            g.setFont (fd::font (fd::Face::SemiBold, 13.0f));
-            g.drawText ("Download", box, juce::Justification::centred, false);
-        }
+
+        g.setColour (fd::gold().withAlpha (have > 0 ? 0.08f : 0.18f));
+        g.fillRoundedRectangle (box.toFloat(), 6.0f);
+        g.setColour (fd::gold().withAlpha (have > 0 ? 0.6f : 1.0f));
+        g.drawRoundedRectangle (box.toFloat().reduced (0.5f), 6.0f, 1.2f);
+        g.setFont (fd::font (fd::Face::SemiBold, 13.0f));
+        g.drawText (have > 0 ? "Download again" : "Download", box, juce::Justification::centred, false);
     }
 
     void listBoxItemClicked (int row, const juce::MouseEvent& e) override
@@ -4792,8 +4786,8 @@ private:
 
         const auto& pack = recommended::packs[rows[(size_t) row].pack];
 
-        if (rows[(size_t) row].have == 0 && juce::String (pack.gear) != "cab" && buttonBox (list.getViewport()->getViewWidth(), 56).contains (e.getPosition()) && download)
-            download (pack.toneId);
+        if (buttonBox (list.getViewport()->getViewWidth(), 56).contains (e.getPosition()) && download)
+            download (pack.toneId, juce::String (pack.gear) == "cab");
     }
 
     void changeListenerCallback (juce::ChangeBroadcaster*) override { rebuild(); }
@@ -4805,7 +4799,7 @@ private:
     }
 
     AmpProcessor& processor;
-    std::function<void (const juce::String&)> download;
+    std::function<void (const juce::String&, bool)> download;
     std::function<juce::String()> status;
     juce::ListBox list;
     juce::ToggleButton onlyMissing;
@@ -4817,7 +4811,7 @@ private:
 class RecommendedPacksWindow : public juce::DocumentWindow
 {
 public:
-    RecommendedPacksWindow (AmpProcessor& p, std::function<void (const juce::String&)> download, std::function<juce::String()> status)
+    RecommendedPacksWindow (AmpProcessor& p, std::function<void (const juce::String&, bool)> download, std::function<juce::String()> status)
         : juce::DocumentWindow ("Recommended packs", juce::Colour (0xff0d0e11), juce::DocumentWindow::closeButton)
     {
         setUsingNativeTitleBar (true);
@@ -4835,7 +4829,7 @@ private:
 };
 }
 
-std::unique_ptr<juce::DocumentWindow> makeRecommendedPacksWindow (AmpProcessor& p, std::function<void (const juce::String&)> download, std::function<juce::String()> status)
+std::unique_ptr<juce::DocumentWindow> makeRecommendedPacksWindow (AmpProcessor& p, std::function<void (const juce::String&, bool)> download, std::function<juce::String()> status)
 {
     return std::make_unique<RecommendedPacksWindow> (p, std::move (download), std::move (status));
 }
