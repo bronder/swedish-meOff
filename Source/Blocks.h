@@ -85,7 +85,7 @@ inline constexpr Info table[Count] =
     { "mod",    "Phaser",     "Phaser", "mod.on",    true,  false, true, 6,
       { { "mod.rate", "Rate", 4.0f }, { "mod.depth", "Depth", 5.0f }, { "mod.mix", "Mix", 6.0f }, { "mod.feedback", "Feedback", 5.0f }, { "mod.width", "Width", 5.0f }, { "mod.lowcut", "Low cut", 0.0f } } },
     { "chorus", "Chorus",     "Chorus", "chorus.on", true,  false, true, 6,
-      { { "chorus.rate", "Rate", 4.0f }, { "chorus.depth", "Depth", 5.0f }, { "chorus.mix", "Mix", 6.0f }, { "chorus.width", "Width", 5.0f }, { "chorus.lowcut", "Low cut", 0.0f }, { "chorus.tone", "Tone", 10.0f } } },
+      { { "chorus.rate", "Rate", 4.0f }, { "chorus.depth", "Depth", 5.0f }, { "chorus.mix", "Mix", 5.0f }, { "chorus.width", "Width", 5.0f }, { "chorus.lowcut", "Low cut", 0.0f }, { "chorus.tone", "Tone", 10.0f } } },
     { "flanger", "Flanger",   "Flanger", "flanger.on", true, false, true, 7,
       { { "flanger.rate", "Rate", 3.0f }, { "flanger.depth", "Depth", 6.0f }, { "flanger.mix", "Mix", 6.0f }, { "flanger.manual", "Manual", 3.0f },
         { "flanger.feedback", "Feedback", 5.0f }, { "flanger.width", "Width", 5.0f }, { "flanger.lowcut", "Low cut", 0.0f } } },

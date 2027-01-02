@@ -222,6 +222,12 @@ private:
     float gain[chorusTypeCount] {};
 };
 
+/** The Chorus pedal's Mix knob (0..1) as an amount of the block's Mix (0..1, where 1 is half dry, half effect). The block's own Mix is linear, so the first
+    half of the knob did little: the chorus was a faint thickening until the knob was nearly full. This curve makes it clearly there by 2 or 3 on the knob, a
+    full chorus around 5 and the same as before at 10. `chorusMixKnobFor` is its inverse: the knob setting that gives what an older rig's Mix gave. */
+inline float chorusMixAmount (float knob01) { return 1.0f - std::pow (1.0f - clamp01 (knob01), 2.4f); }
+inline float chorusMixKnobFor (float old01)  { return 1.0f - std::pow (1.0f - clamp01 (old01), 1.0f / 2.4f); }
+
 /** The Chorus's Tone: a lowpass on the effect only. Wide open (10) it is out of the signal path and the effect is untouched. */
 inline float chorusToneHz (float knob)
 {

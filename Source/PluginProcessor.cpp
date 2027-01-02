@@ -877,6 +877,9 @@ juce::AudioProcessorValueTreeState::ParameterLayout AmpProcessor::createParamete
         layout.add (std::make_unique<juce::AudioParameterChoice> (withVersionHint ("reverb.type", 2), "Reverb Type", types, 0));
     }
 
+    // Set once the Chorus's Mix knob is on its curve (chorusMixAmount). A rig or preset saved before it does not have it, and its Mix is moved over.
+    layout.add (std::make_unique<juce::AudioParameterBool> (withVersionHint ("chorus.curve", 2), "Chorus Mix Curve", true));
+
     // The Chorus pedal's type: Classic (the chorus it always was) or one of four voicings. Rigs saved before it have Classic.
     {
         juce::StringArray types;
@@ -1557,7 +1560,7 @@ void AmpProcessor::processBlockInner (juce::AudioBuffer<float>& buffer, juce::Mi
             {
                 const float hz = modulationSyncHz (1);
                 modulationHz[1].store (hz > 0.0f ? hz : amp::fx::modulationRateHz (knobValue (blocks::Chorus, 0)));
-                chorus.setParams ({ knobValue (blocks::Chorus, 0), knobValue (blocks::Chorus, 1), knobValue (blocks::Chorus, 2), (int) amp::fx::ModMode::Chorus, -1.0f, 0.0f, knobValue (blocks::Chorus, 3), hz, knobValue (blocks::Chorus, 4),
+                chorus.setParams ({ knobValue (blocks::Chorus, 0), knobValue (blocks::Chorus, 1), amp::fx::chorusMixAmount (knobValue (blocks::Chorus, 2)), (int) amp::fx::ModMode::Chorus, -1.0f, 0.0f, knobValue (blocks::Chorus, 3), hz, knobValue (blocks::Chorus, 4),
                                   (int) (chorusType->load() + 0.5f), 10.0f * knobValue (blocks::Chorus, 5) });
                 runEffect (slots[b], chorus, blockOn (blocks::Chorus), channels, active, numSamples);
                 break;
@@ -2334,6 +2337,16 @@ void AmpProcessor::setStateInformation (const void* data, int sizeInBytes)
     }
 }
 
+/** The Chorus's Mix was linear; now it is on a curve (chorusMixAmount). Takes the Mix as the old scale had it and sets the knob that gives the same amount. */
+void AmpProcessor::moveChorusMixToCurve()
+{
+    if (auto* mix = apvts.getParameter ("chorus.mix"))
+        mix->setValueNotifyingHost (mix->convertTo0to1 (10.0f * amp::fx::chorusMixKnobFor (apvts.getRawParameterValue ("chorus.mix")->load() * 0.1f)));
+
+    if (auto* curve = apvts.getParameter ("chorus.curve"))
+        curve->setValueNotifyingHost (1.0f);
+}
+
 void AmpProcessor::applyState (const juce::ValueTree& loaded)
 {
     // A state saved before a parameter existed doesn't mention it. Put those on their defaults, rather than
@@ -2417,6 +2430,10 @@ void AmpProcessor::applyState (const juce::ValueTree& loaded)
         else
             setKnob ("mod.feedback", amp::fx::modPhaserFeedback / 0.9f * 10.0f);
     }
+
+    // A rig saved before the Chorus's Mix had its curve: the Mix moves to the knob setting that gives what it gave.
+    if (! saved.contains ("chorus.curve") && (saved.contains ("chorus.mix") || movedTo == (int) blocks::Chorus))
+        moveChorusMixToCurve();
 
     auto order = blocks::fromString (apvts.state.getProperty (chainOrderProperty, juce::var()).toString().toStdString());
 
@@ -2845,7 +2862,7 @@ juce::StringArray AmpProcessor::blockParameterIds (int block)
         ids.add ("reverb.type");
 
     if (block == blocks::Chorus)
-        ids.add ("chorus.type");
+        ids.addArray ({ "chorus.type", "chorus.curve" });
 
     if (block == blocks::Trem)
         ids.addArray ({ "trem.sync", "trem.host", "trem.division" });
@@ -3160,7 +3177,7 @@ AmpProcessor::PresetResult AmpProcessor::loadPreset (int block, const juce::Stri
         if (xml->getTagName() != "BlockPreset" || xml->getStringAttribute ("block") != blocks::info (block).key)
             return { false, "\"" + name + "\" is not a " + blocks::info (block).name + " preset." };
 
-        bool hasBoostBass = false, hasBoostOut = false, hasColor = false, hasSpace = false, hasColorOn = false;
+        bool hasBoostBass = false, hasBoostOut = false, hasColor = false, hasSpace = false, hasColorOn = false, hasChorusType = false, hasChorusCurve = false;
 
         for (auto* param : xml->getChildWithTagNameIterator ("PARAM"))
         {
@@ -3170,6 +3187,8 @@ AmpProcessor::PresetResult AmpProcessor::loadPreset (int block, const juce::Stri
             hasColor = hasColor || id == "color.amount";
             hasColorOn = hasColorOn || id == "color.on";
             hasSpace = hasSpace || id == "space.amount";
+            hasChorusType = hasChorusType || id == "chorus.type";
+            hasChorusCurve = hasChorusCurve || id == "chorus.curve";
 
             if (auto* parameter = apvts.getParameter (id))
             {
@@ -3177,6 +3196,21 @@ AmpProcessor::PresetResult AmpProcessor::loadPreset (int block, const juce::Stri
                 parameter->setValueNotifyingHost (parameter->convertTo0to1 ((float) param->getDoubleAttribute ("value")));
                 parameter->endChangeGesture();
             }
+        }
+
+        if (block == blocks::Chorus)
+        {
+            if (! hasChorusType)   // a chorus preset from before the types: Classic, Tone open, so it sounds as it did
+            {
+                if (auto* kind = apvts.getParameter ("chorus.type"))
+                    kind->setValueNotifyingHost (0.0f);
+
+                if (auto* tone = apvts.getParameter ("chorus.tone"))
+                    tone->setValueNotifyingHost (tone->convertTo0to1 (10.0f));
+            }
+
+            if (! hasChorusCurve)   // and from before the Mix curve: the Mix moves to the knob setting that gives what it gave
+                moveChorusMixToCurve();
         }
 
         if (block == blocks::Amp && ! hasColor)   // an amp preset from before Color existed: Color off, so it sounds as it did

@@ -1011,11 +1011,53 @@ int main (int argc, char** argv)
             const bool here = away ? blocks::indexOf (order, mode == 0 ? blocks::Chorus : blocks::Flanger) == blocks::indexOf (order, blocks::Mod) - 1
                                    : blocks::indexOf (order, blocks::Mod) == blocks::indexOf (order, blocks::Comp) - 1;
             migrated = migrated && val (loaded, (mine + ".on").c_str()) > 0.5f && std::abs (val (loaded, (mine + ".rate").c_str()) - 2.5f) < 0.05f
-                       && std::abs (val (loaded, (mine + ".depth").c_str()) - 8.0f) < 0.05f && std::abs (val (loaded, (mine + ".mix").c_str()) - 3.0f) < 0.05f
+                       && std::abs (val (loaded, (mine + ".depth").c_str()) - 8.0f) < 0.05f && std::abs (val (loaded, (mine + ".mix").c_str()) - (mode == 0 ? 10.0f * amp::fx::chorusMixKnobFor (0.3f) : 3.0f)) < 0.05f   // the chorus's Mix moves to its curve
                        && (val (loaded, "mod.on") < 0.5f) == away && here;
         }
 
         std::cout << "old rigs move to the right modulation pedal: " << (migrated ? "ok" : "FAIL") << '\n';
+
+        // The Chorus's Mix is on a curve now. A rig or block preset saved without it moves its Mix to the knob setting that gives what it gave; one that has it is left alone.
+        {
+            bool curveOk = true;
+            float oldMix[3] = { 2.0f, 6.0f, 10.0f };
+
+            for (float m : oldMix)
+            {
+                AmpProcessor old;
+                knob (old, "chorus.mix", m);
+                juce::MemoryBlock state;
+                old.getStateInformation (state);
+                auto tree = juce::ValueTree::fromXml (*AmpProcessor::getXmlFromBinary (state.getData(), (int) state.getSize()));
+
+                for (int i = tree.getNumChildren() - 1; i >= 0; --i)
+                {
+                    const auto id = tree.getChild (i).getProperty ("id").toString();
+                    if (id == "chorus.curve" || id == "chorus.type" || id == "chorus.tone")
+                        tree.removeChild (i, nullptr);
+                }
+
+                auto oldXml = tree.createXml();
+                juce::MemoryBlock saved;
+                AmpProcessor::copyXmlToBinary (*oldXml, saved);
+                AmpProcessor loaded;
+                loaded.setStateInformation (saved.getData(), (int) saved.getSize());
+                const float want = 10.0f * amp::fx::chorusMixKnobFor (m * 0.1f);
+                curveOk = curveOk && std::abs (val (loaded, "chorus.mix") - want) < 0.06f   // the knob moves in steps of 0.1 && val (loaded, "chorus.curve") > 0.5f
+                          && std::abs (amp::fx::chorusMixAmount (val (loaded, "chorus.mix") * 0.1f) - m * 0.1f) < 0.01f;
+
+                // the new rig saved again is left as it is
+                juce::MemoryBlock again;
+                loaded.getStateInformation (again);
+                AmpProcessor reloaded;
+                reloaded.setStateInformation (again.getData(), (int) again.getSize());
+                curveOk = curveOk && std::abs (val (reloaded, "chorus.mix") - val (loaded, "chorus.mix")) < 0.001f;
+            }
+
+            AmpProcessor fresh;
+            curveOk = curveOk && val (fresh, "chorus.curve") > 0.5f && std::abs (val (fresh, "chorus.mix") - 5.0f) < 0.001f;
+            std::cout << "the Chorus's Mix curve: old rigs move over and keep their amount, new ones are left alone: " << (curveOk ? "ok" : "FAIL") << '\n';
+        }
 
         // Does turning a knob change the sound?
         const auto render = [&] (const char* prefix, const char* what, float value)
