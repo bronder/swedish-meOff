@@ -49,6 +49,8 @@ void Amp::reset()
     for (auto& d : extDelay)  std::fill (d.begin(), d.end(), 0.0f);
     cleanRunning = driveRunning = true;
     pathTail = 0;
+    osRingPos = {};
+    osRingFill = {};
     needsSnap = true;
 }
 
@@ -166,8 +168,15 @@ void Amp::process (float* const* channels, int numChannelsIn, int numSamples, co
     const bool cleanHeard = keepAllRunning || (! use1 && mixLow < 1.0f);
     const bool driveHeard = keepAllRunning || (! use2 && mixHigh > 0.0f);
 
+    const bool newClean = cleanHeard && ! cleanRunning, newDrive = driveHeard && ! driveRunning;
+    const bool newPath = (cleanHeard || driveHeard) && pathTail == 0;
+
     if (! cleanHeard && cleanRunning)  { for (auto& c : clean) c.reset();  cleanRunning = false; }
     if (! driveHeard && driveRunning)  { for (auto& c : drive) c.reset();  driveRunning = false; }
+
+    if (newClean || newDrive || newPath)   // coming in from rest: play it the last few milliseconds first
+        warmUp (cleanHeard && (newClean || newPath), driveHeard && (newDrive || newPath), newPath, use1, use2, 1.0f - channelRamp.value(), channelRamp.value(), numChannels);
+
     cleanRunning = cleanRunning || cleanHeard;
     driveRunning = driveRunning || driveHeard;
 
@@ -185,21 +194,30 @@ void Amp::process (float* const* channels, int numChannelsIn, int numSamples, co
             pathTail = pathTailLength;
         else if (pathTail > 0 && --pathTail == 0)
         {
-            oversampler.reset();
             for (auto& t : tone) t.reset();
-        }
-
-        if (pathTail == 0)   // only a profile is heard, and what the built-in path was playing has died away
-        {
-            for (int c = 0; c < numChannels; ++c)
-                channels[c][n] = toneExternal[c].process ((use1 ? cleanGain * ext[0][n] : 0.0f) + (use2 ? driveGain * ext[1][n] : 0.0f)) * volumeTrim;
-
-            continue;
+            oversampler.resetDown();
         }
 
         for (int c = 0; c < numChannels; ++c)
         {
             oversampler.upsample (c, channels[c][n], up);
+
+            auto& ring = osRing[(size_t) c];
+            int& pos = osRingPos[(size_t) c];
+
+            for (int k = 0; k < factor; ++k)
+            {
+                ring[(size_t) pos] = up[k];
+                pos = (pos + 1) & (osRingSize - 1);
+            }
+
+            osRingFill[(size_t) c] = std::min (osRingSize, osRingFill[(size_t) c] + factor);
+
+            if (pathTail == 0)   // only a profile is heard, and what the built-in path was playing has died away
+            {
+                channels[c][n] = toneExternal[c].process ((use1 ? cleanGain * ext[0][n] : 0.0f) + (use2 ? driveGain * ext[1][n] : 0.0f)) * volumeTrim;
+                continue;
+            }
 
             for (int k = 0; k < factor; ++k)
             {
@@ -218,6 +236,34 @@ void Amp::process (float* const* channels, int numChannelsIn, int numSamples, co
 
                     channels[c][n] = out * volumeTrim;
                 }
+            }
+        }
+    }
+}
+
+void Amp::warmUp (bool warmClean, bool warmDrive, bool warmPath, bool use1, bool use2, float cleanGain, float driveGain, int numChannels)
+{
+    const int factor = oversampler.getFactor();
+
+    for (int c = 0; c < numChannels; ++c)
+    {
+        const int count = std::min (osRingFill[(size_t) c], warmHostSamples * factor);
+        const auto& ring = osRing[(size_t) c];
+        int pos = (osRingPos[(size_t) c] - count) & (osRingSize - 1);
+
+        for (int i = 0; i < count; ++i)
+        {
+            const float in = ring[(size_t) pos];
+            pos = (pos + 1) & (osRingSize - 1);
+            float y = 0.0f;
+
+            if (warmClean) y += (use1 ? 0.0f : cleanGain) * clean[c].process (in);
+            if (warmDrive) y += (use2 ? 0.0f : driveGain) * drive[c].process (in);
+
+            if (warmPath)
+            {
+                float out = 0.0f;
+                oversampler.push (c, i % factor, tone[c].process (y), out);
             }
         }
     }

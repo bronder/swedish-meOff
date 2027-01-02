@@ -128,6 +128,10 @@ foreach (t AmpSim_Standalone AmpSim_VST3)
     endif ()
 endforeach ()
 
+if (TARGET AmpSim_Standalone AND SHRED_NAM_NEEDS_AVX2)
+    target_sources (AmpSim_Standalone PRIVATE Source/dsp/CpuCheck.cpp)
+endif ()
+
 # The tab engine (Source/Tab, plain C++, no JUCE). Off by default: nothing in the app uses it yet, and it needs the two libraries kept out of git
 # (third_party/onnxruntime and the small OpenCV build, see third_party/DEPENDENCIES.md). Turn on with -DSHRED_TAB_ENGINE=ON; the app then links the
 # static library `TabEngine`, defines SHRED_TAB_ENGINE=1 and, on Windows, ships onnxruntime.dll beside the program. How to call it: docs/tab-engine-interface.md.

@@ -27,7 +27,14 @@ if (NOT TARGET ShredNam)
         target_compile_definitions (ShredNam PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
     endif ()
     if (MSVC)
-        target_compile_options (ShredNam PRIVATE /W1 /wd4244 /wd4267 /EHsc /arch:AVX2)   # Eigen (the profile maths) then uses 256-bit AVX2 and FMA instead of 128-bit SSE2
+        target_compile_options (ShredNam PRIVATE /W1 /wd4244 /wd4267 /EHsc)
+    endif ()
+    # The profile maths (Eigen) runs about 13% cheaper built for AVX2 and FMA (every PC since about 2013-2015). Turn off with -DSHRED_NAM_AVX2=OFF for a build that
+    # also runs on older CPUs. The standalone program checks at start-up (Source/dsp/CpuCheck.cpp) and says so, rather than crashing, on a PC without AVX2.
+    option (SHRED_NAM_AVX2 "Build the profile (NAM) maths for AVX2" ON)
+    if (MSVC AND SHRED_NAM_AVX2)
+        target_compile_options (ShredNam PRIVATE /arch:AVX2)
+        set (SHRED_NAM_NEEDS_AVX2 ON CACHE INTERNAL "the NAM object files need AVX2")
     endif ()
     set (SHRED_NAM_CORE_DIR "${namcore_SOURCE_DIR}" CACHE INTERNAL "NeuralAmpModelerCore source folder")
 endif ()

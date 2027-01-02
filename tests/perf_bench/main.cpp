@@ -194,9 +194,9 @@ int main (int argc, char** argv)
         Ext ext;
         for (int mode = 0; mode < 3; ++mode)
         {
-            amp::Amp a, ref; a.prepare (rate, block); ref.prepare (rate, block); ref.keepAllRunning = true;
+            amp::Amp a, ref; a.prepare (rate, block); ref.prepare (rate, block); ref.keepAllRunning = true; a.keepAllRunning = false;
             std::vector<float> ba (block), br (block);
-            double ph = 0, sumSig = 0, sumErr = 0, sumErrSteady = 0, sumSigSteady = 0; double worst = 0; int64_t samples = 0;
+            double worstT = 0; double ph = 0, sumSig = 0, sumErr = 0, sumErrSteady = 0, sumSigSteady = 0; double worst = 0; int64_t samples = 0;
             const int total = (int) (rate * 6.0 / block);
             for (int i = 0; i < total; ++i)
             {
@@ -220,11 +220,11 @@ int main (int argc, char** argv)
                     const bool steady = (t < 1.99) || (t > 2.5 && t < 3.99) || t > 4.5;
                     sumSig += (double) br[(size_t) n] * br[(size_t) n]; sumErr += e * e;
                     if (steady) { sumErrSteady += e * e; sumSigSteady += (double) br[(size_t) n] * br[(size_t) n]; }
-                    worst = std::max (worst, std::abs (e)); ++samples;
+                    if (std::abs (e) > worst) { worst = std::abs (e); worstT = t; } ++samples;
                 }
             }
-            std::printf ("mode %d: error over the whole run %.1f dB below the signal, steady parts %.1f dB, worst single sample %.2g\n", mode,
-                         10.0 * std::log10 (std::max (1e-30, sumErr) / sumSig), 10.0 * std::log10 (std::max (1e-30, sumErrSteady) / sumSigSteady), worst);
+            std::printf ("mode %d: error over the whole run %.1f dB below the signal, steady parts %.1f dB, worst single sample %.2g at %.3f s\n", mode,
+                         10.0 * std::log10 (std::max (1e-30, sumErr) / sumSig), 10.0 * std::log10 (std::max (1e-30, sumErrSteady) / sumSigSteady), worst, worstT);
         }
         return 0;
     }

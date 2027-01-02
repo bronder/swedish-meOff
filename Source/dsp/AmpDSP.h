@@ -229,6 +229,13 @@ public:
         ringPos    = { 0, 0 };
     }
 
+    /** Forgets what the downsampling filter was holding (the upsampling history is kept: it is only the guitar going in). */
+    void resetDown()
+    {
+        for (auto& r : ring)  r.fill (0.0f);
+        ringPos = { 0, 0 };
+    }
+
     int getFactor()          const { return L; }
     int getLatencySamples()  const { return (2 * delay) / L; }
 
@@ -686,11 +693,18 @@ private:
     // it sits after a pause in playing (every stage gives exactly 0 for an input of 0). The tone stack and the oversampling filters keep running
     // for about half a second after the last preamp goes quiet, so the tail of what was playing rings out as it did before, then they rest too.
 public:
-    bool keepAllRunning = true;   // for checks: run every preamp all the time, as the amp did before this saving
+    bool keepAllRunning = false;   // for checks: run every preamp all the time, as the amp did before this saving
 private:
+    // A preamp that starts running again is first fed the last few milliseconds of what was played (a ring of the oversampled input), with the
+    // output thrown away, so it comes in already warm and only the slow part of its memory (the touch follower's one-second release) starts from rest.
+    static constexpr int warmHostSamples = 192, osRingSize = 2048;
+    void warmUp (bool warmClean, bool warmDrive, bool warmPath, bool use1, bool use2, float cleanGain, float driveGain, int numChannels);
+
     bool cleanRunning = true, driveRunning = true;
     int pathTail = 0;
     int pathTailLength = 24000;
+    std::array<std::array<float, osRingSize>, maxChannels> osRing {};
+    std::array<int, maxChannels> osRingPos {}, osRingFill {};
 };
 
 namespace detail
