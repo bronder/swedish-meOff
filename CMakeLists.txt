@@ -75,6 +75,13 @@ if (APPLE)
     target_link_libraries (AmpSim PRIVATE "-framework AVFoundation" "-framework CoreMedia" "-framework CoreVideo" "-framework VideoToolbox")
 endif ()
 
+# Browse TONE3000: the app's own Publishable key (the public client id from tone3000.com, Settings, API) so players need no key of their own.
+# Never put the Secret key here or anywhere in the repository: pass this on the command line, e.g. -DSHRED_TONE3000_CLIENT_ID=<publishable key>.
+set (SHRED_TONE3000_CLIENT_ID "" CACHE STRING "TONE3000 Publishable key (client id) built into the app")
+if (SHRED_TONE3000_CLIENT_ID)
+    target_compile_definitions (AmpSim PUBLIC SHRED_TONE3000_CLIENT_ID="${SHRED_TONE3000_CLIENT_ID}")
+endif ()
+
 target_compile_definitions (AmpSim PUBLIC
     JUCE_WEB_BROWSER=0
     JUCE_USE_CURL=0

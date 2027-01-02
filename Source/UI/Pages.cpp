@@ -1,5 +1,6 @@
 #include "Pages.h"
 #include "../NamLibrary.h"
+#include "Tone3000Brand.h"
 
 // What the file manager calls the place deleted files go.
 #if JUCE_MAC
@@ -477,6 +478,35 @@ void AmpPage::browseTone3000()
     if (settings.clientId.isEmpty())
     {
         showTone3000Setup();
+        return;
+    }
+
+    if (! settings.splashSeen)   // TONE3000's design requirements: introduce the partnership before the first sign-in
+    {
+        auto* splash = new tone3000::brand::Splash();
+        juce::DialogWindow::LaunchOptions options;
+        options.content.setOwned (splash);
+        options.dialogTitle = "TONE3000";
+        options.dialogBackgroundColour = juce::Colour (0xff12100c);
+        options.escapeKeyTriggersCloseButton = true;
+        options.useNativeTitleBar = false;
+        options.resizable = false;
+        auto* window = options.launchAsync();
+        splash->onDone = [window, safe = juce::Component::SafePointer<AmpPage> (this)] (bool carryOn)
+        {
+            if (carryOn)
+            {
+                auto s = tone3000::Settings::load();
+                s.splashSeen = true;
+                s.save();
+            }
+
+            juce::MessageManager::callAsync ([win = juce::Component::SafePointer<juce::DialogWindow> (window), safe, carryOn]
+            {
+                if (win != nullptr) win->exitModalState (0);
+                if (carryOn && safe != nullptr) safe->browseTone3000();
+            });
+        };
         return;
     }
 
