@@ -76,6 +76,7 @@ if (APPLE)
 endif ()
 
 # Browse TONE3000: the app's own Publishable key (the public client id from tone3000.com, Settings, API) so players need no key of their own.
+# A RELEASE BUILD NEEDS IT SET, or Browse TONE3000 asks each player for a key of their own. Keep the value in a local build setting, outside the repository.
 # Never put the Secret key here or anywhere in the repository: pass this on the command line, e.g. -DSHRED_TONE3000_CLIENT_ID=<publishable key>.
 set (SHRED_TONE3000_CLIENT_ID "" CACHE STRING "TONE3000 Publishable key (client id) built into the app")
 if (SHRED_TONE3000_CLIENT_ID)
