@@ -18,7 +18,7 @@ sys.argv = ['x', '--', OUT, str(Q)]
 exec(compile(src, 'render_amp', 'exec'))
 
 DISPLAY = (110, 64, 1090, 230)
-NAM_KNOBS = {'trim': 310, 'level': 420, 'bass': 620, 'mid': 740, 'treble': 860, 'presence': 980}
+NAM_KNOBS = {'trim': 304, 'thresh': 396, 'level': 488, 'color': 580, 'bass': 698, 'mid': 790, 'treble': 882, 'presence': 974}
 
 _orig_init = init_mats
 
@@ -51,14 +51,15 @@ def build_plate_details():
     for name, x in NAM_KNOBS.items():
         knob_ticks(x, KNOB_Y)
         torus('ring', P(x, KNOB_Y, -3.8), 31.5, 1.6, 'y', MAT['dark'])
-    labels = {'trim': 'INPUT TRIM', 'level': 'LEVEL', 'bass': 'BASS', 'mid': 'MIDDLE', 'treble': 'TREBLE', 'presence': 'PRESENCE'}
+    labels = {'trim': 'INPUT', 'thresh': 'THRESHOLD', 'level': 'LEVEL', 'color': 'COLOR', 'bass': 'BASS', 'mid': 'MIDDLE', 'treble': 'TREBLE', 'presence': 'PRESENCE'}
     for k, x in NAM_KNOBS.items():
-        text(labels[k], x, 266, 12.5 if k == 'trim' else 13.5, ink, d, tracking=1.08, extrude=0.5)
-    for title, x0, x1 in (('NAM PROFILE', 252, 478), ('TONE', 570, 1030)):
-        cx = (x0 + x1) / 2
+        text(labels[k], x, 266, 11.0 if k == 'thresh' else 13.5, ink, d, tracking=1.08, extrude=0.5)
+    for title, x0, x1, left in (('NAM PROFILE', 268, 526, True), ('TONE', 650, 1022, False)):
         w = 13.0 * len(title) * 0.78
+        cx = x0 + 6 + w / 2 if left else (x0 + x1) / 2   # the profile's title sits at the left end: the noise gate's lamp is above Threshold
         text(title, cx, 252, 11.0, ink, d, tracking=1.3, extrude=0.5)
-        line(x0, 252, cx - w / 2 - 6, 252, 1.8, ink, d)
+        if not left:
+            line(x0, 252, cx - w / 2 - 6, 252, 1.8, ink, d)
         line(cx + w / 2 + 6, 252, x1, 252, 1.8, ink, d)
     text('INPUT', JACK[0], 268, 12.5, ink, d, tracking=1.2, extrude=0.5)
     cylinder('jack_nut', P(*JACK, -5), 17, 4, 'y', MAT['chrome'], seg=6)

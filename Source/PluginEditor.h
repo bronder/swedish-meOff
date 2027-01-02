@@ -1,5 +1,5 @@
 /*
-    PluginEditor.h -- the front panel, in the "Foundry" design, laid out as a stage: a top bar (rig, A/B, undo, levels, doubler), the amp head,
+    PluginEditor.h -- the front panel, in the "Foundry" design, laid out as a stage: a top bar (rig, undo, levels, doubler), the amp head,
     a row of cab / profiles / EQ, the pedalboard, a status line and the tools. Clicking a pedal, the cab, the EQ or a tool opens it large over the
     stage. Everything is laid out on a 1200 x 880 design grid inside one component (`content`) that is scaled to the window.
 */

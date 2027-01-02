@@ -10,7 +10,6 @@
       Control change 31         press taps the tempo: the Metronome's tempo and the Delay's tempo follow (the average of the last five taps).
       Control change 46         press switches the amp channel: clean (channel 1) to gain (channel 2) and back.
       Control change 47 / 48    press switches the Doubler / the output Limiter on or off.
-      Control change 49         press flips the rig between slot A and slot B (the two versions of the whole rig on the preset bar).
       Control change 44 / 45    press steps to the next / previous preset (the favourites if you have marked any, else your own presets and then the factory ones).
       Program change 0 to 15    loads the factory preset with that number (in the order they are listed).
 
@@ -39,13 +38,13 @@ struct Action
 };
 
 inline constexpr int firstBlockCc = 20, lastBlockCc = 30, tapCc = 31, expressionCc = 11;
-/** The switches that are not blocks: 46 the amp channel, 47 the Doubler, 48 the Limiter, 49 the A/B slot (Action index 0 to 3 of Kind::ToggleSwitch). */
-inline constexpr int channelCc = 46, doublerCc = 47, limiterCc = 48, abCc = 49;
+/** The switches that are not blocks: 46 the amp channel, 47 the Doubler, 48 the Limiter (Action index 0 to 2 of Kind::ToggleSwitch). */
+inline constexpr int channelCc = 46, doublerCc = 47, limiterCc = 48;
 
 /** The control numbers a controller can be taught to send: the block switches (not 23), the wah pedal, tap tempo, next and previous preset. */
 inline bool isTarget (int cc)
 {
-    return (cc >= firstBlockCc && cc <= lastBlockCc && cc != 23) || (cc >= 32 && cc <= 43) || cc == expressionCc || cc == tapCc || cc == 44 || cc == 45 || (cc >= channelCc && cc <= abCc);
+    return (cc >= firstBlockCc && cc <= lastBlockCc && cc != 23) || (cc >= 32 && cc <= 43) || cc == expressionCc || cc == tapCc || cc == 44 || cc == 45 || (cc >= channelCc && cc <= limiterCc);
 }
 
 /** Which block a switch number belongs to (an index into the blocks), or -1. */
@@ -117,7 +116,7 @@ inline Action parse (int status, int d1, int d2, int channel)
         if (d1 == tapCc)
             return { Kind::Tap, 0, 0.0 };
 
-        if (d1 >= channelCc && d1 <= abCc)   // the amp channel, the Doubler, the Limiter, A/B
+        if (d1 >= channelCc && d1 <= limiterCc)   // the amp channel, the Doubler, the Limiter
             return { Kind::ToggleSwitch, d1 - channelCc, 0.0 };
 
         if (d1 == 44 || d1 == 45)   // next (+1) and previous (-1) preset

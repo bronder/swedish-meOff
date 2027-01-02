@@ -272,20 +272,13 @@ NamFace::NamFace (AmpProcessor& p, std::function<void (int, const juce::File&)> 
     calibRef.setTextBoxIsEditable (true);
     calibRef.setTooltip ("Your interface's full-scale level at its instrument input with the gain at minimum, in dBu (double-click to type; Volt 476: 12.5).");
     calibRefAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (p.apvts, "amp.calibref", calibRef);
-    gateOn.setClickingTogglesState (true);
-    gateOn.setTooltip ("The noise gate (the same one as the Gate pedal in Pre-Effects): switch it on or off");
-    gateAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (p.apvts, "gate.on", gateOn);
-    gateThreshold.setSliderStyle (juce::Slider::LinearHorizontal);
-    gateThreshold.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
-    gateThreshold.setTooltip ("Gate threshold: how quiet the playing has to get before the gate closes (the Gate pedal's Threshold)");
-    gateThresholdAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (p.apvts, "gate.threshold", gateThreshold);
     clearButton.setTooltip ("Take this profile out of the channel (it stays in your library)");
     clearButton.onClick = [this] { processor.clearNamProfile (channel); };
     cab.addItemList (juce::StringArray { "Auto: off when the profile has a cab", "Always use the Cab tab", "Never use the Cab tab" }, 1);
     cab.setTooltip ("Whether this channel's sound also goes through the Cab tab's speaker. Many profiles already include a speaker, and a second one would double it.\n"
                     "Auto: the Cab is skipped when the profile says it already has a speaker. Always: the Cab is always on. Never: the Cab is always skipped.");
 
-    for (auto* c : { (juce::Component*) &prev, (juce::Component*) &next, (juce::Component*) &library, (juce::Component*) &browse, (juce::Component*) &match, (juce::Component*) &calib, (juce::Component*) &calibRef, (juce::Component*) &cab, (juce::Component*) &gateOn, (juce::Component*) &gateThreshold, (juce::Component*) &clearButton })
+    for (auto* c : { (juce::Component*) &prev, (juce::Component*) &next, (juce::Component*) &library, (juce::Component*) &browse, (juce::Component*) &match, (juce::Component*) &calib, (juce::Component*) &calibRef, (juce::Component*) &cab, (juce::Component*) &clearButton })
         addAndMakeVisible (*c);
 
     setChannel (0);
@@ -338,6 +331,7 @@ void NamFace::timerCallback()
         path = newPath;
         toneImage = {};
         fromTone3000 = false;
+        setTooltip (has ? juce::File (newPath).getFileNameWithoutExtension() : juce::String());   // the whole name, on hover
 
         if (has)
         {
@@ -411,8 +405,6 @@ void NamFace::layoutFor (bool has)
         calib.setVisible (false);
         calibRef.setVisible (false);
         cab.setVisible (false);
-        gateOn.setVisible (false);
-        gateThreshold.setVisible (false);
         clearButton.setVisible (false);
         library.setButtonText ("Choose a profile...");
         library.setBounds (18, 98, 270, 54);
@@ -427,12 +419,8 @@ void NamFace::layoutFor (bool has)
     calib.setVisible (true);
     calibRef.setVisible (true);
     cab.setVisible (true);
-    gateOn.setVisible (true);
-    gateThreshold.setVisible (true);
     clearButton.setVisible (true);
     clearButton.setBounds (w - 18 - 30, 8, 30, 26);
-    gateOn.setBounds (w - 18 - 30 - 10 - 96, 8, 96, 26);
-    gateThreshold.setBounds (w - 18 - 30 - 10 - 96 - 8 - 130, 8, 130, 26);
     library.setButtonText ("My profiles...");
     prev.setBounds (18, 112, 44, 36);
     next.setBounds (68, 112, 44, 36);
@@ -481,9 +469,49 @@ void NamFace::paint (juce::Graphics& g)
             tx = 18.0f + 66.0f + 12.0f;
         }
 
-        g.setColour (cyan);
-        g.setFont (fd::font (fd::Face::SemiBold, 40.0f));
-        g.drawText (juce::File (path).getFileNameWithoutExtension(), juce::Rectangle<float> (tx, 30.0f, area.getWidth() - tx - 18.0f - (calibText.isNotEmpty() ? 420.0f : 0.0f), 48.0f), juce::Justification::centredLeft, true);
+        // The capture's whole name, never cut: one line as large as it fits, else two lines (smaller), so the settings at its end can always be read.
+        {
+            const auto name = juce::File (path).getFileNameWithoutExtension();
+            const auto box = juce::Rectangle<float> (tx, 30.0f, area.getWidth() - tx - 18.0f - (calibText.isNotEmpty() ? 420.0f : 0.0f), 52.0f);
+            g.setColour (cyan);
+            float size = 40.0f;
+
+            for (; size >= 30.0f; size -= 2.0f)
+            {
+                juce::GlyphArrangement one;
+                one.addLineOfText (fd::font (fd::Face::SemiBold, size), name, 0.0f, 0.0f);
+
+                if (one.getBoundingBox (0, -1, true).getWidth() <= box.getWidth())
+                    break;
+            }
+
+            if (size >= 30.0f)
+            {
+                g.setFont (fd::font (fd::Face::SemiBold, size));
+                g.drawText (name, box, juce::Justification::centredLeft, false);
+            }
+            else   // wrap to two lines, as large as fit
+            {
+                for (size = 26.0f; size > 14.0f; size -= 1.0f)
+                {
+                    juce::AttributedString as;
+                    as.append (name, fd::font (fd::Face::SemiBold, size), cyan);
+                    as.setWordWrap (juce::AttributedString::byWord);
+                    juce::TextLayout layout;
+                    layout.createLayout (as, box.getWidth());
+
+                    if (layout.getNumLines() <= 2 && layout.getHeight() <= box.getHeight())
+                        break;
+                }
+
+                juce::AttributedString as;
+                as.append (name, fd::font (fd::Face::SemiBold, size), cyan);
+                as.setWordWrap (juce::AttributedString::byWord);
+                as.setJustification (juce::Justification::centredLeft);
+                as.draw (g, box);
+            }
+        }
+
         g.setColour (cyan.withAlpha (0.55f));
         g.setFont (fd::font (fd::Face::Medium, 14.0f));
         auto sub = amp.isNotEmpty() ? amp + (creator.isNotEmpty() ? "   by " + creator : juce::String()) : juce::String ("from a file");
@@ -716,6 +744,22 @@ void ProfilesPanel::timerCallback()
 juce::Rectangle<int> ProfilesPanel::chipRect (int i) const
 {
     return { listArea.getX() + i * 168, listArea.getY(), 160, listArea.getHeight() };
+}
+
+juce::String ProfilesPanel::getTooltip()
+{
+    const auto pos = getMouseXYRelative();
+    const int row = rowAt (pos);
+
+    if (juce::isPositiveAndBelow (row, favourites.size()))
+        return favourites[row].model + "   (" + favourites[row].amp + ")";
+
+    if (pos.y >= 8 && pos.y < 36)   // the strip's "Ch 1 / Ch 2 name" labels
+        for (int c = 0; c < 2; ++c)
+            if (pos.x >= 292 + c * 268 && pos.x < 292 + 264 + c * 268 && loadedNames[c].isNotEmpty())
+                return juce::File (loadedNames[c]).getFileNameWithoutExtension();
+
+    return {};
 }
 
 int ProfilesPanel::rowAt (juce::Point<int> pos) const

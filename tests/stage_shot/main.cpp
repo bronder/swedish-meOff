@@ -329,7 +329,7 @@ int main (int argc, char** argv)
     {
         const juce::File dir (juce::File::getSpecialLocation (juce::File::userHomeDirectory).getChildFile ("Downloads/NAM"));
         const auto one = dir.getChildFile ("Marshall JMP Superlead 100W 1959/Marshall JMP Superlead 100W 1959.nam");
-        const auto two = dir.getChildFile ("Marshall YJM100/Marshall YJM100 (Modern Tone).nam");
+        const auto two = dir.getChildFile ("Marshall YJM100/Marshall YJM100 (Boost off, P. 4, B. 0, M. 6, T. 5, Volume I at 10).nam");
         processor.loadNamProfile (0, one);
         processor.loadNamProfile (1, two);
 

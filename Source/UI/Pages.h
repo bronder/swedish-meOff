@@ -159,6 +159,7 @@ private:
     class ChannelPad;
     class ChannelSwitch;
     class ColorType;
+    class PowerLed;
 
     AmpProcessor& processor;
     bool head = false;
@@ -167,6 +168,9 @@ private:
     std::unique_ptr<ChannelSwitch> channelSwitch;
     std::unique_ptr<fd::Knob> colorKnob;            // Color: next to the tone knobs; 0 is off (the sound is untouched)
     std::unique_ptr<ColorType> colorType;           // its type (Tape, Tube, Exciter), under the knob
+    std::unique_ptr<PowerLed> colorLed, gateLed;    // the lamp-buttons above Color (its on/off) and above Threshold (the noise gate's)
+    std::unique_ptr<fd::Knob> gateKnob;             // the noise gate's Threshold, in dB, on the NAM unit (the Gate pedal's own knob)
+    std::array<std::function<juce::String (double)>, 2> levelText;   // the Volume knobs' own readouts, put back when the head goes back to the gold amp
     float colorCentreX = 0.0f;
     bool namMode = false;
     int namChannel = 0;
