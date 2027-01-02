@@ -18,7 +18,7 @@
 #include <array>
 #include <cmath>
 #include <cstdlib>
-#if defined (_MSC_VER)
+#if defined (_WIN32)
  #include <malloc.h>
 #endif
 #include <cstdint>
@@ -41,7 +41,7 @@ struct AlignedAllocator
     template <typename U> AlignedAllocator (const AlignedAllocator<U>&) {}
     T* allocate (size_t n)
     {
-       #if defined (_MSC_VER)
+       #if defined (_WIN32)
         return static_cast<T*> (_aligned_malloc (n * sizeof (T), 32));
        #else
         return static_cast<T*> (std::aligned_alloc (32, ((n * sizeof (T) + 31) / 32) * 32));
@@ -49,7 +49,7 @@ struct AlignedAllocator
     }
     void deallocate (T* p, size_t)
     {
-       #if defined (_MSC_VER)
+       #if defined (_WIN32)
         _aligned_free (p);
        #else
         std::free (p);
@@ -69,6 +69,7 @@ struct Fft
 {
     std::array<float, N / 2> cosT {}, sinT {};
     std::array<uint16_t, N> reverse {};
+    std::array<float, N> stageCos {}, stageSin {};   // for the stage whose butterflies span `len`, the twiddles for k = 0 .. len/2 - 1 start at index len/2
 
     Fft()
     {
@@ -80,6 +81,13 @@ struct Fft
             cosT[(size_t) i] = (float) std::cos (-2.0 * 3.14159265358979323846 * i / N);
             sinT[(size_t) i] = (float) std::sin (-2.0 * 3.14159265358979323846 * i / N);
         }
+
+        for (int half = 1; half < N; half <<= 1)
+            for (int k = 0; k < half; ++k)
+            {
+                stageCos[(size_t) (half + k)] = cosT[(size_t) (k * (N / (2 * half)))];
+                stageSin[(size_t) (half + k)] = sinT[(size_t) (k * (N / (2 * half)))];
+            }
 
         for (int i = 0; i < N; ++i)
         {
@@ -110,16 +118,39 @@ struct Fft
         {
             const int half = len >> 1, step = N / len;
 
+            if (half < 4)
+            {
+                for (int i = 0; i < N; i += len)
+                    for (int k = 0; k < half; ++k)
+                    {
+                        const float wr = cosT[(size_t) (k * step)], wi = sinT[(size_t) (k * step)];
+                        const float br = re[i + k + half] * wr - im[i + k + half] * wi;
+                        const float bi = re[i + k + half] * wi + im[i + k + half] * wr;
+                        re[i + k + half] = re[i + k] - br;
+                        im[i + k + half] = im[i + k] - bi;
+                        re[i + k] += br;
+                        im[i + k] += bi;
+                    }
+
+                continue;
+            }
+
+            // Four butterflies at a time (the same operations in the same order as the plain loop above, so the same numbers); this stage's twiddles in a row.
+            const float* wrT = stageCos.data() + half;   // stage `len` starts at index half (half = 1, 2, 4, ...)
+            const float* wiT = stageSin.data() + half;
+
             for (int i = 0; i < N; i += len)
-                for (int k = 0; k < half; ++k)
+                for (int k = 0; k < half; k += 4)
                 {
-                    const float wr = cosT[(size_t) (k * step)], wi = sinT[(size_t) (k * step)];
-                    const float br = re[i + k + half] * wr - im[i + k + half] * wi;
-                    const float bi = re[i + k + half] * wi + im[i + k + half] * wr;
-                    re[i + k + half] = re[i + k] - br;
-                    im[i + k + half] = im[i + k] - bi;
-                    re[i + k] += br;
-                    im[i + k] += bi;
+                    const __m128 wr = _mm_loadu_ps (wrT + k), wi = _mm_loadu_ps (wiT + k);
+                    const __m128 xr = _mm_loadu_ps (re + i + k + half), xi = _mm_loadu_ps (im + i + k + half);
+                    const __m128 br = _mm_sub_ps (_mm_mul_ps (xr, wr), _mm_mul_ps (xi, wi));
+                    const __m128 bi = _mm_add_ps (_mm_mul_ps (xr, wi), _mm_mul_ps (xi, wr));
+                    const __m128 ar = _mm_loadu_ps (re + i + k), ai = _mm_loadu_ps (im + i + k);
+                    _mm_storeu_ps (re + i + k + half, _mm_sub_ps (ar, br));
+                    _mm_storeu_ps (im + i + k + half, _mm_sub_ps (ai, bi));
+                    _mm_storeu_ps (re + i + k, _mm_add_ps (ar, br));
+                    _mm_storeu_ps (im + i + k, _mm_add_ps (ai, bi));
                 }
         }
     }
@@ -368,27 +399,60 @@ private:
     std::array<FloatVector, 2> inBlock, outBlock, overlap;
 };
 
-/** Everything for one room: a stage for the first 1792 samples of the response (pieces of 256) and one for the rest (pieces of 2048, far cheaper for
-    the long tail). Build with makeEngine() on another thread. */
+/** Everything for one response: a stage for the first 1792 samples (pieces of 256) and one for the rest (pieces of 2048, far cheaper for the long tail).
+    Build with makeEngine() (output 256 samples late) or makeZeroLatencyEngine() (no delay: the first 256 taps run directly) on another thread. */
 class Engine
 {
 public:
+    Engine()
+    {
+        for (auto* v : { &tmp[0], &tmp[1], &headOut[0], &headOut[1] }) v->assign (4096, 0.0f);
+    }
+
+    bool isEmpty() const { return empty; }
+
     void reset()
     {
         if (first) first->reset();
         if (rest) rest->reset();
+        if (twin) twin->reset();
+        for (auto& h : headHist) std::fill (h.begin(), h.end(), 0.0f);
     }
 
-    /** Replaces the first numChannels channels in place (1 or 2; with one channel only the left side of the room is used). */
+    /** Replaces the first numChannels channels in place (1 or 2; with one channel only the left side of the response is used). */
     void process (float* const* io, int numChannels, int numSamples)
     {
         const int chans = std::min (2, numChannels);
+
+        if (twin != nullptr && chans == 2)
+        {
+            // Both sides have the same response: each side runs alone through its own copy, so two equal inputs give two bit-for-bit equal outputs.
+            float* left[2] = { io[0], nullptr };
+            float* right[2] = { io[1], nullptr };
+            process (left, 1, numSamples);
+            twin->process (right, 1, numSamples);
+            return;
+        }
+
         int done = 0;
 
         while (done < numSamples)
         {
             const int take = std::min (numSamples - done, (int) tmp[0].size());
             float* a[2] = { io[0] + done, chans > 1 ? io[1] + done : nullptr };
+
+            if (empty)
+            {
+                for (int c = 0; c < chans; ++c)
+                    std::fill (a[c], a[c] + take, 0.0f);
+
+                done += take;
+                continue;
+            }
+
+            if (headLength > 0)
+                for (int c = 0; c < chans; ++c)
+                    head (c, a[c], take);
 
             if (rest)
             {
@@ -403,21 +467,109 @@ public:
                     for (int i = 0; i < take; ++i)
                         a[c][i] += tmp[(size_t) c][(size_t) i];
             }
-            else
+            else if (first)
                 first->process (a, chans, take);
+            else
+                for (int c = 0; c < chans; ++c)
+                    std::fill (a[c], a[c] + take, 0.0f);
 
+            if (headLength > 0)
+                for (int c = 0; c < chans; ++c)
+                    for (int i = 0; i < take; ++i)
+                        a[c][i] += headOut[(size_t) c][(size_t) i];
+
+            done += take;
+        }
+    }
+
+    /** Runs what came before through it with the sound thrown away, so a response that starts now already has its past input. Audio thread safe (no allocation). */
+    void prime (const float* const* history, int numChannels, int numSamples)
+    {
+        const int chans = std::min (2, numChannels);
+        std::array<std::vector<float>, 2>& scratch = primeBuf;
+
+        for (int c = 0; c < 2; ++c)
+            if (scratch[(size_t) c].size() < 4096)
+                return;   // (not prepared for it: skip)
+
+        int done = 0;
+
+        while (done < numSamples)
+        {
+            const int take = std::min (numSamples - done, 4096);
+            float* b[2] = { scratch[0].data(), scratch[1].data() };
+
+            for (int c = 0; c < chans; ++c)
+                std::copy (history[c] + done, history[c] + done + take, scratch[(size_t) c].begin());
+
+            process (b, chans, take);
             done += take;
         }
     }
 
 private:
     friend std::unique_ptr<Engine> makeEngine (const float*, const float*, size_t);
+    friend std::unique_ptr<Engine> makeZeroLatencyEngine (const float*, const float*, size_t, bool);
+    friend std::unique_ptr<Engine> makeEmptyEngine();
+
+    /** The direct part: headLength taps (newest input against the oldest tap last), 4 at a time. */
+    void head (int c, const float* in, int n)
+    {
+        auto& h = headHist[(size_t) c];
+        float* hist = h.data();
+        std::copy (in, in + n, hist + (headLength - 1));
+        const float* taps = headTaps[(size_t) c].data();
+        float* out = headOut[(size_t) c].data();
+
+        for (int i = 0; i < n; ++i)
+        {
+            const float* x = hist + i;
+            __m128 s0 = _mm_setzero_ps(), s1 = _mm_setzero_ps(), s2 = _mm_setzero_ps(), s3 = _mm_setzero_ps();
+
+            for (int j = 0; j < headLength; j += 16)
+            {
+                s0 = _mm_add_ps (s0, _mm_mul_ps (_mm_load_ps (taps + j),      _mm_loadu_ps (x + j)));
+                s1 = _mm_add_ps (s1, _mm_mul_ps (_mm_load_ps (taps + j + 4),  _mm_loadu_ps (x + j + 4)));
+                s2 = _mm_add_ps (s2, _mm_mul_ps (_mm_load_ps (taps + j + 8),  _mm_loadu_ps (x + j + 8)));
+                s3 = _mm_add_ps (s3, _mm_mul_ps (_mm_load_ps (taps + j + 12), _mm_loadu_ps (x + j + 12)));
+            }
+
+            s0 = _mm_add_ps (_mm_add_ps (s0, s1), _mm_add_ps (s2, s3));
+            alignas (16) float lanes[4];
+            _mm_store_ps (lanes, s0);
+            out[i] = (lanes[0] + lanes[1]) + (lanes[2] + lanes[3]);
+        }
+
+        std::copy (hist + n, hist + n + (headLength - 1), hist);   // what the next call needs of the past
+    }
+
+    void setHead (const float* left, const float* right, size_t length)
+    {
+        headLength = latency;
+
+        for (int c = 0; c < 2; ++c)
+        {
+            const float* src = c == 0 ? left : (right != nullptr ? right : left);
+            headTaps[(size_t) c].assign ((size_t) headLength, 0.0f);
+
+            for (int j = 0; j < headLength; ++j)
+                if ((size_t) j < length && src != nullptr)
+                    headTaps[(size_t) c][(size_t) (headLength - 1 - j)] = src[j];
+
+            headHist[(size_t) c].assign ((size_t) headLength - 1 + 4096, 0.0f);
+        }
+    }
+
     std::unique_ptr<Stage<256>> first;
     std::unique_ptr<Stage<2048>> rest;
-    std::array<std::vector<float>, 2> tmp { std::vector<float> (4096, 0.0f), std::vector<float> (4096, 0.0f) };
+    bool empty = false;
+    std::unique_ptr<Engine> twin;   // a second copy, when both sides of the response are the same (see process)
+    int headLength = 0;
+    std::array<FloatVector, 2> headTaps;
+    std::array<std::vector<float>, 2> headHist, tmp, headOut, primeBuf { std::vector<float> (4096, 0.0f), std::vector<float> (4096, 0.0f) };
 };
 
-/** Works out the spectra of a stereo response (the two sides may differ in length; the shorter is padded with silence). */
+/** Works out the spectra of a stereo response (the two sides may differ in length; the shorter is padded with silence). The sound comes out 256 samples late. */
 inline std::unique_ptr<Engine> makeEngine (const float* left, const float* right, size_t length)
 {
     auto e = std::make_unique<Engine>();
@@ -428,6 +580,41 @@ inline std::unique_ptr<Engine> makeEngine (const float* left, const float* right
 
     return e;
 }
+
+/** The same response with no delay at all: its first 256 taps run directly and the rest through the stages (for a cabinet). right may be null (left is used for both). */
+inline std::unique_ptr<Engine> makeZeroLatencyEngine (const float* left, const float* right, size_t length, bool allowTwin = true)
+{
+    auto e = std::make_unique<Engine>();
+
+    if (allowTwin && (right == nullptr || right == left || std::memcmp (left, right, length * sizeof (float)) == 0))
+    {
+        right = nullptr;
+        e->twin = makeZeroLatencyEngine (left, nullptr, length, false);
+    }
+
+    e->setHead (left, right, length);
+
+    if (length > (size_t) latency)
+    {
+        const float* l = left + latency;
+        const float* r = right != nullptr ? right + latency : l;
+        const size_t rest = length - (size_t) latency;
+        e->first = std::make_unique<Stage<256>> (l, r, std::min<size_t> (rest, (size_t) firstLength), 0);
+
+        if (rest > (size_t) firstLength)
+            e->rest = std::make_unique<Stage<2048>> (l, r, rest - (size_t) firstLength, (size_t) firstLength);
+    }
+
+    return e;
+}
+
+/** A response of nothing: its output is silence. */
+inline std::unique_ptr<Engine> makeEmptyEngine()
+{
+    auto e = std::make_unique<Engine>();
+    e->empty = true;
+    return e;
+}
 }   // namespace roomconv
 
 /** The engine in use, plus a crossfade to a newer one. */
@@ -436,11 +623,12 @@ class RoomConvolver
 public:
     static constexpr int latency = roomconv::latency;
 
-    void prepare (int maxBlock)
+    void prepare (int maxBlock, int fadeSamples = 480)
     {
         scratch[0].assign ((size_t) std::max (1, maxBlock), 0.0f);
         scratch[1].assign ((size_t) std::max (1, maxBlock), 0.0f);
-        fadeLength = 480;
+        fadeLength = std::max (1, fadeSamples);
+        fade = 0;
     }
 
     /** Message thread or prepareToPlay only (not while the audio thread runs): the room to use from now on. */
@@ -483,6 +671,11 @@ public:
         delete retiredA.exchange (nullptr);
         delete retiredB.exchange (nullptr);
     }
+
+    bool hasEngine() const { return current != nullptr; }
+
+    /** True when nothing is coming out: no response, an empty one, and none fading in. */
+    bool silent() const { return (current == nullptr || current->isEmpty()) && incoming == nullptr; }
 
     void reset()
     {

@@ -10,6 +10,7 @@
    beyond the IR's own. */
 #pragma once
 #include "FxUtil.h"
+#include "RoomConvolver.h"
 
 #include <atomic>
 #include <mutex>
@@ -29,12 +30,14 @@ struct CabSimParams
 
 /*  HOW IT WORKS
 
-    Convolution. Each slot is a stereo-capable impulse response convolved in 64-sample blocks: the first 64 taps
-    run directly and the rest by partitioned FFT (128-point), so the cabinet adds NO latency of its own beyond
-    the IR's. IRs are cut at 1 second (more than any guitar cabinet needs); a longer one is truncated. A mono IR
-    drives both sides. Nothing is allocated in process(): setImpulse() builds the new IR's spectra on the calling
-    thread into a spare bank and hands it over atomically, and the audio thread crossfades to it over about
-    43 ms (2048 samples at 48 kHz), so swapping IRs while playing does not click.
+    Convolution. Each slot is a stereo-capable impulse response: the first 256 taps run directly and the rest through
+    RoomConvolver.h's time-sliced partitioned FFT (pieces of 256, then of 2048 for the long tail), so the cabinet adds
+    NO latency of its own beyond the IR's, and every block costs about the same. IRs are cut at 1 second (more than any
+    guitar cabinet needs); a longer one is truncated. A mono IR drives both sides. Nothing is allocated in process():
+    setImpulse() builds the new IR's spectra on the calling thread and hands them over atomically, and the audio
+    thread first runs the last 2048 input samples through the new one (so it starts with its past input, as the
+    old one did) and then crossfades to it over about 43 ms (2048 samples at 48 kHz), so swapping IRs while playing
+    does not click.
 
     Chain after the convolution:   slot 1 and slot 2 -> time alignment -> blend (equal power) -> position ->
     distance -> low cut -> high cut -> level.
@@ -67,37 +70,31 @@ class CabSim
 public:
     CabSim() = default;
 
+    ~CabSim()
+    {
+        for (auto& slot : slots)
+            delete slot.pending.exchange (nullptr);
+    }
+
     void prepare (double sampleRate, int maxBlock, int numChannels)
     {
-        (void) maxBlock;
         rate = sampleRate;
         channels = std::min (numChannels, maxChannels);
-        maxPartitions = (int) std::ceil (rate * maxIrSeconds / (double) B);
+        maxBlockSize = std::max (1, maxBlock);
         fadeLength = 2048;
-
-        twiddleSetup();
 
         for (auto& slot : slots)
         {
-            for (auto& bank : slot.banks)
-            {
-                bank.spec = std::vector<float> ((size_t) (maxChannels * maxPartitions * binFloats), 0.0f);
-                bank.partitions = 0;  bank.headLength = 0;  bank.empty = true;
-                for (auto& h : bank.head) h.assign ((size_t) B, 0.0f);
-            }
-            slot.active = 0;
-            slot.requested.store (-1);
-            slot.inUse.store (1 << 0);
-            slot.banks[0].empty = true;
-            for (auto& c : slot.chan)
-            {
-                c.tailActive.assign ((size_t) B, 0.0f);
-                c.tailIncoming.assign ((size_t) B, 0.0f);
-            }
+            delete slot.pending.exchange (nullptr);
+            slot.convolver.setNow (roomconv::makeEmptyEngine());   // nothing loaded yet: a new one fades in from silence, as it always did
+            slot.convolver.prepare (maxBlockSize, fadeLength);
+
+            for (auto& b : slot.out)
+                b.assign ((size_t) maxBlockSize, 0.0f);
         }
 
-        for (int c = 0; c < maxChannels; ++c)
-            fdl[(size_t) c].assign ((size_t) ((maxPartitions + 2) * binFloats), 0.0f);
+        for (auto& h : history) h.assign ((size_t) historyLength, 0.0f);
+        for (auto& h : historyLinear) h.assign ((size_t) historyLength, 0.0f);
 
         alignDelay.assign ((size_t) ((int) (rate * 0.0012) + 8), 0.0f);
         for (auto& c : chan) for (auto& d : c.delay) d.assign (alignDelay.size(), 0.0f);
@@ -114,22 +111,15 @@ public:
     {
         for (auto& c : chan)
         {
-            std::fill (c.ring.begin(), c.ring.end(), 0.0f);
             for (auto& d : c.delay) std::fill (d.begin(), d.end(), 0.0f);
             for (auto& f : c.filters) f.reset();
         }
-        for (auto& f : fdl) std::fill (f.begin(), f.end(), 0.0f);
-        for (auto& slot : slots)
-            for (auto& c : slot.chan)
-            {
-                std::fill (c.tailActive.begin(), c.tailActive.end(), 0.0f);
-                std::fill (c.tailIncoming.begin(), c.tailIncoming.end(), 0.0f);
-            }
-        blockPos = 0;  blockIndex = 0;  delayPos = 0;  blockWrite = 0;
+        for (auto& slot : slots) slot.convolver.reset();
+        for (auto& h : history) std::fill (h.begin(), h.end(), 0.0f);
+        historyPos = 0;  delayPos = 0;
         for (auto* sm : { &levelGain, &blendA, &blendB, &alignMs, &positionAmt, &distanceAmt, &lowCutHz, &highCutHz })
             sm->snap (sm->getTarget());
         counter = 0;
-        for (auto& slot : slots) slot.fadePos = -1;
     }
 
     void setParams (const CabSimParams& p)
@@ -154,54 +144,18 @@ public:
 
         std::lock_guard<std::mutex> lock (writerMutex);
         auto& slot = slots[(size_t) slotIndex];
-
-        // Pick a bank the audio thread is not using and has not been handed: read `requested` first, then the mask.
-        const int pending = slot.requested.load();
-        const int used = slot.inUse.load();
-        int pick = -1;
-
-        for (int b = 0; b < 3; ++b)
-            if (b != pending && ! (used & (1 << b))) { pick = b; break; }
-
-        if (pick < 0)
-            return;   // cannot happen with 3 banks: active, fading-to and pending are the most that are held
-
-        auto& bank = slot.banks[(size_t) pick];
         const int length = std::min (numSamples, (int) (rate * maxIrSeconds));
+        std::unique_ptr<roomconv::Engine> engine;
 
         if (length <= 0 || numChannels <= 0)
-        {
-            bank.empty = true;  bank.partitions = 0;  bank.headLength = 0;
-        }
+            engine = roomconv::makeEmptyEngine();
         else
-        {
-            bank.empty = false;
-            bank.headLength = std::min (length, B);
-            bank.partitions = (length > B) ? (length - B + B - 1) / B : 0;
-            const int irChannels = std::min (numChannels, 2);
+            engine = roomconv::makeZeroLatencyEngine (channelData[0], channelData[std::min (1, numChannels - 1)], (size_t) length);
 
-            for (int c = 0; c < maxChannels; ++c)
-            {
-                const float* src = channelData[std::min (c, irChannels - 1)];
-                std::fill (bank.head[(size_t) c].begin(), bank.head[(size_t) c].end(), 0.0f);
-                std::copy (src, src + bank.headLength, bank.head[(size_t) c].begin());
+        delete slot.pending.exchange (engine.release());   // an unconsumed earlier request is simply superseded
 
-                for (int part = 1; part <= bank.partitions; ++part)
-                {
-                    float re[fftSize] = {}, im[fftSize] = {};
-                    const int start = part * B;
-                    for (int i = 0; i < B && start + i < length; ++i)
-                        re[i] = src[start + i];
-
-                    fft (re, im);
-                    float* out = bank.spec.data() + ((size_t) c * (size_t) maxPartitions + (size_t) (part - 1)) * binFloats;
-                    for (int k = 0; k < bins; ++k) { out[2 * k] = re[k]; out[2 * k + 1] = im[k]; }
-                }
-            }
-        }
-
-        const int previous = slot.requested.exchange (pick);
-        (void) previous;   // an unconsumed earlier request is simply superseded
+        while (auto old = slot.convolver.takeRetired())    // responses the audio thread has finished with are freed here
+            old.reset();
     }
 
     void process (float* const* ch, int numChannels, int numSamples)
@@ -211,282 +165,136 @@ public:
 
         const int n = std::min (numChannels, channels);
 
-        // Hand-overs from setImpulse(): start a fade when none is running.
-        for (int s = 0; s < 2; ++s)
-        {
-            auto& slot = slots[(size_t) s];
-
-            if (slot.fadePos < 0)
+        // Hand-overs from setImpulse(): warm the new one with the recent input, then fade to it.
+        for (auto& slot : slots)
+            if (auto* e = slot.pending.exchange (nullptr))
             {
-                const int r = slot.requested.load();
+                std::unique_ptr<roomconv::Engine> engine (e);
 
-                if (r >= 0)
+                if (slot.convolver.hasEngine() && ! e->isEmpty())
                 {
-                    slot.inUse.fetch_or (1 << r);              // mark first...
-                    int expected = r;
-                    slot.requested.compare_exchange_strong (expected, -1);   // ...then take
-                    slot.fadeTo = r;
-                    slot.fadePos = 0;
-                    // The incoming bank's tail for the rest of this block comes from its own partitions: compute now.
+                    const float* past[2] = { nullptr, nullptr };
+
                     for (int c = 0; c < n; ++c)
-                        computeTail (slot, slot.banks[(size_t) r], c, slot.chan[(size_t) c].tailIncoming);
+                        past[c] = linearHistory (c);
+
+                    if (n > 0)
+                        engine->prime (past, n, historyLength);
                 }
-            }
-        }
 
-        for (int i = 0; i < numSamples; ++i)
+                slot.convolver.swapIn (std::move (engine));
+            }
+
+        int done = 0;
+
+        while (done < numSamples)
         {
-            const float gA = blendA.next(), gB = blendB.next(), lv = levelGain.next();
-            const float al = alignMs.next(), pos = positionAmt.next(), dist = distanceAmt.next();
-            const float lc = lowCutHz.next(), hc = highCutHz.next();
-
-            if ((counter++ & 7) == 0)
-                updateFilters (pos, dist, lc, hc);
-
-            const float delayA = al < 0.0f ? -al * (float) rate * 0.001f : 0.0f;   // IR 2 earlier = delay IR 1
-            const float delayB = al > 0.0f ?  al * (float) rate * 0.001f : 0.0f;
-
-            const bool nothingLoaded = slotEmpty (slots[0]) && slots[0].fadePos < 0 && slotEmpty (slots[1]) && slots[1].fadePos < 0;
+            const int take = std::min (numSamples - done, maxBlockSize);
+            float* in[maxChannels] = {};
 
             for (int c = 0; c < n; ++c)
             {
-                auto& cs = chan[(size_t) c];
-                cs.ring[(size_t) (blockWrite & ringMask)] = ch[c][i];   // blockWrite advances after all channels (below)
+                in[c] = ch[c] + done;
+                auto& h = history[(size_t) c];
+
+                for (int i = 0; i < take; ++i)
+                    h[(size_t) ((historyPos + i) % historyLength)] = in[c][i];
             }
 
-            for (int c = 0; c < n; ++c)
+            historyPos = (historyPos + take) % historyLength;
+
+            for (auto& slot : slots)
             {
-                auto& cs = chan[(size_t) c];
-                const float dry = ch[c][i];
+                float* b[maxChannels] = {};
 
-                float y0 = convolveSample (slots[0], c, cs, c == n - 1);
-                float y1 = convolveSample (slots[1], c, cs, c == n - 1);
+                for (int c = 0; c < n; ++c)
+                {
+                    b[c] = slot.out[(size_t) c].data();
+                    std::copy (in[c], in[c] + take, b[c]);
+                }
 
-                if (nothingLoaded)
-                    { y0 = dry; y1 = 0.0f; }
-
-                y0 = alignedRead (cs.delay[0], y0, delayA);
-                y1 = alignedRead (cs.delay[1], y1, delayB);
-
-                float y = nothingLoaded ? y0 : y0 * gA + y1 * gB;
-
-                for (auto& f : cs.filters)
-                    if (f.on) y = f.filter.process (y);
-
-                ch[c][i] = lv == 1.0f ? y : y * lv;
+                if (slot.convolver.hasEngine())
+                    slot.convolver.process (b, n, take);
+                else
+                    for (int c = 0; c < n; ++c)
+                        std::fill (b[c], b[c] + take, 0.0f);
             }
 
-            ++blockWrite;
-            delayPos = (delayPos + 1) % (int) alignDelay.size();
+            const bool nothingLoaded = slots[0].convolver.silent() && slots[1].convolver.silent();
 
-            if (++blockPos == B)
+            for (int i = 0; i < take; ++i)
             {
-                blockPos = 0;
-                endOfBlock (n);
+                const float gA = blendA.next(), gB = blendB.next(), lv = levelGain.next();
+                const float al = alignMs.next(), pos = positionAmt.next(), dist = distanceAmt.next();
+                const float lc = lowCutHz.next(), hc = highCutHz.next();
+
+                if ((counter++ & 7) == 0)
+                    updateFilters (pos, dist, lc, hc);
+
+                const float delayA = al < 0.0f ? -al * (float) rate * 0.001f : 0.0f;   // IR 2 earlier = delay IR 1
+                const float delayB = al > 0.0f ?  al * (float) rate * 0.001f : 0.0f;
+
+                for (int c = 0; c < n; ++c)
+                {
+                    auto& cs = chan[(size_t) c];
+                    const float dry = in[c][i];
+
+                    float y0 = slots[0].out[(size_t) c][(size_t) i];
+                    float y1 = slots[1].out[(size_t) c][(size_t) i];
+
+                    if (nothingLoaded)
+                        { y0 = dry; y1 = 0.0f; }
+
+                    y0 = alignedRead (cs.delay[0], y0, delayA);
+                    y1 = alignedRead (cs.delay[1], y1, delayB);
+
+                    float y = nothingLoaded ? y0 : y0 * gA + y1 * gB;
+
+                    for (auto& f : cs.filters)
+                        if (f.on) y = f.filter.process (y);
+
+                    in[c][i] = lv == 1.0f ? y : y * lv;
+                }
+
+                delayPos = (delayPos + 1) % (int) alignDelay.size();
             }
+
+            done += take;
         }
     }
 
     int getLatencySamples() const { return 0; }
 
 private:
-    static constexpr int B = 64;                 // block and head length
-    static constexpr int fftSize = 2 * B;
-    static constexpr int bins = B + 1;
-    static constexpr int binFloats = 2 * bins;
     static constexpr double maxIrSeconds = 1.0;
-    static constexpr int ringSize = 256, ringMask = ringSize - 1;
-
-    struct Bank
-    {
-        std::vector<float> spec;                  // [channel][partition 1..][bin] interleaved re, im
-        std::array<std::vector<float>, 2> head;   // first B taps per channel
-        int partitions = 0, headLength = 0;
-        bool empty = true;
-    };
-
-    struct SlotChan { std::vector<float> tailActive, tailIncoming; };
-
-    struct Slot
-    {
-        std::array<Bank, 3> banks;
-        std::atomic<int> requested { -1 };
-        std::atomic<int> inUse { 1 };
-        int active = 0, fadeTo = -1, fadePos = -1;
-        std::array<SlotChan, maxChannels> chan;
-    };
+    static constexpr int historyLength = 2048;
 
     struct OptFilter { detail::SVF filter; bool on = false; void reset() { filter.reset(); } };
 
     struct ChanState
     {
-        std::array<float, ringSize> ring {};
         std::array<std::vector<float>, 2> delay;
         // 0 low shelf (distance), 1 bell (position), 2 high shelf (position/distance air), 3-4 low cut, 5-6 high cut
         std::array<OptFilter, 7> filters;
     };
 
-    //------------------------------------------------------------------ convolution
-    static bool slotEmpty (const Slot& s) { return s.banks[(size_t) s.active].empty; }
-
-    float headSum (const Bank& bank, int c, const ChanState& cs) const
+    struct Slot
     {
-        const float* h = bank.head[(size_t) c].data();
-        float sum = 0.0f;
-        const int newest = blockWrite;   // ring index of the current sample is blockWrite & mask
+        RoomConvolver convolver;
+        std::atomic<roomconv::Engine*> pending { nullptr };
+        std::array<std::vector<float>, maxChannels> out;
+    };
 
-        for (int k = 0; k < bank.headLength; ++k)
-            sum += h[k] * cs.ring[(size_t) ((newest - k) & ringMask)];
-
-        return sum;
-    }
-
-    float convolveSample (Slot& slot, int c, ChanState& cs, bool lastChannel)
+    /** The last historyLength input samples of channel c, oldest first (in a scratch copy: audio thread, no allocation). */
+    const float* linearHistory (int c)
     {
-        auto& tails = slot.chan[(size_t) c];
-        const Bank& cur = slot.banks[(size_t) slot.active];
-        float y = 0.0f;
+        auto& scratch = historyLinear[(size_t) c];
+        const auto& h = history[(size_t) c];
 
-        if (! cur.empty)
-            y = headSum (cur, c, cs) + tails.tailActive[(size_t) blockPos];
+        for (int i = 0; i < historyLength; ++i)
+            scratch[(size_t) i] = h[(size_t) ((historyPos + i) % historyLength)];
 
-        if (slot.fadePos >= 0)
-        {
-            const Bank& next = slot.banks[(size_t) slot.fadeTo];
-            float yn = 0.0f;
-
-            if (! next.empty)
-                yn = headSum (next, c, cs) + tails.tailIncoming[(size_t) blockPos];
-
-            const float f = (float) slot.fadePos / (float) fadeLength;
-            y = y + f * (yn - y);
-
-            if (lastChannel && ++slot.fadePos >= fadeLength)
-            {
-                const int old = slot.active;
-                slot.active = slot.fadeTo;
-                slot.fadePos = -1;
-                for (int cc = 0; cc < maxChannels; ++cc)
-                    slot.chan[(size_t) cc].tailActive = slot.chan[(size_t) cc].tailIncoming;   // same size: no allocation
-                slot.inUse.store (1 << slot.active);
-                (void) old;
-            }
-        }
-
-        return y;
-    }
-
-    /** The tail of the output for the block that starts now, from partitions 1.. and the spectra of the past blocks. */
-    void computeTail (Slot& slot, const Bank& bank, int c, std::vector<float>& tail)
-    {
-        (void) slot;
-
-        if (bank.empty || bank.partitions == 0)
-        {
-            std::fill (tail.begin(), tail.end(), 0.0f);
-            return;
-        }
-
-        float accRe[bins] = {}, accIm[bins] = {};
-        const float* spec = bank.spec.data() + (size_t) c * (size_t) maxPartitions * binFloats;
-        const int ringLen = maxPartitions + 2;
-        const auto& hist = fdl[(size_t) c];
-
-        // hist slot (blockIndex - 1 - (p - 1)) = X for partition p
-        for (int p = 1; p <= bank.partitions; ++p)
-        {
-            const int idx = ((blockIndex - p) % ringLen + ringLen) % ringLen;
-            const float* x = hist.data() + (size_t) idx * binFloats;
-            const float* h = spec + (size_t) (p - 1) * binFloats;
-
-            for (int k = 0; k < bins; ++k)
-            {
-                const float xr = x[2 * k], xi = x[2 * k + 1], hr = h[2 * k], hi = h[2 * k + 1];
-                accRe[k] += xr * hr - xi * hi;
-                accIm[k] += xr * hi + xi * hr;
-            }
-        }
-
-        float re[fftSize], im[fftSize];
-        for (int k = 0; k < bins; ++k) { re[k] = accRe[k]; im[k] = accIm[k]; }
-        for (int k = bins; k < fftSize; ++k) { re[k] = accRe[fftSize - k]; im[k] = -accIm[fftSize - k]; }
-        inverse (re, im);
-
-        for (int i = 0; i < B; ++i)
-            tail[(size_t) i] = re[B + i];
-    }
-
-    void endOfBlock (int numActive)
-    {
-        // Spectrum of the last 2B input samples (this block and the one before), per channel.
-        for (int c = 0; c < numActive; ++c)
-        {
-            float re[fftSize], im[fftSize] = {};
-            const auto& cs = chan[(size_t) c];
-
-            for (int i = 0; i < fftSize; ++i)
-                re[i] = cs.ring[(size_t) ((blockWrite - fftSize + i) & ringMask)];
-
-            fft (re, im);
-            const int ringLen = maxPartitions + 2;
-            float* x = fdl[(size_t) c].data() + (size_t) (blockIndex % ringLen) * binFloats;
-            for (int k = 0; k < bins; ++k) { x[2 * k] = re[k]; x[2 * k + 1] = im[k]; }
-        }
-
-        ++blockIndex;
-
-        for (auto& slot : slots)
-            for (int c = 0; c < numActive; ++c)
-            {
-                computeTail (slot, slot.banks[(size_t) slot.active], c, slot.chan[(size_t) c].tailActive);
-
-                if (slot.fadePos >= 0)
-                    computeTail (slot, slot.banks[(size_t) slot.fadeTo], c, slot.chan[(size_t) c].tailIncoming);
-            }
-    }
-
-    //------------------------------------------------------------------ FFT (128 point, radix 2)
-    void twiddleSetup()
-    {
-        for (int i = 0; i < fftSize / 2; ++i)
-        {
-            twRe[(size_t) i] = (float) std::cos (-twoPi * i / fftSize);
-            twIm[(size_t) i] = (float) std::sin (-twoPi * i / fftSize);
-        }
-    }
-
-    void fft (float* re, float* im) const
-    {
-        for (int i = 1, j = 0; i < fftSize; ++i)
-        {
-            int bit = fftSize >> 1;
-            for (; j & bit; bit >>= 1) j ^= bit;
-            j ^= bit;
-            if (i < j) { std::swap (re[i], re[j]); std::swap (im[i], im[j]); }
-        }
-
-        for (int len = 2; len <= fftSize; len <<= 1)
-        {
-            const int half = len >> 1, step = fftSize / len;
-
-            for (int i = 0; i < fftSize; i += len)
-                for (int k = 0; k < half; ++k)
-                {
-                    const float wr = twRe[(size_t) (k * step)], wi = twIm[(size_t) (k * step)];
-                    const int a = i + k, b = i + k + half;
-                    const float tr = re[b] * wr - im[b] * wi, ti = re[b] * wi + im[b] * wr;
-                    re[b] = re[a] - tr;  im[b] = im[a] - ti;
-                    re[a] += tr;         im[a] += ti;
-                }
-        }
-    }
-
-    void inverse (float* re, float* im) const
-    {
-        for (int i = 0; i < fftSize; ++i) im[i] = -im[i];
-        fft (re, im);
-        const float scale = 1.0f / (float) fftSize;
-        for (int i = 0; i < fftSize; ++i) { re[i] *= scale; im[i] = -im[i] * scale; }
+        return scratch.data();
     }
 
     //------------------------------------------------------------------ tone and alignment
@@ -550,16 +358,15 @@ private:
 
     //------------------------------------------------------------------ state
     double rate = 44100.0;
-    int channels = 2, maxPartitions = 0, fadeLength = 2048;
+    int channels = 2, maxBlockSize = 64, fadeLength = 2048;
     bool prepared = false;
     unsigned counter = 0;
-    int blockPos = 0, blockIndex = 0, delayPos = 0, blockWrite = 0;
+    int delayPos = 0, historyPos = 0;
     CabSimParams params;
     std::array<Slot, 2> slots;
     std::array<ChanState, maxChannels> chan;
-    std::array<std::vector<float>, maxChannels> fdl;
+    std::array<std::vector<float>, maxChannels> history { std::vector<float> (historyLength, 0.0f), std::vector<float> (historyLength, 0.0f) }, historyLinear { std::vector<float> (historyLength, 0.0f), std::vector<float> (historyLength, 0.0f) };
     std::vector<float> alignDelay;
-    std::array<float, fftSize / 2> twRe {}, twIm {};
     Smoothed levelGain, blendA, blendB, alignMs, positionAmt, distanceAmt, lowCutHz, highCutHz;
     std::mutex writerMutex;
 };

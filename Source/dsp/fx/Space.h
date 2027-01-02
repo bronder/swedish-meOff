@@ -33,6 +33,8 @@
 #include <string>
 #include <vector>
 
+#include "RoomConvolver.h"
+
 namespace amp::fx
 {
 /** A stereo room response at one sample rate, scaled to an energy of 1 (left and right together). */
@@ -329,60 +331,22 @@ public:
     {
         rate = sampleRate > 2000.0 ? sampleRate : 48000.0;
         ramp = std::max (1, (int) (rate * 0.030));
-        buildTables();
         room = std::move (newRoom);
-        headReversed[0].assign ((size_t) block, 0.0f);
-        headReversed[1].assign ((size_t) block, 0.0f);
-        pieces = 0;
+        engine.reset();
 
+        // The first 256 taps of each side run directly and the rest through RoomConvolver.h's time-sliced partitioned FFT (pieces of 256, then of 2048 for the long
+        // tail): no delay, and every block costs about the same instead of a burst on every fourth one.
         if (room != nullptr && room->size() > 0)
-        {
-            for (int ch = 0; ch < 2; ++ch)
-            {
-                const auto& ir = ch == 0 ? room->left : room->right;
+            engine = roomconv::makeZeroLatencyEngine (room->left.data(), room->right.data(), std::min (room->left.size(), room->right.size()));
 
-                for (int i = 0; i < block && i < (int) ir.size(); ++i)
-                    headReversed[(size_t) ch][(size_t) (block - 1 - i)] = ir[(size_t) i];
-            }
-
-            pieces = (int) ((room->size() > (size_t) block ? room->size() - (size_t) block + (size_t) block - 1 : 0) / (size_t) block);
-            kernel.assign ((size_t) pieces * 2 * 2 * (size_t) bins, 0.0f);
-
-            for (int p = 0; p < pieces; ++p)
-                for (int ch = 0; ch < 2; ++ch)
-                {
-                    const auto& ir = ch == 0 ? room->left : room->right;
-                    std::array<float, fftSize> re {}, im {};
-
-                    for (int i = 0; i < block; ++i)
-                    {
-                        const size_t at = (size_t) (p + 1) * block + (size_t) i;
-
-                        if (at < ir.size())
-                            re[(size_t) i] = ir[at];
-                    }
-
-                    forward (re.data(), im.data());
-                    float* out = kernelAt (p, ch);
-                    std::copy (re.begin(), re.begin() + bins, out);
-                    std::copy (im.begin(), im.begin() + bins, out + bins);
-                }
-        }
-
-        history.assign ((size_t) pieces * 2 * (size_t) bins, 0.0f);
         reset();
     }
 
     void reset()
     {
-        std::fill (history.begin(), history.end(), 0.0f);
-        std::fill (inputRing.begin(), inputRing.end(), 0.0f);
-        std::fill (wet[0].begin(), wet[0].end(), 0.0f);
-        std::fill (wet[1].begin(), wet[1].end(), 0.0f);
-        std::fill (overlap[0].begin(), overlap[0].end(), 0.0f);
-        std::fill (overlap[1].begin(), overlap[1].end(), 0.0f);
-        cursor = 0;
-        piece = 0;
+        if (engine != nullptr)
+            engine->reset();
+
         gain = target = step = 0.0f;
         remaining = 0;
         running = false;
@@ -411,7 +375,7 @@ public:
     /** Adds the room to the channels (the first two; with one channel, the two sides of the room are averaged). */
     void process (float* const* channels, int numChannels, int numSamples)
     {
-        if (! engaged() || numChannels < 1)
+        if (! engaged() || numChannels < 1 || engine == nullptr)
         {
             if (running && room != nullptr && gain == 0.0f && target == 0.0f)
                 stop();
@@ -420,215 +384,71 @@ public:
         }
 
         running = true;
+        int done = 0;
 
-        for (int n = 0; n < numSamples; ++n)
+        while (done < numSamples)
         {
-            if (remaining > 0)
+            const int take = std::min (numSamples - done, chunk);
+            std::array<float, chunk>& l = side[0];
+            std::array<float, chunk>& r = side[1];
+
+            for (int n = 0; n < take; ++n)
             {
-                --remaining;
-                gain = remaining == 0 ? target : gain + step;
+                float in = channels[0][done + n];
+
+                if (numChannels >= 2)
+                    in = 0.5f * (in + channels[1][done + n]);
+
+                l[(size_t) n] = r[(size_t) n] = in;
             }
 
-            float in = channels[0][n];
+            float* io[2] = { l.data(), r.data() };
+            engine->process (io, 2, take);
 
-            if (numChannels >= 2)
-                in = 0.5f * (in + channels[1][n]);
-
-            const size_t w = (size_t) cursor;
-            inputRing[w] = in;
-            inputRing[w + (size_t) block] = in;
-
-            // The direct part: the newest 256 input samples against the first 256 taps of each side.
-            const float* x = inputRing.data() + w + 1;
-            float left = wet[0][w], right = wet[1][w];
-            const float* hl = headReversed[0].data();
-            const float* hr = headReversed[1].data();
-
-            for (int k = 0; k < block; ++k)
+            for (int n = 0; n < take; ++n)
             {
-                left += hl[k] * x[k];
-                right += hr[k] * x[k];
+                if (remaining > 0)
+                {
+                    --remaining;
+                    gain = remaining == 0 ? target : gain + step;
+                }
+
+                if (numChannels >= 2)
+                {
+                    channels[0][done + n] += l[(size_t) n] * gain;
+                    channels[1][done + n] += r[(size_t) n] * gain;
+                }
+                else
+                    channels[0][done + n] += 0.5f * (l[(size_t) n] + r[(size_t) n]) * gain;
+
+                if (gain == 0.0f && target == 0.0f && remaining == 0)
+                {
+                    // Faded out: the rest of this call is the untouched sound again.
+                    stop();
+                    return;
+                }
             }
 
-            if (numChannels >= 2)
-            {
-                channels[0][n] += left * gain;
-                channels[1][n] += right * gain;
-            }
-            else
-                channels[0][n] += 0.5f * (left + right) * gain;
-
-            if (++cursor == block)
-            {
-                cursor = 0;
-                finishBlock();
-            }
-
-            if (gain == 0.0f && target == 0.0f && remaining == 0)
-            {
-                // Faded out: the rest of this call is the untouched sound again.
-                stop();
-                return;
-            }
+            done += take;
         }
     }
 
 private:
     void stop()
     {
-        std::fill (history.begin(), history.end(), 0.0f);
-        std::fill (inputRing.begin(), inputRing.end(), 0.0f);
-        std::fill (wet[0].begin(), wet[0].end(), 0.0f);
-        std::fill (wet[1].begin(), wet[1].end(), 0.0f);
-        std::fill (overlap[0].begin(), overlap[0].end(), 0.0f);
-        std::fill (overlap[1].begin(), overlap[1].end(), 0.0f);
-        cursor = 0;
-        piece = 0;
+        if (engine != nullptr)
+            engine->reset();
+
         running = false;
     }
 
-    float* kernelAt (int p, int ch) { return kernel.data() + ((size_t) p * 2 + (size_t) ch) * 2 * (size_t) bins; }
-    const float* kernelAt (int p, int ch) const { return kernel.data() + ((size_t) p * 2 + (size_t) ch) * 2 * (size_t) bins; }
-
-    void buildTables()
-    {
-        for (int i = 0; i < fftSize / 2; ++i)
-        {
-            cosTable[(size_t) i] = (float) std::cos (-2.0 * spacedetail::kPi * i / fftSize);
-            sinTable[(size_t) i] = (float) std::sin (-2.0 * spacedetail::kPi * i / fftSize);
-        }
-
-        int bitsCount = 0;
-
-        while ((1 << bitsCount) < fftSize)
-            ++bitsCount;
-
-        for (int i = 0; i < fftSize; ++i)
-        {
-            int r = 0;
-
-            for (int b = 0; b < bitsCount; ++b)
-                if (i & (1 << b))
-                    r |= 1 << (bitsCount - 1 - b);
-
-            reverse[(size_t) i] = (uint16_t) r;
-        }
-
-        inputRing.assign ((size_t) block * 2, 0.0f);
-
-        for (int c = 0; c < 2; ++c)
-        {
-            wet[c].assign ((size_t) block, 0.0f);
-            overlap[c].assign ((size_t) block, 0.0f);
-        }
-    }
-
-    void forward (float* re, float* im) const
-    {
-        for (int i = 0; i < fftSize; ++i)
-        {
-            const int j = reverse[(size_t) i];
-
-            if (j > i)
-            {
-                std::swap (re[i], re[j]);
-                std::swap (im[i], im[j]);
-            }
-        }
-
-        for (int len = 2; len <= fftSize; len <<= 1)
-        {
-            const int half = len >> 1, stride = fftSize / len;
-
-            for (int i = 0; i < fftSize; i += len)
-                for (int k = 0; k < half; ++k)
-                {
-                    const float wr = cosTable[(size_t) (k * stride)], wi = sinTable[(size_t) (k * stride)];
-                    const float br = re[i + k + half] * wr - im[i + k + half] * wi;
-                    const float bi = re[i + k + half] * wi + im[i + k + half] * wr;
-                    re[i + k + half] = re[i + k] - br;
-                    im[i + k + half] = im[i + k] - bi;
-                    re[i + k] += br;
-                    im[i + k] += bi;
-                }
-        }
-    }
-
-    /** The inverse, through the forward transform with real and imaginary parts swapped; the result is real, scaled by 1/fftSize. */
-    void inverse (float* re, float* im) const
-    {
-        forward (im, re);
-        const float scale = 1.0f / (float) fftSize;
-
-        for (int i = 0; i < fftSize; ++i)
-            re[i] *= scale;
-    }
-
-    /** A block of input is complete: add up what every piece of the response makes of the blocks heard so far, and keep the next two blocks of it. */
-    void finishBlock()
-    {
-        if (pieces == 0)
-        {
-            std::fill (wet[0].begin(), wet[0].end(), 0.0f);
-            std::fill (wet[1].begin(), wet[1].end(), 0.0f);
-            return;
-        }
-
-        // The spectrum of this block: the 256 samples just heard (block position j is at ring index j), padded with zeros.
-        std::array<float, fftSize> re {}, im {};
-        std::copy (inputRing.begin(), inputRing.begin() + block, re.begin());
-
-        forward (re.data(), im.data());
-        float* slot = history.data() + (size_t) piece * 2 * (size_t) bins;
-        std::copy (re.begin(), re.begin() + bins, slot);
-        std::copy (im.begin(), im.begin() + bins, slot + bins);
-
-        for (int ch = 0; ch < 2; ++ch)
-        {
-            std::array<float, bins> sumRe {}, sumIm {};
-
-            for (int p = 0; p < pieces; ++p)
-            {
-                const float* x = history.data() + (size_t) ((piece + pieces - p) % pieces) * 2 * (size_t) bins;
-                const float* h = kernelAt (p, ch);
-
-                for (int k = 0; k < bins; ++k)
-                {
-                    sumRe[(size_t) k] += x[k] * h[k] - x[bins + k] * h[bins + k];
-                    sumIm[(size_t) k] += x[k] * h[bins + k] + x[bins + k] * h[k];
-                }
-            }
-
-            std::array<float, fftSize> outRe {}, outIm {};
-            std::copy (sumRe.begin(), sumRe.end(), outRe.begin());
-            std::copy (sumIm.begin(), sumIm.end(), outIm.begin());
-
-            for (int k = 1; k < block; ++k)   // the mirrored half of the spectrum (real input)
-            {
-                outRe[(size_t) (fftSize - k)] = sumRe[(size_t) k];
-                outIm[(size_t) (fftSize - k)] = -sumIm[(size_t) k];
-            }
-
-            inverse (outRe.data(), outIm.data());
-
-            for (int i = 0; i < block; ++i)
-            {
-                wet[ch][(size_t) i] = outRe[(size_t) i] + overlap[ch][(size_t) i];
-                overlap[ch][(size_t) i] = outRe[(size_t) (i + block)];
-            }
-        }
-
-        piece = (piece + 1) % pieces;
-    }
+    static constexpr int chunk = 512;
 
     double rate = 48000.0;
     int ramp = 1440;
     std::shared_ptr<const SpaceRoom> room;
-    std::vector<float> kernel, history, inputRing;
-    std::array<std::vector<float>, 2> headReversed, wet, overlap;
-    std::array<float, fftSize / 2> cosTable {}, sinTable {};
-    std::array<uint16_t, fftSize> reverse {};
-    int pieces = 0, piece = 0, cursor = 0;
+    std::unique_ptr<roomconv::Engine> engine;
+    std::array<std::array<float, chunk>, 2> side {};
     float gain = 0.0f, target = 0.0f, step = 0.0f;
     int remaining = 0;
     bool running = false;
