@@ -7,6 +7,7 @@
 #include "UI/Stage.h"
 
 #include <iostream>
+#include <map>
 
 namespace
 {
@@ -57,6 +58,17 @@ int main (int argc, char** argv)
         namlib::scan();
         const auto t2 = juce::Time::getMillisecondCounterHiRes();
         std::cout << "scan of " << n << " profiles: first " << juce::String (t1 - t0, 0) << " ms, again " << juce::String (t2 - t1, 0) << " ms\n";
+        {
+            std::map<juce::String, int> perGain, perHow;
+            for (const auto& e : namlib::scan())
+                if (e.gear == "amp" || e.gear == "ampcab")
+                {
+                    ++perGain[e.gain.isEmpty() ? juce::String ("Not sorted") : e.gain];
+                    ++perHow[e.gainHow];
+                }
+            for (const auto& kv : perGain) std::cout << "gain folder " << kv.first << ": " << kv.second << "\n";
+            for (const auto& kv : perHow) std::cout << "  decided by " << kv.first << ": " << kv.second << "\n";
+        }
         auto lib = ui::makeNamLibraryWindow (processor, [] (int, const juce::File&) {}, [] { return 0; });
         auto* c = lib->getContentComponent();
         settle (400);

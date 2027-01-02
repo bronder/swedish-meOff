@@ -23,11 +23,25 @@ struct Entry
     bool favorite = false;
     juce::String gear;       // "ampcab", "amp", "pedal", or empty when nobody has said; "cab" for a cabinet IR (a .wav)
     bool gearFromYou = false;
+    juce::String gain;       // the gain folder of an amp: "Clean", "Edge", "Crunch", "Lead", "High Gain", or empty (Not sorted)
+    juce::String gainHow;    // where it came from: "you", "name", "pack" (the pack's title), "type" (the profile's own tone type), "gain" (its gain setting), or "none"
 };
 
 /** "ampcab", "amp" or "pedal" from what TONE3000 or a .nam file's own info calls it ("full-rig", "amp_cab", "preamp", "pedal_amp"...); empty when it is not one of those. */
 juce::String normaliseGear (const juce::String& text);
 juce::String gearLabel (const juce::String& gear);      // "Amp + cab", "Amp", "Pedal" or "Not set"
+
+/** The gain folders of amps, in order. */
+juce::StringArray gainGroups();
+
+/** What the words say: "Clean", "Edge", "Crunch", "Lead" or "High Gain", or empty. Used on a capture's name, then on its pack's title. */
+juce::String gainFromWords (const juce::String& text);
+
+/** The gain folder a profile's gain setting (0 to 1, as its file records it) belongs to. */
+juce::String gainFromSetting (double gain);
+
+/** Moves a capture to a gain folder (one of gainGroups(), or "Not sorted"); an empty string goes back to the automatic choice. */
+void setGain (const juce::File& file, const juce::String& group);
 
 /** Records the type the player chose for a profile (an empty string clears the choice, so TONE3000's or the file's own answer shows again). */
 void setGear (const juce::File& file, const juce::String& gear);

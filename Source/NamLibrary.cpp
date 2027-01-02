@@ -3,6 +3,7 @@
 #include "Tone3000.h"
 
 #include <map>
+#include <regex>
 #include <vector>
 
 namespace namlib
@@ -49,6 +50,52 @@ juce::String gearInFile (const juce::File& nam)
 
     const auto after = text.substring (at + 11).fromFirstOccurrenceOf (":", false, false).trimStart();
     return after.startsWithChar ('"') ? after.substring (1).upToFirstOccurrenceOf ("\"", false, false) : juce::String();
+}
+
+// What a .nam file says about its sound: the tone type and gain setting its metadata block records (when it has them).
+struct FileMeta { juce::String toneType; double gain = -1.0; };
+
+FileMeta metaInFile (const juce::File& nam)
+{
+    FileMeta m;
+    juce::FileInputStream in (nam);
+
+    if (! in.openedOk())
+        return m;
+
+    juce::MemoryBlock head;
+    in.readIntoMemoryBlock (head, 6144);
+    const auto text = head.toString();
+    const int start = text.indexOf ("\"metadata\"");
+
+    if (start < 0)
+        return m;
+
+    int end = text.length();
+
+    for (const char* stop : { "\"architecture\"", "\"config\"" })
+        if (const int at = text.indexOf (start, stop); at > 0)
+            end = juce::jmin (end, at);
+
+    const auto block = text.substring (start, end);
+
+    if (const int at = block.indexOf ("\"gain\""); at >= 0)
+    {
+        const auto after = block.substring (at + 6).fromFirstOccurrenceOf (":", false, false).trimStart();
+
+        if (after.isNotEmpty() && (after[0] == '-' || after[0] == '.' || juce::CharacterFunctions::isDigit (after[0])))
+            m.gain = after.getDoubleValue();
+    }
+
+    if (const int at = block.indexOf ("\"tone_type\""); at >= 0)
+    {
+        const auto after = block.substring (at + 11).fromFirstOccurrenceOf (":", false, false).trimStart();
+
+        if (after.startsWithChar ('"'))
+            m.toneType = after.substring (1).upToFirstOccurrenceOf ("\"", false, false).toLowerCase();
+    }
+
+    return m;
 }
 
 juce::StringArray catchAllFolders()
@@ -337,6 +384,46 @@ juce::Array<Entry> scan()
                 e.gear = normaliseGear (gearInFile (f));
         }
 
+        // The gain folder of an amp: what the player chose, else what the capture's name says, then its pack's title, then the profile's own tone type,
+        // then its gain setting; when none of those says anything it stays in Not sorted.
+        if (e.gear == "amp" || e.gear == "ampcab")
+        {
+            const auto chosen = note.isObject() ? note["gain_user"].toString() : juce::String();
+
+            if (chosen.isNotEmpty())
+            {
+                e.gain = chosen == "Not sorted" ? juce::String() : chosen;
+                e.gainHow = "you";
+            }
+            else if (const auto byName = gainFromWords (e.model); byName.isNotEmpty())
+            {
+                e.gain = byName;
+                e.gainHow = "name";
+            }
+            else if (const auto byPack = gainFromWords (e.amp); byPack.isNotEmpty())
+            {
+                e.gain = byPack;
+                e.gainHow = "pack";
+            }
+            else
+            {
+                const auto meta = metaInFile (f);
+
+                if (meta.toneType == "clean" || meta.toneType == "crunch" || meta.toneType == "overdrive")
+                {
+                    e.gain = meta.toneType == "clean" ? "Clean" : "Crunch";
+                    e.gainHow = "type";
+                }
+                else if (meta.gain >= 0.0 && meta.gain <= 1.0)
+                {
+                    e.gain = gainFromSetting (meta.gain);
+                    e.gainHow = "gain";
+                }
+                else
+                    e.gainHow = "none";
+            }
+        }
+
         list.add (e);
         Cached c;
         c.fileTime = fileTime; c.noteTime = noteTime; c.size = found.size; c.entry = e;
@@ -358,6 +445,42 @@ juce::Array<Entry> scan()
 
     list.sort (order);
     return list;
+}
+
+juce::StringArray gainGroups() { return { "Clean", "Edge", "Crunch", "Lead", "High Gain" }; }
+
+juce::String gainFromWords (const juce::String& text)
+{
+    // Strongest words first: "Lead" beats "Crunch", which beats "Edge", which beats "Clean".
+    static const struct { const char* group; std::regex words; } table[] =
+    {
+        { "High Gain", std::regex ("high[ _-]*gain|hi[ _-]*gain|\\bhg\\b|metal|brutal|saturat|djent|distortion|heavy") },
+        { "Lead",      std::regex ("\\blead\\b|\\bsolo\\b") },
+        { "Crunch",    std::regex ("crunch|rhythm|overdrive|\\bod\\d?\\b|\\bdrive\\b") },
+        { "Edge",      std::regex ("edge|\\beob\\b|break[ _-]*up|low[ _-]*gain|semi[ _-]*clean") },
+        { "Clean",     std::regex ("clean|clear|sparkle|jazz|pristine|glass|chime") },
+    };
+
+    const auto lower = text.toLowerCase().toStdString();
+
+    for (const auto& row : table)
+        if (std::regex_search (lower, row.words))
+            return row.group;
+
+    return {};
+}
+
+juce::String gainFromSetting (double g)
+{
+    return g < 0.30 ? "Clean" : g < 0.50 ? "Edge" : g < 0.68 ? "Crunch" : g < 0.76 ? "Lead" : "High Gain";
+}
+
+void setGain (const juce::File& file, const juce::String& group)
+{
+    auto note = readNote (file);
+    auto* o = note.isObject() ? note.getDynamicObject() : new juce::DynamicObject();
+    o->setProperty ("gain_user", group);
+    writeNote (file, note.isObject() ? note : juce::var (o));
 }
 
 juce::String normaliseGear (const juce::String& text)

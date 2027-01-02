@@ -3491,6 +3491,9 @@ public:
             if (scope.fav)
                 parts.add ({ "Favorites", Scope { scope.section, true, {} } });
 
+            if (scope.gain.isNotEmpty())
+                parts.add ({ scope.gain, scope });
+
             if (scope.amp.isNotEmpty())
                 parts.add ({ scope.amp, scope });
 
@@ -3552,6 +3555,14 @@ public:
                 bits.add (e.amp);
                 bits.add (e.gear.isEmpty() ? juce::String ("type not set") : namlib::gearLabel (e.gear));
                 if (e.creator.isNotEmpty()) bits.add ("by " + e.creator);
+
+                if (e.gear == "amp" || e.gear == "ampcab")
+                {
+                    const auto how = e.gainHow == "you" ? "set by you" : e.gainHow == "name" ? "from its name" : e.gainHow == "pack" ? "from its pack's title"
+                                   : e.gainHow == "type" ? "from its tone type" : e.gainHow == "gain" ? "estimated from its gain setting" : "nothing says";
+                    bits.add ("gain folder " + (e.gain.isEmpty() ? juce::String ("Not sorted") : e.gain) + " (" + how + ")");
+                }
+
                 bits.add (sizeText (e.file));
                 bits.add ("added " + e.file.getLastModificationTime().formatted ("%d %b %Y"));
                 g.drawText (bits.joinIntoString ("   \xc2\xb7   "), inner.getX(), inner.getY() + 21, inner.getWidth(), 16, juce::Justification::centredLeft, true);
@@ -3770,7 +3781,8 @@ private:
         int section = 0;          // 0 any, 1 amps (amp and amp + cab), 2 pedals, 3 type not set
         bool fav = false;
         juce::String amp;         // a folder (the amp the profiles were captured from); empty for all of them
-        bool operator== (const Scope& o) const { return section == o.section && fav == o.fav && amp == o.amp; }
+        juce::String gain;        // a gain folder of the amps ("Clean" ... "High Gain", or "Not sorted"); empty for all of them
+        bool operator== (const Scope& o) const { return section == o.section && fav == o.fav && amp == o.amp && gain == o.gain; }
     };
 
     struct Row { namlib::Entry entry; juce::String meta; };
@@ -3801,6 +3813,10 @@ private:
         }
 
         scope = s;
+
+        if (s.amp.isNotEmpty())
+            ampNamesOpen = true;
+
         rebuild();
     }
 
@@ -3809,6 +3825,7 @@ private:
         if (scope.section != 0 && sectionOf (e) != scope.section) return false;
         if (scope.fav && ! e.favorite) return false;
         if (scope.amp.isNotEmpty() && e.amp != scope.amp) return false;
+        if (scope.gain.isNotEmpty() && (e.gain.isEmpty() ? juce::String ("Not sorted") : e.gain) != scope.gain) return false;
         return true;
     }
 
@@ -3896,15 +3913,34 @@ private:
             folders.sortNatural();
             side.add ({ 2, 1, "Favorites", favsHere, Scope { s, true, {} } });
 
-            for (const auto& f : folders)
+            if (s == 1)   // amps are also sorted by how hard they are driven
             {
-                int n = 0;
+                const auto groups = namlib::gainGroups();
+                int perGain[6] = { 0, 0, 0, 0, 0, 0 };
 
                 for (const auto& e : all)
-                    n += (sectionOf (e) == s && e.amp == f) ? 1 : 0;
+                    if (sectionOf (e) == 1)
+                        ++perGain[e.gain.isEmpty() ? 5 : juce::jmax (0, groups.indexOf (e.gain))];
 
-                side.add ({ 2, 5, f, n, Scope { s, false, f } });
+                for (int g = 0; g < 5; ++g)
+                    side.add ({ 2, 6, groups[g], perGain[g], Scope { 1, false, {}, groups[g] } });
+
+                if (perGain[5] > 0 || scope.gain == "Not sorted")
+                    side.add ({ 2, 6, "Not sorted", perGain[5], Scope { 1, false, {}, "Not sorted" } });
+
+                side.add ({ 3, 0, "By amp", folders.size(), Scope { 1, false, {} } });
             }
+
+            if (s != 1 || ampNamesOpen)
+                for (const auto& f : folders)
+                {
+                    int n = 0;
+
+                    for (const auto& e : all)
+                        n += (sectionOf (e) == s && e.amp == f) ? 1 : 0;
+
+                    side.add ({ 2, 5, f, n, Scope { s, false, f } });
+                }
 
             side.add ({ 2, 0, "All captures", inSection[s], Scope { s, false, {} } });
         }
@@ -3913,7 +3949,7 @@ private:
         sideList.repaint();
 
         for (int i = 0; i < side.size(); ++i)
-            if (side[i].kind == 2 && side[i].scope == scope && scope.amp.isNotEmpty())
+            if (side[i].kind == 2 && side[i].scope == scope && (scope.amp.isNotEmpty() || scope.gain.isNotEmpty()))
             {
                 sideList.scrollToEnsureRowIsOnscreen (i);
                 break;
@@ -3926,7 +3962,7 @@ private:
             return;
 
         const auto& s = side.getReference (row);
-        const bool current = s.scope == scope && ! (s.kind == 1 && scope.section == 0);
+        const bool current = s.kind != 3 && s.scope == scope && ! (s.kind == 1 && scope.section == 0);
         const bool open = s.kind == 1 && scope.section == s.scope.section;
 
         if (current)
@@ -3937,7 +3973,24 @@ private:
             g.fillRoundedRectangle (1.0f, 6.0f, 3.0f, (float) h - 12.0f, 1.5f);
         }
 
-        if (s.kind != 2)
+        if (s.kind == 3)   // the "By amp" line: a click shows or hides the amps' own folders
+        {
+            g.setColour (fd::goldHi().withAlpha (0.75f));
+            g.setFont (fd::font (fd::Face::SemiBold, 13.0f, 0.04f));
+            g.drawText (s.label.toUpperCase(), 34, 0, w - 34 - 80, h, juce::Justification::centredLeft, true);
+            g.setColour (fd::creamDim().withAlpha (0.7f));
+            g.setFont (fd::font (fd::Face::Medium, 13.0f));
+            g.drawText (juce::String (s.count), w - 50, 0, 38, h, juce::Justification::centredRight, false);
+            const float cx = (float) w - 64.0f, cy = (float) h * 0.5f;
+            juce::Path chevron;
+
+            if (ampNamesOpen) { chevron.startNewSubPath (cx - 4.0f, cy - 2.0f); chevron.lineTo (cx, cy + 2.5f); chevron.lineTo (cx + 4.0f, cy - 2.0f); }
+            else              { chevron.startNewSubPath (cx - 2.0f, cy - 4.0f); chevron.lineTo (cx + 2.5f, cy); chevron.lineTo (cx - 2.0f, cy + 4.0f); }
+
+            g.setColour (fd::creamDim().withAlpha (0.85f));
+            g.strokePath (chevron, juce::PathStrokeType (1.5f));
+        }
+        else if (s.kind != 2)
         {
             const bool lit = current || open;
             drawLibIcon (g, s.icon, juce::Rectangle<float> (16.0f, (float) h * 0.5f - 11.0f, 22.0f, 22.0f),
@@ -3979,6 +4032,13 @@ private:
             return;
 
         const auto& item = side.getReference (row);
+
+        if (item.kind == 3)
+        {
+            ampNamesOpen = ! ampNamesOpen;
+            rebuildSide();
+            return;
+        }
 
         if (item.kind == 1 && scope.section == item.scope.section)   // an open section: a second click closes it (and opens it again the click after that)
         {
@@ -4117,7 +4177,8 @@ private:
 
     // Where the parts of a row sit: the channel chips at the right edge, then the type tag, then the star.
     static juce::Rectangle<int> typeTag (int width, int height) { return { width - 14 - 100 - 10 - 84, height / 2 - 11, 84, 22 }; }
-    static juce::Rectangle<int> starBox (int width, int height) { return { typeTag (width, height).getX() - 10 - 28, height / 2 - 14, 28, 28 }; }
+    static juce::Rectangle<int> gainTag (int width, int height) { return { typeTag (width, height).getX() - 10 - 84, height / 2 - 11, 84, 22 }; }
+    static juce::Rectangle<int> starBox (int width, int height) { return { gainTag (width, height).getX() - 10 - 28, height / 2 - 14, 28, 28 }; }
 
     void paintListBoxItem (int row, juce::Graphics& g, int width, int height, bool selected) override
     {
@@ -4188,6 +4249,37 @@ private:
             g.drawText (known ? namlib::gearLabel (r.entry.gear) : juce::String ("Set type"), tag, juce::Justification::centred, false);
         }
 
+        // The gain folder an amp is in (click it to move the capture to another): each kind in its own colour, a dashed "Not sorted" when nothing says.
+        if (r.entry.gear == "amp" || r.entry.gear == "ampcab")
+        {
+            const auto tag = gainTag (width, height);
+            const auto groups = namlib::gainGroups();
+            const int index = r.entry.gain.isEmpty() ? -1 : groups.indexOf (r.entry.gain);
+            static const juce::uint32 colours[] = { 0xffcfe3d6, 0xfff1dc9c, 0xffe3a84a, 0xffe8743b, 0xffe2452a };
+            const auto colour = index >= 0 ? juce::Colour (colours[index]) : fd::creamDim();
+            g.setColour (colour.withAlpha (index < 0 ? 0.7f : r.entry.gainHow == "you" ? 1.0f : 0.75f));
+
+            if (index >= 0)
+            {
+                g.setColour (colour.withAlpha (0.14f));
+                g.fillRoundedRectangle (tag.toFloat().reduced (0.5f), 11.0f);
+                g.setColour (colour.withAlpha (r.entry.gainHow == "you" ? 1.0f : 0.7f));
+                g.drawRoundedRectangle (tag.toFloat().reduced (0.5f), 11.0f, 1.2f);
+            }
+            else
+            {
+                juce::Path outline;
+                outline.addRoundedRectangle (tag.toFloat().reduced (0.5f), 11.0f);
+                juce::Path dashed;
+                const float pattern[] = { 3.0f, 3.0f };
+                juce::PathStrokeType (1.0f).createDashedStroke (dashed, outline, pattern, 2);
+                g.fillPath (dashed);
+            }
+
+            g.setFont (fd::font (fd::Face::SemiBold, 12.0f, 0.02f));
+            g.drawText (index >= 0 ? r.entry.gain : juce::String ("Not sorted"), tag, juce::Justification::centred, false);
+        }
+
         const int textX = 92;
         const int textW = juce::jmax (40, star.toNearestInt().getX() - 10 - textX);
         g.setColour (fd::cream());
@@ -4196,6 +4288,45 @@ private:
         g.setColour (fd::creamDim());
         g.setFont (fd::font (fd::Face::Medium, 13.0f));
         g.drawText (r.meta, textX, 35, textW, 19, juce::Justification::centredLeft, true);
+    }
+
+    void chooseGain (int row)
+    {
+        juce::Array<juce::File> targets;
+
+        if (list.isRowSelected (row))
+            for (const auto& e : selectedEntries())
+            {
+                if (e.gear == "amp" || e.gear == "ampcab")
+                    targets.add (e.file);
+            }
+        else
+            targets.add (rows[row].entry.file);
+
+        const auto groups = namlib::gainGroups();
+        juce::PopupMenu menu;
+        menu.setLookAndFeel (&getLookAndFeel());
+        menu.addSectionHeader (targets.size() > 1 ? "Gain folder of these " + juce::String (targets.size()) + " amps" : "Move to a gain folder");
+
+        for (int i = 0; i < groups.size(); ++i)
+            menu.addItem (i + 1, groups[i]);
+
+        menu.addItem (6, "Not sorted");
+        menu.addSeparator();
+        menu.addItem (7, "Automatic (from the name, the pack or the profile)");
+        menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&list),
+                            [safe = juce::Component::SafePointer<NamLibraryManager> (this), targets, groups] (int result)
+                            {
+                                if (safe == nullptr || result == 0)
+                                    return;
+
+                                const juce::String choice = result <= 5 ? groups[result - 1] : result == 6 ? juce::String ("Not sorted") : juce::String();
+
+                                for (const auto& f : targets)
+                                    namlib::setGain (f, choice);
+
+                                safe->refresh (true);
+                            });
     }
 
     void chooseType (int row)
@@ -4290,6 +4421,8 @@ private:
             toggleFavorite (row);
         else if (typeTag (w, h).contains (e.getPosition()) && rows[row].entry.gear != "cab")
             chooseType (row);
+        else if (gainTag (w, h).contains (e.getPosition()) && (rows[row].entry.gear == "amp" || rows[row].entry.gear == "ampcab"))
+            chooseGain (row);
     }
 
     void toggleFavorite (int row)
@@ -4424,6 +4557,7 @@ private:
     int sideWidth = 292, dragStartWidth = 0;
     bool draggingDivider = false;
     bool sideFolded[5] = { false, false, false, false, false };
+    bool ampNamesOpen = false;   // the amps' own folders, under "By amp"
     static juce::File sideWidthFile() { return windowStateFolder().getChildFile ("window_nam_library_side.txt"); }
     int shownCount = 0;
     juce::TextButton addFiles { "Add files..." }, addFolder { "Add folder..." },
