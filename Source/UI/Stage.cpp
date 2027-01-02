@@ -60,7 +60,7 @@ const char* blurbFor (int b)
         case blocks::Sustain: return "Sustainer: holds a note at one level as it dies away so it sings without more gain. Sustain is how hard it holds, Tone how dark, Bloom how slowly the note swells back up, Level how loud (5 is as loud as with it off).";
         case blocks::Trem:   return "Tremolo: the level rising and falling. Rate is how fast, Depth how far.";
         case blocks::Mod:    return "Phaser: two moving notches sweep through the sound. Rate is how fast, Depth how far, Feedback how sharp.";
-        case blocks::Chorus: return "Chorus: a slightly detuned copy thickens the note. Rate is how fast, Depth how far, Mix how much.";
+        case blocks::Chorus: return "Chorus: a slightly detuned copy thickens the note. Pick a type (Classic, Single, Triple, Warm, Wide). Rate is how fast, Depth how far, Tone softens the highs of the effect, Mix how much.";
         case blocks::Flanger: return "Flanger: a jet-like sweep. Manual is where it starts, Feedback how hard it rings.";
         case blocks::Delay:  return "Delay: echoes. Time is how far apart, Repeats how many, Mix how loud.";
         case blocks::Reverb: return "Reverb: room, plate, hall, cathedral or spring (the Type button). Mix is how much, Decay how long.";
@@ -1114,9 +1114,12 @@ public:
             addAndMakeVisible (*more);
         }
 
-        if (spec != nullptr && (block == blocks::Reverb || block == blocks::Delay))
+        if (spec != nullptr && (block == blocks::Reverb || block == blocks::Delay || block == blocks::Chorus))
         {
-            if (block == blocks::Reverb)
+            if (block == blocks::Chorus)
+                typeButton = std::make_unique<TypeButton> (*this, "chorus.type", juce::StringArray { "Classic", "Single", "Triple", "Warm", "Wide" },
+                                                           "Chorus type: classic (the chorus it always was), single (one dark, smooth voice), triple (three voices, lusher), warm (two voices, left and right) or wide (three voices with a slow drift)");
+            else if (block == blocks::Reverb)
                 typeButton = std::make_unique<TypeButton> (*this, "reverb.type", juce::StringArray { "Room", "Plate", "Hall", "Cathedral", "Spring" },
                                                            "Reverb type: room, plate, hall, cathedral or spring");
             else
@@ -1205,7 +1208,7 @@ public:
                 modeSwitch->setBounds (juce::Rectangle<int> (juce::roundToInt (140.0f * sc), juce::roundToInt (62.0f * sc)).withCentre ({ juce::roundToInt (spec->selX * sc), juce::roundToInt ((spec->selY + 7.0f) * sc) }));
 
             if (typeButton != nullptr)
-                typeButton->setBounds (juce::Rectangle<int> (juce::jmax (64, juce::roundToInt (112.0f * sc)), juce::jmax (15, juce::roundToInt (19.0f * sc))).withCentre ({ juce::roundToInt ((block == blocks::Delay ? (spec->disp[0] + spec->disp[2]) * 0.5f : 180.0f) * sc), juce::roundToInt ((block == blocks::Delay ? spec->disp[3] + 19.0f : 66.0f) * sc) }));
+                typeButton->setBounds (juce::Rectangle<int> (juce::jmax (64, juce::roundToInt (112.0f * sc)), juce::jmax (15, juce::roundToInt (19.0f * sc))).withCentre ({ juce::roundToInt ((block == blocks::Delay ? (spec->disp[0] + spec->disp[2]) * 0.5f : block == blocks::Chorus ? spec->w * 0.5f : 180.0f) * sc), juce::roundToInt ((block == blocks::Delay ? spec->disp[3] + 19.0f : block == blocks::Chorus ? 163.0f : 66.0f) * sc) }));
 
             if (more != nullptr)
                 more->setBounds (juce::Rectangle<int> (juce::jmax (40, juce::roundToInt (50.0f * sc)), juce::jmax (14, juce::roundToInt (18.0f * sc))).withCentre ({ juce::roundToInt (spec->moreX * sc), juce::roundToInt (spec->moreY * sc) }));

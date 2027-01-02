@@ -44,7 +44,7 @@ PEDALS = [
     dict(block='Chorus', modern=True, graphic=True, wear=0.2, art='pedal_chorus', w=190, h=360, finish='satin', color=(0.36, 0.08, 0.015), radius=16, lip=0, lipcolor=None, screws=False,
          font=0, size=26, spacing=0.14, caps=True, name=(95, 326), align=0, ink=(0.99, 0.94, 0.84),
          knob=1, pointer=0, pointer_ink=(0.04, 0.04, 0.04), label_ink=(0.99, 0.94, 0.84),
-         knobs=[(95, 42, 46), (52, 112, 46), (138, 112, 46)],
+         knobs=[(52, 40, 46), (138, 40, 46), (52, 108, 46), (138, 108, 46)],   # Rate, Depth, Tone, Mix; the type selector sits under them at (95, 163)
          jacks=150, subtitle=('ANALOG', (95, 348), 11),
          foot=(95, 280, 40), footart=3, lamp=(95, 230, 6), lampstyle='round', led=(1.0, 0.18, 0.08)),
     dict(block='Flanger', modern=True, graphic=True, wear=0.2, art='pedal_flanger', w=250, h=420, finish='satin', color=(0.12, 0.004, 0.015), radius=16, lip=0, lipcolor=None, screws=False,
