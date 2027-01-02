@@ -1269,7 +1269,7 @@ int main (int argc, char** argv)
         ask->enterModalState (true, nullptr, true);
         popups ("alert_save");
 
-        editor->getHistoryBar().askBeforeReset();
+        amp->getHistoryBar().askBeforeReset();
         popups ("alert_reset");
     }
 

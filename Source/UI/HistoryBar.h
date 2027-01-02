@@ -62,8 +62,8 @@ public:
     {
         auto* box = new juce::AlertWindow ("Reset everything to default?",
                                            "This takes every pedal off both boards and puts the amp's Gain, Volume, Bass, Middle, Treble and Presence on both channels at 12 o'clock, "
-                                           "the EQ flat, and Color and Space off. The pedals go back in their original order.\n\n"
-                                           "It leaves alone your cabinet and IR files, your NAM profiles, the Input and Output levels, and your saved presets.\n\n"
+                                           "the EQ flat, the NAM Input at 0 dB, and Color and Space off. The pedals go back in their original order.\n\n"
+                                           "It leaves alone each pedal's own settings (including the Chorus type), your cabinet and IR files, your NAM profiles, the Input and Output levels, and your saved presets.\n\n"
                                            "Undo brings it all back.",
                                            juce::MessageBoxIconType::QuestionIcon);
         box->addButton ("Reset", 1);
