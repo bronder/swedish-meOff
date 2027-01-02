@@ -7,6 +7,7 @@
 #include "PluginProcessor.h"
 #include "Tone3000.h"
 #include "UI/Tone3000Browser.h"
+#include "UI/Tone3000Downloads.h"
 #include "NamLibrary.h"
 #include <thread>
 #include "FactoryPresets.h"
@@ -51,6 +52,7 @@ constexpr size_t warmup   = 44100;   // a second, for control ramps and IR cross
 
 using Stereo = std::array<std::vector<float>, 2>;
 
+void checkJ (bool ok, const juce::String& what);
 void check (bool ok, const std::string& what)
 {
     std::cout << (ok ? "   ok    " : "   FAIL  ") << what << std::endl;
@@ -58,6 +60,8 @@ void check (bool ok, const std::string& what)
     if (! ok)
         ++failures;
 }
+
+void checkJ (bool ok, const juce::String& what) { check (ok, what.toStdString()); }
 
 double rmsOfRun (const std::vector<float>& x)
 {
@@ -5340,22 +5344,22 @@ int main()
                     std::vector<int> asked;
                     details.onDownload = [&] (std::vector<int> picks) { asked = picks; };
                     details.show (tone);
-                    std::function<void (juce::Component&, std::vector<juce::ToggleButton*>&, juce::TextButton*&)> walk;
-                    std::vector<juce::ToggleButton*> boxes;
+                    std::function<void (juce::Component&, std::vector<tone3000::ui::TickRow*>&, juce::TextButton*&)> walk;
+                    std::vector<tone3000::ui::TickRow*> boxes;
                     juce::TextButton* go = nullptr;
-                    walk = [&] (juce::Component& c, std::vector<juce::ToggleButton*>& out, juce::TextButton*& button)
+                    walk = [&] (juce::Component& c, std::vector<tone3000::ui::TickRow*>& out, juce::TextButton*& button)
                     {
                         for (auto* child : c.getChildren())
                         {
-                            if (auto* t = dynamic_cast<juce::ToggleButton*> (child)) out.push_back (t);
+                            if (auto* t = dynamic_cast<tone3000::ui::TickRow*> (child)) out.push_back (t);
                             else if (auto* b = dynamic_cast<juce::TextButton*> (child); b != nullptr && b->getButtonText().startsWith ("Download")) button = b;
                             walk (*child, out, button);
                         }
                     };
                     walk (details, boxes, go);
                     check (boxes.size() == 2 && go != nullptr && go->getButtonText() == "Download and load", "the details list every model with a tick box, and Download and load with nothing ticked");
-                    boxes[1]->setToggleState (true, juce::dontSendNotification);
-                    boxes[1]->onClick();
+                    boxes[1]->setOn (true);
+                    boxes[1]->onChange();
                     check (go->getButtonText() == "Download 2 models", "ticking another model says how many will be downloaded");
                     go->onClick();
                     check (asked.size() == 2 && asked[0] == 0 && asked[1] == 1, "Download asks for the selected model first, then the ticked ones");
@@ -5371,13 +5375,95 @@ int main()
                 for (const auto& l : page.tones) { window.samplePictures().have[l.imageUrl] = sample; window.samplePictures().have[l.creator.avatarUrl] = sample; }
                 window.samplePictures().have[me.avatarUrl] = sample;
                 window.samplePictures().have[tone.imageUrl] = sample;
-                window.setSize (860, 660);
+                window.setSize (1120, 820);
                 window.showSample (me, tone3000::ListKind::favorites, page.tones);
                 const auto listPicture = window.createComponentSnapshot (window.getLocalBounds(), true, 1.0f);
                 check (listPicture.isValid(), "the tone list draws (picture, gear title, gear type, format, creator, user, logo, Browse TONE3000, tabs)");
                 window.showSample (me, tone3000::ListKind::favorites, page.tones, &tone);
                 const auto detailPicture = window.createComponentSnapshot (window.getLocalBounds(), true, 1.0f);
                 check (detailPicture.isValid(), "the tone details draw (picture, title, gear type, format, creator, description, model selector)");
+
+                {   // layout: nothing overlaps, whatever the length of the title, the description or the list of models, at a small and a large window
+                    tone3000::Tone longTone = tone;
+                    longTone.title = "AAF FRIEDMAN JJ100 CUSTOM JBE + 4x12 V30 Mesa OS with a very long extra title that goes on and on to see how it wraps";
+                    longTone.description.clear();
+                    for (int i = 0; i < 30; ++i)
+                        longTone.description += "Line " + juce::String (i) + ": Thick High-Gain: aggressive yet musical distortion with exceptional clarity and punch, lush cleans and more.\n";
+                    longTone.description += "https://www.anthillaudio.com/products/nam-fdm-j100-di-captures/with/a/really/long/address/that/has/no/spaces/in/it/at/all/ever";
+                    longTone.models.clear();
+                    for (int i = 0; i < 60; ++i)
+                        longTone.models.push_back ({ "FRIEDMAN JJ100 JBE + 4x12 V30 capture number " + juce::String (i), "standard", "https://example.test/m.nam", 2 });
+                    tone3000::Tone shortTone = tone;
+                    shortTone.description = "Short.";
+
+                    for (const auto& size : { juce::Point<int> (820, 660), juce::Point<int> (1120, 820), juce::Point<int> (1600, 1000) })
+                        for (int variant = 0; variant < 3; ++variant)
+                        {
+                            const auto& t = variant == 0 ? longTone : variant == 1 ? shortTone : tone;
+                            const auto where = juce::String (size.x) + "x" + juce::String (size.y) + (variant == 0 ? " long" : variant == 1 ? " short" : " sample");
+                            tone3000::ui::Pictures pics;
+                            tone3000::ui::ToneDetails d (pics);
+                            d.setSize (size.x, size.y - 120 - 32);
+                            d.show (t);
+                            const auto pic = d.bodyRectOf ("picture"), title = d.bodyRectOf ("title"), by = d.bodyRectOf ("creator"), desc = d.bodyRectOf ("description"), link = d.bodyRectOf ("link");
+                            checkJ (title.getBottom() <= by.getY() && by.getBottom() <= desc.getY() && pic.getBottom() <= desc.getY(), "details " + where + ": picture, title, creator and description do not overlap");
+                            checkJ (desc.getHeight() <= 6 * 21, "details " + where + ": the description shows six lines at most until Read more");
+                            checkJ (d.scrollerBounds().getBottom() <= d.panelBounds().getY() && d.panelBounds().getBottom() == d.getHeight(), "details " + where + ": the scrolling part ends where the model selector starts");
+                            checkJ (d.scrollerBounds().getHeight() >= 120, "details " + where + ": the scrolling part keeps room to read");
+                            checkJ (d.panelBounds().getY() >= 48, "details " + where + ": the model selector, Download and tick boxes stay in view");
+                            checkJ (d.hasReadMore() == (variant == 0), "details " + where + ": Read more is there when the text is long and only then");
+
+                            if (variant == 0)
+                            {
+                                checkJ (link.getY() >= desc.getBottom(), "details " + where + ": Read more sits below the text, not on it");
+                                d.toggleDescription();
+                                const auto open = d.bodyRectOf ("description");
+                                checkJ (d.descriptionExpanded() && open.getHeight() > desc.getHeight() && d.bodyRectOf ("link").getY() >= open.getBottom(), "details " + where + ": Read more shows all of it and the link moves below it");
+                                checkJ (d.bodyHeight() >= open.getBottom(), "details " + where + ": the page is as tall as the whole text, so it scrolls");
+                                d.toggleDescription();
+                            }
+
+                            const auto snap = d.createComponentSnapshot (d.getLocalBounds(), true, 1.0f);
+                            checkJ (snap.isValid(), "details " + where + " draws");
+
+                            if (const auto out = juce::SystemStats::getEnvironmentVariable ("SHRED_BROWSE_PNG", {}); out.isNotEmpty() && variant != 2)
+                            {
+                                const auto f = juce::File (out).getSiblingFile (juce::File (out).getFileNameWithoutExtension() + "-" + where.replaceCharacter (' ', '-') + ".png");
+                                f.deleteFile();
+                                juce::FileOutputStream stream { f };
+                                juce::PNGImageFormat().writeImageToStream (snap, stream);
+                            }
+                        }
+
+                    for (const auto& width : { 820, 1120, 1600 })   // the tone list: every card inside the window, every tab wide enough for its marker
+                    {
+                        tone3000::ui::BrowseWindow w (tone3000::Settings(), {}, false);
+                        w.setSize (width, 700);
+                        std::vector<tone3000::Listed> many;
+                        for (int i = 0; i < 25; ++i)
+                        {
+                            auto l = page.tones[(size_t) (i % (int) page.tones.size())];
+                            if (i % 2 == 0) l.title = "An extremely long amp title that would not fit on two lines of a card however it was broken up " + juce::String (i);
+                            many.push_back (l);
+                        }
+                        w.showSample (me, tone3000::ListKind::favorites, many);
+                        bool inside = true, apart = true;
+                        for (int i = 0; i < w.gridView().cards(); ++i)
+                        {
+                            const auto r = w.gridView().cardRect (i);
+                            inside = inside && r.getX() >= 0 && r.getRight() <= width;
+                            for (int j = i + 1; j < w.gridView().cards(); ++j)
+                                apart = apart && ! r.intersects (w.gridView().cardRect (j));
+                        }
+                        checkJ (inside && apart, "tone list at " + juce::String (width) + ": every card is inside the window and none overlap");
+                        bool tabsFit = true;
+                        for (int i = 0; i < 5; ++i)
+                            tabsFit = tabsFit && w.tabBounds (i).getWidth() >= (int) tone3000::ui::fd::textWidth (tone3000::ui::fd::font (tone3000::ui::fd::Face::SemiBold, 13.0f, 0.02f), w.tabText (i)) + 28
+                                      && (i == 0 || w.tabBounds (i).getX() >= w.tabBounds (i - 1).getRight());
+                        checkJ (tabsFit, "tone list at " + juce::String (width) + ": every tab (Downloaded too) is wide enough to keep its round marker");
+                        checkJ (w.tabBounds (4).getRight() <= width - 20 - 190, "tone list at " + juce::String (width) + ": the tabs end before Browse TONE3000");
+                    }
+                }
 
                 if (const auto out = juce::SystemStats::getEnvironmentVariable ("SHRED_BROWSE_PNG", {}); out.isNotEmpty())
                     for (int n = 0; n < 2; ++n)
@@ -5387,6 +5473,113 @@ int main()
                         juce::FileOutputStream stream { f };
                         juce::PNGImageFormat().writeImageToStream (n == 0 ? listPicture : detailPicture, stream);
                     }
+            }
+
+            {   // downloading a pack: chooser, progress, skipping what is there, retrying, pacing, one look at the library
+                struct TestSession : tone3000::Session
+                {
+                    TestSession() { backoffScaleMs = 10; offerRetry = false; }
+                    void downloadPacks (const tone3000::Tone& t, const std::vector<int>& picks) { int status = 0; downloadPicks (t, picks, "token", status); }
+                    void pace() { paceRequests(); }
+                    int fails = 0;
+                };
+
+                const auto srcDir = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("shred-pack-check");
+                srcDir.deleteRecursively();
+                srcDir.createDirectory();
+                tone3000::Tone pack;
+                pack.id = "pack-check-1"; pack.title = "Pack Check Amp"; pack.creator = "checker"; pack.licence = "t3k"; pack.gear = "amp"; pack.format = "nam";
+
+                for (int i = 0; i < 6; ++i)
+                {
+                    const auto f = srcDir.getChildFile ("m" + juce::String (i) + ".nam");
+                    f.replaceWithText (i == 5 ? juce::String() : "{\"version\":\"0.5.4\",\"architecture\":\"WaveNet\",\"config\":{},\"weights\":[0.1,0.2]," + juce::String (i) + "}");
+                    pack.models.push_back ({ "capture " + juce::String (i), "standard", i == 4 ? "file:///C:/this/does/not/exist-" + juce::String (i) + ".nam" : juce::URL (f).toString (true), 2 });
+                }
+
+                {   // one of the six is already in the library
+                    const auto here = namlib::root().getChildFile ("Pack Check Amp");
+                    here.createDirectory();
+                    const auto have = here.getChildFile ("checker - capture 0.nam");
+                    have.replaceWithText ("{\"version\":\"0.5.4\",\"architecture\":\"WaveNet\",\"config\":{},\"weights\":[1]}");
+                    tone3000::noteFor (have).replaceWithText (R"({"creator":"checker","title":"Pack Check Amp","model":"capture 0","license":"t3k","gear":"amp","tone_id":"pack-check-1","format":"nam"})");
+                }
+
+                TestSession session;
+                session.downloadPacks (pack, { 0, 1, 2, 3, 4, 5 });
+                const auto p = tone3000::currentDownload();
+                check (p.total == 6 && p.handled() == 6 && p.finished, "a pack download counts every file and ends finished");
+                check (p.skipped == 1, "a capture already in the library is not fetched again");
+                check (p.failed == 2 && p.failures.size() == 2, "files that would not come down (missing, empty) are listed, not silently dropped, and do not stop the rest");
+                check (p.done == 3 && namlib::root().getChildFile ("Pack Check Amp").findChildFiles (juce::File::findFiles, false, "*.nam").size() == 4, "the others arrived (three new beside the one that was there)");
+                check (p.pack == "Pack Check Amp" && p.creator == "checker", "the progress carries the pack name");
+
+                const auto before = juce::Time::getMillisecondCounter();
+                session.pace(); session.pace();
+                check (juce::Time::getMillisecondCounter() - before >= 1100, "requests to TONE3000 are spaced at least 1.2 seconds apart (inside its 100 a minute)");
+
+                {   // the chooser
+                    tone3000::Tone big = pack;
+                    big.models.clear();
+                    for (int i = 0; i < 200; ++i)
+                        big.models.push_back ({ "[AMP] Lynx50-CL capture " + juce::String (i), "standard", "https://example.test/x.nam", 2 });
+
+                    std::vector<int> got { -1 };
+                    tone3000::ui::dl::PackChooser chooser (big, [] (const tone3000::Choice& c) { return c.modelName.endsWith ("0"); }, [&] (std::vector<int> picks) { got = picks; });
+                    check (chooser.modelCount() == 200 && chooser.tickedCount() == 180, "the chooser lists every capture and starts with the ones not in the library ticked");
+                    chooser.setTicked (1, false);
+                    check (chooser.tickedCount() == 179, "a capture can be unticked");
+                    const auto snap = chooser.createComponentSnapshot (chooser.getLocalBounds(), true, 1.0f);
+                    check (snap.isValid(), "the chooser draws");
+
+                    if (const auto out = juce::SystemStats::getEnvironmentVariable ("SHRED_BROWSE_PNG", {}); out.isNotEmpty())
+                    {
+                        const auto f = juce::File (out).getSiblingFile (juce::File (out).getFileNameWithoutExtension() + "-chooser.png");
+                        f.deleteFile();
+                        juce::FileOutputStream stream { f };
+                        juce::PNGImageFormat().writeImageToStream (snap, stream);
+                    }
+                    chooser.cancelled();
+                    check (got.empty(), "closing the chooser downloads nothing");
+                }
+
+                {   // the progress window
+                    bool cancelled = false, retried = false;
+                    tone3000::ui::dl::DownloadWindow window ([&] { cancelled = true; }, [&] { retried = true; });
+                    tone3000::Progress prog;
+                    prog.pack = "Lynx"; prog.creator = "badcat"; prog.total = 200; prog.done = 36; prog.skipped = 1; prog.current = "[AMP] Lynx50-CL Ch1-Hi Bandman - DI";
+                    window.update (prog);
+                    check (window.shown().handled() == 37 && std::abs (window.barFill() - 0.185f) < 0.001f, "the window shows 37 of 200 and the bar fills to match");
+                    const auto snap = window.createComponentSnapshot (window.getLocalBounds(), true, 1.0f);
+                    check (snap.isValid(), "the progress window draws");
+
+                    if (const auto out = juce::SystemStats::getEnvironmentVariable ("SHRED_BROWSE_PNG", {}); out.isNotEmpty())
+                    {
+                        const auto f = juce::File (out).getSiblingFile (juce::File (out).getFileNameWithoutExtension() + "-progress.png");
+                        f.deleteFile();
+                        juce::FileOutputStream stream { f };
+                        juce::PNGImageFormat().writeImageToStream (snap, stream);
+                    }
+                    prog.finished = true; prog.failed = 2; prog.done = 197; prog.skipped = 1; prog.current = {};
+                    prog.failures = { { 3, "capture 3: answer 500" }, { 9, "capture 9: the connection dropped" } };
+                    window.update (prog);
+                    check (window.createComponentSnapshot (window.getLocalBounds(), true, 1.0f).isValid() && ! cancelled && ! retried, "a finished download with failures draws its list");
+                }
+
+                {   // the library is told once in a while, not for every file
+                    int told = 0;
+                    tone3000::ui::dl::LibraryNotifier notifier ([&] { ++told; });
+
+                    for (int i = 0; i < 50; ++i)
+                        notifier.poke();
+
+                    check (told == 1, "fifty files arriving at once tell the library windows once, not fifty times");
+                    notifier.flush();
+                    check (told == 2, "and once more when the download ends");
+                }
+
+                srcDir.deleteRecursively();
+                namlib::root().getChildFile ("Pack Check Amp").deleteRecursively();
             }
 
             tone3000::brand::Splash splash;
