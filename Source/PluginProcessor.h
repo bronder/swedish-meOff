@@ -497,6 +497,8 @@ private:
     std::atomic<float>* doublerOn = nullptr, * doublerMs = nullptr;
     std::atomic<float>* colorAmount = nullptr, * colorMode = nullptr, * colorOn = nullptr, * spaceAmount = nullptr, * namIn1Db = nullptr, * namIn2Db = nullptr;
     std::atomic<float>* limiterOn = nullptr;
+    std::atomic<float>* monoOn = nullptr;       // the bottom bar's Mono switch: both sides play the sum of the two
+    juce::SmoothedValue<float> monoMix { 0.0f };   // 0 = stereo, 1 = mono (glides over 20 ms so the switch does not click)
     std::atomic<float> limiterLowest { 1.0f };   // the lowest limiter gain since the window last took it (1 = nothing limited)
     juce::SmoothedValue<float> inputGain { 1.0f }, outputGain { 1.0f };
 

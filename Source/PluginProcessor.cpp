@@ -736,6 +736,7 @@ AmpProcessor::AmpProcessor()
     namIn2Db = apvts.getRawParameterValue ("nam.in2");
     spaceAmount = apvts.getRawParameterValue ("space.amount");
     limiterOn = apvts.getRawParameterValue ("limit.on");
+    monoOn = apvts.getRawParameterValue ("output.mono");
 
     roomBuilder = std::make_unique<RoomBuilder> (*this);
     roomBuilder->startThread();
@@ -968,6 +969,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout AmpProcessor::createParamete
                                                              juce::AudioParameterFloatAttributes().withStringFromValueFunction (levelText)));
     // A safety limiter on the finished output (off unless you switch it on; it stays as it is when a preset loads, like the levels).
     layout.add (std::make_unique<juce::AudioParameterBool> (withVersionHint ("limit.on", 2), "Output Limiter", false));
+    // Mono: both outputs play the sum of left and right (for a single speaker or a PA); off unless you turn it on, and kept when a preset loads, like the levels.
+    layout.add (std::make_unique<juce::AudioParameterBool> (withVersionHint ("output.mono", 2), "Output Mono", false));
     layout.add (std::make_unique<juce::AudioParameterFloat> (withVersionHint ("output.level", 2), "Output Level",
                                                              juce::NormalisableRange<float> (-24.0f, 12.0f, 0.1f), 0.0f,
                                                              juce::AudioParameterFloatAttributes().withStringFromValueFunction (levelText)));
@@ -1120,6 +1123,8 @@ void AmpProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     inputGain.reset (sampleRate, 0.02);
     inputGain.setCurrentAndTargetValue (juce::Decibels::decibelsToGain (inputLevelDb->load()));
     outputGain.reset (sampleRate, 0.02);
+    monoMix.reset (sampleRate, 0.02);
+    monoMix.setCurrentAndTargetValue (monoOn->load() > 0.5f ? 1.0f : 0.0f);
     outputGain.setCurrentAndTargetValue (juce::Decibels::decibelsToGain (outputLevelDb->load()));
 
     // The effect blocks.
@@ -1817,6 +1822,23 @@ void AmpProcessor::processBlockInner (juce::AudioBuffer<float>& buffer, juce::Mi
 
             for (int channel = 0; channel < numChannels; ++channel)
                 buffer.getWritePointer (channel)[n] *= gain;
+        }
+    }
+
+    // Mono: both sides play the average of the two. Nothing runs while it is off (and settled).
+    monoMix.setTargetValue (monoOn->load() > 0.5f ? 1.0f : 0.0f);
+
+    if (numChannels >= 2 && (monoMix.isSmoothing() || monoMix.getTargetValue() > 0.5f))
+    {
+        auto* left = buffer.getWritePointer (0);
+        auto* right = buffer.getWritePointer (1);
+
+        for (int n = 0; n < numSamples; ++n)
+        {
+            const float mix = monoMix.getNextValue();
+            const float mid = 0.5f * (left[n] + right[n]);
+            left[n] += mix * (mid - left[n]);
+            right[n] += mix * (mid - right[n]);
         }
     }
 
@@ -2995,7 +3017,7 @@ juce::ValueTree AmpProcessor::factoryTree (const juce::String& name) const
         if (auto* withId = dynamic_cast<juce::RangedAudioParameter*> (parameter))
         {
             const auto id = withId->getParameterID();
-            const bool keep = id.startsWith ("metro.") || id.startsWith ("midi.") || id == "input.level" || id == "output.level" || id == "limit.on" || id == "amp.calib" || id == "amp.calibref";
+            const bool keep = id.startsWith ("metro.") || id.startsWith ("midi.") || id == "input.level" || id == "output.level" || id == "limit.on" || id == "output.mono" || id == "amp.calib" || id == "amp.calibref";
             float value = keep ? apvts.getRawParameterValue (id)->load()
                                : withId->convertFrom0to1 (withId->getDefaultValue());
 

@@ -2324,6 +2324,101 @@ int main (int argc, char** argv)
         }
     }
 
+    std::cout << "Output Mono\n";
+    {
+        const auto fresh = [] { auto p = std::make_unique<AmpProcessor>(); p->setPlayConfigDetails (1, 2, 48000.0, 256); p->prepareToPlay (48000.0, 256); return p; };
+        // 0.6 s of a note through the rig with the Doubler on (so the two sides differ); returns what the last 2 blocks hold: the largest |L - R| and the energy of (L + R) / 2
+        struct Heard { float side = 0.0f; double mid = 0.0; float peak = 0.0f; };
+        const auto run = [&] (AmpProcessor& p, int blocks, bool lastOnly)
+        {
+            juce::MidiBuffer midi;
+            Heard h;
+            static int n = 0;
+
+            for (int b = 0; b < blocks; ++b)
+            {
+                juce::AudioBuffer<float> buf (2, 256);
+                buf.clear();
+                for (int i = 0; i < 256; ++i, ++n) buf.setSample (0, i, 0.2f * std::sin (6.2831853f * 220.0f * (float) n / 48000.0f));
+                p.processBlock (buf, midi);
+
+                if (! lastOnly || b >= blocks - 2)
+                    for (int i = 0; i < 256; ++i)
+                    {
+                        const float l = buf.getSample (0, i), r = buf.getSample (1, i);
+                        h.side = std::max (h.side, std::abs (l - r));
+                        h.mid += 0.5 * (l + r) * 0.5 * (l + r);
+                        h.peak = std::max (h.peak, std::max (std::abs (l), std::abs (r)));
+                    }
+            }
+            return h;
+        };
+        {
+            auto p = fresh();
+            check (param (*p, "output.mono") < 0.5f, "Mono starts off");
+            setParam (*p, "double.on", 1.0f);
+            setParam (*p, "double.ms", 10.0f);
+            const auto stereo = run (*p, 200, true);
+            check (stereo.side > 0.01f, "with the Doubler on and Mono off the two sides differ (largest difference " + juce::String (stereo.side, 3) + ")");
+            setParam (*p, "output.mono", 1.0f);
+            run (*p, 20, false);   // 20 ms glide and then some
+            const auto mono = run (*p, 40, true);
+            check (mono.side < 1.0e-6f, "Mono on: both sides are the same sample for sample (largest difference " + juce::String (mono.side, 8) + ")");
+            check (mono.peak > 0.01f, "and it is not silence (peak " + juce::String (mono.peak, 3) + ")");
+            setParam (*p, "output.mono", 0.0f);
+            run (*p, 20, false);
+            const auto back = run (*p, 40, true);
+            check (back.side > 0.01f, "Mono off again: the sides differ again (" + juce::String (back.side, 3) + ")");
+        }
+        {   // the sum is the average: a reference rig with Mono off, averaged, matches the Mono rig
+            auto a = fresh(), b = fresh();
+            for (auto* p : { a.get(), b.get() }) { setParam (*p, "double.on", 1.0f); setParam (*p, "double.ms", 10.0f); }
+            setParam (*b, "output.mono", 1.0f);
+            juce::MidiBuffer midi;
+            double err = 0.0, ref = 0.0;
+
+            for (int blk = 0; blk < 150; ++blk)
+            {
+                juce::AudioBuffer<float> x (2, 256), y (2, 256);
+                x.clear(); y.clear();
+                for (int i = 0; i < 256; ++i) { const float v = 0.2f * std::sin (6.2831853f * 220.0f * (float) (blk * 256 + i) / 48000.0f); x.setSample (0, i, v); y.setSample (0, i, v); }
+                a->processBlock (x, midi);
+                b->processBlock (y, midi);
+
+                if (blk > 100)
+                    for (int i = 0; i < 256; ++i)
+                    {
+                        const double mid = 0.5 * (x.getSample (0, i) + x.getSample (1, i));
+                        err = std::max (err, std::abs (mid - y.getSample (0, i)));
+                        ref = std::max (ref, std::abs (mid));
+                    }
+            }
+            check (err < 1.0e-5 * std::max (1.0, ref), "the mono side is the average of the stereo sides (largest error " + juce::String (err, 8) + ", peak " + juce::String (ref, 3) + ")");
+        }
+        {   // the button
+            auto p = fresh();
+            std::unique_ptr<juce::AudioProcessorEditor> editor (p->createEditor());
+            auto* amp = dynamic_cast<AmpEditor*> (editor.get());
+            amp->setRememberSize (false);
+            editor->setSize (1200, 1200 * ui::fd::gridHeight / ui::fd::gridWidth);
+            editor->resized();
+            settle();
+            auto& button = const_cast<juce::TextButton&> (amp->getToolBar().monoButton);
+            check (button.isVisible() && button.getWidth() >= 60 && button.getHeight() >= 28 && button.getButtonText() == "Mono", "the Mono button is on the bottom bar, labelled (" + juce::String (button.getWidth()) + " by " + juce::String (button.getHeight()) + ")");
+            button.triggerClick();
+            settle (80);
+            check (param (*p, "output.mono") > 0.5f && button.getToggleState(), "pressing it turns Mono on");
+            save (*editor, folder.getChildFile ("mono_on.png"), 1.0f);
+            editor->setSize (1100, 1100 * ui::fd::gridHeight / ui::fd::gridWidth);
+            editor->resized();
+            settle (300);
+            save (*editor, folder.getChildFile ("mono_on_1100.png"), 1.0f);
+            button.triggerClick();
+            settle (80);
+            check (param (*p, "output.mono") < 0.5f, "and pressing it again turns it off");
+        }
+    }
+
     std::cout << (failures == 0 ? "all passed\n" : juce::String (failures) + " FAILED\n");
     return failures == 0 ? 0 : 1;
 }

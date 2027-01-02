@@ -57,6 +57,7 @@ Checked against master and the other worktrees on 2026-12-29: none of these exis
 | MIDI for the amp channel, the Doubler and the Limiter (footswitch clean/gain) | 4 | 5 | 5 | 14 | **Done in rounds 43 and 45** (46 channel, 47 Doubler, 48 Limiter; the 49 A/B flip went with the removed A/B slots) |
 | Clip lamps on the Input and Output ladders | 4 | 5 | 5 | 14 | **Done in round 44** |
 | Gate Set threshold (listen to the hiss, set Threshold just above it) | 4 | 5 | 5 | 14 | **Done in round 46** |
+| Output Mono switch (one speaker, PA, phone) | 3 | 5 | 5 | 13 | **Done in round 47** |
 
 ## Round log
 
@@ -1034,7 +1035,7 @@ Asked for by Scott. **Shipped:** `RecorderPanel::handleKey`, handed the keys by 
 
 **Also fixed.** The Gate page's picture drew the opening line from an old formula (-75 + 4.5 per knob unit), so at the default it sat 2.5 dB away from the knob's own readout (-59 dB). It now uses the knob's scale (-100 dB at 0, 0 dB at 10). README said the range was -75 to -30 dB; corrected.
 
-**Tests.** `tests/gateset_check.cpp` (plain g++, 43 checks): 6 dB over the noise and whole dB for noise from -90 to -45, knob 4.1 is -59 dB, -20 dB is TooLoud, -41 dB still sets -35, silence and under -100 dB are Silent. `pedal_check` "Gate Set threshold" (real processor, 64-sample blocks, 13 checks): 2.0 s of listening, Input +6 dB is included, noise at -60 dB at the gate gives -54 dB and knob 4.6; playing at 0.5 and digital silence leave the knob alone; cancel leaves it; with the gate on and noise at -54 dB set to -47 dB the noise is shut to 0.002 of what passes with the gate off and a note 12 dB louder passes at 1.000. The page (button, countdown, result words) was driven by clicking the real editor; pictures looked at at 1200 and 1100 wide. Whole `pedal_check` run passes (354 ok), the JUCE layer check passes (1179 ok).
+**Tests.** `tests/gateset_check.cpp` (plain g++, 37 checks): 6 dB over the noise and whole dB for noise from -90 to -45, knob 4.1 is -59 dB, -20 dB is TooLoud, -41 dB still sets -35, silence and under -100 dB are Silent. `pedal_check` "Gate Set threshold" (real processor, 64-sample blocks, 13 checks): 2.0 s of listening, Input +6 dB is included, noise at -60 dB at the gate gives -54 dB and knob 4.6; playing at 0.5 and digital silence leave the knob alone; cancel leaves it; with the gate on and noise at -54 dB set to -47 dB the noise is shut to 0.002 of what passes with the gate off and a note 12 dB louder passes at 1.000. The page (button, countdown, result words) was driven by clicking the real editor; pictures looked at at 1200 and 1100 wide. Whole `pedal_check` run passes (354 ok), the JUCE layer check passes (1179 ok).
 
 **CPU.** Nothing while it is not listening beyond one atomic flag read per block; while listening, one peak compare per block for two seconds. Not measured separately (too small for the bench to see).
 
@@ -1043,3 +1044,17 @@ Asked for by Scott. **Shipped:** `RecorderPanel::handleKey`, handed the keys by 
 **Not verified.** Not clicked on the Gate page in the real standalone: my copy launched and the Pre-Effects tab clicked, but the **+** menu that puts the Gate on the board is a popup I could not drive without moving the real mouse over Scott's desktop, so I stopped. Not heard or used with a real guitar; the 6 dB margin is a guess that hiss in practice rarely exceeds, and a hum that swells later would still open it. Measures at the front of the chain, so it is approximate if the Gate is moved later in the order. The Mac build was not compiled.
 
 **Next.** Output Mono switch.
+
+### Round 47: Output Mono switch (2027-01-02)
+
+**Why this one.** Playing into one speaker, a PA or a phone with a stereo rig (Doubler, Chorus, Space, stereo delay) can make the two sides cancel and the tone thin out; a Mono switch lets you hear what that listener hears (V3 C5 S5).
+
+**Shipped.** A **Mono** button on the bottom bar after the Limiter (72 by 32, labelled, off by default). On, both outputs play the average of left and right. It sits after the Output level and before the limiter, the tuner mute and the recorder, so a take has it too. New parameter `output.mono` (appended; nothing renamed), kept when a preset or Reset loads (like the levels and the limiter), saved with the session. It glides in over 20 ms.
+
+**Tests.** `pedal_check` "Output Mono" (real processor, Doubler on 10 ms so the sides differ): starts off; off the sides differ by up to 0.100; on they are identical sample for sample (difference 0.00000000) and not silent; off again they differ again; the mono side equals the average of a reference rig's two sides to 0.00000000; the button is 72 by 32 and labelled, a click switches the parameter on and off; pictures looked at at 1200 and 1100 wide. Layer check: the switch is kept when a factory preset loads (1199 ok, all pass). Whole `pedal_check` passes.
+
+**CPU.** Off: one atomic read and one branch per block, no per-sample work. On: one multiply-add per sample per side, too small to show in the bench (not measured separately).
+
+**Not verified.** Not heard on a speaker. The click in the real standalone did not land: the posted mouse click at the bar's bottom edge did nothing in my copy (the same method worked on the tab buttons), so the real-app pass covers launch and the button being drawn, not the toggle; the toggle is covered through the real editor in `pedal_check`. No MIDI control was added on purpose (it is a set-up switch, not a live one). The Mac build was not compiled.
+
+**Next.** Play along bar counter.
