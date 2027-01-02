@@ -188,6 +188,7 @@ private:
     juce::ComboBox browseKind;   // which kinds of tone TONE3000 shows: all, amp + cab, amp, pedal
     juce::HyperlinkButton creditLink { "Powered by TONE3000", juce::URL ("https://www.tone3000.com") };
     std::unique_ptr<tone3000::Session> tone3000Session;
+    std::unique_ptr<juce::Component> packChooser, packProgress;   // the pack chooser and the download progress windows (Tone3000Downloads.h)
     juce::String browseStatus;
     int browseStatusAge = 0;
     void showTone3000Setup();

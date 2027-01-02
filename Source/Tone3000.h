@@ -13,6 +13,7 @@
 
 #include <atomic>
 #include <functional>
+#include <map>
 #include <memory>
 #include <vector>
 
@@ -109,6 +110,19 @@ juce::File noteFor (const juce::File& model);
 juce::File imageFor (const juce::File& model);                                 // the tone's picture as downloaded (any image format), or a file that does not exist
 juce::String attributionFor (const juce::File& model);                   // "tone by <creator> (<licence>)" or empty
 
+/** How a download of several models is going (pack name, counts, what is being fetched now, what failed). */
+struct Progress
+{
+    juce::String pack, creator, current, waiting;   // `waiting` says why nothing is moving for a moment (asked to slow down, trying again)
+    int total = 0, done = 0, skipped = 0, failed = 0;
+    bool finished = false, cancelled = false;
+    std::vector<std::pair<int, juce::String>> failures;   // the model's index in the tone, and its name with the reason
+    int handled() const { return done + skipped + failed; }
+};
+
+/** The latest progress of the download in hand (any thread), for a strip in the library window. */
+Progress currentDownload();
+
 // ---- The flow ------------------------------------------------------------------------------------------------------
 class Session : protected juce::Thread
 {
@@ -120,8 +134,10 @@ public:
     std::function<void (const juce::String&)> onStatus;                                  // progress or a reason it stopped
     std::function<void (const Tone&, std::function<void (std::vector<int>)> pick)> onChoose;   // pick (the indexes ticked) or pick ({}) to give up
     std::function<void (const juce::File&, const Tone&, const Choice&)> onDownloaded;
+    std::function<void (const Progress&)> onProgress;                                    // every file of a download of several models
 
     bool start (const Settings&);
+    void retryFailed();                                                                  // after a download with failures: try those again
     void cancel();
     bool running() const { return isThreadRunning(); }
 
@@ -133,16 +149,31 @@ public:
     bool downloadModel (const Tone&, const Choice&, const juce::String& token, int& status, const std::shared_ptr<std::atomic<bool>>& alive);
 
 protected:
+    enum class Outcome { done, skipped, failed, stopped };
+
     void run() override;
     void say (const juce::String&);
+    void downloadPicks (const Tone&, const std::vector<int>& picks, const juce::String& token, int& status);
+    Outcome fetchModel (const Tone&, const Choice&, const juce::String& token, int& status, const std::shared_ptr<std::atomic<bool>>& alive, bool skipExisting, juce::String& why);
+    void publish (bool finished);
+    void paceRequests();
     juce::String fetch (const juce::URL&, const juce::String& bearer, bool post, int& status);
 
     Settings settings;
     std::atomic<bool> stop { false };
     std::shared_ptr<std::atomic<bool>> alive = std::make_shared<std::atomic<bool>> (true);
-    juce::WaitableEvent choiceMade;
+    juce::WaitableEvent choiceMade, retryNow;
     juce::CriticalSection choiceLock;
     std::vector<int> choiceIndexes;
+    Progress progress;
+    std::map<juce::String, juce::File> existingByModel;   // the library's files of the tone being downloaded, read once
+    bool haveExisting = false;
+    juce::uint32 lastRequest = 0;
+    int retryAfterSeconds = 0;
+    int backoffScaleMs = 1000;   // how long one "second" of waiting before a retry is (the checks shorten it)
+    bool offerRetry = true;      // after failures, stay ready for Retry failed (the checks turn it off)
+    juce::String imagePicture;
+    juce::MemoryBlock imageBytes;
 };
 
 /** The browse window's connection: signs the player in once (standard authorization, no tone picked yet), then answers

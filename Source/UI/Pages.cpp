@@ -2,8 +2,10 @@
 #include "../NamLibrary.h"
 #include "../RecommendedPacks.h"
 #include <map>
+#include <set>
 #include "Tone3000Brand.h"
 #include "Tone3000Browser.h"
+#include "Tone3000Downloads.h"
 
 // What the file manager calls the place deleted files go.
 #if JUCE_MAC
@@ -639,45 +641,93 @@ void AmpPage::browseTone3000 (const juce::String& wantToneId, bool cabinet)
         safe->browseStatusAge = 0;
         safe->browseButton.setButtonText ("Browse TONE3000");
     };
-    tone3000Session->onChoose = [safe, loadedFirst] (const tone3000::Tone& tone, std::function<void (std::vector<int>)> pick)
+    auto notifier = std::make_shared<tone3000::ui::dl::LibraryNotifier> ([safe] { if (safe != nullptr) safe->processor.namLibraryBroadcaster.sendChangeMessage(); });
+    auto packRun = std::make_shared<bool> (false);   // a download of several models is running: the progress window tells how it goes, not the last file
+    tone3000Session->onChoose = [safe, loadedFirst, packRun] (const tone3000::Tone& tone, std::function<void (std::vector<int>)> pick)
     {
         if (safe == nullptr) { pick ({}); return; }
         *loadedFirst = false;
 
-        // A window, not a pop-up menu: a menu closes by itself when the app was not the front program a moment ago (the browser was), and that counted as "nothing chosen".
+        // A window of its own, not a pop-up menu: a menu closes by itself when the app was not the front program a moment ago (the browser was), and that counted as "nothing chosen".
+        // It says how many captures the pack holds and which of them are already here, and lets the player choose.
         juce::Process::makeForegroundProcess();
-        auto* window = new juce::AlertWindow (tone.title + " by " + tone.creator, tone3000::licenceText (tone.licence) + "\n\nTick the models you want (each is kept in your NAM library; the first is loaded):", juce::MessageBoxIconType::NoIcon, safe.getComponent());   // (for the recommended list nothing gets loaded, only kept)
-        window->setLookAndFeel (&safe->getLookAndFeel());   // the same dark and gold look as the rest of the app, not the plain system one
-        juce::StringArray names;
+        std::set<juce::String> owned;
 
-        for (const auto& m : tone.models)
-            names.add (m.modelName + (m.size.isNotEmpty() ? "  (" + m.size + ")" : juce::String()) + "  A" + juce::String (m.architecture));
+        for (const auto& e : namlib::scan())
+            if (e.toneId == tone.id)
+                owned.insert (e.model);
 
-        auto list = std::make_shared<ModelTickList> (names);
-        window->addCustomComponent (list.get());
-        window->addButton ("Download", 1, juce::KeyPress (juce::KeyPress::returnKey));
-        window->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
-        window->enterModalState (true, juce::ModalCallbackFunction::create ([window, list, pick] (int result)
-                                 {
-                                     pick (result == 1 ? list->ticked() : std::vector<int>());
-                                 }), true);
+        auto* chooser = new tone3000::ui::dl::PackChooser (tone, [owned] (const tone3000::Choice& c) { return owned.count (c.modelName) > 0; },
+                                                           [safe, pick, packRun] (std::vector<int> picks)
+                                                           {
+                                                               pick (picks);
+
+                                                               if (safe == nullptr)
+                                                                   return;
+
+                                                               *packRun = picks.size() > 1;
+                                                               juce::MessageManager::callAsync ([safe] { if (safe != nullptr) safe->packChooser.reset(); });
+                                                           });
+        auto frame = std::make_unique<tone3000::ui::dl::Frame> (tone.title, chooser, 700, 620, 560, 460, true);
+        frame->onClose = [chooser] { chooser->cancelled(); };
+        safe->packChooser = std::move (frame);
     };
-    tone3000Session->onDownloaded = [safe, loadedFirst] (const juce::File& file, const tone3000::Tone& tone, const tone3000::Choice& choice)
+    tone3000Session->onProgress = [safe, packRun, notifier] (const tone3000::Progress& p)
+    {
+        if (safe == nullptr)
+            return;
+
+        if (p.total > 1)
+        {
+            if (safe->packProgress == nullptr)
+            {
+                auto frame = std::make_unique<tone3000::ui::dl::DownloadFrame> ([safe] { if (safe != nullptr && safe->tone3000Session != nullptr) safe->tone3000Session->cancel(); },
+                                                                                  [safe] { if (safe != nullptr && safe->tone3000Session != nullptr) safe->tone3000Session->retryFailed(); });
+                safe->packProgress = std::move (frame);
+            }
+
+            auto* window = static_cast<tone3000::ui::dl::DownloadFrame*> (safe->packProgress.get());
+            window->update (p);
+
+            if (p.handled() == 0 && ! p.finished)
+                window->show();   // a new download: the window comes back even if the last one was closed
+
+            if (p.finished && p.failed > 0 && ! p.cancelled)
+                window->show();   // something needs the player: bring the window back if it was closed
+
+            if (! p.finished)
+            {
+                safe->browseStatus = p.pack + ": " + juce::String (p.handled()) + " of " + juce::String (p.total) + (p.current.isNotEmpty() ? "  -  " + p.current : juce::String());
+                safe->browseStatusAge = 0;
+            }
+            else
+            {
+                notifier->flush();   // the library windows look once more now that the files have stopped arriving
+                safe->browseStatus = p.cancelled ? "Cancelled: " + juce::String (p.done) + " of " + juce::String (p.total) + " from " + p.pack + " are in your library."
+                                                 : p.pack + ": " + juce::String (p.done) + " downloaded" + (p.failed > 0 ? ", " + juce::String (p.failed) + " failed (Retry failed in the download window)" : juce::String()) + ".";
+            }
+        }
+    };
+    tone3000Session->onDownloaded = [safe, loadedFirst, notifier, packRun] (const juce::File& file, const tone3000::Tone& tone, const tone3000::Choice& choice)
     {
         if (safe == nullptr) return;
 
         if (file.hasFileExtension ("wav"))   // a cabinet impulse response: kept in the library's Cabinets
-            safe->processor.namLibraryBroadcaster.sendChangeMessage();
+            notifier->poke();
         else if (! *loadedFirst)   // several models in one go: all are kept in the library, the first is loaded into the channel in use
         {
             *loadedFirst = true;
             safe->chooseProfile (safe->processor.apvts.getRawParameterValue ("channel")->load() > 0.5f ? 1 : 0, file);
         }
         else
-            safe->processor.namLibraryBroadcaster.sendChangeMessage();   // already in the library: let the Library window show it
-        safe->browseStatus = "Downloaded " + choice.modelName + " by " + tone.creator + " (" + tone3000::licenceText (tone.licence) + ")";
-        safe->browseStatusAge = 0;
-        safe->browseButton.setButtonText ("Browse TONE3000");
+            notifier->poke();   // already in the library: let the Library window show it (at most every two seconds, so a big pack does not make it rescan for every file)
+
+        if (! *packRun)
+        {
+            safe->browseStatus = "Downloaded " + choice.modelName + " by " + tone.creator + " (" + tone3000::licenceText (tone.licence) + ")";
+            safe->browseStatusAge = 0;
+            safe->browseButton.setButtonText ("Browse TONE3000");
+        }
     };
 
     if (tone3000Session->start (settings))

@@ -533,85 +533,272 @@ void Session::run()
         return;
     }
 
-    int done = 0;
+    downloadPicks (tone, picks, token, status);
+}
 
-    for (size_t n = 0; n < picks.size() && ! stop; ++n)
+// ---- Downloading several models: paced, retried, with progress ----------------------------------------------------------------
+static juce::CriticalSection latestLock;
+static Progress latestProgress;
+
+Progress currentDownload()
+{
+    const juce::ScopedLock sl (latestLock);
+    return latestProgress;
+}
+
+void Session::publish (bool finished)
+{
+    progress.finished = finished;
+    progress.cancelled = finished && stop;
+    { const juce::ScopedLock sl (latestLock); latestProgress = progress; }
+    juce::MessageManager::callAsync ([cb = onProgress, p = progress, alive = alive] { if (*alive && cb) cb (p); });
+}
+
+void Session::retryFailed() { retryNow.signal(); }
+
+void Session::paceRequests()
+{
+    // TONE3000 allows 100 requests a minute; a model is one request, so one every 1.2 seconds (50 a minute) leaves room for everything else the app asks.
+    constexpr juce::uint32 gap = 1200;
+
+    while (! stop)
     {
-        const auto& pick = tone.models[(size_t) picks[n]];
-        say ("Downloading " + pick.modelName + (picks.size() > 1 ? " (" + juce::String ((int) n + 1) + " of " + juce::String ((int) picks.size()) + ")" : juce::String()) + "...");
+        const auto since = juce::Time::getMillisecondCounter() - lastRequest;
 
-        if (downloadModel (tone, pick, token, status, alive))
-            ++done;
+        if (lastRequest == 0 || since >= gap)
+            break;
+
+        juce::Thread::sleep ((int) juce::jmin<juce::uint32> (gap - since, 100));
     }
 
-    if (picks.size() > 1)
-        say ("Downloaded " + juce::String (done) + " of " + juce::String ((int) picks.size()) + " models from \"" + tone.title + "\".");
+    lastRequest = juce::Time::getMillisecondCounter();
+}
+
+void Session::downloadPicks (const Tone& tone, const std::vector<int>& picks, const juce::String& token, int& status)
+{
+    const bool isIr = tone.format == "ir";
+    existingByModel.clear();
+
+    for (const auto& e : namlib::scan())   // one look at the library for the whole download, not one per file
+        if (e.toneId == tone.id && (e.gear == "cab") == isIr)
+            existingByModel[e.model] = e.file;
+
+    haveExisting = true;
+    progress = {};
+    progress.pack = tone.title;
+    progress.creator = tone.creator;
+    progress.total = (int) picks.size();
+    publish (false);
+
+    std::vector<int> todo = picks;
+    const auto started = juce::Time::getMillisecondCounter();
+
+    for (;;)
+    {
+        for (size_t n = 0; n < todo.size() && ! stop; ++n)
+        {
+            const auto& pick = tone.models[(size_t) todo[n]];
+            progress.current = pick.modelName;
+            progress.waiting = {};
+            say ("Downloading " + pick.modelName + " (" + juce::String (progress.done + progress.skipped + progress.failed + 1) + " of " + juce::String (progress.total) + ")...");
+            publish (false);
+            juce::String why;
+
+            switch (fetchModel (tone, pick, token, status, alive, true, why))
+            {
+                case Outcome::done:    ++progress.done; break;
+                case Outcome::skipped: ++progress.skipped; break;
+                case Outcome::stopped: break;
+                case Outcome::failed:
+                    ++progress.failed;
+                    progress.failures.push_back ({ todo[n], pick.modelName + (why.isNotEmpty() ? ": " + why : juce::String()) });
+                    break;
+            }
+        }
+
+        progress.current = {};
+        progress.waiting = {};
+        publish (true);
+
+        if (stop || progress.failures.empty() || ! offerRetry)
+            break;
+
+        say (juce::String (progress.failed) + " file(s) did not come down; Retry failed in the download window tries them again.");
+        retryNow.reset();
+
+        bool retry = false;
+
+        while (! stop && ! (retry = retryNow.wait (200)) && juce::Time::getMillisecondCounter() - started < 20 * 60 * 1000) {}   // the window stays ready to retry for a while
+
+        if (stop || ! retry)
+            break;
+
+        todo.clear();
+
+        for (const auto& f : progress.failures)
+            todo.push_back (f.first);
+
+        progress.failed = 0;
+        progress.failures.clear();
+        publish (false);
+    }
+
+    haveExisting = false;
 }
 
 bool Session::downloadModel (const Tone& tone, const Choice& pick, const juce::String& token, int& status, const std::shared_ptr<std::atomic<bool>>& alive)
 {
+    juce::String why;
+    return fetchModel (tone, pick, token, status, alive, false, why) == Outcome::done;
+}
 
+Session::Outcome Session::fetchModel (const Tone& tone, const Choice& pick, const juce::String& token, int& status,
+                                      const std::shared_ptr<std::atomic<bool>>& alive, bool skipExisting, juce::String& why)
+{
     const bool isIr = tone.format == "ir";
 
     // A file of this tone and model that is already in the library is replaced in place, so a second download never duplicates it
     // and the favourite, type and gain folder the player set (kept in the note beside it) stay.
     juce::File existing;
 
-    for (const auto& e : namlib::scan())
-        if (e.toneId == tone.id && e.model == pick.modelName && (e.gear == "cab") == isIr)
-        {
-            existing = e.file;
-            break;
-        }
+    if (haveExisting)
+    {
+        if (const auto it = existingByModel.find (pick.modelName); it != existingByModel.end() && it->second.existsAsFile())
+            existing = it->second;
+    }
+    else
+        for (const auto& e : namlib::scan())
+            if (e.toneId == tone.id && e.model == pick.modelName && (e.gear == "cab") == isIr)
+            {
+                existing = e.file;
+                break;
+            }
+
+    if (skipExisting && existing != juce::File())
+        return Outcome::skipped;
 
     auto folder = (isIr ? namlib::cabinetRoot() : modelFolder()).getChildFile (safeFileName (tone.title));   // the library groups by amp: one folder per tone
     folder.createDirectory();
     const auto target = existing != juce::File() ? existing : folder.getNonexistentChildFile (safeFileName (tone.creator + " - " + pick.modelName), isIr ? ".wav" : ".nam", false);
     const auto partial = target.withFileExtension ("part");
+    const bool remote = pick.url.startsWithIgnoreCase ("http");
+    bool fetched = false;
 
+    for (int attempt = 0; attempt < 3 && ! stop && ! fetched; ++attempt)
     {
-        auto options = juce::URL::InputStreamOptions (juce::URL::ParameterHandling::inAddress).withConnectionTimeoutMs (30000)
-                           .withStatusCode (&status).withExtraHeaders ("Authorization: Bearer " + token + "\r\n");
+        if (attempt > 0)
+        {
+            // Too many requests, a busy server or a dropped connection: wait (as long as TONE3000 asks for, when it says) and try again.
+            const int waitSeconds = retryAfterSeconds > 0 ? juce::jmin (retryAfterSeconds, 120) : (status == 429 ? 15 : 4) * attempt;
+            retryAfterSeconds = 0;
+
+            const int step = juce::jmax (1, backoffScaleMs / 10);   // a tenth of a "second" (the checks shorten the second)
+
+            for (int tenths = waitSeconds * 10; tenths > 0 && ! stop; --tenths)
+            {
+                if (tenths % 10 == 0)
+                {
+                    progress.waiting = (status == 429 ? "TONE3000 asked us to slow down; trying again in " : "Trying again in ") + juce::String (tenths / 10) + " s";
+
+                    if (haveExisting)
+                        publish (false);
+                }
+
+                juce::Thread::sleep (step);
+            }
+
+            progress.waiting = {};
+
+            if (haveExisting)
+                publish (false);
+        }
+
+        if (stop)
+            break;
+
+        if (remote)
+            paceRequests();
+
+        juce::StringPairArray headers;
+        auto options = juce::URL::InputStreamOptions (juce::URL::ParameterHandling::inAddress).withConnectionTimeoutMs (20000)   // also how long a stalled read waits
+                           .withStatusCode (&status).withResponseHeaders (&headers).withExtraHeaders ("Authorization: Bearer " + token + "\r\n");
+        status = 0;
         auto in = juce::URL (pick.url).createInputStream (options);
         juce::FileOutputStream out (partial);
 
         if (in == nullptr || status >= 400 || ! out.openedOk())
         {
+            out.flush();
             partial.deleteFile();
-            say ("The download failed (answer " + juce::String (status) + ").");
-            return false;
+            why = status > 0 ? "answer " + juce::String (status) : juce::String ("no answer");
+            retryAfterSeconds = headers.getValue ("Retry-After", "0").getIntValue();
+
+            if (status >= 400 && status < 500 && status != 429 && status != 408)
+                break;   // a "no" that asking again will not change
+
+            continue;
         }
 
         out.setPosition (0);
         out.truncate();
         char buffer[65536];
         juce::int64 total = 0;
+        bool tooBig = false, broken = false;
 
         while (! stop)
         {
             const int n = in->read (buffer, sizeof (buffer));
 
-            if (n <= 0)
-                break;
+            if (n < 0) { broken = true; break; }
+            if (n == 0) break;
 
             out.write (buffer, (size_t) n);
             total += n;
 
             if (total > 200LL * 1024 * 1024)
             {
-                out.flush();
-                partial.deleteFile();
-                say ("That file is far bigger than a model or an impulse response; stopped.");
-                return false;
+                tooBig = true;
+                break;
             }
         }
+
+        out.flush();
+        const auto promised = headers.getValue ("Content-Length", "0").getLargeIntValue();
+
+        if (tooBig)
+        {
+            partial.deleteFile();
+            why = "far bigger than a model or an impulse response";
+            say ("That file is far bigger than a model or an impulse response; stopped.");
+            return Outcome::failed;
+        }
+
+        if (stop)
+            break;
+
+        if (broken || total == 0 || (promised > 0 && total < promised))
+        {
+            partial.deleteFile();
+            why = "the connection dropped";
+            status = 0;
+            continue;
+        }
+
+        fetched = true;
     }
 
-    if (stop || partial.getSize() == 0 || ! (target.deleteFile() || ! target.existsAsFile()) || ! partial.moveFileTo (target))
+    if (! fetched || stop || partial.getSize() == 0 || ! (target.deleteFile() || ! target.existsAsFile()) || ! partial.moveFileTo (target))
     {
         partial.deleteFile();
-        say ("The download did not finish.");
-        return false;
+
+        if (stop)
+            return Outcome::stopped;
+
+        if (why.isEmpty())
+            why = "could not be saved";
+
+        say ("Download failed: " + pick.modelName + " (" + why + ").");
+        return Outcome::failed;
     }
 
     // Keep whatever the player already set in the note (favourite, type, gain folder); refresh what TONE3000 says.
@@ -630,19 +817,23 @@ bool Session::downloadModel (const Tone& tone, const Choice& pick, const juce::S
 
     if (tone.imageUrl.startsWithIgnoreCase ("https://"))   // the tone's picture, kept beside the model so the loaded tone can show it without the network
     {
-        int imageStatus = 0;
-        auto imageOptions = juce::URL::InputStreamOptions (juce::URL::ParameterHandling::inAddress).withConnectionTimeoutMs (15000).withStatusCode (&imageStatus);
-        juce::MemoryBlock bytes;
+        if (imagePicture != tone.imageUrl)   // one tone, one picture: fetched once, however many of its models come down
+        {
+            imagePicture = tone.imageUrl;
+            imageBytes.reset();
+            int imageStatus = 0;
+            auto imageOptions = juce::URL::InputStreamOptions (juce::URL::ParameterHandling::inAddress).withConnectionTimeoutMs (15000).withStatusCode (&imageStatus);
 
-        if (auto in = juce::URL (tone.imageUrl).createInputStream (imageOptions); in != nullptr && imageStatus < 400)
-            in->readIntoMemoryBlock (bytes, 8 * 1024 * 1024);
+            if (auto in = juce::URL (tone.imageUrl).createInputStream (imageOptions); in != nullptr && imageStatus < 400)
+                in->readIntoMemoryBlock (imageBytes, 8 * 1024 * 1024);
+        }
 
-        if (bytes.getSize() > 0)
-            imageFor (target).replaceWithData (bytes.getData(), bytes.getSize());
+        if (imageBytes.getSize() > 0)
+            imageFor (target).replaceWithData (imageBytes.getData(), imageBytes.getSize());
     }
 
     juce::MessageManager::callAsync ([cb = onDownloaded, target, tone, pick, alive = alive] { if (*alive && cb) cb (target, tone, pick); });
-    return true;
+    return Outcome::done;
 }
 
 
