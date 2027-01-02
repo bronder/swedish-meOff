@@ -5197,6 +5197,10 @@ CabPage::CabPage (AmpProcessor& p)
     irList1.onChange = [this] { irListChanged (0); };
     irList2.onChange = [this] { irListChanged (1); };
 
+    // A click on the name box opens the library window on Cabinets for that slot (the plain file picker is the fallback where nothing has wired it).
+    irList1.takeOver = [this] { if (openLibraryOnCabinets) openLibraryOnCabinets (0); else chooseIrFile (0); };
+    irList2.takeOver = [this] { if (openLibraryOnCabinets) openLibraryOnCabinets (1); else chooseIrFile (1); };
+
     const auto& info = blocks::info (blocks::Cab);
     const std::function<juce::String (double)> formats[] = { blendText, decibelsText, alignText, {}, {}, lowCutText, highCutText };
 
@@ -6906,6 +6910,12 @@ void SearchableCombo::showPopup()
     // A ComboBox marks itself "menu active" when clicked and clears that only when its own PopupMenu closes. This list is not a
     // PopupMenu, so without this the second click on it does nothing, ever (the first click after the app starts works).
     hidePopup();
+
+    if (takeOver)
+    {
+        takeOver();
+        return;
+    }
 
     if (openBox != nullptr || blockReopen)
     {

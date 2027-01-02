@@ -376,6 +376,9 @@ public:
     /** Optional: the ids of the entries to list first, under a "Favourites" heading (the whole list follows under "All"). */
     std::function<std::vector<int>()> favouriteIds;
 
+    /** Optional: when set, a click on the box calls this instead of dropping the searchable list (the cab page uses it to open the library window). */
+    std::function<void()> takeOver;
+
     /** What the empty search box says. */
     juce::String searchHint { "Type to find a preset" };
 

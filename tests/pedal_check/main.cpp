@@ -1640,6 +1640,25 @@ int main (int argc, char** argv)
         };
         walk (cab);
         check (searchable >= 2 && plain == 0, "both cabinet IR lists are searchable (" + juce::String (searchable) + " found)");
+        // A click on either name box opens the library window on Cabinets for its slot, not the old drop-down.
+        std::vector<int> asked;
+        cab.openLibraryOnCabinets = [&asked] (int slot) { asked.push_back (slot); };
+        std::vector<ui::SearchableCombo*> boxes;
+        std::function<void (juce::Component&)> find = [&] (juce::Component& c)
+        {
+            for (auto* child : c.getChildren())
+            {
+                if (auto* box = dynamic_cast<ui::SearchableCombo*> (child))
+                    boxes.push_back (box);
+
+                find (*child);
+            }
+        };
+        find (cab);
+        for (auto* box : boxes)
+            box->showPopup();
+        check (boxes.size() == 2 && asked == std::vector<int> { 0, 1 } && ! boxes[0]->isSearchOpen() && ! boxes[1]->isSearchOpen(),
+               "a click on either cabinet name box opens the library on Cabinets for that slot (asked for " + juce::String (asked.size()) + ")");
         std::vector<ui::PresetRow> irRows { { "Built-in cabinet", 2, false }, { "Vintage 4x12 SM57 close", 3, false }, { "Modern 2x12 ribbon", 4, false }, { "Room mic", 5, false }, { "Vintage 1x12 open back", 6, false } };
         ui::PresetSearch popup (ui::withFavouriteSection (irRows, { 6, 3 }), 3, [] (int) {});
         popup.setHint ("Type to find a cabinet file");
