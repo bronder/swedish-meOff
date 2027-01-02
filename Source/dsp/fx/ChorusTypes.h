@@ -16,6 +16,7 @@
 #include "FxUtil.h"
 #include <algorithm>
 #include <cmath>
+#include <complex>
 #include <cstdint>
 
 namespace amp::fx
@@ -226,6 +227,58 @@ inline float chorusToneHz (float knob)
 {
     const float k = std::max (0.0f, std::min (10.0f, knob));
     return k >= 9.95f ? 0.0f : 1400.0f * std::pow (2.0f, 0.38f * k);   // 1.4 kHz at 0, 5.1 kHz at 5, 19 kHz at 9.9
+}
+
+/** The Chorus's gain at one pitch (the left side, dry and effect together) with the sweep at `phase` (turns): the same arithmetic as the effect, for the
+    page's picture. Classic is the single 14 ms voice; the other types add up their voices and pass them through their own low and high cut; Tone, if it is
+    in the path, takes the highs off the effect too. */
+inline double chorusResponse (int type, float mix, float depth, float phase, double hz, double sampleRate, float toneKnob)
+{
+    using C = std::complex<double>;
+    const double pi = 3.14159265358979, w = 2.0 * pi * hz / sampleRate, wet = 0.5 * clamp01 (mix);
+    const auto z = [w] (double k) { return std::polar (1.0, -w * k); };
+    const auto lowpass = [&] (double fc, double q)
+    {
+        const C s (0.0, std::tan (w * 0.5) / std::tan (pi * std::min (fc, sampleRate * 0.45) / sampleRate));
+        return C (1.0) / (s * s + s / q + 1.0);
+    };
+    const auto highpass = [&] (double fc, double q)
+    {
+        const C s (0.0, std::tan (w * 0.5) / std::tan (pi * std::min (fc, sampleRate * 0.45) / sampleRate));
+        return s * s / (s * s + s / q + 1.0);
+    };
+
+    C effect;
+
+    if (type <= 0 || type >= chorusTypeCount)
+    {
+        const double ms = 14.0 + 6.0 * depth * std::sin (2.0 * pi * phase);
+        effect = z (std::max (1.0, ms * 0.001 * sampleRate));
+    }
+    else
+    {
+        const auto& v = chorusVoicings[type];
+        double power = 0.0, powerR = 0.0;
+        C sum (0.0);
+
+        for (int i = 0; i < v.voices; ++i)
+        {
+            power += (double) v.toLeft[i] * v.toLeft[i];
+            powerR += (double) v.toRight[i] * v.toRight[i];
+            const double ms = v.centreMs[i] + v.sweepMs * depth * std::sin (2.0 * pi * (phase + v.phase[i]));
+            sum += (double) v.toLeft[i] * z (std::max (1.0, ms * 0.001 * sampleRate));
+        }
+
+        effect = sum * ((double) dbToGain (v.trimDb) / std::sqrt (std::max (power, powerR)))
+                     * highpass (v.lowCutHz, 0.5412) * highpass (v.lowCutHz, 1.3066) * lowpass (v.highCutHz, 0.7071);
+    }
+
+    const float toneHz = chorusToneHz (toneKnob);
+
+    if (toneHz > 0.0f)
+        effect *= lowpass (toneHz, 0.7071);
+
+    return std::abs ((1.0 - wet) + wet * effect);
 }
 
 class ChorusTone
