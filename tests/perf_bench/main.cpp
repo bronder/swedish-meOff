@@ -65,7 +65,7 @@ Result run (const Setup& setup, const juce::File& profile, double seconds)
     setup (p);
     p.prepareToPlay (rate, block);   // models and rooms are rebuilt for the settings
     waitLoaded (p, 0);
-    juce::Thread::sleep (300);       // the room builder thread
+    juce::Thread::sleep (2500);      // the room builder thread (the long rooms take a moment)
 
     juce::MidiBuffer midi;
     juce::AudioBuffer<float> buffer (2, block);
@@ -226,6 +226,23 @@ int main (int argc, char** argv)
             std::printf ("mode %d: error over the whole run %.1f dB below the signal, steady parts %.1f dB, worst single sample %.2g at %.3f s\n", mode,
                          10.0 * std::log10 (std::max (1e-30, sumErr) / sumSig), 10.0 * std::log10 (std::max (1e-30, sumErrSteady) / sumSigSteady), worst, worstT);
         }
+        return 0;
+    }
+
+    if (only == "Reverb")   // every reverb type, Shimmer off and up; the guitar goes through the built-in amp, so the rows show the reverb on its own
+    {
+        const char* typeNames[5] = { "Room", "Plate", "Hall", "Cathedral", "Spring" };
+        const auto go = [&] (const std::string& name, const Setup& setup) { row (name, run (setup, juce::File(), seconds)); };
+        go ("reverb switched off", [] (AmpProcessor& p) { setBool (p, "reverb.on", false); });
+        for (int t = 0; t < 5; ++t)
+            for (int sh : { 0, 3, 5, 10 })
+                go (std::string (typeNames[t]) + ", Shimmer " + std::to_string (sh), [=] (AmpProcessor& p)
+                {
+                    setBool (p, "reverb.on", true);
+                    setKnob (p, "reverb.type", (float) t / 4.0f);
+                    setKnob (p, "room", 0.5f);
+                    setKnob (p, "reverb.shimmer", (float) sh / 10.0f);
+                });
         return 0;
     }
 
