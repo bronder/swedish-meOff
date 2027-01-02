@@ -7520,6 +7520,7 @@ void MetronomePanel::resized()
 
 //==============================================================================
 constexpr int PlayAlongPanel::speedValues[7];
+constexpr int PlayAlongPanel::barLoopCounts[4];
 
 namespace
 {
@@ -7598,6 +7599,16 @@ PlayAlongPanel::PlayAlongPanel (AmpProcessor& p) : processor (p)
     };
     barBeats.setButtonText (juce::String (processor.getBarCounter().beatsPerBar) + " beats");
 
+    for (int i = 0; i < 4; ++i)
+    {
+        auto& chip = barLoop[i];
+        chip.setButtonText (juce::String (barLoopCounts[i]) + (barLoopCounts[i] == 1 ? " bar" : " bars"));
+        chip.getProperties().set ("chip", true);
+        chip.setTooltip ("Loop " + juce::String (barLoopCounts[i]) + (barLoopCounts[i] == 1 ? " bar" : " bars") + " from the start of the bar the song is in now, and turn Loop on");
+        chip.onClick = [this, i] { loopBars (barLoopCounts[i]); };
+        addAndMakeVisible (chip);
+    }
+
     levelSlider.setColour (juce::Slider::thumbColourId, fd::goldHi());
     levelSlider.setColour (juce::Slider::trackColourId, fd::gold().withAlpha (0.7f));
     levelSlider.setColour (juce::Slider::backgroundColourId, juce::Colour (0xff26282d));
@@ -7658,6 +7669,36 @@ void PlayAlongPanel::restartBarCounter()
 {
     processor.getBarCounter() = {};
     barBeats.setButtonText ("4 beats");
+}
+
+// Loops `bars` bars from the start of the bar the song is in (the first bar while it is still in the count-in), ending at the end of the track at the latest.
+void PlayAlongPanel::loopBars (int bars)
+{
+    auto& player = processor.getPlayAlong();
+
+    if (! player.hasTrack())
+    {
+        notice = "Open a track first.";
+        repaint();
+        return;
+    }
+
+    auto& counter = processor.getBarCounter();
+    const auto place = counter.locate (player.getPosition());
+    const double start = juce::jmax (0.0, counter.startOfBar (place.beforeStart ? 1 : place.bar));
+    const double end = juce::jmin (player.getLength(), start + (double) bars * (double) counter.beatsPerBar * counter.secondsPerBeat());
+
+    if (end <= start + 0.05)
+    {
+        notice = "That bar is at the very end of the track; go back a little first.";
+        repaint();
+        return;
+    }
+
+    notice = {};
+    player.setLoop (true, start, end);
+    loopButton.setToggleState (true, juce::dontSendNotification);
+    repaint();
 }
 
 void PlayAlongPanel::setBarTempo (double bpm)
@@ -7816,6 +7857,9 @@ void PlayAlongPanel::resized()
     barTap.setBounds (juce::Rectangle<float> (948.0f, 392.0f, 132.0f, 44.0f).toNearestInt());
     barMark.setBounds (juce::Rectangle<float> (720.0f, 446.0f, 190.0f, 44.0f).toNearestInt());
     barBeats.setBounds (juce::Rectangle<float> (918.0f, 446.0f, 162.0f, 44.0f).toNearestInt());
+
+    for (int i = 0; i < 4; ++i)
+        barLoop[i].setBounds (juce::Rectangle<float> (720.0f + 92.0f * (float) i, 566.0f, 84.0f, 38.0f).toNearestInt());
 }
 
 void PlayAlongPanel::paint (juce::Graphics& g)
@@ -7852,11 +7896,13 @@ void PlayAlongPanel::paint (juce::Graphics& g)
                                    : "Bar " + juce::String (place.bar) + "  beat " + juce::String (place.beat);
         g.setColour (has ? fd::goldHi() : fd::creamDim());
         g.setFont (fd::font (fd::Face::Bold, 30.0f));
-        g.drawText (reading, juce::Rectangle<float> (barArea.getX(), 504.0f, barArea.getWidth(), 40.0f), juce::Justification::centredLeft, false);
+        g.drawText (reading, juce::Rectangle<float> (barArea.getX(), 498.0f, barArea.getWidth(), 40.0f), juce::Justification::centredLeft, false);
         g.setColour (fd::creamDim());
+        g.setFont (fd::font (fd::Face::Bold, 11.5f, 0.2f));
+        g.drawText ("LOOP FROM THIS BAR", juce::Rectangle<float> (barArea.getX(), 548.0f, barArea.getWidth(), 16.0f), juce::Justification::centredLeft, false);
         g.setFont (fd::font (fd::Face::Medium, 12.0f));
-        g.drawFittedText ("Set the song's tempo (or tap it), play or pause on its first beat and press Beat 1 here. The count follows the song, at any speed.",
-                          juce::Rectangle<int> ((int) barArea.getX(), 550, (int) barArea.getWidth(), 36), juce::Justification::topLeft, 2);
+        g.drawFittedText ("Set the tempo (or tap it), pause on the song's first beat, press Beat 1 here.",
+                          juce::Rectangle<int> ((int) barArea.getX(), 608, (int) barArea.getWidth(), 30), juce::Justification::topLeft, 2);
     }
 
     // The picture of the track, on dark glass so no text sits on the flames.
@@ -7929,7 +7975,7 @@ void PlayAlongPanel::paint (juce::Graphics& g)
     g.setColour (fd::creamDim());
     g.setFont (fd::font (fd::Face::Medium, 13.0f));
     g.drawText ("Slower keeps the pitch.", juce::Rectangle<float> (64.0f, 526.0f, 600.0f, 24.0f), juce::Justification::centredLeft, true);
-    g.drawText ("Its own level; the Output knob does not move it. It is not recorded in a take.", juce::Rectangle<float> (64.0f + 420.0f, 582.0f, 590.0f, 30.0f), juce::Justification::centredLeft, true);
+    g.drawText ("Its own level; the Output knob does not move it. It is not recorded in a take.", juce::Rectangle<float> (64.0f, 614.0f, 640.0f, 22.0f), juce::Justification::centredLeft, true);
 }
 
 //==============================================================================

@@ -994,6 +994,31 @@ int main (int argc, char** argv)
             check (place.beforeStart && std::abs (place.secondsToStart - 2.0) < 0.1, "before that it reads Count-in");
             place = at (3.0 + 4.0 * 2.0 + 1.1);
             check (place.bar == 3 && place.beat == 2, "11 s on at 60 BPM after a mark at 3 s is bar 3 beat 2 (8 s = two bars, +1.1 s)");
+            {   // Loop from this bar
+                counter.setBpm (120.0); counter.setBeatsPerBar (4); counter.firstBeat = 0.0;   // a bar is 2 s
+                pa.setLoop (false, 0.0, 12.0);
+                place = at (5.2);                                                              // in bar 3, which starts at 4.0
+                page.barLoopButton (1).onClick();                                              // "2 bars"
+                check (pa.isLooping() && std::abs (pa.getLoopStart() - 4.0) < 1e-6 && std::abs (pa.getLoopEnd() - 8.0) < 1e-6, "2 bars from bar 3 loops 4.0 to 8.0 s and turns Loop on (" + juce::String (pa.getLoopStart(), 2) + " to " + juce::String (pa.getLoopEnd(), 2) + ")");
+                check (page.loopToggle().getToggleState(), "and the Loop button shows it");
+                page.barLoopButton (0).onClick();
+                check (std::abs (pa.getLoopStart() - 4.0) < 1e-6 && std::abs (pa.getLoopEnd() - 6.0) < 1e-6, "1 bar is 4.0 to 6.0 s");
+                page.barLoopButton (3).onClick();
+                check (std::abs (pa.getLoopStart() - 4.0) < 1e-6 && std::abs (pa.getLoopEnd() - 12.0) < 1e-6, "8 bars would pass the end of the 12 s track: it stops at 12.0 (" + juce::String (pa.getLoopEnd(), 2) + ")");
+                counter.firstBeat = 3.0;
+                place = at (1.0);                                                              // count-in: bar 1 starts at 3.0
+                page.barLoopButton (2).onClick();
+                check (std::abs (pa.getLoopStart() - 3.0) < 1e-6 && std::abs (pa.getLoopEnd() - 11.0) < 1e-6, "in the count-in, 4 bars loop from bar 1 (3.0 to 11.0)");
+                counter.setBpm (60.0); counter.firstBeat = 0.0;
+                at (9.5);
+                page.barLoopButton (0).onClick();
+                check (std::abs (pa.getLoopStart() - 8.0) < 1e-6 && std::abs (pa.getLoopEnd() - 12.0) < 1e-6, "at 60 BPM a bar is 4 s: bar 3 of 9.5 s is 8.0 to 12.0");
+                counter.setBpm (120.0);
+                pa.setLoop (false, 0.0, 12.0);
+                pa.seek (11.99);
+                page.barLoopButton (0).onClick();
+                pa.setLoop (false, 0.0, 12.0);
+            }
             page.load (wav);
             check (counter.bpm == 120.0 && counter.firstBeat == 0.0 && counter.beatsPerBar == 4 && page.barBeatsButton().getButtonText() == "4 beats", "loading a track starts the counter over");
             // tap: five taps 0.5 s apart make 120 BPM (the tap uses the wall clock, so here the page's own rule is checked through the tempo rule)

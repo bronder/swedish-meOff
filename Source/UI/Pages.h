@@ -620,6 +620,7 @@ public:
     juce::TextButton& barMarkButton() { return barMark; }
     juce::TextButton& barBeatsButton() { return barBeats; }
     juce::TextButton& barTapButton() { return barTap; }
+    juce::TextButton& barLoopButton (int index) { return barLoop[index]; }
 
 private:
     void timerCallback() override;
@@ -634,6 +635,9 @@ private:
     juce::TextButton barTempoDown { "-" }, barTempoUp { "+" }, barTap { "Tap" }, barMark { "Beat 1 here" }, barBeats { "4 beats" };
     juce::Rectangle<float> barArea, barTempoArea;
     midictl::TapTempo barTapper;
+    juce::TextButton barLoop[4];                         // "1 bar" ... "8 bars": loop that many bars from the start of the bar the song is in
+    static constexpr int barLoopCounts[4] = { 1, 2, 4, 8 };
+    void loopBars (int bars);
     void restartBarCounter();
     void setBarTempo (double bpm);
     juce::Slider levelSlider { juce::Slider::LinearHorizontal, juce::Slider::NoTextBox };

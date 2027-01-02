@@ -58,7 +58,7 @@ Checked against master and the other worktrees on 2026-12-29: none of these exis
 | Clip lamps on the Input and Output ladders | 4 | 5 | 5 | 14 | **Done in round 44** |
 | Gate Set threshold (listen to the hiss, set Threshold just above it) | 4 | 5 | 5 | 14 | **Done in round 46** |
 | Output Mono switch (one speaker, PA, phone) | 3 | 5 | 5 | 13 | **Done in round 47** |
-| Play along bar counter (bar and beat from a tempo you give and a beat 1 you mark) | 3 | 4 | 4 | 11 | **Done in round 48** (looping by bars and saving the counter per track are left) |
+| Play along bar counter (bar and beat from a tempo you give and a beat 1 you mark) | 3 | 4 | 4 | 11 | **Done in round 48**; **loop from this bar done in round 49** (saving the counter per track is left) |
 
 ## Round log
 
@@ -1075,3 +1075,19 @@ Asked for by Scott. **Shipped:** `RecorderPanel::handleKey`, handed the keys by 
 **Not verified.** The **Tap** button uses the wall clock and was not tapped (the tap rule itself is the one the metronome's tap uses, tested in `midi_tests`). Not used on a real song, so the "count stays right over a long song" claim rests on the arithmetic test, not on ears; a song whose tempo drifts will drift from the counter. Not clicked in the real standalone (see round 47: posted clicks near the bottom of the window did not land, and the Play along page needs a track file chosen in a dialog). The Mac build was not compiled.
 
 **Next.** Loop by bars: **Loop bars from / to** fields that set the loop from the counter.
+
+### Round 49: Play along loop from this bar (2027-01-02)
+
+**Why this one.** Round 48's Next: with a bar counter, the way players practise a hard passage is "bars 17 to 20 again and again", and the page still made them drag across a picture to find it (V4 C5 S4).
+
+**Shipped.** Four labelled chips under the bar counter, **LOOP FROM THIS BAR**: **1 bar**, **2 bars**, **4 bars**, **8 bars** (84 by 38). One press loops that many bars from the start of the bar the song is in now (bar 1 while it is in the count-in), ends at the track's end at the latest, turns Loop on and lights the Loop button; the drag on the picture and [ and ] still work and can refine it. If the bar is at the very end of the track it says so on the page and leaves the loop alone. No new parameter or saved state.
+
+**Also fixed.** The caption under the Track level slider moved under the slider (it ran across the counter's new chips).
+
+**Tests.** `pedal_check` "Play along" (real processor and page, 6 new checks): at 120 BPM with the song in bar 3 (4.0 s), 2 bars loops 4.0 to 8.0 s and turns Loop on, 1 bar is 4.0 to 6.0, 8 bars stops at the 12.0 s end of the track; in the count-in (beat 1 marked at 3.0 s) 4 bars loop 3.0 to 11.0; at 60 BPM, 9.5 s is bar 3 and 1 bar is 8.0 to 12.0. Picture looked at at 1144 and 1100 wide. Whole `pedal_check` passes (382 ok); layer check passes; Release standalone and VST3 build.
+
+**CPU.** None (a button that sets the existing loop).
+
+**Not verified.** Not heard on a song; a song whose tempo moves away from the counter's will put the loop off the bars. The end-of-track refusal message is in the code and was run but not asserted or looked at. Not clicked in the real standalone (file dialog needed). The Mac build was not compiled.
+
+**Next.** Save the counter's tempo and beat 1 per track file, so reopening a song does not need setting up again.
