@@ -465,6 +465,50 @@ int main (int argc, char** argv)
         settle();
         save (*editor, folder.getChildFile ("pedals_post.png"), scale);
 
+        // The big type selectors that open from each pedal's type name (Down arrow opens it).
+        {
+            const auto openSelector = [&] (int tab, const char* title, const char* file)
+            {
+                amp->showTab (tab);
+                settle();
+                std::function<juce::Component* (juce::Component&)> find = [&] (juce::Component& c) -> juce::Component*
+                {
+                    if (c.getTitle() == title && visibleInEditor (&c)) return &c;
+                    for (auto* k : c.getChildren()) if (auto* r = find (*k)) return r;
+                    return nullptr;
+                };
+
+                if (auto* c = find (*editor))
+                {
+                    const bool handled = c->keyPressed (juce::KeyPress (juce::KeyPress::downKey));
+                    std::cout << title << " handled " << handled << " modal " << juce::ModalComponentManager::getInstance()->getNumModalComponents() << "\n";
+                    auto& desktop = juce::Desktop::getInstance();
+                    std::cout << title << " selector: found " << typeid (*c).name() << " " << c->getWidth() << "x" << c->getHeight() << ", " << desktop.getNumComponents() << " windows\n";
+
+                    for (int i = 0; i < desktop.getNumComponents(); ++i)
+                        if (auto* w = desktop.getComponent (i))
+                            if (w != editor.get() && w->getWidth() > 20 && w->getWidth() < 700)
+                                save (*w, folder.getChildFile (juce::String (file) + ".png"), scale);
+
+                    juce::Desktop::getInstance().getComponent (0);
+                    for (int i = desktop.getNumComponents() - 1; i >= 0; --i)
+                        if (auto* w = desktop.getComponent (i))
+                            if (dynamic_cast<juce::CallOutBox*> (w) != nullptr)
+                                w->exitModalState (0);
+
+                    settle (200);
+                }
+                else
+                    std::cout << "FAIL: no " << title << " found\n";
+            };
+
+            for (int b : { (int) blocks::Chorus, (int) blocks::Reverb, (int) blocks::Delay })
+                if (auto* p = processor.apvts.getParameter (blocks::info (b).onId)) p->setValueNotifyingHost (1.0f);
+            openSelector (4, "Reverb type", "selector_reverb");
+            openSelector (4, "Delay type", "selector_delay");
+            openSelector (4, "Chorus type", "selector_chorus");
+        }
+
         std::vector<juce::Component*> all;
         const auto walk = [&] (auto&& self, juce::Component* c) -> void
         {
