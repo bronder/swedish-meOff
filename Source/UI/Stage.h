@@ -91,6 +91,8 @@ private:
     bool hasProfile = false, loading = false;
     juce::String path, error, browseText;
     bool browsing = false;
+    juce::Image toneImage;      // the picture of the tone when the profile came from TONE3000 (kept beside the model when it was downloaded)
+    bool fromTone3000 = false;   // shows TONE3000's T3K mark
     juce::TextButton prev { "<" }, next { ">" }, library { "My profiles..." }, browse { "TONE3000" };
     juce::TextButton match { "Match levels" };
     juce::TextButton calib { "Calibrate" };

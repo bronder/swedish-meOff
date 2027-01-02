@@ -47,6 +47,45 @@ int main (int argc, char** argv)
         return 0;
     }
 
+    // SHRED_T3K_FACE_SHOT=<out.png>: the NAM unit's display with a profile that came from TONE3000 (a copy of one real profile, a made-up note and a made-up picture in a temp folder).
+    if (const auto outPath = juce::SystemStats::getEnvironmentVariable ("SHRED_T3K_FACE_SHOT", {}); outPath.isNotEmpty())
+    {
+        const auto folder = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("shred_t3k_face");
+        folder.deleteRecursively();
+        folder.createDirectory();
+        _putenv_s ("SHRED_NAM_LIBRARY", folder.getFullPathName().toRawUTF8());   // the profile is already "in the library": nothing is copied anywhere real
+        const auto source = juce::File (juce::SystemStats::getEnvironmentVariable ("SHRED_T3K_FACE_MODEL", {}));
+        const auto model = folder.getChildFile ("Face Test.nam");
+        source.copyFileTo (model);
+        model.withFileExtension ("t3k.json").replaceWithText ("{\"creator\":\"Tester\",\"title\":\"Face Test Amp\",\"license\":\"t3k\",\"tone_id\":\"1\"}");
+        juce::Image picture (juce::Image::RGB, 120, 120, true);
+        {
+            juce::Graphics g (picture);
+            g.setGradientFill (juce::ColourGradient (juce::Colours::darkorange, 0, 0, juce::Colours::darkred, 120, 120, false));
+            g.fillAll();
+            g.setColour (juce::Colours::white);
+            g.drawEllipse (30, 30, 60, 60, 4.0f);
+        }
+        {
+            juce::FileOutputStream out (tone3000::imageFor (model));
+            juce::PNGImageFormat().writeImageToStream (picture, out);
+        }
+        auto faceProcessor = std::make_unique<AmpProcessor>();
+        faceProcessor->setPlayConfigDetails (1, 2, 48000.0, 256);
+        faceProcessor->loadNamProfile (0, model);
+
+        for (int i = 0; i < 40 && ! faceProcessor->nam.status (0).loaded; ++i)
+            settle (250);
+
+        ui::NamFace face (*faceProcessor, [] (int, const juce::File&) {});
+        face.setSize (1100, 200);
+        settle (400);
+        std::cout << "t3k face: picture readable " << juce::ImageFileFormat::loadFrom (tone3000::imageFor (model)).isValid() << ", ";
+        std::cout << "t3k face: loaded " << faceProcessor->nam.status (0).loaded << '\n';
+        save (face, juce::File (outPath), 1.0f);
+        return 0;
+    }
+
     // SHRED_REAL_LIBRARY_SHOT=<out.png> [SHRED_SHOT_SECTION=n SHRED_SHOT_FOLDER=name]: a picture of the real library window (nothing in it is changed), and how long a scan takes.
     if (const auto outPath = juce::SystemStats::getEnvironmentVariable ("SHRED_REAL_LIBRARY_SHOT", {}); outPath.isNotEmpty())
     {
@@ -1237,7 +1276,7 @@ int main (int argc, char** argv)
         const bool second = session.downloadModel (tone, choice, "token", status, alive);
         int copies2 = 0; bool fav = false; juce::int64 size = 0;
         for (const auto& e : namlib::scan()) if (e.toneId == "99901") { ++copies2; fav = e.favorite; size = e.file.getSize(); }
-        const auto url = tone3000::authorizeUrl ("id", "http://127.0.0.1/cb", "c", "s", "cab", "99901", "ir").toString (true);
+        const auto url = tone3000::authorizeUrlForTone ("id", "http://127.0.0.1/cb", "c", "s", "cab", "99901", "ir").toString (true);
         const bool urlOk = url.contains ("prompt=load_tone") && url.contains ("tone_id=99901") && url.contains ("format=ir") && url.contains ("gears=cab");
         std::cout << "cabinet pack download (sample data): first " << (first ? "ok" : "no") << ", in Cabinet packs " << (isCab ? "yes" : "no") << ", again gives " << copies2
                   << " file, favourite kept " << (fav ? "yes" : "no") << ", size " << size << ", address " << (urlOk ? "right" : "wrong")
