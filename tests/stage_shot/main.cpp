@@ -928,6 +928,13 @@ int main (int argc, char** argv)
                     settle (200);
                     const int cabsNow = probe->numProfilesShown();
                     probe->selectProfile ("My Test IR");
+                    probe->toggleFavoriteOfSelected();
+                    const bool starred = processor.isFavouritePreset (-2, mine.getFullPathName());
+                    probe->selectProfile ("My Test IR");
+                    probe->toggleFavoriteOfSelected();
+                    const bool unstarred = ! processor.isFavouritePreset (-2, mine.getFullPathName());
+                    std::cout << "library window cabinets: the star is the cab page's favourite " << ((starred && unstarred) ? "ok" : "FAIL") << '\n';
+                    probe->selectProfile ("My Test IR");
                     probe->loadSelectedInto (1);
                     const bool loadedIn2 = processor.savedIrFile (1) == mine;
                     probe->selectProfile ("My Test IR");

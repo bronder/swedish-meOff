@@ -2803,6 +2803,11 @@ bool AmpProcessor::isFavouritePreset (int block, const juce::String& name) const
     return readFavourites (block).contains (name);
 }
 
+juce::StringArray AmpProcessor::favouriteNames (int block) const
+{
+    return readFavourites (block);
+}
+
 void AmpProcessor::setFavouritePreset (int block, const juce::String& name, bool favourite)
 {
     const auto key = favouriteKey (block) + "|";

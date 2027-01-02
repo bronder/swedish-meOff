@@ -3623,6 +3623,18 @@ public:
         for (auto* b : { &addFiles, &addFolder, &load1, &load2, &trash, &showFolder, &recommended })
             addAndMakeVisible (b);
 
+        addChildComponent (builtinCab);
+        builtinCab.onClick = [this]
+        {
+            if (cabSlot == 1)
+                processor.clearSecondIr();
+            else
+                processor.requestBuiltinCab();
+
+            message.setText (cabSlot == 1 ? "Cabinet 2 is empty." : "Cabinet 1 is the built-in cabinet.", juce::dontSendNotification);
+            list.repaint();
+        };
+
         recommended.onClick = [this] { if (openRecommended) openRecommended(); };
         recommended.setTooltip ("The packs worth having: see which you already have, and download the others one at a time");
         addFiles.onClick = [this] { chooseFiles(); };
@@ -3859,6 +3871,8 @@ public:
         load1.setBounds (bar.removeFromLeft (130));
         bar.removeFromLeft (6);
         load2.setBounds (bar.removeFromLeft (130));
+        bar.removeFromLeft (6);
+        builtinCab.setBounds (bar.removeFromLeft (150));
     }
 
     void mouseDown (const juce::MouseEvent& e) override
@@ -4045,6 +4059,11 @@ private:
     void refresh (bool force)
     {
         auto found = namlib::scan();
+        const auto cabFavourites = processor.favouriteNames (-2);   // a cabinet's star is the cab page's favourite, so both places agree
+
+        for (auto& e : found)
+            if (e.gear == "cab")
+                e.favorite = cabFavourites.contains (e.file.getFullPathName());
 
         if (! force && found.size() == all.size())
         {
@@ -4666,7 +4685,12 @@ private:
     void toggleFavorite (int row)
     {
         auto e = rows[row].entry;
-        namlib::setFavorite (e.file, ! e.favorite);
+
+        if (e.gear == "cab")
+            processor.setFavouritePreset (-2, e.file.getFullPathName(), ! e.favorite);
+        else
+            namlib::setFavorite (e.file, ! e.favorite);
+
         refresh (true);
     }
 
@@ -4705,6 +4729,9 @@ private:
         load2.setEnabled (n == 1);
         load1.setTooltip (cab ? "Put the selected cabinet in the first cab slot" : "Put the selected profile on channel 1");
         load2.setTooltip (cab ? "Put the selected cabinet in the second cab slot (blended with the first)" : "Put the selected profile on channel 2");
+        builtinCab.setVisible (cab);   // the way back to the built-in cabinet (slot 1), or to an empty second slot
+        builtinCab.setButtonText (cabSlot == 1 ? "Empty Cab 2" : "Built-in cabinet");
+        builtinCab.setTooltip (cabSlot == 1 ? "Take the impulse response out of the second cab slot" : "Use the built-in cabinet in the first cab slot");
         load1.setButtonText (cab ? "Load into Cab 1" : "Load into CH 1");
         load2.setButtonText (cab ? "Load into Cab 2" : "Load into CH 2");
         bool anyPackCab = false;   // a cabinet in a downloaded pack is not removed here; the player's own IRs (in the IR folder) are
@@ -4873,7 +4900,7 @@ private:
     int shownCount = 0;
     int cabSlot = -1;   // the cab slot the window was opened for (-1: opened from the amp)
     juce::TextButton addFiles { "Add files..." }, addFolder { "Add folder..." },
-                     load1 { "Load into CH 1" }, load2 { "Load into CH 2" }, trash { "Move to " SHRED_BIN_NAME }, showFolder { "Open folder" }, recommended { "Recommended packs..." };
+                     load1 { "Load into CH 1" }, load2 { "Load into CH 2" }, builtinCab { "Built-in cabinet" }, trash { "Move to " SHRED_BIN_NAME }, showFolder { "Open folder" }, recommended { "Recommended packs..." };
     juce::Label message;
     std::unique_ptr<juce::FileChooser> chooser;
 };
@@ -5167,7 +5194,7 @@ CabPage::CabPage (AmpProcessor& p)
         moreIr[slot].onClick = [this, slot] { showIrMenu (slot); };
         addAndMakeVisible (prevIr[slot]);
         addAndMakeVisible (nextIr[slot]);
-        addAndMakeVisible (moreIr[slot]);
+        // The Manage menu is gone: the library window (the name box, above) does the loading, adding, removing, built-in and favourites.
     }
 
     irList1.setTitle ("Cabinet IR 1");
@@ -5731,7 +5758,6 @@ void CabPage::resized()
         list.setBounds (juce::Rectangle<float> (p.getX() + 16.0f, p.getY() + 42.0f, pw - 32.0f, 40.0f).toNearestInt());
         prevIr[slot].setBounds (juce::Rectangle<float> (p.getX() + 16.0f, p.getY() + 94.0f, 52.0f, 34.0f).toNearestInt());
         nextIr[slot].setBounds (juce::Rectangle<float> (p.getX() + 76.0f, p.getY() + 94.0f, 52.0f, 34.0f).toNearestInt());
-        moreIr[slot].setBounds (juce::Rectangle<float> (p.getX() + 136.0f, p.getY() + 94.0f, pw - 152.0f, 34.0f).toNearestInt());
 
         for (auto* button : { &a, &b, &c, &d, &e })
         {

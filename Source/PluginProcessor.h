@@ -217,6 +217,7 @@ public:
     // favourites it steps through those only. With no preset loaded yet, next is the first and previous the last. Message thread only.
     juce::StringArray favouritePresets (int block) const;                            // the ones that still exist, in list order (own first; "factory:" ones last for the rig)
     bool isFavouritePreset (int block, const juce::String& name) const;
+    juce::StringArray favouriteNames (int block) const;   // all of a block's favourites in one read (-2 is the cabinet IRs, by full path)
     void setFavouritePreset (int block, const juce::String& name, bool favourite);
     PresetResult stepRigPreset (int direction);                                       // +1 next, -1 previous; the name of the one loaded is in PresetResult::message when ok
     juce::ChangeBroadcaster presetBroadcaster;   // a preset was loaded: pages that hold values outside the parameters may refresh
