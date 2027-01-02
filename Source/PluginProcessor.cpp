@@ -1002,6 +1002,32 @@ bool AmpProcessor::pollInputLevel (amp::fx::InputLevel::Result& result)
     return true;
 }
 
+void AmpProcessor::startGateListen()
+{
+    gateHeardPeak.store (0.0f);
+    gateSamplesLeft.store ((long long) (gateListenSeconds * (rate > 0.0 ? rate : 48000.0)));
+    gateListening.store (true);
+}
+
+bool AmpProcessor::pollGateListen (amp::fx::GateSet::Result& result)
+{
+    if (! gateListening.load() || gateSamplesLeft.load() > 0)
+        return false;
+
+    gateListening.store (false);
+    result = amp::fx::GateSet::decide (gateHeardPeak.load());
+
+    if (result.outcome == amp::fx::GateSet::Outcome::Set)
+        if (auto* p = apvts.getParameter ("gate.threshold"))
+        {
+            p->beginChangeGesture();
+            p->setValueNotifyingHost (p->convertTo0to1 (amp::fx::GateSet::knobFor (result.thresholdDb)));
+            p->endChangeGesture();
+        }
+
+    return true;
+}
+
 void AmpProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
     const int maxBlock = juce::jmax (1, samplesPerBlock);
@@ -1516,6 +1542,14 @@ void AmpProcessor::processBlockInner (juce::AudioBuffer<float>& buffer, juce::Mi
             peak = juce::jmax (peak, std::abs (channels[0][n]));
 
         raisePeak (inputPeak, peak);
+
+        // "Set threshold" listens to what reaches the chain (and stops by itself when its time is up).
+        if (gateListening.load())
+        {
+            raisePeak (gateHeardPeak, peak);
+            const auto left = gateSamplesLeft.load() - numSamples;
+            gateSamplesLeft.store (left > 0 ? left : 0);
+        }
     }
 
     // A new order is swapped in under a short fade to silence, so moving a block never clicks.

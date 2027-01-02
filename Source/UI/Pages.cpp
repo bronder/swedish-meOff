@@ -1340,6 +1340,28 @@ PedalPage::PedalPage (AmpProcessor& p, int blockId)
         gateIn.fill (-120.0f);
         gateOut.fill (-120.0f);
         startTimerHz (30);
+
+        gateSetButton.setTooltip ("Mute the strings, then press: the gate listens for two seconds and sets Threshold just above the hiss and hum it hears. Press again to cancel.");
+        gateSetButton.onClick = [this]
+        {
+            if (processor.isListeningForGate())
+            {
+                processor.cancelGateListen();
+                gateSetButton.setButtonText ("Set threshold");
+                gateNote = "Cancelled, Threshold left alone";
+                gateNoteTicks = 30 * 6;
+            }
+            else
+            {
+                processor.startGateListen();
+                gateSetButton.setButtonText ("Cancel");
+                gateNote = {};
+            }
+
+            repaint();
+        };
+        gateSetButton.setComponentID ("gateSetThreshold");
+        addAndMakeVisible (gateSetButton);
     }
 
     foot = std::make_unique<FootSwitch>();
@@ -1616,6 +1638,7 @@ void PedalPage::timerCallback()
         gateIn[(size_t) gateHead] = in;
         gateOut[(size_t) gateHead] = on ? in + processor.getGateGainDb() : -120.0f;
         gateHead = (gateHead + 1) % gateTrace;
+        pollGateSet();
         repaint (glass.toNearestInt());
         return;
     }
@@ -1641,6 +1664,35 @@ void PedalPage::timerCallback()
     }
 
     updateDelayControls();
+}
+
+// "Set threshold": the countdown while it listens, then what it decided (kept for a few seconds).
+void PedalPage::pollGateSet()
+{
+    amp::fx::GateSet::Result found;
+
+    if (processor.pollGateListen (found))
+    {
+        using O = amp::fx::GateSet::Outcome;
+        const auto heard = juce::String (juce::roundToInt (found.peakDb)) + " dB";
+        gateNote = found.outcome == O::Set     ? "Heard noise up to " + heard + ", so Threshold is now " + juce::String (juce::roundToInt (found.thresholdDb)) + " dB"
+                 : found.outcome == O::TooLoud ? "Heard " + heard + ": that is playing, not hiss. Mute the strings and try again; Threshold left alone"
+                                               : "Heard nothing at all: is the guitar plugged in? Threshold left alone";
+        gateNoteTicks = 30 * 8;
+        gateSetButton.setButtonText ("Set threshold");
+        repaint (gateNoteArea.toNearestInt());
+    }
+    else if (processor.isListeningForGate())
+    {
+        gateNote = "Listening: keep the strings quiet, " + juce::String ((int) std::ceil (processor.gateListenSecondsLeft())) + " s left";
+        gateNoteTicks = 0;
+        repaint (gateNoteArea.toNearestInt());
+    }
+    else if (gateNoteTicks > 0 && --gateNoteTicks == 0)
+    {
+        gateNote = {};
+        repaint (gateNoteArea.toNearestInt());
+    }
 }
 
 double PedalPage::knobValue (int index) const
@@ -1866,7 +1918,7 @@ void PedalPage::paintPicture (juce::Graphics& g, juce::Rectangle<float> area)
             return path;
         };
 
-        const float openDb = -75.0f + 4.5f * (float) knobValue (0);
+        const float openDb = -100.0f + 10.0f * (float) knobValue (0);   // the Threshold knob: -100 dB at 0, 0 dB at 10 (as its readout)
         g.setColour (fd::gold().withAlpha (0.85f));
         g.drawHorizontalLine ((int) yOf (openDb), left, left + width);
         g.setColour (fd::gold().withAlpha (0.12f));
@@ -2685,6 +2737,13 @@ void PedalPage::paintDesigned (juce::Graphics& g)
         g.drawText ("ATTACK", attackLabel, juce::Justification::centred, false);
     }
 
+    if (block == blocks::Gate && gateNote.isNotEmpty())
+    {
+        g.setColour (fd::cream());
+        g.setFont (fd::font (fd::Face::Medium, 13.0f));
+        g.drawFittedText (gateNote, gateNoteArea.toNearestInt(), juce::Justification::topLeft, 4);
+    }
+
     if (! extraKnobs.empty() || block == blocks::Trem || block == blocks::Delay || block == blocks::Comp || block == blocks::Reverb)
     {
         g.setColour (fd::creamDim());
@@ -2769,6 +2828,10 @@ void PedalPage::layoutDesigned()
             attackLabel = { x0, y, w, 18.0f };
             y += 24.0f;
             rowOf ({ &attackSlow, &attackFast }, { 90.0f, 90.0f });
+            break;
+        case blocks::Gate:
+            rowOf ({ &gateSetButton }, { 170.0f });
+            gateNoteArea = { x0, y, w, 64.0f };
             break;
         case blocks::Chorus:
             rowOf ({ &delayModeBox }, { 170.0f });

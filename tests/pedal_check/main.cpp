@@ -2169,6 +2169,161 @@ int main (int argc, char** argv)
         for (int tab : { 0, 4 }) { amp->showTab (tab); settle (500); save (*editor, folder.getChildFile (tab == 0 ? "pre_all.png" : "post_all.png"), 1.0f); }
     }
 
+    std::cout << "Gate Set threshold\n";
+    {
+        const auto fresh = [] { auto p = std::make_unique<AmpProcessor>(); p->setPlayConfigDetails (1, 2, 48000.0, 64); p->prepareToPlay (48000.0, 64); return p; };
+        // seconds of a steady tone whose loudest sample is `peak`, in 64-sample blocks
+        const auto feed = [] (AmpProcessor& p, double seconds, float peak)
+        {
+            juce::MidiBuffer midi;
+            int n = 0;
+
+            for (int b = 0; b < (int) (seconds * 48000.0 / 64.0); ++b)
+            {
+                juce::AudioBuffer<float> buf (2, 64);
+                buf.clear();
+
+                for (int i = 0; i < 64; ++i, ++n)
+                    buf.setSample (0, i, peak * std::sin ((float) n * 0.0614f));
+
+                p.processBlock (buf, midi);
+            }
+        };
+        const auto threshold = [] (AmpProcessor& p) { return p.apvts.getRawParameterValue ("gate.threshold")->load(); };
+        using R = amp::fx::GateSet::Result;
+        using O = amp::fx::GateSet::Outcome;
+
+        {
+            auto p = fresh();
+            R r;
+            check (! p->isListeningForGate() && ! p->pollGateListen (r), "not listening, nothing to decide, to begin with");
+            check (std::abs (threshold (*p) - 4.1f) < 0.01f, "Threshold starts at 4.1 (-59 dB)");
+            setParam (*p, "input.level", 6.0f);   // the noise is measured where the gate sees it: after the Input level
+            p->startGateListen();
+            check (p->isListeningForGate() && std::abs (p->gateListenSecondsLeft() - 2.0f) < 0.05f, "starting it listens for 2 s (" + juce::String (p->gateListenSecondsLeft(), 2) + ")");
+            feed (*p, 1.0, 0.0005f);
+            check (p->isListeningForGate() && ! p->pollGateListen (r) && std::abs (p->gateListenSecondsLeft() - 1.0f) < 0.1f, "still listening after 1 s");
+            feed (*p, 1.1, 0.0005f);
+            check (p->pollGateListen (r), "decided once the time is up");
+            // 0.0005 is -66.0 dB; +6 dB of Input level brings it to -60.0 at the gate; +6 dB margin is -54
+            check (r.outcome == O::Set && std::abs (r.peakDb - -60.0f) < 0.4f, "noise at -66 dB and +6 dB of Input is heard as " + juce::String (r.peakDb, 2) + " dB (-60)");
+            check (std::abs (r.thresholdDb - -54.0f) < 1.01f && std::abs (threshold (*p) - (r.thresholdDb + 100.0f) * 0.1f) < 0.01f,
+                   "Threshold set to " + juce::String (threshold (*p), 2) + " (" + juce::String (r.thresholdDb, 0) + " dB: 6 dB over the noise)");
+            check (! p->isListeningForGate() && ! p->pollGateListen (r), "it stops by itself and does not decide twice");
+        }
+        {
+            auto p = fresh();
+            R r;
+            setParam (*p, "gate.threshold", 2.0f);
+            p->startGateListen();
+            feed (*p, 2.1, 0.5f);   // a string ringing, not hiss
+            p->pollGateListen (r);
+            check (r.outcome == O::TooLoud && std::abs (threshold (*p) - 2.0f) < 0.01f, "a loud signal is playing, not noise: Threshold stays at 2.0 (" + juce::String (threshold (*p), 2) + ")");
+        }
+        {
+            auto p = fresh();
+            R r;
+            setParam (*p, "gate.threshold", 2.0f);
+            p->startGateListen();
+            feed (*p, 2.1, 0.0f);
+            p->pollGateListen (r);
+            check (r.outcome == O::Silent && std::abs (threshold (*p) - 2.0f) < 0.01f, "digital silence: nothing heard, Threshold stays at 2.0");
+        }
+        {
+            auto p = fresh();
+            R r;
+            setParam (*p, "gate.threshold", 2.0f);
+            p->startGateListen();
+            feed (*p, 0.5, 0.001f);
+            p->cancelGateListen();
+            feed (*p, 2.0, 0.001f);
+            check (! p->isListeningForGate() && ! p->pollGateListen (r) && std::abs (threshold (*p) - 2.0f) < 0.01f, "cancel stops the listening and leaves the knob");
+        }
+        {   // the gate works as set: noise at the heard level is shut out, a note 12 dB louder gets through
+            auto p = fresh();
+            R r;
+            setParam (*p, "gate.on", 1.0f);
+            p->startGateListen();
+            feed (*p, 2.1, 0.002f);   // -54 dB
+            p->pollGateListen (r);
+            check (r.outcome == O::Set && std::abs (r.thresholdDb - -47.0f) < 1.01f, "noise at -54 dB sets -47 dB (" + juce::String (r.thresholdDb, 0) + ")");
+            const auto outPeak = [&] (float amplitude)
+            {
+                feed (*p, 0.5, amplitude);
+                float peak = 0.0f;
+                juce::MidiBuffer midi;
+
+                for (int b = 0; b < 400; ++b)
+                {
+                    juce::AudioBuffer<float> buf (2, 64);
+                    buf.clear();
+
+                    for (int i = 0; i < 64; ++i)
+                        buf.setSample (0, i, amplitude * std::sin ((float) (b * 64 + i) * 0.0614f));
+
+                    p->processBlock (buf, midi);
+
+                    if (b > 200)
+                        for (int i = 0; i < 64; ++i)
+                            peak = std::max (peak, std::abs (buf.getSample (0, i)));
+                }
+
+                return peak;
+            };
+            const float noise = outPeak (0.002f), note = outPeak (0.008f);
+            // the gate's Depth is 12 dB to silence; the amp changes levels, so compare the two relative to the same signals with the gate off
+            setParam (*p, "gate.on", 0.0f);
+            const float noiseOff = outPeak (0.002f), noteOff = outPeak (0.008f);
+            check (noise < noiseOff * 0.3f, "the noise is shut (" + juce::String (noise / std::max (noiseOff, 1.0e-9f), 3) + " of what gets through with the gate off)");
+            check (note > noteOff * 0.8f, "a note 12 dB louder gets through (" + juce::String (note / std::max (noteOff, 1.0e-9f), 3) + " of gate off)");
+        }
+        {   // the page: the button, the countdown, the result words, the picture at both sizes
+            auto p = fresh();
+            std::unique_ptr<juce::AudioProcessorEditor> editor (p->createEditor());
+            auto* amp = dynamic_cast<AmpEditor*> (editor.get());
+            amp->setRememberSize (false);
+            editor->setSize (1200, 1200 * ui::fd::gridHeight / ui::fd::gridWidth);
+            editor->resized();
+            settle();
+            setParam (*p, "gate.on", 1.0f);
+            amp->selectBlock (blocks::Gate);
+            settle (400);
+            std::function<juce::Component* (juce::Component&)> find = [&] (juce::Component& c) -> juce::Component*
+            {
+                if (c.getComponentID() == "gateSetThreshold" && c.isVisible()) return &c;
+                for (auto* child : c.getChildren())
+                    if (auto* hit = find (*child)) return hit;
+                return nullptr;
+            };
+            auto* button = dynamic_cast<juce::TextButton*> (find (*editor));
+            check (button != nullptr && button->getButtonText() == "Set threshold" && button->getWidth() >= 150 && button->getHeight() >= 30, "the Set threshold button is on the Gate page, labelled and at least 150 by 30 (" + juce::String (button != nullptr ? button->getWidth() : -1) + " by " + juce::String (button != nullptr ? button->getHeight() : -1) + ")");
+
+            if (button != nullptr)
+            {
+                save (*editor, folder.getChildFile ("gate_setthreshold_idle.png"), 1.0f);
+                button->triggerClick();
+                settle (120);
+                check (p->isListeningForGate() && button->getButtonText() == "Cancel", "pressing it listens and the button reads Cancel");
+                feed (*p, 1.0, 0.001f);
+                settle (120);
+                save (*editor, folder.getChildFile ("gate_setthreshold_listening.png"), 1.0f);
+                feed (*p, 1.2, 0.001f);
+                settle (150);
+                check (! p->isListeningForGate() && button->getButtonText() == "Set threshold", "the button reads Set threshold again");
+                check (std::abs (threshold (*p) - 4.6f) < 0.11f, "Threshold is " + juce::String (threshold (*p), 2) + " (noise at -60 dB gives -54 dB, knob 4.6)");
+                save (*editor, folder.getChildFile ("gate_setthreshold_done.png"), 1.0f);
+                amp->closeOverlay();
+                editor->setSize (1100, 1100 * ui::fd::gridHeight / ui::fd::gridWidth);
+                editor->resized();
+                settle (400);
+                amp->selectBlock (blocks::Gate);
+                settle (400);
+                save (*editor, folder.getChildFile ("gate_setthreshold_done_1100.png"), 1.0f);
+                amp->closeOverlay();
+            }
+        }
+    }
+
     std::cout << (failures == 0 ? "all passed\n" : juce::String (failures) + " FAILED\n");
     return failures == 0 ? 0 : 1;
 }

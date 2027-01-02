@@ -55,8 +55,11 @@ rig, as files in `AmpSim/Presets`.
 - **Amp** has **Channel 1 (clean)** and **Channel 2 (gain)**, each with its own **Gain**
   and **Volume**, and shared **Bass**, **Mid**, **Treble** and **Presence** (5 is flat).
 - **Gate** (noise gate) sits first, before everything else, so the hiss and hum in front of a high-gain amp are not turned up. **Hold** (under MORE CONTROLS, 0 to 10, starts at 5) is how long it stays open after you go quiet before it starts to close: 10 ms at 0, 40 ms at 5 (as it always was), 160 ms at 10, each step 1.15 times the last. A longer hold keeps a note that rings down near the threshold from being chopped; a shorter one shuts the door faster between fast palm-muted chugs.
-  **Threshold** is how loud a note must be to open it (-75 dB to -30 dB; the page draws the last few seconds of your level with the line
-  where it opens, so set it just above the hiss between notes), **Release** is how slowly it fades shut once a note has died away
+  **Threshold** is how loud a note must be to open it (-100 dB to 0 dB, 1 dB to a step, starts at -59 dB; the page draws the last few seconds of your level with the line
+  where it opens, so set it just above the hiss between notes). **Set threshold** (under MORE CONTROLS on the Gate page) does that for you: mute the strings, press it, and for two
+  seconds it listens to what reaches the chain after the Input level, then puts Threshold 6 dB above the loudest hiss or hum it heard (rounded up to a whole dB); the words under the button
+  say what it heard and set. If it heard playing (louder than -40 dB) or nothing at all, it says so and leaves Threshold alone, and pressing it again while it listens cancels. It
+  measures at the front of the chain, so it is right where the Gate sits first (the default order). **Release** is how slowly it fades shut once a note has died away
   (30 ms to 1.2 s for 60 dB), and **Depth** is how far down it goes (12 dB to silence). It opens in about half a millisecond, so the
   pick is kept, it shuts only after the level has stayed 6 dB under the threshold for 40 ms (a note dying near the threshold does not
   flutter), and it adds no latency. Drag it anywhere in the chain; after the amp it listens to both sides together. Starts off.

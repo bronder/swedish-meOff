@@ -56,6 +56,7 @@ Checked against master and the other worktrees on 2026-12-29: none of these exis
 | Compressor gain-reduction meter | 4 | 5 | 5 | 14 | **Done in round 42** |
 | MIDI for the amp channel, the Doubler and the Limiter (footswitch clean/gain) | 4 | 5 | 5 | 14 | **Done in rounds 43 and 45** (46 channel, 47 Doubler, 48 Limiter; the 49 A/B flip went with the removed A/B slots) |
 | Clip lamps on the Input and Output ladders | 4 | 5 | 5 | 14 | **Done in round 44** |
+| Gate Set threshold (listen to the hiss, set Threshold just above it) | 4 | 5 | 5 | 14 | **Done in round 46** |
 
 ## Round log
 
@@ -1024,3 +1025,21 @@ Asked for by Scott. **Shipped:** `RecorderPanel::handleKey`, handed the keys by 
 
 **Next.** Preset rename, or the play-along bar counter.
 
+
+### Round 46: Gate Set threshold (2027-01-02)
+
+**Why this one.** The Gate's Threshold is the knob players most often get wrong by eye: too low and the hiss gets through, too high and notes are chopped. The same idea as Set level (listen, then set) fits it (V4 C5 S5).
+
+**Shipped.** A **Set threshold** button under MORE CONTROLS on the Gate page (170 by 34, labelled). Mute the strings and press it: for two seconds it listens to what reaches the chain after the Input level, then sets Threshold 6 dB above the loudest noise heard, rounded up to a whole dB (one knob step). The words under the button count down, then say what it heard and set. Louder than -40 dB (that is playing) or nothing at all (under -100 dB): it says so and leaves Threshold alone. Pressing it while it listens cancels. Rule in `Source/dsp/fx/GateSet.h`; the processor keeps one peak while it listens (one atomic flag read per block, nothing else runs otherwise).
+
+**Also fixed.** The Gate page's picture drew the opening line from an old formula (-75 + 4.5 per knob unit), so at the default it sat 2.5 dB away from the knob's own readout (-59 dB). It now uses the knob's scale (-100 dB at 0, 0 dB at 10). README said the range was -75 to -30 dB; corrected.
+
+**Tests.** `tests/gateset_check.cpp` (plain g++, 43 checks): 6 dB over the noise and whole dB for noise from -90 to -45, knob 4.1 is -59 dB, -20 dB is TooLoud, -41 dB still sets -35, silence and under -100 dB are Silent. `pedal_check` "Gate Set threshold" (real processor, 64-sample blocks, 13 checks): 2.0 s of listening, Input +6 dB is included, noise at -60 dB at the gate gives -54 dB and knob 4.6; playing at 0.5 and digital silence leave the knob alone; cancel leaves it; with the gate on and noise at -54 dB set to -47 dB the noise is shut to 0.002 of what passes with the gate off and a note 12 dB louder passes at 1.000. The page (button, countdown, result words) was driven by clicking the real editor; pictures looked at at 1200 and 1100 wide. Whole `pedal_check` run passes (354 ok), the JUCE layer check passes (1179 ok).
+
+**CPU.** Nothing while it is not listening beyond one atomic flag read per block; while listening, one peak compare per block for two seconds. Not measured separately (too small for the bench to see).
+
+**Learned.** A component in `pedal_check` is never `isShowing()` (no desktop window): look for `isVisible()`. PowerShell 7 cannot compile System.Drawing helpers with Add-Type; use Windows PowerShell 5 for a drive script, and make it DPI-aware or the window's size and the clicks disagree.
+
+**Not verified.** Not clicked on the Gate page in the real standalone: my copy launched and the Pre-Effects tab clicked, but the **+** menu that puts the Gate on the board is a popup I could not drive without moving the real mouse over Scott's desktop, so I stopped. Not heard or used with a real guitar; the 6 dB margin is a guess that hiss in practice rarely exceeds, and a hum that swells later would still open it. Measures at the front of the chain, so it is approximate if the Gate is moved later in the order. The Mac build was not compiled.
+
+**Next.** Output Mono switch.

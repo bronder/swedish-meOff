@@ -275,6 +275,13 @@ private:
     std::vector<double> taps;
     juce::String lastReadout, lastSide;
 
+    // The gate's "Set threshold": two seconds of quiet, then the Threshold goes just above the noise heard. The words under the button say what it did.
+    juce::TextButton gateSetButton { "Set threshold" };
+    juce::Rectangle<float> gateNoteArea;
+    juce::String gateNote;
+    int gateNoteTicks = 0;
+    void pollGateSet();
+
     // The gate's picture: the last few seconds of what goes in and what comes out, in dB.
     static constexpr int gateTrace = 150;
     std::array<float, gateTrace> gateIn {}, gateOut {};

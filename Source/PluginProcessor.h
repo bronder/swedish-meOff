@@ -11,6 +11,7 @@
 #include "dsp/fx/CabSim.h"
 #include "dsp/fx/Compressor.h"
 #include "dsp/fx/Gate.h"
+#include "dsp/fx/GateSet.h"
 #include "dsp/fx/Tremolo.h"
 #include "dsp/fx/Multitrack.h"
 #include "dsp/fx/PlayAlong.h"
@@ -194,6 +195,17 @@ public:
     float inputLevelSecondsLeft() const { return rate > 0.0 ? (float) (levelSamplesLeft.load() / rate) : 0.0f; }
     /** Call from the message thread. When the listening has finished it decides, sets the knob and returns true (result is then the outcome). */
     bool pollInputLevel (amp::fx::InputLevel::Result& result);
+
+    // The Gate page's "Set threshold": two seconds of quiet, then the gate's Threshold goes 6 dB above the loudest noise heard
+    // (amp::fx::GateSet). The audio thread only keeps the peak of what reaches the chain (after the Input level, where the gate
+    // sits in the default order) while it listens; nothing runs the rest of the time.
+    static constexpr double gateListenSeconds = 2.0;
+    void startGateListen();
+    void cancelGateListen()  { gateListening.store (false); gateSamplesLeft.store (0); }
+    bool isListeningForGate() const { return gateListening.load(); }
+    float gateListenSecondsLeft() const { return rate > 0.0 ? (float) (gateSamplesLeft.load() / rate) : 0.0f; }
+    /** Call from the message thread. When the listening has finished it decides, sets the Threshold knob and returns true. */
+    bool pollGateListen (amp::fx::GateSet::Result& result);
     // The delay's time as it is playing now, in ms, and the host's tempo (0 when there is none). For the pedal page.
     float getDelayMs() const { return delayMs.load(); }
     double getHostBpm() const { return hostBpm.load(); }
@@ -500,6 +512,9 @@ private:
     std::atomic<float> levelRawPeak { 0.0f };          // the loudest raw sample while "Set level" listens
     std::atomic<long long> levelSamplesLeft { 0 };
     std::atomic<bool> levelListening { false };
+    std::atomic<float> gateHeardPeak { 0.0f };         // the loudest sample that reached the chain while "Set threshold" listens
+    std::atomic<long long> gateSamplesLeft { 0 };
+    std::atomic<bool> gateListening { false };
 
     // Keeps the larger of the stored and new peak without losing one that the editor's read lands in the middle of.
     static void raisePeak (std::atomic<float>& store, float peak) noexcept
