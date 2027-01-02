@@ -895,6 +895,9 @@ int main (int argc, char** argv)
         check (std::abs (p->getPlayAlong().getLength() - 12.0) < 0.01, "a change of rate to 44.1 kHz keeps the track's length");
 
         // the page
+        const auto barFile = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("shred_playalong_bars_test.txt");
+        barFile.deleteFile();
+        p->setBarCounterFile (barFile);   // never the real one
         ui::PlayAlongPanel page (*p);
         page.setBounds (0, 0, 1144, 640);
         check (page.load (wav).isEmpty() && p->getPlayAlong().hasTrack(), "the page loads a track");
@@ -1019,8 +1022,28 @@ int main (int argc, char** argv)
                 page.barLoopButton (0).onClick();
                 pa.setLoop (false, 0.0, 12.0);
             }
-            page.load (wav);
-            check (counter.bpm == 120.0 && counter.firstBeat == 0.0 && counter.beatsPerBar == 4 && page.barBeatsButton().getButtonText() == "4 beats", "loading a track starts the counter over");
+            {   // remembered per track
+                counter.setBpm (97.0); counter.firstBeat = 1.25; counter.setBeatsPerBar (3);
+                p->rememberBarCounter (p->getPlayAlongFile());
+                check (barFile.existsAsFile() && barFile.loadFileAsString().contains ("97.0000"), "the counter is written to its file once it is set up");
+                const auto other = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("shred_playalong_other.wav");
+                wav.copyFileTo (other);
+                page.load (other);
+                check (counter.bpm == 120.0 && counter.firstBeat == 0.0 && counter.beatsPerBar == 4 && page.barBeatsButton().getButtonText() == "4 beats", "a track it has not seen starts at 120 BPM, four beats, beat 1 at the start");
+                page.barTempoUpButton().onClick();
+                page.load (wav);
+                check (counter.bpm == 97.0 && std::abs (counter.firstBeat - 1.25) < 1e-3 && counter.beatsPerBar == 3 && page.barBeatsButton().getButtonText() == "3 beats", "the first track comes back with 97 BPM, beat 1 at 1.25 s and three beats");
+                page.load (other);
+                check (counter.bpm == 121.0, "and the other one with its own 121 BPM");
+                page.removeButtonClick();
+                check (counter.bpm == 120.0, "Remove puts the counter back to the start");
+                p->setBarCounterFile (barFile);   // a fresh read of the file, as after a restart
+                page.load (wav);
+                check (counter.bpm == 97.0 && counter.beatsPerBar == 3, "after a restart (file read again) the first track still has 97 BPM and three beats");
+                other.deleteFile();
+                barFile.deleteFile();
+                counter.setBpm (120.0); counter.setBeatsPerBar (4); counter.firstBeat = 0.0;
+            }
             // tap: five taps 0.5 s apart make 120 BPM (the tap uses the wall clock, so here the page's own rule is checked through the tempo rule)
             for (auto* b : { &page.barTempoUpButton(), &page.barTempoUpButton() }) b->onClick();
             save (page, folder.getChildFile ("playalong_barcounter.png"), 1.0f);

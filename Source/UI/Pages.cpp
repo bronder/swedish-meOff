@@ -7588,13 +7588,14 @@ PlayAlongPanel::PlayAlongPanel (AmpProcessor& p) : processor (p)
             setBarTempo (std::round (bpm));
     };
     barMark.setTooltip ("Press on the song's first beat (or pause on it): the counter calls this bar 1, beat 1");
-    barMark.onClick = [this] { processor.getBarCounter().firstBeat = processor.getPlayAlong().getPosition(); repaint(); };
+    barMark.onClick = [this] { processor.getBarCounter().firstBeat = processor.getPlayAlong().getPosition(); processor.rememberBarCounter (processor.getPlayAlongFile()); repaint(); };
     barBeats.setTooltip ("How many beats are in a bar: click to go 2, 3, 4 ... 7 and round again");
     barBeats.onClick = [this]
     {
         auto& counter = processor.getBarCounter();
         counter.setBeatsPerBar (counter.beatsPerBar >= 7 ? 2 : counter.beatsPerBar + 1);
         barBeats.setButtonText (juce::String (counter.beatsPerBar) + " beats");
+        processor.rememberBarCounter (processor.getPlayAlongFile());
         repaint();
     };
     barBeats.setButtonText (juce::String (processor.getBarCounter().beatsPerBar) + " beats");
@@ -7658,7 +7659,15 @@ juce::String PlayAlongPanel::load (const juce::File& file)
     notice = result.wasOk() ? juce::String() : result.getErrorMessage();
     processor.getPlayAlong().setLoop (false, 0.0, processor.getPlayAlong().getLength());
     loopButton.setToggleState (false, juce::dontSendNotification);
-    restartBarCounter();
+
+    if (result.wasOk())   // a track seen before comes back with its tempo, beat 1 and beats in a bar
+    {
+        processor.recallBarCounter (file);
+        barBeats.setButtonText (juce::String (processor.getBarCounter().beatsPerBar) + " beats");
+    }
+    else
+        restartBarCounter();
+
     shownPosition = -1.0;
     repaint();
     return notice;
@@ -7704,6 +7713,7 @@ void PlayAlongPanel::loopBars (int bars)
 void PlayAlongPanel::setBarTempo (double bpm)
 {
     processor.getBarCounter().setBpm (bpm);
+    processor.rememberBarCounter (processor.getPlayAlongFile());
     repaint (barArea.toNearestInt());
 }
 

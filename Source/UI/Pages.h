@@ -621,6 +621,7 @@ public:
     juce::TextButton& barBeatsButton() { return barBeats; }
     juce::TextButton& barTapButton() { return barTap; }
     juce::TextButton& barLoopButton (int index) { return barLoop[index]; }
+    void removeButtonClick() { removeButton.onClick(); }
 
 private:
     void timerCallback() override;

@@ -62,6 +62,34 @@ int main()
         check (bar == 1 ? before.beforeStart : (before.bar == bar - 1 && before.beat == 4), "a hair before a bar is the last beat of the one before (or the count-in)", bar);
     }
 
+    {   // what it remembers per track
+        amp::fx::BarCounterStore store;
+        BarCounter a; a.setBpm (97.0); a.firstBeat = 1.25; a.setBeatsPerBar (3);
+        BarCounter b; b.setBpm (143.5); b.firstBeat = 0.0; b.setBeatsPerBar (7);
+        store.put ("C:\\music\\song one.wav", a);
+        store.put ("C:\\music\\song two.wav", b);
+        check (store.size() == 2 && store.find ("nothing") == nullptr, "two tracks in, an unknown one is not found");
+        amp::fx::BarCounterStore again;
+        again.fromText (store.toText());
+        const auto* x = again.find ("C:\\music\\song one.wav");
+        const auto* y = again.find ("C:\\music\\song two.wav");
+        check (x != nullptr && y != nullptr && again.size() == 2, "the text reads back to the same two tracks");
+        check (x != nullptr && std::abs (x->bpm - 97.0) < 1e-3 && std::abs (x->firstBeat - 1.25) < 1e-3 && x->beatsPerBar == 3, "track one: 97 BPM, beat 1 at 1.25 s, three beats");
+        check (y != nullptr && std::abs (y->bpm - 143.5) < 1e-3 && y->firstBeat == 0.0 && y->beatsPerBar == 7, "track two: 143.5 BPM, seven beats");
+        b.setBpm (100.0);
+        store.put ("C:\\music\\song two.wav", b);
+        check (store.size() == 2 && std::abs (store.find ("C:\\music\\song two.wav")->bpm - 100.0) < 1e-9, "putting a track again replaces it, it does not add a second");
+        amp::fx::BarCounterStore bad;
+        bad.fromText ("no tabs here\nC:\\x.wav\t999\t0\t4\nC:\\y.wav\t100\t-3\t4\nC:\\z.wav\t100\t0\t9\nC:\\ok.wav\t100\t2\t4\n\n");
+        check (bad.size() == 1 && bad.find ("C:\\ok.wav") != nullptr, "lines with nonsense are skipped, the good one stays", (double) bad.size());
+        amp::fx::BarCounterStore many;
+        for (int i = 0; i < 250; ++i) many.put ("t" + std::to_string (i), a);
+        check (many.size() == 200 && many.find ("t0") == nullptr && many.find ("t249") != nullptr, "only the newest 200 tracks are kept", (double) many.size());
+        amp::fx::BarCounterStore tabs;
+        tabs.fromText (std::string ("a\tb.wav\t100\t0\t4\n"));
+        check (tabs.find ("a\tb.wav") != nullptr, "a tab inside the path is fine (the fields are read from the end)");
+    }
+
     std::printf (failures == 0 ? "all passed\n" : "%d FAILED\n", failures);
     return failures == 0 ? 0 : 1;
 }

@@ -349,6 +349,12 @@ public:
     void clearPlayAlong();
     /** Play along's bar counter: the song's tempo, beats per bar and where beat 1 falls. Message thread only; put back to its start when a track is loaded or removed. */
     amp::fx::BarCounter& getBarCounter() { return barCounter; }
+    /** Remembers the counter for the loaded track in a file beside the midi map (tempo, beat 1 and beats in a bar, per file path). */
+    void rememberBarCounter (const juce::File& track);
+    /** Puts the counter for a track back as it was last left; a track it has not seen gets the starting counter. Returns true when it knew the track. */
+    bool recallBarCounter (const juce::File& track);
+    void setBarCounterFile (const juce::File& file) { barCounterFile = file; barStoreLoaded = false; }
+    juce::File barCounterFile;
     juce::File getPlayAlongFile() const { return playAlongFile; }
     const std::vector<float>& getPlayAlongPeaks() const { return playAlongPeaks; }   // 0..1, a picture of the track (message thread)
     static constexpr double maxPlayAlongSeconds = 600.0;
@@ -571,6 +577,9 @@ private:
     void loadMidiMap();
     void saveMidiMap() const;
     amp::fx::BarCounter barCounter;
+    amp::fx::BarCounterStore barStore;
+    bool barStoreLoaded = false;
+    void loadBarStore();
     midictl::TapTempo midiTap;
     midictl::TapTempo keyTap;
     void processBlockInner (juce::AudioBuffer<float>&, juce::MidiBuffer&);

@@ -600,6 +600,37 @@ juce::String AmpProcessor::midiTargetLabel (int cc)
     return block >= 0 && block < blocks::Count ? juce::String (blocks::info (block).name) + " on or off" : "CC " + juce::String (cc);
 }
 
+void AmpProcessor::loadBarStore()
+{
+    if (barStoreLoaded)
+        return;
+
+    if (barCounterFile == juce::File())
+        barCounterFile = juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory).getChildFile ("shred-meOff").getChildFile ("playalong-bars.txt");
+
+    barStore.fromText (barCounterFile.existsAsFile() ? barCounterFile.loadFileAsString().toStdString() : std::string());
+    barStoreLoaded = true;
+}
+
+void AmpProcessor::rememberBarCounter (const juce::File& track)
+{
+    if (track == juce::File())
+        return;
+
+    loadBarStore();
+    barStore.put (track.getFullPathName().toStdString(), barCounter);
+    barCounterFile.getParentDirectory().createDirectory();
+    barCounterFile.replaceWithText (juce::String (barStore.toText()));
+}
+
+bool AmpProcessor::recallBarCounter (const juce::File& track)
+{
+    loadBarStore();
+    const auto* known = barStore.find (track.getFullPathName().toStdString());
+    barCounter = known != nullptr ? *known : amp::fx::BarCounter {};
+    return known != nullptr;
+}
+
 juce::File AmpProcessor::midiMapFile()
 {
     return juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory).getChildFile ("shred-meOff").getChildFile ("midi-map.txt");

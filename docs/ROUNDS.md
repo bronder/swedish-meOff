@@ -58,7 +58,7 @@ Checked against master and the other worktrees on 2026-12-29: none of these exis
 | Clip lamps on the Input and Output ladders | 4 | 5 | 5 | 14 | **Done in round 44** |
 | Gate Set threshold (listen to the hiss, set Threshold just above it) | 4 | 5 | 5 | 14 | **Done in round 46** |
 | Output Mono switch (one speaker, PA, phone) | 3 | 5 | 5 | 13 | **Done in round 47** |
-| Play along bar counter (bar and beat from a tempo you give and a beat 1 you mark) | 3 | 4 | 4 | 11 | **Done in round 48**; **loop from this bar done in round 49** (saving the counter per track is left) |
+| Play along bar counter (bar and beat from a tempo you give and a beat 1 you mark) | 3 | 4 | 4 | 11 | **Done in round 48**; **loop from this bar done in round 49** **counter saved per track in round 50** |
 
 ## Round log
 
@@ -1091,3 +1091,19 @@ Asked for by Scott. **Shipped:** `RecorderPanel::handleKey`, handed the keys by 
 **Not verified.** Not heard on a song; a song whose tempo moves away from the counter's will put the loop off the bars. The end-of-track refusal message is in the code and was run but not asserted or looked at. Not clicked in the real standalone (file dialog needed). The Mac build was not compiled.
 
 **Next.** Save the counter's tempo and beat 1 per track file, so reopening a song does not need setting up again.
+
+### Round 50: Play along remembers the bar counter per track (2027-01-02)
+
+**Why this one.** Round 48 and 49's Next: a song's tempo and first beat are found by ear once; asking the player to set them again every time the song is opened is the kind of chore that makes a feature unused (V3 C5 S4).
+
+**Shipped.** The bar counter's tempo, beat 1 mark and beats in a bar are kept per track file, in `%APPDATA%\shred-meOff\playalong-bars.txt` (one line per file: full path, tempo, first beat, beats in a bar; the newest 200 files). Every change (the + and - buttons, Tap, Beat 1 here, the beats button) writes the file at once, so closing the app or the plugin in any way loses nothing. Opening a file the app knows brings its counter back; a file it has not seen starts at 120 BPM, four beats, beat 1 at 0; Remove puts the counter at the start. Lines with nonsense are skipped on reading. No control, no look change, no parameter; the existing sessions are untouched. The rule is in `Source/dsp/fx/BarCounter.h` (`BarCounterStore`).
+
+**Tests.** `tests/barcounter_check.cpp` (plain g++, 29 checks in all, 8 new): two tracks write and read back to the same values, putting a track again replaces it, nonsense lines (no tabs, 999 BPM, negative first beat, 9 beats) are skipped, only the newest 200 of 250 are kept, a tab inside a path is fine. `pedal_check` "Play along" (real processor and page, its own temp file, never the real one): the file is written once the counter is set; a track not seen starts at the defaults; the first track comes back with 97 BPM, 1.25 s and three beats after opening another; the other keeps its own 121; after the file is read again (as after a restart) the first track still has 97 BPM and three beats; Remove goes to the start. Whole `pedal_check` passes (387 ok), the JUCE layer check passes (1199 ok), Release standalone and VST3 build. The real `playalong-bars.txt` was not created by the tests.
+
+**CPU.** None: one small text write when a counter button is pressed.
+
+**Learned.** A test that presses a page's buttons writes a real file unless the processor's file is pointed at a temp one first; `setBarCounterFile` exists for that, and the tests check the real file was never made.
+
+**Not verified.** Not tried with a real restart of the app (the restart is simulated by reading the file again). Two copies of the app open at once each read the file when they first need it and then write their whole list, so the later writer wins for tracks they both touched; not guarded. Moving or renaming a song file loses its counter (it is keyed by the full path). The Mac build was not compiled.
+
+**Next.** Show the bar and beat on the waveform (a tick for each bar) so the loop edges can be dragged to bars.
