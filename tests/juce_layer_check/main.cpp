@@ -3626,6 +3626,154 @@ int main()
     }
 
     //----------------------------------------------------------------------------------------------------
+    std::cout << "\nThe amp's Color control: off is exactly as before, saved with the rig, in undo\n";
+    {
+        const auto get = [] (AmpProcessor& p, const char* id) { auto* q = p.apvts.getParameter (id); return q->convertFrom0to1 (q->getValue()); };
+        const auto set = [] (AmpProcessor& p, const char* id, float v) { auto* q = p.apvts.getParameter (id); q->setValueNotifyingHost (q->convertTo0to1 (v)); };
+
+        {
+            AmpProcessor probe;
+            check (probe.apvts.getParameter ("color.amount") != nullptr && probe.apvts.getParameter ("color.mode") != nullptr, "the processor has Color and its type");
+            check (get (probe, "color.amount") == 0.0f && get (probe, "color.mode") == 0.0f, "Color starts at 0 (off) on Tape");
+        }
+
+        // The whole rig, the cabinet included, on noise; the left channel comes back.
+        const auto render = [&] (float amount, int mode, int blocks)
+        {
+            AmpProcessor rig;
+            prepare (rig);
+            setClean (rig);
+            set (rig, "color.mode", (float) mode);
+            set (rig, "color.amount", amount);
+            juce::MidiBuffer midi;
+            juce::Random random (21);
+            std::vector<float> left;
+
+            for (int blockIndex = 0; blockIndex < blocks; ++blockIndex)
+            {
+                juce::AudioBuffer<float> buffer (2, blockSize);
+                buffer.clear();
+
+                for (int i = 0; i < blockSize; ++i)
+                    buffer.setSample (0, i, 0.08f * (random.nextFloat() * 2.0f - 1.0f));
+
+                rig.processBlock (buffer, midi);
+
+                for (int i = 0; i < blockSize; ++i)
+                    left.push_back (buffer.getSample (0, i));
+            }
+
+            return left;
+        };
+
+        const auto reference = render (0.0f, 0, 200);
+        check (render (0.0f, 1, 200) == reference && render (0.0f, 2, 200) == reference, "at 0 the sound is bit for bit the same whichever type is chosen");
+
+        double ref = 0.0;
+        for (size_t i = 24000; i < reference.size(); ++i) ref += (double) reference[i] * reference[i];
+
+        for (int mode = 0; mode < 3; ++mode)
+        {
+            const auto on = render (1.0f, mode, 200);
+            double e = 0.0, diff = 0.0;
+            for (size_t i = 24000; i < on.size(); ++i) { e += (double) on[i] * on[i]; diff += ((double) on[i] - reference[i]) * ((double) on[i] - reference[i]); }
+            const double db = 10.0 * std::log10 (e / ref);
+            std::cout << "   type " << mode << " at 10: level against off " << db << " dB, difference " << 10.0 * std::log10 (diff / ref + 1.0e-20) << " dB\n";
+            check (on != reference && diff > 0.0, "at 10 the type " + std::to_string (mode) + " changes the sound");
+            check (std::abs (db) < 1.5, "and it stays within 1.5 dB of the loudness with Color off (type " + std::to_string (mode) + ")");
+        }
+
+        // Up and back down to 0: the sound is the untouched sound again, with nothing left behind.
+        {
+            AmpProcessor rig;
+            prepare (rig);
+            setClean (rig);
+            juce::MidiBuffer midi;
+            juce::Random random (21);
+            std::vector<float> left, straight = reference;
+
+            for (int blockIndex = 0; blockIndex < 200; ++blockIndex)
+            {
+                if (blockIndex == 20) set (rig, "color.amount", 8.0f);
+                if (blockIndex == 100) set (rig, "color.amount", 0.0f);
+
+                juce::AudioBuffer<float> buffer (2, blockSize);
+                buffer.clear();
+
+                for (int i = 0; i < blockSize; ++i)
+                    buffer.setSample (0, i, 0.08f * (random.nextFloat() * 2.0f - 1.0f));
+
+                rig.processBlock (buffer, midi);
+
+                for (int i = 0; i < blockSize; ++i)
+                    left.push_back (buffer.getSample (0, i));
+            }
+
+            // After the fade out (30 ms) the output has no Color in it. The rig's own tail makes the two differ, so only the level is compared.
+            double a = 0.0, b = 0.0;
+            for (size_t i = 150 * blockSize; i < left.size(); ++i) { a += (double) left[i] * left[i]; b += (double) straight[i] * straight[i]; }
+            check (std::abs (10.0 * std::log10 (a / b)) < 0.5, "turned up and back to 0, the level is the same as if it had never been touched");
+        }
+
+        // Saved with a rig (and a session), an old state without it is neutral, and undo takes it back.
+        {
+            AmpProcessor a, b;
+            prepare (a);
+            prepare (b);
+            set (a, "color.mode", 1.0f);
+            set (a, "color.amount", 7.5f);
+            juce::MemoryBlock state;
+            a.getStateInformation (state);
+            set (b, "color.mode", 2.0f);
+            set (b, "color.amount", 3.0f);
+            b.setStateInformation (state.getData(), (int) state.getSize());
+            check (get (b, "color.mode") == 1.0f && std::abs (get (b, "color.amount") - 7.5f) < 0.01f, "Color and its type come back from a saved rig");
+
+            auto xml = AmpProcessor::getXmlFromBinary (state.getData(), (int) state.getSize());
+            auto tree = juce::ValueTree::fromXml (*xml);
+
+            for (int i = tree.getNumChildren() - 1; i >= 0; --i)
+                if (tree.getChild (i).getProperty ("id").toString().startsWith ("color."))
+                    tree.removeChild (i, nullptr);
+
+            auto oldXml = tree.createXml();
+            juce::MemoryBlock oldState;
+            AmpProcessor::copyXmlToBinary (*oldXml, oldState);
+            b.setStateInformation (oldState.getData(), (int) oldState.getSize());
+            check (get (b, "color.amount") == 0.0f && get (b, "color.mode") == 0.0f, "a rig saved before Color existed loads with Color off");
+
+            a.resetRigHistory();
+            set (a, "color.amount", 2.0f);
+            a.flushRigHistory (true);
+            set (a, "color.amount", 9.0f);
+            a.flushRigHistory (true);
+            check (a.undoRig() && std::abs (get (a, "color.amount") - 2.0f) < 0.01f, "undo takes Color back a step");
+            check (a.redoRig() && std::abs (get (a, "color.amount") - 9.0f) < 0.01f, "and redo brings it forward");
+        }
+
+        // The amp block's presets carry it; one saved before Color existed switches it off.
+        {
+            AmpProcessor p;
+            prepare (p);
+            set (p, "color.amount", 6.0f);
+            const auto saved = p.savePreset (blocks::Amp, "color check preset");
+            set (p, "color.amount", 0.0f);
+            check (p.loadPreset (blocks::Amp, "color check preset").ok && std::abs (get (p, "color.amount") - 6.0f) < 0.01f, "loading the amp preset brings Color back");
+            p.deletePreset (blocks::Amp, "color check preset");
+            juce::ignoreUnused (saved);
+        }
+
+        // The factory presets leave it off.
+        {
+            AmpProcessor p;
+            prepare (p);
+            set (p, "color.amount", 5.0f);
+            const auto names = p.factoryPresetNames();
+            check (names.size() > 0 && p.loadFactoryPreset (names[0]).ok && get (p, "color.amount") == 0.0f, "a factory preset sounds as it did: Color off");
+        }
+    }
+
+    //----------------------------------------------------------------------------------------------------
     //----------------------------------------------------------------------------------------------------
     std::cout << "\nThe click can carry on through the take, at its own volume\n";
     {

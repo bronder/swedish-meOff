@@ -143,12 +143,16 @@ public:
 private:
     class ChannelPad;
     class ChannelSwitch;
+    class ColorType;
 
     AmpProcessor& processor;
     bool head = false;
     std::vector<std::unique_ptr<fd::Knob>> knobs;   // gain1 volume1 | gain2 volume2 | bass mid treble presence
     std::unique_ptr<ChannelPad> pad1, pad2;
     std::unique_ptr<ChannelSwitch> channelSwitch;
+    std::unique_ptr<fd::Knob> colorKnob;            // Color: next to the tone knobs; 0 is off (the sound is untouched)
+    std::unique_ptr<ColorType> colorType;           // its type (Tape, Tube, Exciter), under the knob
+    float colorCentreX = 0.0f;
     bool namMode = false;
     int namChannel = 0;
     juce::Rectangle<float> glass, plate, infoPanel;

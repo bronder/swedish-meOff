@@ -266,6 +266,74 @@ private:
     juce::ParameterAttachment attachment;
 };
 
+// The name of Color's type under its knob (Tape, Tube or Exciter): click for a menu, or turn the wheel over it. Drawn in ink on the plate.
+class AmpPage::ColorType : public juce::Component, public juce::SettableTooltipClient
+{
+public:
+    ColorType (juce::AudioProcessorValueTreeState& apvts, juce::Colour inkColour)
+        : ink (inkColour), attachment (*apvts.getParameter ("color.mode"), [this] (float v) { type = juce::jlimit (0, 2, juce::roundToInt (v)); repaint(); })
+    {
+        setTitle ("Color type");
+        setTooltip ("Color type: Tape (warm and thick), Tube (even, breathing overtones) or Exciter (air on the top). Click to change, or turn the wheel.");
+        setMouseCursor (juce::MouseCursor::PointingHandCursor);
+        attachment.sendInitialUpdate();
+    }
+
+    void setInk (juce::Colour c) { ink = c; repaint(); }
+    int getType() const { return type; }
+
+    void mouseEnter (const juce::MouseEvent&) override { over = true; repaint(); }
+    void mouseExit (const juce::MouseEvent&) override { over = false; repaint(); }
+
+    void mouseUp (const juce::MouseEvent& e) override
+    {
+        if (! getLocalBounds().contains (e.getPosition()))
+            return;
+
+        juce::PopupMenu menu;
+
+        for (int i = 0; i < 3; ++i)
+            menu.addItem (i + 1, names[i], true, i == type);
+
+        menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this), [safe = juce::Component::SafePointer<ColorType> (this)] (int result)
+        {
+            if (safe != nullptr && result > 0)
+                safe->attachment.setValueAsCompleteGesture ((float) (result - 1));
+        });
+    }
+
+    void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails& wheel) override
+    {
+        const int next = juce::jlimit (0, 2, type + (wheel.deltaY > 0.0f ? -1 : wheel.deltaY < 0.0f ? 1 : 0));
+
+        if (next != type)
+            attachment.setValueAsCompleteGesture ((float) next);
+    }
+
+    void paint (juce::Graphics& g) override
+    {
+        const auto area = getLocalBounds().toFloat();
+        g.setColour (ink.withAlpha (over ? 0.22f : 0.10f));
+        g.fillRoundedRectangle (area, 4.0f);
+        g.setColour (ink.withAlpha (over ? 0.75f : 0.45f));
+        g.drawRoundedRectangle (area.reduced (0.5f), 4.0f, 1.0f);
+        g.setColour (ink);
+        g.setFont (fd::font (fd::Face::Bold, 9.5f, 0.08f));
+        g.drawText (juce::String (names[type]).toUpperCase(), area.withTrimmedRight (9.0f), juce::Justification::centred, false);
+        juce::Path arrow;   // a little triangle on the right: it opens a menu
+        const float cx = area.getRight() - 8.0f, cy = area.getCentreY();
+        arrow.addTriangle (cx - 3.0f, cy - 1.5f, cx + 3.0f, cy - 1.5f, cx, cy + 2.0f);
+        g.fillPath (arrow);
+    }
+
+private:
+    static constexpr const char* names[3] = { "Tape", "Tube", "Exciter" };
+    juce::Colour ink;
+    int type = 0;
+    bool over = false;
+    juce::ParameterAttachment attachment;
+};
+
 AmpPage::AmpPage (AmpProcessor& p, bool headOnly)
     : processor (p), head (headOnly)
 {
@@ -287,6 +355,21 @@ AmpPage::AmpPage (AmpProcessor& p, bool headOnly)
 
         knobs.back()->onValueChange = [this] { repaint(); };
         addAndMakeVisible (*knobs.back());
+    }
+
+    // Color (head only: the big page has no room): a ninth knob that belongs with the tone knobs, and the name of its type under it.
+    if (head)
+    {
+        colorKnob = std::make_unique<fd::Knob> (p.apvts, "color.amount", "Color");
+        colorKnob->setXL (false);
+        colorKnob->setNumDecimalPlacesToDisplay (1);
+        colorKnob->setTooltip ("Color: a touch of tape, tube or exciter character after the amp and the cabinet. 0 is off: the sound is untouched. The name under the knob picks the type.");
+        colorKnob->setSkin (fd::Skin::Amp);
+        colorKnob->setShowText (false, false);
+        colorKnob->onValueChange = [this] { repaint(); };
+        addAndMakeVisible (*colorKnob);
+        colorType = std::make_unique<ColorType> (p.apvts, juce::Colour (0xff2b2418));
+        addAndMakeVisible (*colorType);
     }
 
     pad1 = std::make_unique<ChannelPad> (p.apvts, 0, "1", "Clean");
@@ -754,7 +837,23 @@ double bellShape (double f, double centre, double width)
 void AmpPage::paint (juce::Graphics& g)
 {
     if (head)
-        return;   // the head is a rendered picture (AmpBackdrop); only the knobs and the switch are live
+    {
+        // The head is a rendered picture (AmpBackdrop); only the knobs and the switch are live. Color is not in the picture, so its name and marks are drawn here in the same ink.
+        const auto ink = namMode ? juce::Colour (0xff26292c) : juce::Colour (0xff2b2418);
+        const juce::Point<float> centre { colorCentreX, 80.0f };
+        g.setColour (ink);
+        g.setFont (fd::font (fd::Face::Bold, 9.5f, 0.16f));
+        g.drawText ("COLOR", juce::Rectangle<float> (60.0f, 14.0f).withCentre ({ centre.x, 37.0f }), juce::Justification::centred, false);
+
+        for (int i = 0; i <= 10; ++i)   // the marks round the knob, 0 to 10 over the same sweep as the other knobs
+        {
+            const float angle = juce::degreesToRadians (-135.0f + 27.0f * (float) i);
+            const float r0 = i % 5 == 0 ? 27.0f : 28.5f, r1 = 31.5f;
+            g.drawLine (centre.x + std::sin (angle) * r0, centre.y - std::cos (angle) * r0, centre.x + std::sin (angle) * r1, centre.y - std::cos (angle) * r1, i % 5 == 0 ? 1.3f : 0.9f);
+        }
+
+        return;
+    }
 
     flatPlate (g, getLocalBounds().toFloat());
 
@@ -819,6 +918,13 @@ void AmpPage::resized()
             for (int k = 0; k < 6; ++k)
                 knobs[(size_t) order[k]]->setBox (juce::Rectangle<float> (58.0f, 58.0f).withCentre ({ xs[k], 80.0f }));
 
+            // Color sits in the gap between the profile's knobs and the tone knobs.
+            colorCentreX = 524.0f;
+            colorKnob->setSkin (fd::Skin::Nam);
+            colorKnob->setBox (juce::Rectangle<float> (46.0f, 46.0f).withCentre ({ colorCentreX, 80.0f }));
+            colorType->setInk (juce::Colour (0xff26292c));
+            colorType->setBounds (juce::Rectangle<int> (72, 15).withCentre ({ (int) colorCentreX, 118 }));
+
             knobs[(size_t) trim]->setTooltip ("Input trim: how hard your guitar hits the profile (centre is 0 dB, plus or minus 12 dB)");
             knobs[(size_t) level]->setTooltip ("Level: this channel's output level");
             channelSwitch->setBounds (160, 28, 102, 96);
@@ -838,6 +944,12 @@ void AmpPage::resized()
         for (int i = 0; i < 8; ++i)
             knobs[(size_t) i]->setBox (juce::Rectangle<float> (58.0f, 58.0f).withCentre ({ xs[i], 80.0f }));
 
+        // Color sits in the gap between channel 2's knobs and the tone knobs, a little smaller than they are.
+        colorCentreX = 641.0f;
+        colorKnob->setSkin (fd::Skin::Amp);
+        colorKnob->setBox (juce::Rectangle<float> (46.0f, 46.0f).withCentre ({ colorCentreX, 80.0f }));
+        colorType->setInk (juce::Colour (0xff2b2418));
+        colorType->setBounds (juce::Rectangle<int> (72, 15).withCentre ({ (int) colorCentreX, 118 }));
         channelSwitch->setBounds (160, 28, 102, 96);
         return;
     }

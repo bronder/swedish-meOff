@@ -157,10 +157,27 @@ int main (int argc, char** argv)
         save (*editor, folder.getChildFile (juce::String (t.name) + ".png"), scale);
     }
 
+    // Color turned up (Tube at 6), on the built-in head and the NAM unit.
+    {
+        const auto set = [&] (const char* id, float v) { auto* q = processor.apvts.getParameter (id); q->setValueNotifyingHost (q->convertTo0to1 (v)); };
+        set ("color.mode", 1.0f);
+        set ("color.amount", 6.0f);
+        amp->showTab (1);
+        settle();
+        save (*editor, folder.getChildFile ("amp_color.png"), scale);
+        set ("color.mode", 2.0f);
+        set ("color.amount", 3.0f);
+        settle();
+        save (*editor, folder.getChildFile ("amp_color_exciter.png"), scale);
+        set ("color.mode", 0.0f);
+        set ("color.amount", 0.0f);
+        settle();
+    }
+
     // A pedal's own page, and a tool, open over the tab.
     amp->showTab (0);
 
-    for (int block : { (int) blocks::Gate, (int) blocks::Comp, (int) blocks::Boost, (int) blocks::Drive, (int) blocks::Trem, (int) blocks::Chorus, (int) blocks::Flanger, (int) blocks::Mod, (int) blocks::Delay, (int) blocks::Reverb })
+    for (int block : { (int) blocks::Amp, (int) blocks::Gate, (int) blocks::Comp, (int) blocks::Boost, (int) blocks::Drive, (int) blocks::Trem, (int) blocks::Chorus, (int) blocks::Flanger, (int) blocks::Mod, (int) blocks::Delay, (int) blocks::Reverb })
     {
         amp->selectBlock (block);
         settle();

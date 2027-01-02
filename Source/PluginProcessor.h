@@ -28,6 +28,7 @@
 #include "dsp/fx/PreDelay.h"
 #include "dsp/fx/LowCut.h"
 #include "dsp/fx/EqMeter.h"
+#include "dsp/fx/Color.h"
 #include "dsp/fx/Doubler.h"
 #include "dsp/fx/SpringReverb.h"
 #include "dsp/fx/Limiter.h"
@@ -386,6 +387,7 @@ private:
     amp::fx::Tuner tuner;
     amp::fx::Metronome metronome;
     amp::fx::Doubler doubler;
+    amp::fx::Color color;   // after the cabinet: the amp's Color control (0 = not in the sound at all)
     amp::fx::OutputLimiter limiter;
     amp::fx::Multitrack multitrack;
     amp::fx::PlayAlong playAlong;
@@ -455,6 +457,7 @@ private:
     std::atomic<double> hostBpm { 0.0 };
     std::atomic<float>* inputLevelDb = nullptr, * outputLevelDb = nullptr;
     std::atomic<float>* doublerOn = nullptr, * doublerMs = nullptr;
+    std::atomic<float>* colorAmount = nullptr, * colorMode = nullptr;
     std::atomic<float>* limiterOn = nullptr;
     std::atomic<float> limiterLowest { 1.0f };   // the lowest limiter gain since the window last took it (1 = nothing limited)
     juce::SmoothedValue<float> inputGain { 1.0f }, outputGain { 1.0f };

@@ -779,6 +779,8 @@ AmpProcessor::AmpProcessor()
     outputLevelDb = apvts.getRawParameterValue ("output.level");
     doublerOn = apvts.getRawParameterValue ("double.on");
     doublerMs = apvts.getRawParameterValue ("double.ms");
+    colorAmount = apvts.getRawParameterValue ("color.amount");
+    colorMode = apvts.getRawParameterValue ("color.mode");
     limiterOn = apvts.getRawParameterValue ("limit.on");
 
     roomBuilder = std::make_unique<RoomBuilder> (*this);
@@ -857,6 +859,10 @@ juce::AudioProcessorValueTreeState::ParameterLayout AmpProcessor::createParamete
                 makeKnob ("mid",      "Mid",      5.0f),
                 makeKnob ("treble",   "Treble",   5.0f),
                 makeKnob ("presence", "Presence", 5.0f));
+
+    // Color: a little tape, tube or exciter character after the amp and cabinet. 0 is not in the sound at all (bit for bit), so every older rig sounds as it did.
+    layout.add (makeKnob ("color.amount", "Color", 0.0f, 2));
+    layout.add (std::make_unique<juce::AudioParameterChoice> (withVersionHint ("color.mode", 2), "Color Type", juce::StringArray { "Tape", "Tube", "Exciter" }, 0));
 
     layout.add (std::make_unique<juce::AudioParameterBool> (withVersionHint ("cab"), "Cabinet", true));
 
@@ -1098,6 +1104,7 @@ void AmpProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     tuner.prepare (sampleRate, maxBlock);
     metronome.prepare (sampleRate, maxBlock, 2);
     doubler.prepare (sampleRate, maxBlock);
+    color.prepare (sampleRate, maxBlock);
     limiter.prepare (sampleRate);
     multitrack.prepare (sampleRate, maxBlock);
     playAlong.prepare (sampleRate);
@@ -1295,6 +1302,7 @@ void AmpProcessor::resetEffects()
     eq.reset();
     delay.reset();
     doubler.reset();
+    color.reset();
     limiter.reset();
 
     for (auto& slot : slots)
@@ -1663,6 +1671,8 @@ void AmpProcessor::processBlockInner (juce::AudioBuffer<float>& buffer, juce::Mi
 
             case blocks::Cab:
                 processCabinet (channels, active, numSamples);
+                color.setParams ({ juce::jlimit (0, 2, (int) (colorMode->load() + 0.5f)), colorAmount->load() * 0.1f });
+                color.process (channels, active, numSamples);   // off (0) leaves the samples alone
                 break;
 
             case blocks::Eq:
@@ -2600,7 +2610,7 @@ juce::StringArray AmpProcessor::blockParameterIds (int block)
     const auto& info = blocks::info (block);
 
     if (block == blocks::Amp)
-        ids.addArray ({ "channel", "gain1", "volume1", "gain2", "volume2", "bass", "mid", "treble", "presence" });
+        ids.addArray ({ "channel", "gain1", "volume1", "gain2", "volume2", "bass", "mid", "treble", "presence", "color.amount", "color.mode" });
 
     for (int k = 0; k < info.numKnobs; ++k)
         ids.add (info.knobs[k].id);
@@ -2919,13 +2929,14 @@ AmpProcessor::PresetResult AmpProcessor::loadPreset (int block, const juce::Stri
         if (xml->getTagName() != "BlockPreset" || xml->getStringAttribute ("block") != blocks::info (block).key)
             return { false, "\"" + name + "\" is not a " + blocks::info (block).name + " preset." };
 
-        bool hasBoostBass = false, hasBoostOut = false;
+        bool hasBoostBass = false, hasBoostOut = false, hasColor = false;
 
         for (auto* param : xml->getChildWithTagNameIterator ("PARAM"))
         {
             const auto id = param->getStringAttribute ("id");
             hasBoostBass = hasBoostBass || id == "boost.bass";
             hasBoostOut = hasBoostOut || id == "boost.out";
+            hasColor = hasColor || id == "color.amount";
 
             if (auto* parameter = apvts.getParameter (id))
             {
@@ -2934,6 +2945,10 @@ AmpProcessor::PresetResult AmpProcessor::loadPreset (int block, const juce::Stri
                 parameter->endChangeGesture();
             }
         }
+
+        if (block == blocks::Amp && ! hasColor)   // an amp preset from before Color existed: Color off, so it sounds as it did
+            if (auto* colorKnob = apvts.getParameter ("color.amount"))
+                colorKnob->setValueNotifyingHost (0.0f);
 
         if (block == blocks::Boost)   // a boost preset from before Bass and Level existed: same sound as it had
         {
@@ -3059,6 +3074,8 @@ void AmpProcessor::resetChain()
         if (auto* p = apvts.getParameter (id))
             p->setValueNotifyingHost (p->convertTo0to1 (knobValue));
     };
+
+    setKnob ("color.amount", 0.0f);
 
     for (const char* id : { "gain1", "volume1", "gain2", "volume2", "bass", "mid", "treble", "presence",
                             "eq.b0", "eq.b1", "eq.b2", "eq.b3", "eq.b4", "eq.b5", "eq.b6", "eq.b7", "eq.b8", "eq.b9" })
