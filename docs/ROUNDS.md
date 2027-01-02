@@ -10,7 +10,7 @@ choosing from short, labelled, level-matched clips of real guitar over describin
 
 ## Backlog
 
-**Removed on purpose, never to come back:** A/B compare and Copy to B (with MIDI 49), the Cab page's Manage menu and its old IR drop-down, Fav and Delete in the header (now in the preset manager), the tube section on the amp page. Log entries below that describe them are history.
+**Removed on purpose, never to come back:** A/B compare and Copy to B (with MIDI 49), the Cab page's Manage menu and its old IR drop-down, Fav and Delete in the top header's whole-rig bar (now in the preset manager; the bottom-right page preset bars keep theirs), the section on the amp page that drew the tubes (Tube stays as a Color type). Log entries below that describe them are history.
 
 Checked against master and the other worktrees on 2026-12-29: none of these exist yet. Chord Studio and Song Builder are on
 `chord-song`, tabs are on `tab-ui` (on hold); neither is in this list.
