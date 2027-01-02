@@ -6,6 +6,7 @@
 #include <juce_audio_devices/juce_audio_devices.h>
 #include "PluginProcessor.h"
 #include "Tone3000.h"
+#include "UI/Tone3000Brand.h"
 #include "NamLibrary.h"
 #include <thread>
 #include "FactoryPresets.h"
@@ -4907,6 +4908,52 @@ int main()
         check (tone3000::attributionFor (model).contains ("riffmaker") && tone3000::attributionFor (model).contains ("CC BY"), "the note beside a downloaded model gives the creator and the licence back");
         check (tone3000::attributionFor (folder.getChildFile ("none.nam")).isEmpty(), "and a model with no note gives nothing");
         folder.deleteRecursively();
+
+        // TONE3000's design requirements: the official logo and mark ship unaltered, the partnership splash shows the full logo and their recommended sentence,
+        // the splash is shown once and remembered, the app's own publishable key needs no setup from the player and is never written to the player's settings.
+        {
+            auto logo = tone3000::brand::fullLogo();
+            auto mark = tone3000::brand::t3kMark();
+            check (logo != nullptr && mark != nullptr, "the official TONE3000 logo and the T3K mark both load");
+            check (logo != nullptr && logo->getDrawableBounds().getWidth() / logo->getDrawableBounds().getHeight() > 5.0f, "the full logo keeps its own wide shape");
+            check (tone3000::brand::splashText().startsWith ("shred-meOff has partnered with TONE3000 to give you access to a massive library of Neural Amp Modeler (NAM)")
+                   && tone3000::brand::splashText().endsWith ("created by a global community of musicians."), "the splash carries TONE3000's recommended sentence");
+
+            tone3000::brand::Splash splash;
+            bool continued = false, closed = false;
+            splash.onDone = [&] (bool carryOn) { (carryOn ? continued : closed) = true; };
+            const auto picture = splash.createComponentSnapshot (splash.getLocalBounds(), true, 2.0f);
+            check (picture.isValid() && picture.getWidth() == 1120, "the splash draws");
+
+            if (const auto out = juce::SystemStats::getEnvironmentVariable ("SHRED_SPLASH_PNG", {}); out.isNotEmpty())
+            {
+                juce::File (out).deleteFile();
+                juce::FileOutputStream stream { juce::File (out) };
+                juce::PNGImageFormat().writeImageToStream (picture, stream);
+            }
+
+            for (auto* child : splash.getChildren())
+                if (auto* b = dynamic_cast<juce::TextButton*> (child))
+                    if (b->getButtonText() == "Continue" && b->onClick) b->onClick();
+            check (continued && ! closed, "Continue on the splash carries on to sign-in");
+
+            const auto settingsFile = tone3000::Settings::file();
+            const bool hadFile = settingsFile.existsAsFile();
+            const auto before = hadFile ? settingsFile.loadFileAsString() : juce::String();
+            settingsFile.deleteFile();
+            check (! tone3000::Settings::load().splashSeen, "a player who has not been through the splash is shown it");
+            auto mine = tone3000::Settings::load();
+            mine.splashSeen = true;
+            mine.save();
+            check (tone3000::Settings::load().splashSeen, "and once they have continued it is not shown again");
+            check (tone3000::Settings::load().clientId == tone3000::builtInClientId() || juce::SystemStats::getEnvironmentVariable ("SHRED_TONE3000_CLIENT_ID", {}).isNotEmpty(),
+                   "with no key of their own the player gets the app's built-in key (none in this check build, so none)");
+            check (! settingsFile.loadFileAsString().contains ("t3k_cs_"), "no Secret key form ever reaches the settings file");
+            settingsFile.deleteFile();
+
+            if (hadFile)
+                settingsFile.replaceWithText (before);
+        }
     }
 
     checkRecorder();

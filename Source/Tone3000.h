@@ -56,14 +56,19 @@ struct Tone
 bool readTone (const juce::var& toneJson, Tone& tone);
 void addModels (const juce::var& modelsJson, Tone& tone);
 
+/** The app's own publishable key, set at build time with -DSHRED_TONE3000_CLIENT_ID=... (empty when none was given). It is the public
+    client id TONE3000 says is safe to ship in an app; the Secret key is never used or stored anywhere in this app. */
+juce::String builtInClientId();
+
 struct Settings
 {
-    juce::String clientId;      // the publishable key
+    juce::String clientId;      // the publishable key: the app's own (built in, see builtInClientId), or one the player pasted or set in the environment
+    bool splashSeen = false;    // the partnership splash has been shown and continued past once
     int port = 53682;           // the loopback port the redirect address uses
     juce::String gears = "amp_amp-cab_pedal";   // which kinds of tone the catalogue shows: "amp-cab", "amp", "pedal", or all three joined by _
     juce::String redirectUri() const { return "http://127.0.0.1:" + juce::String (port) + "/callback"; }
     static juce::File file();
-    static Settings load();     // SHRED_TONE3000_CLIENT_ID overrides the file
+    static Settings load();     // SHRED_TONE3000_CLIENT_ID overrides the file, which overrides the built-in key
     void save() const;
 };
 

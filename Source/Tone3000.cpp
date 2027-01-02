@@ -153,14 +153,27 @@ static juce::File dataFolder() { return juce::File::getSpecialLocation (juce::Fi
 
 juce::File Settings::file() { return dataFolder().getChildFile ("tone3000.json"); }
 
+juce::String builtInClientId()
+{
+#ifdef SHRED_TONE3000_CLIENT_ID
+    return juce::String (SHRED_TONE3000_CLIENT_ID).trim();
+#else
+    return {};
+#endif
+}
+
 Settings Settings::load()
 {
     Settings s;
+    s.clientId = builtInClientId();
     const auto json = juce::JSON::parse (file());
 
     if (json.isObject())
     {
-        s.clientId = json["clientId"].toString().trim();
+        if (const auto own = json["clientId"].toString().trim(); own.isNotEmpty())
+            s.clientId = own;
+
+        s.splashSeen = (bool) json["splashSeen"];
 
         if ((int) json["port"] > 1023)
             s.port = (int) json["port"];
@@ -178,7 +191,8 @@ Settings Settings::load()
 void Settings::save() const
 {
     auto* o = new juce::DynamicObject();
-    o->setProperty ("clientId", clientId);
+    o->setProperty ("clientId", clientId == builtInClientId() ? juce::String() : clientId);   // the built-in key is never written out
+    o->setProperty ("splashSeen", splashSeen);
     o->setProperty ("port", port);
     o->setProperty ("gears", gears);
     file().getParentDirectory().createDirectory();
