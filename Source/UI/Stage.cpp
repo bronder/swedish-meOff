@@ -1,5 +1,7 @@
 #include "Stage.h"
 #include "PedalLook.h"
+#include "Tone3000Brand.h"
+#include "../Tone3000.h"
 #include "../dsp/fx/InputCalibration.h"
 
 #include <algorithm>
@@ -334,6 +336,18 @@ void NamFace::timerCallback()
     {
         hasProfile = has;
         path = newPath;
+        toneImage = {};
+        fromTone3000 = false;
+
+        if (has)
+        {
+            const juce::File model (path);
+            fromTone3000 = tone3000::noteFor (model).existsAsFile() && tone3000::attributionFor (model).isNotEmpty();
+
+            if (tone3000::imageFor (model).existsAsFile())
+                toneImage = juce::ImageFileFormat::loadFrom (tone3000::imageFor (model));
+        }
+
         loading = status.loading;
         error = status.error;
         layoutFor (hasProfile);
@@ -448,6 +462,10 @@ void NamFace::paint (juce::Graphics& g)
     g.setFont (fd::font (fd::Face::Bold, 13.0f, 0.1f));
     g.drawText ("CHANNEL " + juce::String (channel + 1) + "  -  NAM PROFILE", juce::Rectangle<float> (18.0f, 10.0f, area.getWidth() - 36.0f, 18.0f), juce::Justification::centredLeft, false);
 
+    if (hasProfile && fromTone3000)   // TONE3000's mark, small, in the corner of the display
+        if (auto mark = tone3000::brand::t3kMark())
+            mark->drawWithin (g, juce::Rectangle<float> (250.0f, 9.0f, 72.0f, 18.0f), juce::RectanglePlacement::xLeft | juce::RectanglePlacement::yMid, 1.0f);
+
     if (hasProfile)
     {
         juce::String amp, creator;
@@ -455,14 +473,22 @@ void NamFace::paint (juce::Graphics& g)
         for (const auto& e : namlib::scan())
             if (e.file.getFullPathName() == path) { amp = e.amp; creator = e.creator; }
 
+        float tx = 18.0f;   // the tone's picture (when there is one) sits at the left and the text moves over
+
+        if (toneImage.isValid())
+        {
+            g.drawImageWithin (toneImage, 18, 34, 66, 66, juce::RectanglePlacement::centred | juce::RectanglePlacement::onlyReduceInSize);
+            tx = 18.0f + 66.0f + 12.0f;
+        }
+
         g.setColour (cyan);
         g.setFont (fd::font (fd::Face::SemiBold, 40.0f));
-        g.drawText (juce::File (path).getFileNameWithoutExtension(), juce::Rectangle<float> (18.0f, 30.0f, area.getWidth() - 36.0f - (calibText.isNotEmpty() ? 420.0f : 0.0f), 48.0f), juce::Justification::centredLeft, true);
+        g.drawText (juce::File (path).getFileNameWithoutExtension(), juce::Rectangle<float> (tx, 30.0f, area.getWidth() - tx - 18.0f - (calibText.isNotEmpty() ? 420.0f : 0.0f), 48.0f), juce::Justification::centredLeft, true);
         g.setColour (cyan.withAlpha (0.55f));
         g.setFont (fd::font (fd::Face::Medium, 14.0f));
         auto sub = amp.isNotEmpty() ? amp + (creator.isNotEmpty() ? "   by " + creator : juce::String()) : juce::String ("from a file");
         if (browseText.isNotEmpty()) { sub = "TONE3000: " + browseText; g.setColour (cyan.withAlpha (0.95f)); }
-        g.drawText (sub, juce::Rectangle<float> (18.0f, 84.0f, area.getWidth() - 36.0f - 216.0f, 20.0f), juce::Justification::centredLeft, true);
+        g.drawText (sub, juce::Rectangle<float> (tx, 84.0f, area.getWidth() - tx - 18.0f - 216.0f, 20.0f), juce::Justification::centredLeft, true);
 
         if (calibText.isNotEmpty())
         {

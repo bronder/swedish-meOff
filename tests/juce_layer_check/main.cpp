@@ -6,7 +6,7 @@
 #include <juce_audio_devices/juce_audio_devices.h>
 #include "PluginProcessor.h"
 #include "Tone3000.h"
-#include "UI/Tone3000Brand.h"
+#include "UI/Tone3000Browser.h"
 #include "NamLibrary.h"
 #include <thread>
 #include "FactoryPresets.h"
@@ -5066,6 +5066,94 @@ int main()
             check (logo != nullptr && logo->getDrawableBounds().getWidth() / logo->getDrawableBounds().getHeight() > 5.0f, "the full logo keeps its own wide shape");
             check (tone3000::brand::splashText().startsWith ("shred-meOff has partnered with TONE3000 to give you access to a massive library of Neural Amp Modeler (NAM)")
                    && tone3000::brand::splashText().endsWith ("created by a global community of musicians."), "the splash carries TONE3000's recommended sentence");
+
+            // The tone lists and the details view, read from answers shaped as the docs write them, and drawn from sample data.
+            {
+                const auto listJson = juce::JSON::parse (R"({"data":[
+                    {"id":11,"title":"Plexi Crunch","gear":"amp-cab","format":"nam","images":["https://example.test/a.jpg"],"user":{"username":"riffmaker","display_name":null,"avatar_url":"https://example.test/r.png"}},
+                    {"id":12,"title":"Tube Screamer","gear":"pedal","format":"nam","images":null,"user":{"username":"ts9","display_name":"Verified Vic","avatar_url":null}},
+                    {"id":13,"title":"4x12 Greenback","gear":"cab","format":"ir","images":[],"user":{"username":"irguy","display_name":null,"avatar_url":null}}],
+                    "page":1,"page_size":24,"total":30,"total_pages":2})");
+                const auto page = tone3000::readPage (listJson);
+                check (page.tones.size() == 3 && page.page == 1 && page.totalPages == 2, "a tone list is read with its paging");
+                check (page.tones[0].title == "Plexi Crunch" && tone3000::gearLabel (page.tones[0].gear) == "AMP + CAB" && tone3000::formatLabel (page.tones[0].format) == "NAM"
+                       && page.tones[0].imageUrl == "https://example.test/a.jpg" && page.tones[0].creator.name == "riffmaker" && page.tones[0].creator.avatarUrl == "https://example.test/r.png",
+                       "each tone gives its picture, gear title, gear type, format and creator with avatar");
+                check (page.tones[1].creator.name == "Verified Vic" && page.tones[1].imageUrl.isEmpty(), "a verified creator's display name is used, a missing picture is fine");
+                check (tone3000::formatLabel (page.tones[2].format) == "IR" && tone3000::gearLabel ("pedal") == "PEDAL", "IRs and pedals are labelled");
+                check (tone3000::readPage (juce::JSON::parse (R"([{"id":5,"title":"Latest one","gear":"amp","format":"nam","user":{"username":"x"}}])")).tones.size() == 1, "the trending and latest answers (a bare list) are read too");
+                tone3000::Person me;
+                check (tone3000::readPerson (juce::JSON::parse (R"({"id":1,"username":"scott","display_name":null,"avatar_url":"https://example.test/s.png"})"), me) && me.name == "scott" && me.avatarUrl.endsWith ("s.png"), "the signed-in user's name and avatar are read");
+
+                tone3000::Tone tone;
+                check (tone3000::readTone (juce::JSON::parse (R"({"id":11,"title":"Plexi Crunch","description":"A 1987 Plexi into a 4x12, SM57 on the grille.","gear":"amp-cab","format":"nam","license":"cc-by",
+                       "images":["https://example.test/a.jpg"],"user":{"username":"riffmaker","avatar_url":"https://example.test/r.png"}})"), tone)
+                       && tone.description.startsWith ("A 1987 Plexi") && tone.imageUrl.endsWith ("a.jpg") && tone.creatorAvatar.endsWith ("r.png"), "a tone's description, picture and creator avatar are read for the details view");
+                tone3000::addModels (juce::JSON::parse (R"({"data":[{"name":"Crunch std","size":"standard","architecture_version":"2","model_url":"https://example.test/a.nam"},{"name":"Crunch lite","size":"lite","architecture_version":"2","model_url":"https://example.test/b.nam"}]})"), tone);
+
+                check (tone3000::parseCallback ("/callback?code=abc&state=S", "S", false).ok && ! tone3000::parseCallback ("/callback?code=abc&state=S", "S", true).ok, "plain sign-in (no tone picked) is accepted where the Select flow would not accept it");
+                const auto plain = tone3000::authorizeUrl ("pk", "http://127.0.0.1:1/callback", "C", "S", "amp", false).toString (true);
+                check (! plain.contains ("prompt=") && plain.contains ("client_id=pk") && tone3000::authorizeUrl ("pk", "http://127.0.0.1:1/callback", "C", "S").toString (true).contains ("prompt=select_tone"),
+                       "sign-in for the lists has no prompt, Browse TONE3000 uses prompt=select_tone");
+
+                juce::Image sample (juce::Image::ARGB, 64, 64, true);
+                { juce::Graphics g (sample); g.fillAll (juce::Colours::darkorange); g.setColour (juce::Colours::black); g.fillEllipse (12, 12, 40, 40); }
+
+                {   // several models of one tone can be downloaded together; the one in the selector comes first (it is the one that gets loaded)
+                    tone3000::ui::Pictures noPictures;
+                    tone3000::ui::ToneDetails details (noPictures);
+                    details.setSize (860, 514);
+                    std::vector<int> asked;
+                    details.onDownload = [&] (std::vector<int> picks) { asked = picks; };
+                    details.show (tone);
+                    std::function<void (juce::Component&, std::vector<juce::ToggleButton*>&, juce::TextButton*&)> walk;
+                    std::vector<juce::ToggleButton*> boxes;
+                    juce::TextButton* go = nullptr;
+                    walk = [&] (juce::Component& c, std::vector<juce::ToggleButton*>& out, juce::TextButton*& button)
+                    {
+                        for (auto* child : c.getChildren())
+                        {
+                            if (auto* t = dynamic_cast<juce::ToggleButton*> (child)) out.push_back (t);
+                            else if (auto* b = dynamic_cast<juce::TextButton*> (child); b != nullptr && b->getButtonText().startsWith ("Download")) button = b;
+                            walk (*child, out, button);
+                        }
+                    };
+                    walk (details, boxes, go);
+                    check (boxes.size() == 2 && go != nullptr && go->getButtonText() == "Download and load", "the details list every model with a tick box, and Download and load with nothing ticked");
+                    boxes[1]->setToggleState (true, juce::dontSendNotification);
+                    boxes[1]->onClick();
+                    check (go->getButtonText() == "Download 2 models", "ticking another model says how many will be downloaded");
+                    go->onClick();
+                    check (asked.size() == 2 && asked[0] == 0 && asked[1] == 1, "Download asks for the selected model first, then the ticked ones");
+                    tone3000::ui::Pictures webp;
+                    webp.take ("https://example.test/p.webp", juce::MemoryBlock ("RIFF....WEBPVP8 ", 16));
+                    check (webp.get ("https://example.test/p.webp") == nullptr, "a picture that cannot be decoded (WebP) is left blank so the drawn stand-in shows");
+                    juce::Image stand (juce::Image::ARGB, 200, 200, true);
+                    { juce::Graphics g (stand); tone3000::ui::drawPlaceholder (g, stand.getBounds(), "amp-cab", "Plexi"); }
+                    check (stand.getPixelAt (100, 100).getAlpha() == 255, "the stand-in picture draws");
+                }
+
+                tone3000::ui::BrowseWindow window (tone3000::Settings(), {}, false);
+                for (const auto& l : page.tones) { window.samplePictures().have[l.imageUrl] = sample; window.samplePictures().have[l.creator.avatarUrl] = sample; }
+                window.samplePictures().have[me.avatarUrl] = sample;
+                window.samplePictures().have[tone.imageUrl] = sample;
+                window.setSize (860, 660);
+                window.showSample (me, tone3000::ListKind::favorites, page.tones);
+                const auto listPicture = window.createComponentSnapshot (window.getLocalBounds(), true, 1.0f);
+                check (listPicture.isValid(), "the tone list draws (picture, gear title, gear type, format, creator, user, logo, Browse TONE3000, tabs)");
+                window.showSample (me, tone3000::ListKind::favorites, page.tones, &tone);
+                const auto detailPicture = window.createComponentSnapshot (window.getLocalBounds(), true, 1.0f);
+                check (detailPicture.isValid(), "the tone details draw (picture, title, gear type, format, creator, description, model selector)");
+
+                if (const auto out = juce::SystemStats::getEnvironmentVariable ("SHRED_BROWSE_PNG", {}); out.isNotEmpty())
+                    for (int n = 0; n < 2; ++n)
+                    {
+                        const auto f = juce::File (out).getSiblingFile (juce::File (out).getFileNameWithoutExtension() + (n == 0 ? "-list.png" : "-details.png"));
+                        f.deleteFile();
+                        juce::FileOutputStream stream { f };
+                        juce::PNGImageFormat().writeImageToStream (n == 0 ? listPicture : detailPicture, stream);
+                    }
+            }
 
             tone3000::brand::Splash splash;
             bool continued = false, closed = false;

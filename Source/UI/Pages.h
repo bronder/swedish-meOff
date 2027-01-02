@@ -98,7 +98,7 @@ std::unique_ptr<juce::DocumentWindow> makeNamLibraryWindow (AmpProcessor&, std::
 
 /** The recommended packs: a list of the tones worth having, which are installed, and a Download button for each that is not (one pack at a time).
     download (tone id) starts the same TONE3000 flow as Browse TONE3000; status () is what that flow last said. */
-std::unique_ptr<juce::DocumentWindow> makeRecommendedPacksWindow (AmpProcessor&, std::function<void (const juce::String&)> download, std::function<juce::String()> status);
+std::unique_ptr<juce::DocumentWindow> makeRecommendedPacksWindow (AmpProcessor&, std::function<void (const juce::String&, bool)> download, std::function<juce::String()> status);
 
 class Page : public juce::Component
 {
@@ -117,7 +117,7 @@ public:
     explicit AmpPage (AmpProcessor&, bool headOnly = false);
     ~AmpPage() override;
 
-    void browseTone3000 (const juce::String& wantToneId = {});   // with an id: that tone only (the recommended list); without: TONE3000's catalogue   // the Browse TONE3000 button's action (its progress shows on the full page)
+    void browseTone3000 (const juce::String& wantToneId = {}, bool cabinet = false);   // with an id: that tone only (the recommended list); without: TONE3000's catalogue   // the Browse TONE3000 button's action (its progress shows on the full page)
     void openLibrary();
     void openRecommended();
     bool browseRunning() const { return tone3000Session != nullptr && tone3000Session->running(); }
