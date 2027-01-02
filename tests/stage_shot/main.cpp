@@ -108,6 +108,9 @@ int main (int argc, char** argv)
                 }
             for (const auto& kv : perGain) std::cout << "gain folder " << kv.first << ": " << kv.second << "\n";
             for (const auto& kv : perHow) std::cout << "  decided by " << kv.first << ": " << kv.second << "\n";
+            int local = 0, labelled = 0, withTone = 0;
+            for (const auto& e : namlib::scan()) { const bool copy = e.licence.contains ("ToneGrid local copy"); local += copy; labelled += (copy && e.amp.contains ("ToneGrid")); withTone += (copy && e.toneId.isNotEmpty()); }
+            std::cout << "ToneGrid local copies: " << local << ", with the label still in the folder name " << labelled << ", counted as an installed pack " << withTone << "\n";
         }
         auto lib = ui::makeNamLibraryWindow (processor, [] (int, const juce::File&) {}, [] { return 0; });
         auto* c = lib->getContentComponent();

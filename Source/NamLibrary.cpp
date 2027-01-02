@@ -32,7 +32,11 @@ juce::String folderLabel (const juce::File& nam)
     if (parent == irRoot())
         return "My IRs";
 
-    return parent == root() || parent == cabinetRoot() ? juce::String ("Other") : parent.getFileName();
+    if (parent == root() || parent == cabinetRoot())
+        return "Other";
+
+    // Copies made on this PC from ToneGrid's own folders end in a label that says so; the amp's name is what the library shows.
+    return parent.getFileName().replace (" (ToneGrid local copy)", "");
 }
 
 // What a .nam file says about itself: the start of the file holds {"version":..,"metadata":{..,"gear_type":"amp"|"pedal"|"amp_cab"|..}, ...} before the long list of weights.
@@ -402,11 +406,18 @@ juce::Array<Entry> scan()
         if (e.gear == "amp" || e.gear == "ampcab")
         {
             const auto chosen = note.isObject() ? note["gain_user"].toString() : juce::String();
+            // A note made by copying from ToneGrid's folders names the folder it was in ("02 - Edge"): that is its gain folder, until the player moves it.
+            const auto copied = note.isObject() ? note["tonegrid_gain_folder"].toString().fromFirstOccurrenceOf (" - ", false, false).trim() : juce::String();
 
             if (chosen.isNotEmpty())
             {
                 e.gain = chosen == "Not sorted" ? juce::String() : chosen;
                 e.gainHow = "you";
+            }
+            else if (gainGroups().contains (copied))
+            {
+                e.gain = copied;
+                e.gainHow = "folder";
             }
             else if (const auto byName = gainFromWords (e.model); byName.isNotEmpty())
             {

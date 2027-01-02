@@ -105,6 +105,7 @@ inline const Pack packs[] =
     { "30122", "BadCat Lynx", "2dor", "see its page", "amp", 162 },
     { "6234", "Ceriatone Molecular 50W", "2dor", "t3k", "amp", 37 },
     { "6182", "Ceriatone Chupacabra 50W", "2dor", "t3k", "amp", 37 },
+    { "108863", "Roland JC-120 Jazz Chorus Preamp", "rxguitar", "t3k", "amp", 20 },
     { "4633", "50W Plexi Circuit - Bass and Lead Specs - Suhr Reactive Load", "outmodedelectronics", "t3k", "amp", 24 },
 };
 inline constexpr int numPacks = (int) (sizeof (packs) / sizeof (packs[0]));

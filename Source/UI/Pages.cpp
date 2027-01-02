@@ -3770,7 +3770,7 @@ public:
                 if (e.gear == "amp" || e.gear == "ampcab")
                 {
                     const auto how = e.gainHow == "you" ? "set by you" : e.gainHow == "name" ? "from its name" : e.gainHow == "pack" ? "from its pack's title"
-                                   : e.gainHow == "type" ? "from its tone type" : e.gainHow == "gain" ? "estimated from its gain setting" : "nothing says";
+                                   : e.gainHow == "folder" ? "from the folder it was copied from" : e.gainHow == "type" ? "from its tone type" : e.gainHow == "gain" ? "estimated from its gain setting" : "nothing says";
                     bits.add ("gain folder " + (e.gain.isEmpty() ? juce::String ("Not sorted") : e.gain) + " (" + how + ")");
                 }
 
