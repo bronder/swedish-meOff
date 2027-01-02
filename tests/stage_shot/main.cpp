@@ -1268,6 +1268,9 @@ int main (int argc, char** argv)
         ask->addButton ("Cancel", 0);
         ask->enterModalState (true, nullptr, true);
         popups ("alert_save");
+
+        editor->getHistoryBar().askBeforeReset();
+        popups ("alert_reset");
     }
 
     // The input and output meters with a known signal: a 1 kHz sine at -20 dBFS must read 0.667 on the -60..0 dB scale at the very next tick,
