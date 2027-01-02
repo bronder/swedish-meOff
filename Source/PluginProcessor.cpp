@@ -732,6 +732,8 @@ AmpProcessor::AmpProcessor()
     colorAmount = apvts.getRawParameterValue ("color.amount");
     colorMode = apvts.getRawParameterValue ("color.mode");
     colorOn = apvts.getRawParameterValue ("color.on");
+    namIn1Db = apvts.getRawParameterValue ("nam.in1");
+    namIn2Db = apvts.getRawParameterValue ("nam.in2");
     spaceAmount = apvts.getRawParameterValue ("space.amount");
     limiterOn = apvts.getRawParameterValue ("limit.on");
 
@@ -815,7 +817,12 @@ juce::AudioProcessorValueTreeState::ParameterLayout AmpProcessor::createParamete
     // Color: a little tape, tube or exciter character after the amp and cabinet. 0 is not in the sound at all (bit for bit), so every older rig sounds as it did.
     layout.add (makeKnob ("color.amount", "Color", 0.0f, 2));
     layout.add (std::make_unique<juce::AudioParameterChoice> (withVersionHint ("color.mode", 2), "Color Type", juce::StringArray { "Tape", "Tube", "Exciter" }, 0));
-    layout.add (std::make_unique<juce::AudioParameterBool> (withVersionHint ("color.on", 2), "Color On", false));   // off keeps the knob where it is; a rig saved before this switch existed has it on when Color was above 0
+    layout.add (std::make_unique<juce::AudioParameterBool> (withVersionHint ("color.on", 2), "Color On", false));
+    // The NAM input trim of each channel, in dB (the official plugin's plus or minus 20), apart from the built-in amp's Gain knob.
+    layout.add (std::make_unique<juce::AudioParameterFloat> (withVersionHint ("nam.in1", 2), "Ch 1 NAM Input", juce::NormalisableRange<float> (-20.0f, 20.0f, 0.1f), 0.0f));
+    layout.add (std::make_unique<juce::AudioParameterFloat> (withVersionHint ("nam.in2", 2), "Ch 2 NAM Input", juce::NormalisableRange<float> (-20.0f, 20.0f, 0.1f), 0.0f));
+    // A marker, not a control: a state that has it was saved with the wider Input and Threshold ranges (one without it is converted on loading, to the same dB).
+    layout.add (std::make_unique<juce::AudioParameterBool> (withVersionHint ("ranges.v2", 2), "Ranges v2", true, juce::AudioParameterBoolAttributes().withAutomatable (false)));   // off keeps the knob where it is; a rig saved before this switch existed has it on when Color was above 0
 
     // Space: a real stereo room after the cabinet (on the Cab page). 0 is not in the sound at all (bit for bit), so every older rig sounds as it did.
     layout.add (makeKnob ("space.amount", "Space", 0.0f, 2));
@@ -1443,9 +1450,9 @@ void AmpProcessor::processBlockInner (juce::AudioBuffer<float>& buffer, juce::Mi
     {
         return calibrate ? juce::Decibels::decibelsToGain (amp::fx::InputCalibration::gainDb (calibRef, nam.inputLevelDbu (slot), calibKnob)) : 1.0f;
     };
-    params.namIn1 = decibelsToGainFor (knob ("gain1")) * calibGain (0);
+    params.namIn1 = juce::Decibels::decibelsToGain (namIn1Db->load()) * calibGain (0);
     params.namOut1 = match ? nam.levelMatchGain (0) : 1.0f;
-    params.namIn2 = decibelsToGainFor (knob ("gain2")) * calibGain (1);
+    params.namIn2 = juce::Decibels::decibelsToGain (namIn2Db->load()) * calibGain (1);
     params.namOut2 = match ? nam.levelMatchGain (1) : 1.0f;
 
     // Never more than was prepared for, should a host misbehave.
@@ -2351,6 +2358,21 @@ void AmpProcessor::applyState (const juce::ValueTree& loaded)
             if (! saved.contains (withId->getParameterID()))
                 withId->setValueNotifyingHost (withId->getDefaultValue());
 
+    // A rig saved with the narrower ranges: the NAM Input takes the dB its Gain knob gave, and the gate's Threshold keeps the dB it had.
+    if (! saved.contains ("ranges.v2"))
+    {
+        const auto setKnob = [this] (const char* id, float knobValue)
+        {
+            if (auto* p = apvts.getParameter (id))
+                p->setValueNotifyingHost (p->convertTo0to1 (knobValue));
+        };
+
+        setKnob ("nam.in1", (apvts.getRawParameterValue ("gain1")->load() - 5.0f) * 2.4f);
+        setKnob ("nam.in2", (apvts.getRawParameterValue ("gain2")->load() - 5.0f) * 2.4f);
+        if (saved.contains ("gate.threshold"))   // a rig from before the gate keeps the new default
+            setKnob ("gate.threshold", 2.5f + 0.45f * apvts.getRawParameterValue ("gate.threshold")->load());
+    }
+
     // A rig saved before Color had its own switch: Color is on when its knob was above 0, so it sounds as it did.
     if (! saved.contains ("color.on"))
         if (auto* on = apvts.getParameter ("color.on"))
@@ -2830,7 +2852,10 @@ juce::StringArray AmpProcessor::blockParameterIds (int block)
     const auto& info = blocks::info (block);
 
     if (block == blocks::Amp)
-        ids.addArray ({ "channel", "gain1", "volume1", "gain2", "volume2", "bass", "mid", "treble", "presence", "color.amount", "color.mode", "color.on" });
+        ids.addArray ({ "channel", "gain1", "volume1", "gain2", "volume2", "bass", "mid", "treble", "presence", "color.amount", "color.mode", "color.on", "nam.in1", "nam.in2", "ranges.v2" });
+
+    if (block == blocks::Gate)
+        ids.add ("ranges.v2");
 
     for (int k = 0; k < info.numKnobs; ++k)
         ids.add (info.knobs[k].id);
@@ -3160,7 +3185,7 @@ AmpProcessor::PresetResult AmpProcessor::loadPreset (int block, const juce::Stri
         if (xml->getTagName() != "BlockPreset" || xml->getStringAttribute ("block") != blocks::info (block).key)
             return { false, "\"" + name + "\" is not a " + blocks::info (block).name + " preset." };
 
-        bool hasBoostBass = false, hasBoostOut = false, hasColor = false, hasSpace = false, hasColorOn = false;
+        bool hasBoostBass = false, hasBoostOut = false, hasColor = false, hasSpace = false, hasColorOn = false, hasRanges = false;
 
         for (auto* param : xml->getChildWithTagNameIterator ("PARAM"))
         {
@@ -3169,6 +3194,7 @@ AmpProcessor::PresetResult AmpProcessor::loadPreset (int block, const juce::Stri
             hasBoostOut = hasBoostOut || id == "boost.out";
             hasColor = hasColor || id == "color.amount";
             hasColorOn = hasColorOn || id == "color.on";
+            hasRanges = hasRanges || id == "ranges.v2";
             hasSpace = hasSpace || id == "space.amount";
 
             if (auto* parameter = apvts.getParameter (id))
@@ -3182,6 +3208,23 @@ AmpProcessor::PresetResult AmpProcessor::loadPreset (int block, const juce::Stri
         if (block == blocks::Amp && ! hasColor)   // an amp preset from before Color existed: Color off, so it sounds as it did
             if (auto* colorKnob = apvts.getParameter ("color.amount"))
                 colorKnob->setValueNotifyingHost (0.0f);
+
+        if (! hasRanges && (block == blocks::Amp || block == blocks::Gate))   // a preset from before the wider Input and Threshold: the same dB
+        {
+            const auto setKnob = [this] (const char* id, float knobValue)
+            {
+                if (auto* p = apvts.getParameter (id))
+                    p->setValueNotifyingHost (p->convertTo0to1 (knobValue));
+            };
+
+            if (block == blocks::Amp)
+            {
+                setKnob ("nam.in1", (apvts.getRawParameterValue ("gain1")->load() - 5.0f) * 2.4f);
+                setKnob ("nam.in2", (apvts.getRawParameterValue ("gain2")->load() - 5.0f) * 2.4f);
+            }
+            else
+                setKnob ("gate.threshold", 2.5f + 0.45f * apvts.getRawParameterValue ("gate.threshold")->load());
+        }
 
         if (block == blocks::Amp && ! hasColorOn)   // an amp preset from before Color had a switch: on when its Color was above 0
             if (auto* colorSwitch = apvts.getParameter ("color.on"))
@@ -3318,6 +3361,8 @@ void AmpProcessor::resetChain()
 
     setKnob ("color.amount", 0.0f);
     setKnob ("color.on", 0.0f);
+    setKnob ("nam.in1", 0.0f);
+    setKnob ("nam.in2", 0.0f);
     setKnob ("space.amount", 0.0f);
 
     for (const char* id : { "gain1", "volume1", "gain2", "volume2", "bass", "mid", "treble", "presence",

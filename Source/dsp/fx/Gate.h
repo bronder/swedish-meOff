@@ -15,7 +15,7 @@ namespace amp::fx
 {
 struct GateParams
 {
-    float threshold = 0.35f;   // 0..1: where it opens, -75 dBFS at 0 to -30 dBFS at 1 (0.5 = -52.5 dB)
+    float threshold = 0.41f;   // 0..1: where it opens, -100 dBFS at 0 to 0 dBFS at 1 (0.41 = -59 dB)
     float release   = 0.40f;   // 0..1: 30 ms * 40^release for the fall of 60 dB (0.4 = about 130 ms, 1 = 1.2 s)
     float depth     = 0.70f;   // 0..1: how far down when shut, 12 dB at 0 to 80 dB at 1
     float hold      = 0.50f;   // 0..1: how long it stays open once the level is below the close line, 10 ms at 0, 40 ms at 0.5 (as it always was), 160 ms at 1
@@ -52,7 +52,7 @@ public:
     void setParams (const GateParams& p)
     {
         params = p;
-        openDb = -75.0f + 45.0f * clamp01 (p.threshold);
+        openDb = -100.0f + 100.0f * clamp01 (p.threshold);
         closeDb = openDb - 6.0f;
         const double releaseSeconds = 0.03 * std::pow (40.0, (double) clamp01 (p.release));
         fallPerSample = (float) std::pow (10.0, -60.0 / 20.0 / (rate * releaseSeconds));

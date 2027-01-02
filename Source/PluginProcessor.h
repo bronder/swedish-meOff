@@ -482,7 +482,7 @@ private:
     std::atomic<double> hostBpm { 0.0 };
     std::atomic<float>* inputLevelDb = nullptr, * outputLevelDb = nullptr;
     std::atomic<float>* doublerOn = nullptr, * doublerMs = nullptr;
-    std::atomic<float>* colorAmount = nullptr, * colorMode = nullptr, * colorOn = nullptr, * spaceAmount = nullptr;
+    std::atomic<float>* colorAmount = nullptr, * colorMode = nullptr, * colorOn = nullptr, * spaceAmount = nullptr, * namIn1Db = nullptr, * namIn2Db = nullptr;
     std::atomic<float>* limiterOn = nullptr;
     std::atomic<float> limiterLowest { 1.0f };   // the lowest limiter gain since the window last took it (1 = nothing limited)
     juce::SmoothedValue<float> inputGain { 1.0f }, outputGain { 1.0f };

@@ -1605,7 +1605,7 @@ void testGate()
         // A note hovering around the threshold does not flutter.
         {
             g.reset();
-            const double openDb = -75.0 + 45.0 * p.threshold;
+            const double openDb = -100.0 + 100.0 * p.threshold;
             std::vector<float> in ((size_t) sec * 2);
             for (size_t i = 0; i < in.size(); ++i)
             {

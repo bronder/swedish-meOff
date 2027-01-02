@@ -409,6 +409,18 @@ AmpPage::AmpPage (AmpProcessor& p, bool headOnly)
         addAndMakeVisible (*knobs.back());
     }
 
+    for (int i = 0; i < 2; ++i)
+    {
+        auto& k = inKnobs[(size_t) i];
+        k = std::make_unique<fd::Knob> (p.apvts, i == 0 ? "nam.in1" : "nam.in2", "Input");
+        k->setShowText (true, false);
+        k->textFromValueFunction = [] (double v) { return (v > 0.05 ? "+" : "") + juce::String (v, 1) + " dB"; };
+        k->updateText();
+        k->setTooltip ("Input: how hard your guitar hits the profile, in dB (0 dB in the middle, plus or minus 20 dB)");
+        k->setVisible (false);
+        addChildComponent (*k);
+    }
+
     // Color (head only: the big page has no room): a ninth knob that belongs with the tone knobs, and the name of its type under it.
     if (head)
     {
@@ -439,7 +451,7 @@ AmpPage::AmpPage (AmpProcessor& p, bool headOnly)
         gateKnob->setXL (false);
         gateKnob->setSkin (fd::Skin::Nam);
         gateKnob->setShowText (false, false);
-        gateKnob->textFromValueFunction = [] (double v) { return juce::String (-75.0 + 4.5 * v, 1) + " dB"; };   // the Gate pedal's range: -75 dB at 0 to -30 dB at 10
+        gateKnob->textFromValueFunction = [] (double v) { return juce::String (-100.0 + 10.0 * v, 1) + " dB"; };   // the Gate pedal's range: -100 dB at 0 to 0 dB at 10
         gateKnob->updateText();
         gateKnob->setAlwaysValue (true);
         gateKnob->setTooltip ("Noise gate threshold: how quiet the playing has to get before the gate closes. It is the Gate pedal's Threshold. The lamp above turns the gate on or off.");
@@ -908,16 +920,18 @@ void AmpPage::refreshProfiles()
 
         row.clear.setEnabled (status.loaded || status.error.isNotEmpty() || processor.apvts.state.getProperty (i == 0 ? AmpProcessor::namPathProperty1 : AmpProcessor::namPathProperty2).toString().isNotEmpty());
 
-        auto& gain = *knobs[(size_t) (i == 0 ? 0 : 2)];
-        const bool active = on && status.loaded;
-        const juce::String wanted = active ? "Input" : "Gain";
-
-        if (gain.getTitle() != wanted)
+        if (! head)   // the full page: while a profile plays, the channel's Gain knob gives way to its NAM Input (in dB) in the same place
         {
-            gain.setLabelText (wanted);
-            gain.textFromValueFunction = active ? std::function<juce::String (double)> ([] (double v) { const double db = (v - 5.0) * 2.4; return juce::String (db, 1) + " dB"; })
-                                                : gainText[(size_t) i];
-            gain.updateText();
+            auto& gain = *knobs[(size_t) (i == 0 ? 0 : 2)];
+            auto& trim = *inKnobs[(size_t) i];
+            const bool active = on && status.loaded;
+
+            if (trim.getBounds() != gain.getBounds())
+                trim.setBounds (gain.getBounds());
+
+            trim.matchLook (gain);
+            trim.setVisible (active);
+            gain.setVisible (! active);
         }
     }
 
@@ -1055,10 +1069,18 @@ void AmpPage::resized()
 
             for (int i = 0; i < 8; ++i)
             {
-                const bool shown = i == trim || i == level || i >= 4;
+                const bool shown = i == level || i >= 4;   // the trim is the channel's NAM Input knob, not its Gain knob
                 knobs[(size_t) i]->setVisible (shown);
                 knobs[(size_t) i]->setSkin (fd::Skin::Nam);
-                knobs[(size_t) i]->setAlwaysValue (i == trim || i == level);
+                knobs[(size_t) i]->setAlwaysValue (i == level);
+            }
+
+            for (int i = 0; i < 2; ++i)
+            {
+                inKnobs[(size_t) i]->setVisible (i == namChannel);
+                inKnobs[(size_t) i]->setSkin (fd::Skin::Nam);
+                inKnobs[(size_t) i]->setAlwaysValue (true);
+                inKnobs[(size_t) i]->setShowText (false, false);
             }
 
             for (int i : { 1, 3 })   // Level reads in dB: the volume is a squared taper, 10 is 0 dB
@@ -1066,7 +1088,7 @@ void AmpPage::resized()
                                                                       : levelText[(size_t) (i == 1 ? 0 : 1)];
 
             knobs[(size_t) level]->updateText();
-            knobs[(size_t) trim]->setBox (juce::Rectangle<float> (58.0f, 58.0f).withCentre ({ xs[0], 80.0f }));
+            inKnobs[(size_t) namChannel]->setBox (juce::Rectangle<float> (58.0f, 58.0f).withCentre ({ xs[0], 80.0f }));
             gateKnob->setBox (juce::Rectangle<float> (58.0f, 58.0f).withCentre ({ xs[1], 80.0f }));
             knobs[(size_t) level]->setBox (juce::Rectangle<float> (58.0f, 58.0f).withCentre ({ xs[2], 80.0f }));
             colorCentreX = xs[3];
@@ -1083,7 +1105,6 @@ void AmpPage::resized()
             colorType->setInk (juce::Colour (0xff26292c));
             colorType->setBounds (juce::Rectangle<int> (72, 15).withCentre ({ (int) colorCentreX, 120 }));
 
-            knobs[(size_t) trim]->setTooltip ("Input: how hard your guitar hits the profile, in dB (0 dB in the middle, plus or minus 12 dB)");
             knobs[(size_t) level]->setTooltip ("Level: this channel's output level, in dB (10 is 0 dB)");
             channelSwitch->setBounds (160, 28, 102, 96);
             return;
@@ -1099,6 +1120,8 @@ void AmpPage::resized()
 
         knobs[1]->textFromValueFunction = levelText[0];
         knobs[3]->textFromValueFunction = levelText[1];
+        inKnobs[0]->setVisible (false);
+        inKnobs[1]->setVisible (false);
         gateKnob->setVisible (false);
         gateLed->setVisible (false);
         colorLed->setBounds (juce::Rectangle<int> (30, 24).withCentre ({ 641, 17 }));
@@ -2816,7 +2839,7 @@ std::function<juce::String (double)> formatFor (const juce::String& id)
                                return ms >= 995.0 ? juce::String ("1.0 s") : juce::String (juce::roundToInt (ms)) + " ms"; };
 
     if (id == "gate.threshold")
-        return [] (double v) { return juce::String (juce::roundToInt (-75.0 + 4.5 * v)) + " dB"; };
+        return [] (double v) { return juce::String (juce::roundToInt (-100.0 + 10.0 * v)) + " dB"; };
 
     if (id == "gate.release")
         return [] (double v) { const double ms = 30.0 * std::pow (40.0, v / 10.0);

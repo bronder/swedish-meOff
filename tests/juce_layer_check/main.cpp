@@ -981,7 +981,7 @@ int main()
             juce::MemoryBlock oldState;
             AmpProcessor::copyXmlToBinary (*oldXml, oldState);
             dst.setStateInformation (oldState.getData(), (int) oldState.getSize());
-            check (value (dst, "gate.on") < 0.5f && std::abs (value (dst, "gate.threshold") - 3.5f) < 0.05f, "a session from before the gate loads with it off, on its defaults");
+            check (value (dst, "gate.on") < 0.5f && std::abs (value (dst, "gate.threshold") - 4.1f) < 0.05f, "a session from before the gate loads with it off, on its defaults");
             check (dst.getChainOrder() == blocks::fromString ("gate,comp,boost,drive,amp,cab,eq,delay,reverb"), "and the gate goes in front of the compressor");
 
             // A block preset.
@@ -3774,6 +3774,40 @@ int main()
             check (a.redoRig() && std::abs (get (a, "color.amount") - 9.0f) < 0.01f, "and redo brings it forward");
         }
 
+        // The wider NAM Input (plus or minus 20 dB) and gate Threshold (-100 to 0 dB): a rig saved before them keeps the same dB.
+        {
+            AmpProcessor a, b;
+            prepare (a);
+            prepare (b);
+            set (a, "gain1", 8.0f);
+            set (a, "gain2", 2.0f);
+            set (a, "gate.threshold", 6.0f);
+            set (a, "nam.in1", 15.0f);
+            juce::MemoryBlock state;
+            a.getStateInformation (state);
+            auto xml = AmpProcessor::getXmlFromBinary (state.getData(), (int) state.getSize());
+            auto tree = juce::ValueTree::fromXml (*xml);
+
+            for (int i = tree.getNumChildren() - 1; i >= 0; --i)
+            {
+                const auto id = tree.getChild (i).getProperty ("id").toString();
+
+                if (id == "ranges.v2" || id.startsWith ("nam.in"))
+                    tree.removeChild (i, nullptr);
+            }
+
+            auto oldXml = tree.createXml();
+            juce::MemoryBlock oldState;
+            AmpProcessor::copyXmlToBinary (*oldXml, oldState);
+            b.setStateInformation (oldState.getData(), (int) oldState.getSize());
+            check (std::abs (get (b, "nam.in1") - 7.2f) < 0.06f && std::abs (get (b, "nam.in2") + 7.2f) < 0.06f, "an old rig's NAM Input is the dB its Gain knob gave (8 -> +7.2 dB, 2 -> -7.2 dB)");
+            check (std::abs ((-100.0f + 10.0f * get (b, "gate.threshold")) - (-75.0f + 4.5f * 6.0f)) < 0.2f, "an old rig's gate Threshold keeps its dB (-48 dB)");
+            check (std::abs (get (b, "gain1") - 8.0f) < 0.01f, "and the built-in amp's Gain knob is untouched");
+
+            b.setStateInformation (state.getData(), (int) state.getSize());
+            check (std::abs (get (b, "nam.in1") - 15.0f) < 0.06f && std::abs (get (b, "gate.threshold") - 6.0f) < 0.01f, "a rig saved with the new ranges loads as it is");
+        }
+
         // The amp block's presets carry it; one saved before Color existed switches it off.
         {
             AmpProcessor p;
@@ -5083,7 +5117,7 @@ int main()
                 prepare (q, hostRate);
                 setClean (q);
                 setCabinet (q, false);
-                q.apvts.getParameter ("gain1")->setValueNotifyingHost (0.5f);   // centre of the profile trim: 0 dB
+                q.apvts.getParameter ("nam.in1")->setValueNotifyingHost (0.5f);   // centre of the profile trim: 0 dB
                 const Stereo builtIn = run (q, guitar);
 
                 q.apvts.getParameter ("amp.source1")->setValueNotifyingHost (1.0f);
@@ -5114,8 +5148,10 @@ int main()
                 {
                     q.apvts.getParameter ("color.mode")->setValueNotifyingHost (q.apvts.getParameter ("color.mode")->convertTo0to1 ((float) colorType));
                     q.apvts.getParameter ("color.amount")->setValueNotifyingHost (q.apvts.getParameter ("color.amount")->convertTo0to1 (6.0f));
+                    q.apvts.getParameter ("color.on")->setValueNotifyingHost (1.0f);
                     const Stereo colored = run (q, guitar);
                     q.apvts.getParameter ("color.amount")->setValueNotifyingHost (0.0f);
+                    q.apvts.getParameter ("color.on")->setValueNotifyingHost (0.0f);
                     check (maxDiff (colored[0], viaNam[0]) > 0.003 * peakOf (viaNam[0]), "Color " + std::to_string (colorType) + " at 6 changes what a NAM profile plays (" + std::to_string ((int) hostRate) + " Hz)");
                     const Stereo back = run (q, guitar);
                     if (maxDiff (third[0], again[0]) == 0.0)   // a resampled profile does not repeat itself run to run, so it cannot show this; the unit check does (bit for bit)
@@ -5124,11 +5160,11 @@ int main()
 
                 if (hostRate == 44100.0)
                 {
-                    q.apvts.getParameter ("gain1")->setValueNotifyingHost (0.9f);
+                    q.apvts.getParameter ("nam.in1")->setValueNotifyingHost (0.74f);   // +9.6 dB
                     const Stereo hot = run (q, guitar);
                     std::cout << "   (level with the trim at +9.6 dB: " << rmsOfRun (hot[0]) << ", at 0 dB: " << rmsOfRun (viaNam[0]) << ")\n";
-                    check (std::abs (rmsOfRun (hot[0]) - rmsOfRun (viaNam[0])) > 0.01 * rmsOfRun (viaNam[0]), "the Gain knob, as the trim in front of the profile, changes what reaches the profile");
-                    q.apvts.getParameter ("gain1")->setValueNotifyingHost (0.5f);
+                    check (std::abs (rmsOfRun (hot[0]) - rmsOfRun (viaNam[0])) > 0.01 * rmsOfRun (viaNam[0]), "the NAM Input, as the trim in front of the profile, changes what reaches the profile");
+                    q.apvts.getParameter ("nam.in1")->setValueNotifyingHost (0.5f);
 
                     q.apvts.getParameter ("amp.match")->setValueNotifyingHost (0.0f);
                     const Stereo unmatched = run (q, guitar);

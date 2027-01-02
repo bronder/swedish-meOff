@@ -135,6 +135,8 @@ public:
     /** Moves the name down, for knobs whose rings reach past their box. */
     void setLabelDrop (float px) { labelDrop = px; repaint(); }
     void setSkin (Skin s) { skin = s; repaint(); }
+    /** Looks like another knob (its skin, size of text and what it shows). */
+    void matchLook (const Knob& o) { skin = o.skin; xl = o.xl; showLabel = o.showLabel; showValue = o.showValue; labelDrop = o.labelDrop; repaint(); }
     /** Turns this into a vertical slider on a pedal's face (the seven-band EQ): `setBox` is then the slot's length, and the slot is an eighth as wide. The well itself is in the pedal's picture;
         this draws the cap that slides in it and the name under it. Click or drag anywhere on the slot. */
     void setFader (juce::Colour capColour)

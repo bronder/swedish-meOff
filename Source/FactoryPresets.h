@@ -67,7 +67,7 @@ inline const std::vector<Preset>& presets()
 
         { "Wall Of Gain", "High gain that stays focused: gate, tight lows, the top rolled off so it never fizzes",
           { { "channel", 1 }, { "gain2", 8.2f }, { "volume2", 7.0f }, { "bass", 4.5f }, { "mid", 5.5f }, { "treble", 4.2f }, { "presence", 3.5f },
-            { "gate.on", 1 }, { "gate.threshold", 5.0f }, { "gate.release", 3.5f }, { "gate.depth", 9.0f },
+            { "gate.on", 1 }, { "gate.threshold", 4.8f }, { "gate.release", 3.5f }, { "gate.depth", 9.0f },
             { "boost.on", 1 }, { "boost.level", 3.0f }, { "boost.bass", 3.2f }, { "boost.tone", 4.5f }, { "boost.out", 6.0f },
             { "cab.highcut", 8.0f }, { "cab.level", 4.0f },
             { "room", 2.5f } } },

@@ -42,7 +42,7 @@ std::vector<float> run (GateParams p, double rate, int block)
 double closeMs (float hold, double rate)
 {
     Gate g; g.prepare (rate, 1, 1);
-    GateParams p; p.hold = hold; p.threshold = 0.35f; g.setParams (p);
+    GateParams p; p.hold = hold; p.threshold = 0.41f; g.setParams (p);
     const int n = (int) (1.5 * rate);
     for (int i = 0; i < n; ++i)
     {

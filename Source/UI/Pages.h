@@ -150,7 +150,7 @@ public:
     void chooseProfile (int channel, const juce::File& file) { processor.loadNamProfile (channel, file); setSource (channel, true); }
     juce::DocumentWindow* showLibrary() { openLibrary(); return libraryWindow.get(); }   // for the checks
     juce::DocumentWindow* getLibraryWindow() const { return libraryWindow.get(); }
-    juce::String getGainLabel (int channel) const { return knobs[(size_t) (channel == 0 ? 0 : 2)]->getTitle(); }
+    juce::String getGainLabel (int channel) const { return inKnobs[(size_t) channel]->isVisible() ? inKnobs[(size_t) channel]->getTitle() : knobs[(size_t) (channel == 0 ? 0 : 2)]->getTitle(); }
 
     void paint (juce::Graphics&) override;
     void resized() override;
@@ -169,6 +169,7 @@ private:
     std::unique_ptr<fd::Knob> colorKnob;            // Color: next to the tone knobs; 0 is off (the sound is untouched)
     std::unique_ptr<ColorType> colorType;           // its type (Tape, Tube, Exciter), under the knob
     std::unique_ptr<PowerLed> colorLed, gateLed;    // the lamp-buttons above Color (its on/off) and above Threshold (the noise gate's)
+    std::array<std::unique_ptr<fd::Knob>, 2> inKnobs;   // each channel's NAM Input trim, in dB (plus or minus 20), in the place of its Gain knob while a profile plays
     std::unique_ptr<fd::Knob> gateKnob;             // the noise gate's Threshold, in dB, on the NAM unit (the Gate pedal's own knob)
     std::array<std::function<juce::String (double)>, 2> levelText;   // the Volume knobs' own readouts, put back when the head goes back to the gold amp
     float colorCentreX = 0.0f;

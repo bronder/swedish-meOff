@@ -324,7 +324,7 @@ int main (int argc, char** argv)
             p.prepareToPlay (48000.0, 64);
             setParam (p, "channel", 1.0f);
             setParam (p, "amp.source2", 1.0f);
-            setParam (p, "gain2", gain2);
+            setParam (p, "nam.in2", (gain2 - 5.0f) * 2.4f);   // the profile trim, in dB
             setParam (p, "amp.calib", calibrate ? 1.0f : 0.0f);
             setParam (p, "amp.calibref", 12.5f);
             setParam (p, "input.level", inputLevel);
