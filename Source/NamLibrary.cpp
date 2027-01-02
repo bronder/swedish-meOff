@@ -29,6 +29,9 @@ void writeNote (const juce::File& nam, const juce::var& note)
 juce::String folderLabel (const juce::File& nam)
 {
     const auto parent = nam.getParentDirectory();
+    if (parent == irRoot())
+        return "My IRs";
+
     return parent == root() || parent == cabinetRoot() ? juce::String ("Other") : parent.getFileName();
 }
 
@@ -111,6 +114,14 @@ juce::File root()
             return juce::File (over);
 
     return juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory).getChildFile ("shred-meOff").getChildFile ("NAM Profiles");
+}
+
+juce::File irRoot()
+{
+    if (const auto over = juce::SystemStats::getEnvironmentVariable ("SHRED_IR_FOLDER", {}); over.isNotEmpty())
+        return juce::File (over);
+
+    return juce::File::getSpecialLocation (juce::File::userHomeDirectory).getChildFile ("AmpSim").getChildFile ("IRs");
 }
 
 juce::File cabinetRoot()
@@ -331,12 +342,13 @@ juce::Array<Entry> scan()
     std::vector<Found> profiles;
     std::map<juce::String, juce::Time> noteTimes;
 
-    for (const auto& where : { root(), cabinetRoot() })
-    for (const auto& entry : juce::RangedDirectoryIterator (where, true, "*", juce::File::findFiles))
+    for (const auto& where : { root(), cabinetRoot(), irRoot() })
+    for (const auto& entry : juce::RangedDirectoryIterator (where, where != irRoot(), "*", juce::File::findFiles))   // the IR folder itself is read flat: its packs are under cabinetRoot
     {
         const auto name = entry.getFile().getFileName();
+        const bool audio = name.endsWithIgnoreCase (".wav") || name.endsWithIgnoreCase (".aif") || name.endsWithIgnoreCase (".aiff") || name.endsWithIgnoreCase (".flac") || name.endsWithIgnoreCase (".ogg");
 
-        if (name.endsWithIgnoreCase (".nam") || (name.endsWithIgnoreCase (".wav") && where != root()))
+        if ((name.endsWithIgnoreCase (".nam") && where != irRoot()) || (audio && where != root()))
             profiles.push_back ({ entry.getFile(), entry.getModificationTime(), entry.getFileSize() });
         else if (name.endsWithIgnoreCase (".t3k.json"))
             noteTimes[entry.getFile().getFullPathName()] = entry.getModificationTime();
@@ -370,7 +382,7 @@ juce::Array<Entry> scan()
         e.favorite = note.isObject() && (bool) note["favorite"];
 
         // The type: what the player set wins, then what TONE3000 called it, then what the file says about itself.
-        if (f.hasFileExtension (".wav"))
+        if (! f.hasFileExtension (".nam"))
             e.gear = "cab";   // a cabinet IR
         else if (note.isObject() && note["gear_user"].toString().isNotEmpty())
         {

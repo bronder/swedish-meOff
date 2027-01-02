@@ -204,6 +204,8 @@ AmpEditor::AmpEditor (AmpProcessor& p)
     }
 
     namFace.onLibrary = [this] { largeAmp()->openLibrary(); };
+    if (auto* cabPage = dynamic_cast<ui::CabPage*> (pages[(size_t) blocks::Cab].get()))
+        cabPage->openLibraryOnCabinets = [this] (int slot) { largeAmp()->openLibraryOnCabinets (slot); };
     // Browsing TONE3000 stays on the Stage: the flow runs in the large Amp page, which stays hidden, and what it says is shown on the NAM unit.
     namFace.onBrowse = [this] { largeAmp()->browseTone3000(); };
 

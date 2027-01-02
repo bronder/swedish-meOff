@@ -909,6 +909,32 @@ int main (int argc, char** argv)
                               << ((w1 - w0 >= 80 && w1 - w0 <= 100 && w1 - w2 >= 50 && saved == w2 && rowsClosed < rowsOpen && rowsAgain == rowsOpen) ? " ok" : " FAIL") << '\n';
                     probe->showSection (0, {});
                 }
+                {
+                    // The player's own IRs (files directly in the IR folder) are in Cabinets, and the cab page's Load button opens this window on them for a slot.
+                    const auto mine = AmpProcessor::irFolder().getChildFile ("My Test IR.wav");
+                    AmpProcessor::irFolder().createDirectory();
+                    {
+                        juce::WavAudioFormat wavFormat;
+                        std::unique_ptr<juce::AudioFormatWriter> writer (wavFormat.createWriterFor (new juce::FileOutputStream (mine), 48000.0, 1, 16, {}, 0));
+                        juce::AudioBuffer<float> ir (1, 2048);
+                        ir.clear();
+                        ir.setSample (0, 0, 0.8f);
+                        writer->writeFromAudioSampleBuffer (ir, 0, ir.getNumSamples());
+                    }
+                    ui::showCabinetsInNamLibrary (*lib, 1);
+                    settle (200);
+                    const int cabsNow = probe->numProfilesShown();
+                    probe->selectProfile ("My Test IR");
+                    probe->loadSelectedInto (1);
+                    const bool loadedIn2 = processor.savedIrFile (1) == mine;
+                    probe->selectProfile ("My Test IR");
+                    probe->trashSelectedProfiles();
+                    settle (200);
+                    const bool gone = ! mine.existsAsFile() && processor.savedIrFile (1) != mine;
+                    std::cout << "library window cabinets: your own IR listed (" << cabsNow << " shown), loaded into Cab 2 " << (loadedIn2 ? "yes" : "no") << ", removed to the Recycle Bin " << (gone ? "yes" : "no")
+                              << ((cabsNow >= 1 && loadedIn2 && gone) ? " ok" : " FAIL") << '\n';
+                    probe->showSection (0, {});
+                }
             }
         }
     }

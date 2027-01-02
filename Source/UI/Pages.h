@@ -93,6 +93,9 @@ struct NamLibraryProbe
 /** Brings the library window to the profile that is loaded in the channel in use (selected, in view, its group open, its details showing). */
 void showLoadedInNamLibrary (juce::DocumentWindow&);
 
+/** The same window on its Cabinets section, for a cab slot (0 or 1): a double-click loads into that slot and the IR it has now is selected. */
+void showCabinetsInNamLibrary (juce::DocumentWindow&, int slot);
+
 std::unique_ptr<juce::DocumentWindow> makeNamLibraryWindow (AmpProcessor&, std::function<void (int, const juce::File&)> loadInto, std::function<int()> channelInUse,
                                                             std::function<void()> openRecommended = {});
 
@@ -119,6 +122,7 @@ public:
 
     void browseTone3000 (const juce::String& wantToneId = {}, bool cabinet = false);   // with an id: that tone only (the recommended list); without: TONE3000's catalogue   // the Browse TONE3000 button's action (its progress shows on the full page)
     void openLibrary();
+    void openLibraryOnCabinets (int slot);   // the cab page's Load button
     void openRecommended();
     bool browseRunning() const { return tone3000Session != nullptr && tone3000Session->running(); }
     juce::String browseStatusText() const { return browseStatus; }   // what the TONE3000 flow last said (the Stage's NAM unit shows it too)
@@ -392,6 +396,8 @@ class CabPage : public Page,
 public:
     explicit CabPage (AmpProcessor&);
     ~CabPage() override;
+
+    std::function<void (int)> openLibraryOnCabinets;   // set by the editor: the NAM library window on its Cabinets, for a slot
 
     void paint (juce::Graphics&) override;
     void resized() override;

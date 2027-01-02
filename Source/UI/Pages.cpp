@@ -745,6 +745,19 @@ void AmpPage::openRecommended()
     }
 }
 
+void AmpPage::openLibraryOnCabinets (int slot)
+{
+    if (libraryWindow == nullptr)
+        libraryWindow = makeNamLibraryWindow (processor,
+                                              [this] (int channel, const juce::File& file) { chooseProfile (channel, file); },
+                                              [this] { return processor.apvts.getRawParameterValue ("channel")->load() > 0.5f ? 1 : 0; },
+                                              [this] { openRecommended(); });
+
+    libraryWindow->setVisible (true);
+    libraryWindow->toFront (true);
+    showCabinetsInNamLibrary (*libraryWindow, slot);
+}
+
 void AmpPage::chooseFile (int channel)
 {
     static juce::File lastFolder = juce::File::getSpecialLocation (juce::File::userDocumentsDirectory);
@@ -3617,7 +3630,7 @@ public:
         load1.onClick = [this] { loadSelected (0); };
         load2.onClick = [this] { loadSelected (1); };
         trash.onClick = [this] { trashSelected(); };
-        showFolder.onClick = [] { namlib::root().createDirectory(); namlib::root().revealToUser(); };
+        showFolder.onClick = [this] { const auto folder = scope.section == 4 ? namlib::irRoot() : namlib::root(); folder.createDirectory(); folder.revealToUser(); };
         addFiles.setTooltip ("Copy .nam files from anywhere into the library (the originals stay where they are)");
         addFolder.setTooltip ("Copy every .nam file under a folder into the library, grouped by the folder they were in");
         trash.setTooltip ("Move the selected profiles to the " SHRED_BIN_NAME " (Delete key). Restore them from there if you change your mind.");
@@ -3772,7 +3785,7 @@ public:
             {
                 g.setColour (fd::cream().withAlpha (0.55f));
                 g.setFont (fd::font (fd::Face::Medium, 13.0f));
-                g.drawText (sel.isEmpty() ? (scope.section == 4 ? "Click a cabinet to see its details. Double-click it to load it into Cab 1; use Load into Cab 2 for the second slot."
+                g.drawText (sel.isEmpty() ? (scope.section == 4 ? (cabSlot == 1 ? "Click a cabinet to see its details. Double-click it to load it into Cab 2; use Load into Cab 1 for the first slot." : "Click a cabinet to see its details. Double-click it to load it into Cab 1; use Load into Cab 2 for the second slot.")
                                                                  : "Click a profile to see its details. Double-click it to load it into the channel in use.")
                                           : juce::String (sel.size()) + " profiles selected",
                             inner, juce::Justification::centredLeft, true);
@@ -4564,8 +4577,33 @@ private:
 
 public:
     /** Opens on the profile loaded in the channel in use: no filter hides it, it is selected and in view. */
+    // Opened from a cab slot's Load button: the Cabinets section, a double-click loads into that slot, and the IR the slot has now is selected.
+    void showCabinets (int slot)
+    {
+        cabSlot = slot;
+        refresh (true);
+        search.setText ({}, juce::dontSendNotification);
+        creatorBox.setSelectedId (1, juce::dontSendNotification);
+        kindBox.setSelectedId (1, juce::dontSendNotification);
+        sideFolded[4] = false;
+        goTo (Scope { 4, false, {} });
+        const auto now = processor.savedIrFile (slot);
+
+        for (int i = 0; i < rows.size(); ++i)
+            if (now != juce::File {} && rows[i].entry.file == now)
+            {
+                list.selectRow (i);
+                list.scrollToEnsureRowIsOnscreen (i);
+                break;
+            }
+
+        updateButtons();
+        repaint (detailArea);
+    }
+
     void showLoaded()
     {
+        cabSlot = -1;
         refresh (true);
         const auto path = processor.nam.status (inUse()).path;
 
@@ -4639,12 +4677,12 @@ private:
         if (juce::isPositiveAndBelow (row, rows.size()) && ! starBox (w, h).contains (e.getPosition()) && ! typeTag (w, h).contains (e.getPosition()))
         {
             list.selectRow (row);
-            loadSelected (rows[row].entry.gear == "cab" ? 0 : inUse());
+            loadSelected (rows[row].entry.gear == "cab" ? juce::jmax (0, cabSlot) : inUse());
         }
     }
 
     void deleteKeyPressed (int) override { trashSelected(); }
-    void returnKeyPressed (int) override { const auto sel = selectedEntries(); loadSelected (sel.size() == 1 && sel[0].gear == "cab" ? 0 : inUse()); }
+    void returnKeyPressed (int) override { const auto sel = selectedEntries(); loadSelected (sel.size() == 1 && sel[0].gear == "cab" ? juce::jmax (0, cabSlot) : inUse()); }
     void selectedRowsChanged (int) override { updateButtons(); repaint (detailArea); }
 
     juce::Array<namlib::Entry> selectedEntries() const
@@ -4669,12 +4707,14 @@ private:
         load2.setTooltip (cab ? "Put the selected cabinet in the second cab slot (blended with the first)" : "Put the selected profile on channel 2");
         load1.setButtonText (cab ? "Load into Cab 1" : "Load into CH 1");
         load2.setButtonText (cab ? "Load into Cab 2" : "Load into CH 2");
-        bool anyCab = false;
+        bool anyPackCab = false;   // a cabinet in a downloaded pack is not removed here; the player's own IRs (in the IR folder) are
 
         for (const auto& e : sel)
-            anyCab = anyCab || e.gear == "cab";
+            anyPackCab = anyPackCab || (e.gear == "cab" && e.file.getParentDirectory() != namlib::irRoot());
 
-        trash.setEnabled (n > 0 && ! anyCab);
+        trash.setEnabled (n > 0 && ! anyPackCab);
+        addFiles.setButtonText (scope.section == 4 ? "Add IRs..." : "Add files...");
+        addFolder.setButtonText (scope.section == 4 ? "Add IR folder..." : "Add folder...");
         trash.setButtonText (n > 1 ? SHRED_BIN_VERB " " + juce::String (n) + " profiles" : "Move to " SHRED_BIN_NAME);
     }
 
@@ -4712,7 +4752,17 @@ private:
         {
             juce::String problem;
 
-            if (namlib::recycle (e.file, problem))
+            if (e.gear == "cab")   // one of the player's own IRs: the same removal the cab page has (a slot using it falls back, presets are told)
+            {
+                if (processor.deleteIrFile (e.file, problem))
+                {
+                    tone3000::noteFor (e.file).moveToTrash();
+                    ++moved;
+                }
+                else
+                    problems << "\n" << problem;
+            }
+            else if (namlib::recycle (e.file, problem))
                 ++moved;
             else
                 problems << "\n" << problem;
@@ -4723,8 +4773,61 @@ private:
                              + ". A saved rig that used one will say \"Load failed\" until you load a profile again." + problems, juce::dontSendNotification);
     }
 
+    // Copies impulse responses into the IR folder (never over a file of the same name: the copy gets a number, unless it is the same file).
+    void addIrs (const juce::Array<juce::File>& picked)
+    {
+        juce::Array<juce::File> files;
+
+        for (const auto& item : picked)
+        {
+            if (item.isDirectory())
+                for (const auto& entry : juce::RangedDirectoryIterator (item, true, AmpProcessor::irFilePatterns(), juce::File::findFiles))
+                    files.add (entry.getFile());
+            else
+                files.add (item);
+        }
+
+        auto folder = namlib::irRoot();
+        folder.createDirectory();
+        int added = 0, already = 0, failed = 0;
+
+        for (const auto& source : files)
+        {
+            auto target = folder.getChildFile (source.getFileName());
+
+            if (source.getParentDirectory() == folder || (target.existsAsFile() && target.hasIdenticalContentTo (source)))
+            {
+                ++already;
+                continue;
+            }
+
+            for (int n = 2; target.exists(); ++n)
+                target = folder.getChildFile (source.getFileNameWithoutExtension() + " " + juce::String (n) + source.getFileExtension());
+
+            if (source.copyFileTo (target) && target.getSize() == source.getSize())
+                ++added;
+            else
+            {
+                target.deleteFile();
+                ++failed;
+            }
+        }
+
+        refresh (true);
+        message.setText ("Added " + juce::String (added) + (added == 1 ? " impulse response" : " impulse responses") + (already > 0 ? " (" + juce::String (already) + " already there)" : juce::String())
+                             + (failed > 0 ? ", " + juce::String (failed) + " could not be copied" : juce::String()) + ". They are under Cabinets, My IRs.", juce::dontSendNotification);
+    }
+
     void chooseFiles()
     {
+        if (scope.section == 4)
+        {
+            chooser = std::make_unique<juce::FileChooser> ("Add impulse responses to your IR folder", juce::File {}, AmpProcessor::irFilePatterns());
+            chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles | juce::FileBrowserComponent::canSelectMultipleItems,
+                                  [this] (const juce::FileChooser& fc) { addIrs (fc.getResults()); });
+            return;
+        }
+
         chooser = std::make_unique<juce::FileChooser> ("Add Neural Amp Modeler profiles to the library", juce::File::getSpecialLocation (juce::File::userHomeDirectory).getChildFile ("Downloads"), "*.nam");
         chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles | juce::FileBrowserComponent::canSelectMultipleItems,
                               [this] (const juce::FileChooser& fc) { addAll (fc.getResults()); });
@@ -4732,6 +4835,14 @@ private:
 
     void chooseFolder()
     {
+        if (scope.section == 4)
+        {
+            chooser = std::make_unique<juce::FileChooser> ("Add every impulse response in a folder to your IR folder", juce::File {});
+            chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectDirectories,
+                                  [this] (const juce::FileChooser& fc) { if (fc.getResult() != juce::File {}) addIrs ({ fc.getResult() }); });
+            return;
+        }
+
         chooser = std::make_unique<juce::FileChooser> ("Add every profile in a folder to the library", juce::File::getSpecialLocation (juce::File::userHomeDirectory).getChildFile ("Downloads"));
         chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectDirectories,
                               [this] (const juce::FileChooser& fc) { if (fc.getResult() != juce::File {}) addAll ({ fc.getResult() }); });
@@ -4760,6 +4871,7 @@ private:
     bool ampNamesOpen = false;   // the amps' own folders, under "By amp"
     static juce::File sideWidthFile() { return windowStateFolder().getChildFile ("window_nam_library_side.txt"); }
     int shownCount = 0;
+    int cabSlot = -1;   // the cab slot the window was opened for (-1: opened from the amp)
     juce::TextButton addFiles { "Add files..." }, addFolder { "Add folder..." },
                      load1 { "Load into CH 1" }, load2 { "Load into CH 2" }, trash { "Move to " SHRED_BIN_NAME }, showFolder { "Open folder" }, recommended { "Recommended packs..." };
     juce::Label message;
@@ -4797,6 +4909,13 @@ void showLoadedInNamLibrary (juce::DocumentWindow& window)
     if (auto* w = dynamic_cast<NamLibraryWindow*> (&window))
         if (auto* m = w->manager())
             m->showLoaded();
+}
+
+void showCabinetsInNamLibrary (juce::DocumentWindow& window, int slot)
+{
+    if (auto* w = dynamic_cast<NamLibraryWindow*> (&window))
+        if (auto* m = w->manager())
+            m->showCabinets (slot);
 }
 
 std::unique_ptr<juce::DocumentWindow> makeNamLibraryWindow (AmpProcessor& p, std::function<void (int, const juce::File&)> loadInto, std::function<int()> channelInUse, std::function<void()> openRecommended)
@@ -5005,8 +5124,9 @@ CabPage::CabPage (AmpProcessor& p)
     };
 
     builtinIr.onClick = [this] { processor.requestBuiltinCab(); };
-    loadIr1.onClick = [this] { chooseIrFile (0); };
-    loadIr2.onClick = [this] { chooseIrFile (1); };
+    // Load... opens the same library window the amp's profile button does, on its Cabinets (your own IRs and the downloaded packs); the old file picker is the fallback.
+    loadIr1.onClick = [this] { if (openLibraryOnCabinets) openLibraryOnCabinets (0); else chooseIrFile (0); };
+    loadIr2.onClick = [this] { if (openLibraryOnCabinets) openLibraryOnCabinets (1); else chooseIrFile (1); };
     addIr1.onClick = [this] { addIrFiles (0); };
     addIr2.onClick = [this] { addIrFiles (1); };
 
@@ -5018,7 +5138,8 @@ CabPage::CabPage (AmpProcessor& p)
     clearIr2.onClick = [this] { processor.clearSecondIr(); };
     removeIr1.onClick = [this] { removeLoadedIr (0); };
     removeIr2.onClick = [this] { removeLoadedIr (1); };
-    manageIr1.onClick = manageIr2.onClick = [this] { openManager(); };
+    manageIr1.onClick = [this] { if (openLibraryOnCabinets) openLibraryOnCabinets (0); else openManager(); };
+    manageIr2.onClick = [this] { if (openLibraryOnCabinets) openLibraryOnCabinets (1); else openManager(); };
 
     for (auto* button : { &removeIr1, &removeIr2 })
         button->setTooltip ("Move the IR in this slot to the " SHRED_BIN_NAME " and load the next one in the list. Only copies in the IR folder are removed, never the original.");

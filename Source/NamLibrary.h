@@ -50,6 +50,9 @@ void setGear (const juce::File& file, const juce::String& gear);
 /** Where cabinet IRs from packs are kept: a "Cabinet packs" folder inside the IR folder (SHRED_IR_FOLDER moves it, as for the app). The cab page's own list only shows files directly in the IR folder, so these do not crowd it; the library window loads them. */
 juce::File cabinetRoot();
 
+/** The player's own impulse responses: the IR folder itself (files directly in it; the cabinet packs are in a folder inside it). They show in Cabinets too. */
+juce::File irRoot();
+
 /** The library folder. SHRED_NAM_LIBRARY (or the older SHRED_TONE3000_FOLDER) points it somewhere else; the tests use that. */
 juce::File root();
 
