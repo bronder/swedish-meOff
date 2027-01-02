@@ -309,11 +309,11 @@ private:
         colordetail::Oversampler2x tapeOs;
         // Tube
         colordetail::OnePole bassSplit, tubeDc;
-        Biquad body;
+        Biquad body, tubeTop;
         colordetail::Oversampler2x tubeOs;
         float envelope = 0.0f;
         // Exciter
-        Biquad top, softTop;
+        Biquad top, softTop, air;
         colordetail::OnePole exciterDc;
         colordetail::Oversampler2x exciterOs;
 
@@ -321,16 +321,16 @@ private:
         {
             dryDelay.reset();  tubeDelay.reset();  exciterDelay.reset();
             emphasis.reset();  deemphasis.reset();  dull.reset();  fuller.reset();  tapeDc.reset();  tapeOs.reset();
-            bassSplit.reset();  tubeDc.reset();  body.reset();  tubeOs.reset();  envelope = 0.0f;
-            top.reset();  softTop.reset();  exciterDc.reset();  exciterOs.reset();
+            bassSplit.reset();  tubeDc.reset();  body.reset();  tubeTop.reset();  tubeOs.reset();  envelope = 0.0f;
+            top.reset();  softTop.reset();  air.reset();  exciterDc.reset();  exciterOs.reset();
         }
     };
 
     // The measured loudness correction, in dB, at amount 0, 1, ... 10 for Tape, Tube and Exciter (filled in by tests/color_check.cpp).
     static constexpr float compDb[3][11] = {
-        { 0.00f, 0.00f, 0.00f, 0.00f, 0.00f, 0.00f, 0.00f, 0.02f, 0.05f, 0.14f, 0.34f },
-        { 0.00f, -0.07f, -0.19f, -0.36f, -0.55f, -0.77f, -1.02f, -1.30f, -1.60f, -1.94f, -2.30f },
-        { 0.00f, 0.00f, 0.00f, 0.00f, 0.00f, -0.01f, -0.02f, -0.03f, -0.06f, -0.11f, -0.17f } };
+        { 0.00f, 0.03f, 0.05f, 0.07f, 0.10f, 0.13f, 0.20f, 0.33f, 0.60f, 1.13f, 2.06f },
+        { 0.00f, -0.87f, -1.58f, -2.26f, -2.93f, -3.58f, -4.23f, -4.87f, -5.48f, -6.01f, -6.30f },
+        { 0.00f, -0.11f, -0.22f, -0.33f, -0.45f, -0.59f, -0.74f, -0.91f, -1.11f, -1.36f, -1.73f } };
 
     static float compensation (int mode, float a)
     {
@@ -343,18 +343,20 @@ private:
     void updateCoefficients (float a)
     {
         const double r = rate;
-        const double tapeA = std::pow ((double) a, 1.5), tapeB = std::pow ((double) a, 2.0);
+        const double tone = std::pow ((double) a, 0.85);
 
         for (auto& s : chan)
         {
             s.emphasis.highShelf (r, 2500.0, 6.0);
             s.deemphasis.inverseOf (s.emphasis);
-            s.dull.highShelf (r, 7000.0, -4.0 * tapeA);
-            s.fuller.lowShelf (r, 100.0, 2.5 * tapeB);
+            s.dull.highShelf (r, 4500.0, -12.0 * tone);
+            s.fuller.lowShelf (r, 110.0, 7.0 * tone);
             s.tapeDc.set (r, 12.0);
             s.bassSplit.set (r, 120.0);
             s.tubeDc.set (r, 12.0);
-            s.body.peak (r, 550.0, 0.8, 3.0 * tapeA);
+            s.body.peak (r, 650.0, 0.8, 9.0 * tone);
+            s.tubeTop.highShelf (r, 7000.0, -4.0 * tone);
+            s.air.highShelf (r, 3000.0, 11.0 * tone);
             s.top.highpass (r, 3800.0 - 1200.0 * (double) a, 0.7071);
             s.softTop.lowpass (r, 11000.0, 0.7071);
             s.exciterDc.set (r, 12.0);
@@ -363,7 +365,7 @@ private:
 
     float tape (Chan& s, float x, float dry, float a)
     {
-        const float drive = dbToGain (-8.0f + 24.0f * std::pow (a, 1.7f));
+        const float drive = dbToGain (-4.0f + 30.0f * std::pow (a, 1.5f));
         const float bias = 0.08f, zero = std::tanh (bias), norm = 1.0f / (drive * (1.0f - zero * zero));
         float up[2];
         s.tapeOs.upsample (s.emphasis.process (x), up);
@@ -379,7 +381,7 @@ private:
         const float xh = x - s.bassSplit.low (x);
         const float aligned = s.tubeDelay.push (xh, latencySamples);
         s.envelope += (std::fabs (xh) - s.envelope) * (std::fabs (xh) > s.envelope ? 0.0007f : 0.00016f);
-        const float drive = dbToGain (-14.0f + 24.0f * std::pow (a, 1.8f));
+        const float drive = dbToGain (-8.0f + 30.0f * std::pow (a, 1.6f));
         const float bias = (0.15f + 0.2f * a) * (1.0f - 0.4f * std::min (1.0f, s.envelope * drive * 0.5f));
         const float zero = std::tanh (bias), norm = 1.0f / (drive * (1.0f - zero * zero));
         float up[2];
@@ -387,21 +389,21 @@ private:
         const float low = s.tubeOs.decimate (colordetail::clip (up[0], drive, bias, zero, norm), colordetail::clip (up[1], drive, bias, zero, norm));
         const float residual = low - aligned;
         const float blocked = residual - s.tubeDc.low (residual);
-        return s.body.process (dry + blocked) * compensation (1, a);
+        return s.tubeTop.process (s.body.process (dry + blocked)) * compensation (1, a);
     }
 
     float exciter (Chan& s, float x, float dry, float a)
     {
         const float band = s.top.process (x);
         const float aligned = s.exciterDelay.push (band, latencySamples);
-        const float drive = dbToGain (8.0f + 24.0f * std::pow (a, 1.7f));
+        const float drive = dbToGain (10.0f + 26.0f * std::pow (a, 1.5f));
         const float bias = 0.3f, zero = std::tanh (bias), norm = 1.0f / (drive * (1.0f - zero * zero));
         float up[2];
         s.exciterOs.upsample (band, up);
         const float low = s.exciterOs.decimate (colordetail::clip (up[0], drive, bias, zero, norm), colordetail::clip (up[1], drive, bias, zero, norm));
         const float residual = low - aligned;
         const float harmonics = s.softTop.process (residual - s.exciterDc.low (residual));
-        return (dry + harmonics * 1.2f * std::pow (a, 1.5f)) * compensation (2, a);
+        return s.air.process (dry + harmonics * 2.4f * std::pow (a, 1.3f)) * compensation (2, a);
     }
 
     double rate = 48000.0;

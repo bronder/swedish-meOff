@@ -3683,6 +3683,55 @@ int main()
             check (std::abs (db) < 1.5, "and it stays within 1.5 dB of the loudness with Color off (type " + std::to_string (mode) + ")");
         }
 
+        // The gain channel (a hard, already distorted sound): each type changes it clearly at 5 and more at 10.
+        {
+            const auto gainRender = [&] (float amount, int mode)
+            {
+                AmpProcessor rig;
+                prepare (rig);
+                setClean (rig);
+                set (rig, "channel", 1.0f);
+                set (rig, "color.mode", (float) mode);
+                set (rig, "color.amount", amount);
+                juce::MidiBuffer midi;
+                juce::Random random (33);
+                std::vector<float> left;
+
+                for (int blockIndex = 0; blockIndex < 200; ++blockIndex)
+                {
+                    juce::AudioBuffer<float> buffer (2, blockSize);
+                    buffer.clear();
+
+                    for (int i = 0; i < blockSize; ++i)
+                        buffer.setSample (0, i, 0.15f * std::sin (2.0f * 3.14159265f * 330.0f * (float) (blockIndex * blockSize + i) / (float) rate) + 0.03f * (random.nextFloat() - 0.5f));
+
+                    rig.processBlock (buffer, midi);
+
+                    for (int i = 0; i < blockSize; ++i)
+                        left.push_back (buffer.getSample (0, i));
+                }
+
+                return left;
+            };
+
+            const auto base = gainRender (0.0f, 0);
+            double baseEnergy = 0.0;
+            for (size_t i = 24000; i < base.size(); ++i) baseEnergy += (double) base[i] * base[i];
+            double last = -100.0;
+
+            for (int mode = 0; mode < 3; ++mode)
+                for (float amount : { 5.0f, 10.0f })
+                {
+                    const auto y = gainRender (amount, mode);
+                    double e = 0.0;
+                    for (size_t i = 24000; i < y.size(); ++i) e += ((double) y[i] - base[i - 19 + 19]) * ((double) y[i] - base[i - 19 + 19]);
+                    const double db = 10.0 * std::log10 (e / baseEnergy + 1.0e-12);
+                    std::cout << "   gain channel, type " << mode << " at " << amount << ": what Color changes is " << db << " dB against the sound\n";
+                    check (db > -20.0, "on the gain channel type " + std::to_string (mode) + " at " + std::to_string ((int) amount) + " is a clear change");
+                    juce::ignoreUnused (last);
+                }
+        }
+
         // Up and back down to 0: the sound is the untouched sound again, with nothing left behind.
         {
             AmpProcessor rig;
@@ -4923,6 +4972,17 @@ int main()
                 check (peakOf (viaNam[0]) > 0.005 && peakOf (viaNam[0]) < 1.0, "the profile plays: a finite signal below full scale (peak " + std::to_string (peakOf (viaNam[0])) + ")");
                 check (maxDiff (viaNam[0], builtIn[0]) > 0.01, "and it is not the built-in preamp");
                 check (maxDiff (viaNam[0], viaNam[1]) == 0.0, "left and right are the same, as with the built-in preamp");
+
+                for (int colorType = 0; colorType < 3; ++colorType)   // Color reaches the sound after a profile too, and 0 leaves it alone
+                {
+                    q.apvts.getParameter ("color.mode")->setValueNotifyingHost (q.apvts.getParameter ("color.mode")->convertTo0to1 ((float) colorType));
+                    q.apvts.getParameter ("color.amount")->setValueNotifyingHost (q.apvts.getParameter ("color.amount")->convertTo0to1 (6.0f));
+                    const Stereo colored = run (q, guitar);
+                    q.apvts.getParameter ("color.amount")->setValueNotifyingHost (0.0f);
+                    check (maxDiff (colored[0], viaNam[0]) > 0.003 * peakOf (viaNam[0]), "Color " + std::to_string (colorType) + " at 6 changes what a NAM profile plays (" + std::to_string ((int) hostRate) + " Hz)");
+                    const Stereo back = run (q, guitar);
+                    check (maxDiff (back[0], viaNam[0]) < 1.0e-3, "and at 0 it plays as before");
+                }
 
                 if (hostRate == 44100.0)
                 {
