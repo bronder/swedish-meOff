@@ -600,6 +600,37 @@ juce::String AmpProcessor::midiTargetLabel (int cc)
     return block >= 0 && block < blocks::Count ? juce::String (blocks::info (block).name) + " on or off" : "CC " + juce::String (cc);
 }
 
+void AmpProcessor::loadBarStore()
+{
+    if (barStoreLoaded)
+        return;
+
+    if (barCounterFile == juce::File())
+        barCounterFile = juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory).getChildFile ("shred-meOff").getChildFile ("playalong-bars.txt");
+
+    barStore.fromText (barCounterFile.existsAsFile() ? barCounterFile.loadFileAsString().toStdString() : std::string());
+    barStoreLoaded = true;
+}
+
+void AmpProcessor::rememberBarCounter (const juce::File& track)
+{
+    if (track == juce::File())
+        return;
+
+    loadBarStore();
+    barStore.put (track.getFullPathName().toStdString(), barCounter);
+    barCounterFile.getParentDirectory().createDirectory();
+    barCounterFile.replaceWithText (juce::String (barStore.toText()));
+}
+
+bool AmpProcessor::recallBarCounter (const juce::File& track)
+{
+    loadBarStore();
+    const auto* known = barStore.find (track.getFullPathName().toStdString());
+    barCounter = known != nullptr ? *known : amp::fx::BarCounter {};
+    return known != nullptr;
+}
+
 juce::File AmpProcessor::midiMapFile()
 {
     return juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory).getChildFile ("shred-meOff").getChildFile ("midi-map.txt");
@@ -736,6 +767,7 @@ AmpProcessor::AmpProcessor()
     namIn2Db = apvts.getRawParameterValue ("nam.in2");
     spaceAmount = apvts.getRawParameterValue ("space.amount");
     limiterOn = apvts.getRawParameterValue ("limit.on");
+    monoOn = apvts.getRawParameterValue ("output.mono");
 
     roomBuilder = std::make_unique<RoomBuilder> (*this);
     roomBuilder->startThread();
@@ -968,6 +1000,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout AmpProcessor::createParamete
                                                              juce::AudioParameterFloatAttributes().withStringFromValueFunction (levelText)));
     // A safety limiter on the finished output (off unless you switch it on; it stays as it is when a preset loads, like the levels).
     layout.add (std::make_unique<juce::AudioParameterBool> (withVersionHint ("limit.on", 2), "Output Limiter", false));
+    // Mono: both outputs play the sum of left and right (for a single speaker or a PA); off unless you turn it on, and kept when a preset loads, like the levels.
+    layout.add (std::make_unique<juce::AudioParameterBool> (withVersionHint ("output.mono", 2), "Output Mono", false));
     layout.add (std::make_unique<juce::AudioParameterFloat> (withVersionHint ("output.level", 2), "Output Level",
                                                              juce::NormalisableRange<float> (-24.0f, 12.0f, 0.1f), 0.0f,
                                                              juce::AudioParameterFloatAttributes().withStringFromValueFunction (levelText)));
@@ -996,6 +1030,32 @@ bool AmpProcessor::pollInputLevel (amp::fx::InputLevel::Result& result)
         {
             p->beginChangeGesture();
             p->setValueNotifyingHost (p->convertTo0to1 (result.levelDb));
+            p->endChangeGesture();
+        }
+
+    return true;
+}
+
+void AmpProcessor::startGateListen()
+{
+    gateHeardPeak.store (0.0f);
+    gateSamplesLeft.store ((long long) (gateListenSeconds * (rate > 0.0 ? rate : 48000.0)));
+    gateListening.store (true);
+}
+
+bool AmpProcessor::pollGateListen (amp::fx::GateSet::Result& result)
+{
+    if (! gateListening.load() || gateSamplesLeft.load() > 0)
+        return false;
+
+    gateListening.store (false);
+    result = amp::fx::GateSet::decide (gateHeardPeak.load());
+
+    if (result.outcome == amp::fx::GateSet::Outcome::Set)
+        if (auto* p = apvts.getParameter ("gate.threshold"))
+        {
+            p->beginChangeGesture();
+            p->setValueNotifyingHost (p->convertTo0to1 (amp::fx::GateSet::knobFor (result.thresholdDb)));
             p->endChangeGesture();
         }
 
@@ -1094,6 +1154,8 @@ void AmpProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     inputGain.reset (sampleRate, 0.02);
     inputGain.setCurrentAndTargetValue (juce::Decibels::decibelsToGain (inputLevelDb->load()));
     outputGain.reset (sampleRate, 0.02);
+    monoMix.reset (sampleRate, 0.02);
+    monoMix.setCurrentAndTargetValue (monoOn->load() > 0.5f ? 1.0f : 0.0f);
     outputGain.setCurrentAndTargetValue (juce::Decibels::decibelsToGain (outputLevelDb->load()));
 
     // The effect blocks.
@@ -1516,6 +1578,14 @@ void AmpProcessor::processBlockInner (juce::AudioBuffer<float>& buffer, juce::Mi
             peak = juce::jmax (peak, std::abs (channels[0][n]));
 
         raisePeak (inputPeak, peak);
+
+        // "Set threshold" listens to what reaches the chain (and stops by itself when its time is up).
+        if (gateListening.load())
+        {
+            raisePeak (gateHeardPeak, peak);
+            const auto left = gateSamplesLeft.load() - numSamples;
+            gateSamplesLeft.store (left > 0 ? left : 0);
+        }
     }
 
     // A new order is swapped in under a short fade to silence, so moving a block never clicks.
@@ -1783,6 +1853,23 @@ void AmpProcessor::processBlockInner (juce::AudioBuffer<float>& buffer, juce::Mi
 
             for (int channel = 0; channel < numChannels; ++channel)
                 buffer.getWritePointer (channel)[n] *= gain;
+        }
+    }
+
+    // Mono: both sides play the average of the two. Nothing runs while it is off (and settled).
+    monoMix.setTargetValue (monoOn->load() > 0.5f ? 1.0f : 0.0f);
+
+    if (numChannels >= 2 && (monoMix.isSmoothing() || monoMix.getTargetValue() > 0.5f))
+    {
+        auto* left = buffer.getWritePointer (0);
+        auto* right = buffer.getWritePointer (1);
+
+        for (int n = 0; n < numSamples; ++n)
+        {
+            const float mix = monoMix.getNextValue();
+            const float mid = 0.5f * (left[n] + right[n]);
+            left[n] += mix * (mid - left[n]);
+            right[n] += mix * (mid - right[n]);
         }
     }
 
@@ -2961,7 +3048,7 @@ juce::ValueTree AmpProcessor::factoryTree (const juce::String& name) const
         if (auto* withId = dynamic_cast<juce::RangedAudioParameter*> (parameter))
         {
             const auto id = withId->getParameterID();
-            const bool keep = id.startsWith ("metro.") || id.startsWith ("midi.") || id == "input.level" || id == "output.level" || id == "limit.on" || id == "amp.calib" || id == "amp.calibref";
+            const bool keep = id.startsWith ("metro.") || id.startsWith ("midi.") || id == "input.level" || id == "output.level" || id == "limit.on" || id == "output.mono" || id == "amp.calib" || id == "amp.calibref";
             float value = keep ? apvts.getRawParameterValue (id)->load()
                                : withId->convertFrom0to1 (withId->getDefaultValue());
 

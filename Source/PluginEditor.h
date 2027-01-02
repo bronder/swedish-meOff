@@ -37,6 +37,7 @@ public:
     float shownInputLevel() const  { return inputLevel; }     // the meters' positions, 0..1 on -60..0 dB (read by the checks)
     float shownOutputLevel() const { return outputLevel; }
     const ui::TopBar& getTopBar() const { return topBar; }
+    const ui::ToolBar& getToolBar() const { return toolBar; }
     void tickForTest() { timerCallback(); }
     ui::PedalBoard& getBoard() { return boardPre; }       // Pre-Effects
     ui::PedalBoard& getPostBoard() { return boardPost; }  // Post-Effects
@@ -92,6 +93,7 @@ private:
     ui::TopBar topBar;
     ui::ToolBar toolBar;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> limitAttachment;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> monoAttachment;
     ui::HistoryBar historyBar;
     ui::PresetBar rigPresets, overlayPresets;
     ui::AmpPage ampHead;

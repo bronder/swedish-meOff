@@ -1,6 +1,6 @@
 # Improvement rounds
 
-One round = one improvement, fully finished (sound, controls, saved state, a page in the app's look, tests), pushed to master.
+One round = one improvement, fully finished (sound, controls, saved state, a page in the app's look, tests), pushed to the branch you are on (master waits for Scott's OK).
 Scores are 1 to 5 each for **V**alue to a lead guitarist, **C**onfidence it can be finished in a round, and **S**mall size;
 the total is out of 15. Existing presets and sessions must load and sound the same, new effects start off, and parameter IDs
 are never renamed or removed.
@@ -9,6 +9,8 @@ Sound target (from Scott): singing sustain and attack with smooth mids, not thin
 choosing from short, labelled, level-matched clips of real guitar over describing a sound.
 
 ## Backlog
+
+**Removed on purpose, never to come back:** A/B compare and Copy to B (with MIDI 49), the Cab page's Manage menu and its old IR drop-down, Fav and Delete in the top header's whole-rig bar (now in the preset manager; the bottom-right page preset bars keep theirs), the section on the amp page that drew the tubes (Tube stays as a Color type). Log entries below that describe them are history.
 
 Checked against master and the other worktrees on 2026-12-29: none of these exist yet. Chord Studio and Song Builder are on
 `chord-song`, tabs are on `tab-ui` (on hold); neither is in this list.
@@ -20,11 +22,11 @@ Checked against master and the other worktrees on 2026-12-29: none of these exis
 | Factory presets (clean, crunch, lead, rhythm, with the gate set for each) | 4 | 4 | 4 | 12 | **Done in round 7** (nine; Scott's ears decide which to keep and how to voice them); **four more in round 24**; **seven more in round 13** for the newer pedals |
 | Chorus (then phaser, flanger on the same modulated delay) | 3 | 4 | 4 | 11 | **Done in round 8** (one block with a Mode box; the stereo-width control is done in round 23, tempo sync in round 27) |
 | Wah (pedal position, auto-wah by pick strength) | 4 | 4 | 3 | 11 | **Done in round 10** (Pedal, Peak, Auto, Level; CC 11 is the expression pedal, CC 42 switches it; heard by nobody yet) |
-| Undo / redo and A/B compare of the whole rig | 4 | 4 | 3 | 11 | **Done in round 6** (the slots and history are not saved with a session; saving them is the next slice) |
+| Undo / redo of the whole rig | 4 | 4 | 3 | 11 | **Done in round 6** (Undo and Redo stay; the A/B compare slots were removed later on purpose and are never coming back, so saving slots with a session is off the list) |
 | Preset browser with favourites and search (blocks and rigs) | 3 | 4 | 3 | 10 | **Favourites and next/previous done in round 17** (Fav, the arrows, MIDI CC 44 and 45); search done in round 22 |
 | IR favourites and search | 3 | 4 | 3 | 10 | **Done in round 26** (type to find a file; starred files list first) |
 | Play-along track with slow-down and loop | 5 | 3 | 2 | 10 | **Done in round 29** (own overlap-add time-stretch, no new library; a song by ear-slowing down is the practice tool players use most) |
-| MIDI footswitch control (switch blocks, tap tempo, next preset) | 4 | 3 | 3 | 10 | **Done in round 9** as a fixed map; next/previous preset in round 17, **learn mode in round 28** (A/B is left) |
+| MIDI footswitch control (switch blocks, tap tempo, next preset) | 4 | 3 | 3 | 10 | **Done in round 9** as a fixed map; next/previous preset in round 17, **learn mode in round 28** |
 | Looper | 4 | 3 | 2 | 9 | **Done** as the four-track recorder (`claude/project-thread-gchm5u`, commit 83775ce) |
 | ~~Sustain without more gain (a sustainer: compressor into gentle saturation with a release that blooms)~~ | 5 | 2 | 2 | 9 | Done in round 14 (Sustainer pedal) |
 | More drive types / amp voices | 4 | 2 | 2 | 8 | **Drives done** (Jade, Lemon, Gilt, Gnaw, Fuzz: `claude/project-thread-jmgnxq`, commits 8aebe58 and 43e5207); amp voices are left, and want Scott's ears |
@@ -52,8 +54,11 @@ Checked against master and the other worktrees on 2026-12-29: none of these exis
 | Play along [ and ] mark the loop | 3 | 4 | 5 | 12 | **Done in round 40** |
 | Limiter light (see when it is limiting, and by how much) | 3 | 5 | 5 | 13 | **Done in round 41** |
 | Compressor gain-reduction meter | 4 | 5 | 5 | 14 | **Done in round 42** |
-| MIDI for the amp channel, the Doubler and the Limiter (footswitch clean/gain) | 4 | 5 | 5 | 14 | **Done in rounds 43 and 45** (46 channel, 47 Doubler, 48 Limiter, 49 A/B flip) |
+| MIDI for the amp channel, the Doubler and the Limiter (footswitch clean/gain) | 4 | 5 | 5 | 14 | **Done in rounds 43 and 45** (46 channel, 47 Doubler, 48 Limiter; the 49 A/B flip went with the removed A/B slots) |
 | Clip lamps on the Input and Output ladders | 4 | 5 | 5 | 14 | **Done in round 44** |
+| Gate Set threshold (listen to the hiss, set Threshold just above it) | 4 | 5 | 5 | 14 | **Done in round 46** |
+| Output Mono switch (one speaker, PA, phone) | 3 | 5 | 5 | 13 | **Done in round 47** |
+| Play along bar counter (bar and beat from a tempo you give and a beat 1 you mark) | 3 | 4 | 4 | 11 | **Done in round 48**; **loop from this bar done in round 49** **counter saved per track in round 50** |
 
 ## Round log
 
@@ -1022,3 +1027,83 @@ Asked for by Scott. **Shipped:** `RecorderPanel::handleKey`, handed the keys by 
 
 **Next.** Preset rename, or the play-along bar counter.
 
+
+### Round 46: Gate Set threshold (2027-01-02)
+
+**Why this one.** The Gate's Threshold is the knob players most often get wrong by eye: too low and the hiss gets through, too high and notes are chopped. The same idea as Set level (listen, then set) fits it (V4 C5 S5).
+
+**Shipped.** A **Set threshold** button under MORE CONTROLS on the Gate page (170 by 34, labelled). Mute the strings and press it: for two seconds it listens to what reaches the chain after the Input level, then sets Threshold 6 dB above the loudest noise heard, rounded up to a whole dB (one knob step). The words under the button count down, then say what it heard and set. Louder than -40 dB (that is playing) or nothing at all (under -100 dB): it says so and leaves Threshold alone. Pressing it while it listens cancels. Rule in `Source/dsp/fx/GateSet.h`; the processor keeps one peak while it listens (one atomic flag read per block, nothing else runs otherwise).
+
+**Also fixed.** The Gate page's picture drew the opening line from an old formula (-75 + 4.5 per knob unit), so at the default it sat 2.5 dB away from the knob's own readout (-59 dB). It now uses the knob's scale (-100 dB at 0, 0 dB at 10). README said the range was -75 to -30 dB; corrected.
+
+**Tests.** `tests/gateset_check.cpp` (plain g++, 37 checks): 6 dB over the noise and whole dB for noise from -90 to -45, knob 4.1 is -59 dB, -20 dB is TooLoud, -41 dB still sets -35, silence and under -100 dB are Silent. `pedal_check` "Gate Set threshold" (real processor, 64-sample blocks, 13 checks): 2.0 s of listening, Input +6 dB is included, noise at -60 dB at the gate gives -54 dB and knob 4.6; playing at 0.5 and digital silence leave the knob alone; cancel leaves it; with the gate on and noise at -54 dB set to -47 dB the noise is shut to 0.002 of what passes with the gate off and a note 12 dB louder passes at 1.000. The page (button, countdown, result words) was driven by clicking the real editor; pictures looked at at 1200 and 1100 wide. Whole `pedal_check` run passes (354 ok), the JUCE layer check passes (1179 ok).
+
+**CPU.** Nothing while it is not listening beyond one atomic flag read per block; while listening, one peak compare per block for two seconds. Not measured separately (too small for the bench to see).
+
+**Learned.** A component in `pedal_check` is never `isShowing()` (no desktop window): look for `isVisible()`. PowerShell 7 cannot compile System.Drawing helpers with Add-Type; use Windows PowerShell 5 for a drive script, and make it DPI-aware or the window's size and the clicks disagree.
+
+**Not verified.** Not clicked on the Gate page in the real standalone: my copy launched and the Pre-Effects tab clicked, but the **+** menu that puts the Gate on the board is a popup I could not drive without moving the real mouse over Scott's desktop, so I stopped. Not heard or used with a real guitar; the 6 dB margin is a guess that hiss in practice rarely exceeds, and a hum that swells later would still open it. Measures at the front of the chain, so it is approximate if the Gate is moved later in the order. The Mac build was not compiled.
+
+**Next.** Output Mono switch.
+
+### Round 47: Output Mono switch (2027-01-02)
+
+**Why this one.** Playing into one speaker, a PA or a phone with a stereo rig (Doubler, Chorus, Space, stereo delay) can make the two sides cancel and the tone thin out; a Mono switch lets you hear what that listener hears (V3 C5 S5).
+
+**Shipped.** A **Mono** button on the bottom bar after the Limiter (72 by 32, labelled, off by default). On, both outputs play the average of left and right. It sits after the Output level and before the limiter, the tuner mute and the recorder, so a take has it too. New parameter `output.mono` (appended; nothing renamed), kept when a preset or Reset loads (like the levels and the limiter), saved with the session. It glides in over 20 ms.
+
+**Tests.** `pedal_check` "Output Mono" (real processor, Doubler on 10 ms so the sides differ): starts off; off the sides differ by up to 0.100; on they are identical sample for sample (difference 0.00000000) and not silent; off again they differ again; the mono side equals the average of a reference rig's two sides to 0.00000000; the button is 72 by 32 and labelled, a click switches the parameter on and off; pictures looked at at 1200 and 1100 wide. Layer check: the switch is kept when a factory preset loads (1199 ok, all pass). Whole `pedal_check` passes.
+
+**CPU.** Off: one atomic read and one branch per block, no per-sample work. On: one multiply-add per sample per side, too small to show in the bench (not measured separately).
+
+**Not verified.** Not heard on a speaker. The click in the real standalone did not land: the posted mouse click at the bar's bottom edge did nothing in my copy (the same method worked on the tab buttons), so the real-app pass covers launch and the button being drawn, not the toggle; the toggle is covered through the real editor in `pedal_check`. No MIDI control was added on purpose (it is a set-up switch, not a live one). The Mac build was not compiled.
+
+**Next.** Play along bar counter.
+
+### Round 48: Play along bar counter (2027-01-02)
+
+**Why this one.** "Go back to bar 17" is how players talk about a song; the page only showed minutes and seconds. It had been the recommended next job for seven rounds (V3 C4 S4).
+
+**Shipped.** A **BAR COUNTER** group right of the transport buttons on the Play along page, all visible and labelled: **-** and **+** (44 by 44, 1 BPM a press), a tempo readout, **Tap** (132 by 44), **Beat 1 here** (190 by 44) and **4 beats** (steps 2 to 7), and a 30-point reading under them: "Bar 12  beat 3", or "Count-in" before the marked beat. Rule in `Source/dsp/fx/BarCounter.h` (tempo 40 to 240, 2 to 7 beats); the state lives in the processor, so it survives closing and reopening the window, and a new track or Remove puts it back to 120 BPM, four beats, beat 1 at 0. It counts in the file's own time, so the speed chips do not change the bar. The page only reads the position it already had; nothing new runs in the audio thread.
+
+**Also fixed.** On the same page the hint under the picture was cut off at "mark the loo" (its box was 700 wide; now 1016), and "Slower keeps the pitch." moved under the speed chips, where it no longer runs into the counter.
+
+**Tests.** `tests/barcounter_check.cpp` (plain g++, 21 checks): count-in before the first beat, bar 1 beat 1 at the mark, beat 2 at +0.5 s at 120 BPM, bar 2 at +2 s, bar 100 beat 2 far in, 3/4 bars, limits (2 to 7 beats, 40 to 240 BPM), `startOfBar` and `locate` agree, a hair before a bar is the last beat before it. `pedal_check` "Play along" (real processor and page, 14 new checks): starts at 120 BPM/4/0; 0.1 s is bar 1 beat 1; 5.2 s at 120 BPM is bar 3 beat 3; the + and - buttons step 1 BPM; at 60 BPM 9.0 s is bar 3 beat 2; the beats button goes 4, 5, 7, 2 and says so; Beat 1 here marks 3.00 s, before it reads Count-in, 11 s is bar 3 beat 2; loading a track resets everything. Pictures looked at at 1144 and 1100 wide. Whole `pedal_check` passes (376 ok); the JUCE layer check passes (1199 ok); Release standalone and VST3 build.
+
+**CPU.** None beyond a text redraw of the page while it is open (the page already repainted on every position change).
+
+**Not verified.** The **Tap** button uses the wall clock and was not tapped (the tap rule itself is the one the metronome's tap uses, tested in `midi_tests`). Not used on a real song, so the "count stays right over a long song" claim rests on the arithmetic test, not on ears; a song whose tempo drifts will drift from the counter. Not clicked in the real standalone (see round 47: posted clicks near the bottom of the window did not land, and the Play along page needs a track file chosen in a dialog). The Mac build was not compiled.
+
+**Next.** Loop by bars: **Loop bars from / to** fields that set the loop from the counter.
+
+### Round 49: Play along loop from this bar (2027-01-02)
+
+**Why this one.** Round 48's Next: with a bar counter, the way players practise a hard passage is "bars 17 to 20 again and again", and the page still made them drag across a picture to find it (V4 C5 S4).
+
+**Shipped.** Four labelled chips under the bar counter, **LOOP FROM THIS BAR**: **1 bar**, **2 bars**, **4 bars**, **8 bars** (84 by 38). One press loops that many bars from the start of the bar the song is in now (bar 1 while it is in the count-in), ends at the track's end at the latest, turns Loop on and lights the Loop button; the drag on the picture and [ and ] still work and can refine it. If the bar is at the very end of the track it says so on the page and leaves the loop alone. No new parameter or saved state.
+
+**Also fixed.** The caption under the Track level slider moved under the slider (it ran across the counter's new chips).
+
+**Tests.** `pedal_check` "Play along" (real processor and page, 6 new checks): at 120 BPM with the song in bar 3 (4.0 s), 2 bars loops 4.0 to 8.0 s and turns Loop on, 1 bar is 4.0 to 6.0, 8 bars stops at the 12.0 s end of the track; in the count-in (beat 1 marked at 3.0 s) 4 bars loop 3.0 to 11.0; at 60 BPM, 9.5 s is bar 3 and 1 bar is 8.0 to 12.0. Picture looked at at 1144 and 1100 wide. Whole `pedal_check` passes (382 ok); layer check passes; Release standalone and VST3 build.
+
+**CPU.** None (a button that sets the existing loop).
+
+**Not verified.** Not heard on a song; a song whose tempo moves away from the counter's will put the loop off the bars. The end-of-track refusal message is in the code and was run but not asserted or looked at. Not clicked in the real standalone (file dialog needed). The Mac build was not compiled.
+
+**Next.** Save the counter's tempo and beat 1 per track file, so reopening a song does not need setting up again.
+
+### Round 50: Play along remembers the bar counter per track (2027-01-02)
+
+**Why this one.** Round 48 and 49's Next: a song's tempo and first beat are found by ear once; asking the player to set them again every time the song is opened is the kind of chore that makes a feature unused (V3 C5 S4).
+
+**Shipped.** The bar counter's tempo, beat 1 mark and beats in a bar are kept per track file, in `%APPDATA%\shred-meOff\playalong-bars.txt` (one line per file: full path, tempo, first beat, beats in a bar; the newest 200 files). Every change (the + and - buttons, Tap, Beat 1 here, the beats button) writes the file at once, so closing the app or the plugin in any way loses nothing. Opening a file the app knows brings its counter back; a file it has not seen starts at 120 BPM, four beats, beat 1 at 0; Remove puts the counter at the start. Lines with nonsense are skipped on reading. No control, no look change, no parameter; the existing sessions are untouched. The rule is in `Source/dsp/fx/BarCounter.h` (`BarCounterStore`).
+
+**Tests.** `tests/barcounter_check.cpp` (plain g++, 29 checks in all, 8 new): two tracks write and read back to the same values, putting a track again replaces it, nonsense lines (no tabs, 999 BPM, negative first beat, 9 beats) are skipped, only the newest 200 of 250 are kept, a tab inside a path is fine. `pedal_check` "Play along" (real processor and page, its own temp file, never the real one): the file is written once the counter is set; a track not seen starts at the defaults; the first track comes back with 97 BPM, 1.25 s and three beats after opening another; the other keeps its own 121; after the file is read again (as after a restart) the first track still has 97 BPM and three beats; Remove goes to the start. Whole `pedal_check` passes (387 ok), the JUCE layer check passes (1199 ok), Release standalone and VST3 build. The real `playalong-bars.txt` was not created by the tests.
+
+**CPU.** None: one small text write when a counter button is pressed.
+
+**Learned.** A test that presses a page's buttons writes a real file unless the processor's file is pointed at a temp one first; `setBarCounterFile` exists for that, and the tests check the real file was never made.
+
+**Not verified.** Not tried with a real restart of the app (the restart is simulated by reading the file again). Two copies of the app open at once each read the file when they first need it and then write their whole list, so the later writer wins for tracks they both touched; not guarded. Moving or renaming a song file loses its counter (it is keyed by the full path). The Mac build was not compiled.
+
+**Next.** Show the bar and beat on the waveform (a tick for each bar) so the loop edges can be dragged to bars.

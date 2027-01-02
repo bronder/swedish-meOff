@@ -895,6 +895,9 @@ int main (int argc, char** argv)
         check (std::abs (p->getPlayAlong().getLength() - 12.0) < 0.01, "a change of rate to 44.1 kHz keeps the track's length");
 
         // the page
+        const auto barFile = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("shred_playalong_bars_test.txt");
+        barFile.deleteFile();
+        p->setBarCounterFile (barFile);   // never the real one
         ui::PlayAlongPanel page (*p);
         page.setBounds (0, 0, 1144, 640);
         check (page.load (wav).isEmpty() && p->getPlayAlong().hasTrack(), "the page loads a track");
@@ -960,6 +963,93 @@ int main (int argc, char** argv)
             settle (200);
             save (page, folder.getChildFile ("playalong_skip.png"), 1.0f);
             pa.setLoop (false, 0.0, 12.0);
+        }
+        {   // the bar counter
+            auto& pa = p->getPlayAlong();
+            auto& counter = p->getBarCounter();
+            pa.setPlaying (false);
+            const auto at = [&] (double seconds) { pa.seek (seconds); capture (*p, 0.05); return counter.locate (pa.getPosition()); };
+            check (counter.bpm == 120.0 && counter.beatsPerBar == 4 && counter.firstBeat == 0.0, "the counter starts at 120 BPM, four beats, beat 1 at the start");
+            auto place = at (0.1);
+            check (! place.beforeStart && place.bar == 1 && place.beat == 1, "0.1 s in is bar 1 beat 1");
+            place = at (5.2);
+            check (place.bar == 3 && place.beat == 3, "5.2 s at 120 BPM is bar 3 beat 3 (" + juce::String (place.bar) + "," + juce::String (place.beat) + ")");
+            page.barTempoUpButton().onClick();
+            page.barTempoUpButton().onClick();
+            check (counter.bpm == 122.0, "the + button raises the tempo by 1 BPM each press (122)");
+            page.barTempoDownButton().onClick();
+            check (counter.bpm == 121.0, "and - lowers it");
+            counter.setBpm (60.0);
+            place = at (9.0);
+            check (place.bar == 3 && place.beat == 2, "at 60 BPM 9.0 s is bar 3 beat 2");
+            page.barBeatsButton().onClick();
+            check (counter.beatsPerBar == 5 && page.barBeatsButton().getButtonText() == "5 beats", "the beats button goes 4 to 5 and says so");
+            page.barBeatsButton().onClick(); page.barBeatsButton().onClick();
+            check (counter.beatsPerBar == 7, "and 7");
+            page.barBeatsButton().onClick();
+            check (counter.beatsPerBar == 2, "then round to 2");
+            counter.setBeatsPerBar (4);
+            pa.seek (3.0);
+            capture (*p, 0.05);
+            page.barMarkButton().onClick();
+            check (std::abs (counter.firstBeat - 3.0) < 0.05, "Beat 1 here marks the play position (" + juce::String (counter.firstBeat, 2) + ")");
+            place = at (1.0);
+            check (place.beforeStart && std::abs (place.secondsToStart - 2.0) < 0.1, "before that it reads Count-in");
+            place = at (3.0 + 4.0 * 2.0 + 1.1);
+            check (place.bar == 3 && place.beat == 2, "11 s on at 60 BPM after a mark at 3 s is bar 3 beat 2 (8 s = two bars, +1.1 s)");
+            {   // Loop from this bar
+                counter.setBpm (120.0); counter.setBeatsPerBar (4); counter.firstBeat = 0.0;   // a bar is 2 s
+                pa.setLoop (false, 0.0, 12.0);
+                place = at (5.2);                                                              // in bar 3, which starts at 4.0
+                page.barLoopButton (1).onClick();                                              // "2 bars"
+                check (pa.isLooping() && std::abs (pa.getLoopStart() - 4.0) < 1e-6 && std::abs (pa.getLoopEnd() - 8.0) < 1e-6, "2 bars from bar 3 loops 4.0 to 8.0 s and turns Loop on (" + juce::String (pa.getLoopStart(), 2) + " to " + juce::String (pa.getLoopEnd(), 2) + ")");
+                check (page.loopToggle().getToggleState(), "and the Loop button shows it");
+                page.barLoopButton (0).onClick();
+                check (std::abs (pa.getLoopStart() - 4.0) < 1e-6 && std::abs (pa.getLoopEnd() - 6.0) < 1e-6, "1 bar is 4.0 to 6.0 s");
+                page.barLoopButton (3).onClick();
+                check (std::abs (pa.getLoopStart() - 4.0) < 1e-6 && std::abs (pa.getLoopEnd() - 12.0) < 1e-6, "8 bars would pass the end of the 12 s track: it stops at 12.0 (" + juce::String (pa.getLoopEnd(), 2) + ")");
+                counter.firstBeat = 3.0;
+                place = at (1.0);                                                              // count-in: bar 1 starts at 3.0
+                page.barLoopButton (2).onClick();
+                check (std::abs (pa.getLoopStart() - 3.0) < 1e-6 && std::abs (pa.getLoopEnd() - 11.0) < 1e-6, "in the count-in, 4 bars loop from bar 1 (3.0 to 11.0)");
+                counter.setBpm (60.0); counter.firstBeat = 0.0;
+                at (9.5);
+                page.barLoopButton (0).onClick();
+                check (std::abs (pa.getLoopStart() - 8.0) < 1e-6 && std::abs (pa.getLoopEnd() - 12.0) < 1e-6, "at 60 BPM a bar is 4 s: bar 3 of 9.5 s is 8.0 to 12.0");
+                counter.setBpm (120.0);
+                pa.setLoop (false, 0.0, 12.0);
+                pa.seek (11.99);
+                page.barLoopButton (0).onClick();
+                pa.setLoop (false, 0.0, 12.0);
+            }
+            {   // remembered per track
+                counter.setBpm (97.0); counter.firstBeat = 1.25; counter.setBeatsPerBar (3);
+                p->rememberBarCounter (p->getPlayAlongFile());
+                check (barFile.existsAsFile() && barFile.loadFileAsString().contains ("97.0000"), "the counter is written to its file once it is set up");
+                const auto other = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("shred_playalong_other.wav");
+                wav.copyFileTo (other);
+                page.load (other);
+                check (counter.bpm == 120.0 && counter.firstBeat == 0.0 && counter.beatsPerBar == 4 && page.barBeatsButton().getButtonText() == "4 beats", "a track it has not seen starts at 120 BPM, four beats, beat 1 at the start");
+                page.barTempoUpButton().onClick();
+                page.load (wav);
+                check (counter.bpm == 97.0 && std::abs (counter.firstBeat - 1.25) < 1e-3 && counter.beatsPerBar == 3 && page.barBeatsButton().getButtonText() == "3 beats", "the first track comes back with 97 BPM, beat 1 at 1.25 s and three beats");
+                page.load (other);
+                check (counter.bpm == 121.0, "and the other one with its own 121 BPM");
+                page.removeButtonClick();
+                check (counter.bpm == 120.0, "Remove puts the counter back to the start");
+                p->setBarCounterFile (barFile);   // a fresh read of the file, as after a restart
+                page.load (wav);
+                check (counter.bpm == 97.0 && counter.beatsPerBar == 3, "after a restart (file read again) the first track still has 97 BPM and three beats");
+                other.deleteFile();
+                barFile.deleteFile();
+                counter.setBpm (120.0); counter.setBeatsPerBar (4); counter.firstBeat = 0.0;
+            }
+            // tap: five taps 0.5 s apart make 120 BPM (the tap uses the wall clock, so here the page's own rule is checked through the tempo rule)
+            for (auto* b : { &page.barTempoUpButton(), &page.barTempoUpButton() }) b->onClick();
+            save (page, folder.getChildFile ("playalong_barcounter.png"), 1.0f);
+            page.setSize (1100, 620);
+            settle (200);
+            save (page, folder.getChildFile ("playalong_barcounter_1100.png"), 1.0f);
         }
         wav.deleteFile();
     }
@@ -2167,6 +2257,256 @@ int main (int argc, char** argv)
         }
 
         for (int tab : { 0, 4 }) { amp->showTab (tab); settle (500); save (*editor, folder.getChildFile (tab == 0 ? "pre_all.png" : "post_all.png"), 1.0f); }
+    }
+
+    std::cout << "Gate Set threshold\n";
+    {
+        const auto fresh = [] { auto p = std::make_unique<AmpProcessor>(); p->setPlayConfigDetails (1, 2, 48000.0, 64); p->prepareToPlay (48000.0, 64); return p; };
+        // seconds of a steady tone whose loudest sample is `peak`, in 64-sample blocks
+        const auto feed = [] (AmpProcessor& p, double seconds, float peak)
+        {
+            juce::MidiBuffer midi;
+            int n = 0;
+
+            for (int b = 0; b < (int) (seconds * 48000.0 / 64.0); ++b)
+            {
+                juce::AudioBuffer<float> buf (2, 64);
+                buf.clear();
+
+                for (int i = 0; i < 64; ++i, ++n)
+                    buf.setSample (0, i, peak * std::sin ((float) n * 0.0614f));
+
+                p.processBlock (buf, midi);
+            }
+        };
+        const auto threshold = [] (AmpProcessor& p) { return p.apvts.getRawParameterValue ("gate.threshold")->load(); };
+        using R = amp::fx::GateSet::Result;
+        using O = amp::fx::GateSet::Outcome;
+
+        {
+            auto p = fresh();
+            R r;
+            check (! p->isListeningForGate() && ! p->pollGateListen (r), "not listening, nothing to decide, to begin with");
+            check (std::abs (threshold (*p) - 4.1f) < 0.01f, "Threshold starts at 4.1 (-59 dB)");
+            setParam (*p, "input.level", 6.0f);   // the noise is measured where the gate sees it: after the Input level
+            p->startGateListen();
+            check (p->isListeningForGate() && std::abs (p->gateListenSecondsLeft() - 2.0f) < 0.05f, "starting it listens for 2 s (" + juce::String (p->gateListenSecondsLeft(), 2) + ")");
+            feed (*p, 1.0, 0.0005f);
+            check (p->isListeningForGate() && ! p->pollGateListen (r) && std::abs (p->gateListenSecondsLeft() - 1.0f) < 0.1f, "still listening after 1 s");
+            feed (*p, 1.1, 0.0005f);
+            check (p->pollGateListen (r), "decided once the time is up");
+            // 0.0005 is -66.0 dB; +6 dB of Input level brings it to -60.0 at the gate; +6 dB margin is -54
+            check (r.outcome == O::Set && std::abs (r.peakDb - -60.0f) < 0.4f, "noise at -66 dB and +6 dB of Input is heard as " + juce::String (r.peakDb, 2) + " dB (-60)");
+            check (std::abs (r.thresholdDb - -54.0f) < 1.01f && std::abs (threshold (*p) - (r.thresholdDb + 100.0f) * 0.1f) < 0.01f,
+                   "Threshold set to " + juce::String (threshold (*p), 2) + " (" + juce::String (r.thresholdDb, 0) + " dB: 6 dB over the noise)");
+            check (! p->isListeningForGate() && ! p->pollGateListen (r), "it stops by itself and does not decide twice");
+        }
+        {
+            auto p = fresh();
+            R r;
+            setParam (*p, "gate.threshold", 2.0f);
+            p->startGateListen();
+            feed (*p, 2.1, 0.5f);   // a string ringing, not hiss
+            p->pollGateListen (r);
+            check (r.outcome == O::TooLoud && std::abs (threshold (*p) - 2.0f) < 0.01f, "a loud signal is playing, not noise: Threshold stays at 2.0 (" + juce::String (threshold (*p), 2) + ")");
+        }
+        {
+            auto p = fresh();
+            R r;
+            setParam (*p, "gate.threshold", 2.0f);
+            p->startGateListen();
+            feed (*p, 2.1, 0.0f);
+            p->pollGateListen (r);
+            check (r.outcome == O::Silent && std::abs (threshold (*p) - 2.0f) < 0.01f, "digital silence: nothing heard, Threshold stays at 2.0");
+        }
+        {
+            auto p = fresh();
+            R r;
+            setParam (*p, "gate.threshold", 2.0f);
+            p->startGateListen();
+            feed (*p, 0.5, 0.001f);
+            p->cancelGateListen();
+            feed (*p, 2.0, 0.001f);
+            check (! p->isListeningForGate() && ! p->pollGateListen (r) && std::abs (threshold (*p) - 2.0f) < 0.01f, "cancel stops the listening and leaves the knob");
+        }
+        {   // the gate works as set: noise at the heard level is shut out, a note 12 dB louder gets through
+            auto p = fresh();
+            R r;
+            setParam (*p, "gate.on", 1.0f);
+            p->startGateListen();
+            feed (*p, 2.1, 0.002f);   // -54 dB
+            p->pollGateListen (r);
+            check (r.outcome == O::Set && std::abs (r.thresholdDb - -47.0f) < 1.01f, "noise at -54 dB sets -47 dB (" + juce::String (r.thresholdDb, 0) + ")");
+            const auto outPeak = [&] (float amplitude)
+            {
+                feed (*p, 0.5, amplitude);
+                float peak = 0.0f;
+                juce::MidiBuffer midi;
+
+                for (int b = 0; b < 400; ++b)
+                {
+                    juce::AudioBuffer<float> buf (2, 64);
+                    buf.clear();
+
+                    for (int i = 0; i < 64; ++i)
+                        buf.setSample (0, i, amplitude * std::sin ((float) (b * 64 + i) * 0.0614f));
+
+                    p->processBlock (buf, midi);
+
+                    if (b > 200)
+                        for (int i = 0; i < 64; ++i)
+                            peak = std::max (peak, std::abs (buf.getSample (0, i)));
+                }
+
+                return peak;
+            };
+            const float noise = outPeak (0.002f), note = outPeak (0.008f);
+            // the gate's Depth is 12 dB to silence; the amp changes levels, so compare the two relative to the same signals with the gate off
+            setParam (*p, "gate.on", 0.0f);
+            const float noiseOff = outPeak (0.002f), noteOff = outPeak (0.008f);
+            check (noise < noiseOff * 0.3f, "the noise is shut (" + juce::String (noise / std::max (noiseOff, 1.0e-9f), 3) + " of what gets through with the gate off)");
+            check (note > noteOff * 0.8f, "a note 12 dB louder gets through (" + juce::String (note / std::max (noteOff, 1.0e-9f), 3) + " of gate off)");
+        }
+        {   // the page: the button, the countdown, the result words, the picture at both sizes
+            auto p = fresh();
+            std::unique_ptr<juce::AudioProcessorEditor> editor (p->createEditor());
+            auto* amp = dynamic_cast<AmpEditor*> (editor.get());
+            amp->setRememberSize (false);
+            editor->setSize (1200, 1200 * ui::fd::gridHeight / ui::fd::gridWidth);
+            editor->resized();
+            settle();
+            setParam (*p, "gate.on", 1.0f);
+            amp->selectBlock (blocks::Gate);
+            settle (400);
+            std::function<juce::Component* (juce::Component&)> find = [&] (juce::Component& c) -> juce::Component*
+            {
+                if (c.getComponentID() == "gateSetThreshold" && c.isVisible()) return &c;
+                for (auto* child : c.getChildren())
+                    if (auto* hit = find (*child)) return hit;
+                return nullptr;
+            };
+            auto* button = dynamic_cast<juce::TextButton*> (find (*editor));
+            check (button != nullptr && button->getButtonText() == "Set threshold" && button->getWidth() >= 150 && button->getHeight() >= 30, "the Set threshold button is on the Gate page, labelled and at least 150 by 30 (" + juce::String (button != nullptr ? button->getWidth() : -1) + " by " + juce::String (button != nullptr ? button->getHeight() : -1) + ")");
+
+            if (button != nullptr)
+            {
+                save (*editor, folder.getChildFile ("gate_setthreshold_idle.png"), 1.0f);
+                button->triggerClick();
+                settle (120);
+                check (p->isListeningForGate() && button->getButtonText() == "Cancel", "pressing it listens and the button reads Cancel");
+                feed (*p, 1.0, 0.001f);
+                settle (120);
+                save (*editor, folder.getChildFile ("gate_setthreshold_listening.png"), 1.0f);
+                feed (*p, 1.2, 0.001f);
+                settle (150);
+                check (! p->isListeningForGate() && button->getButtonText() == "Set threshold", "the button reads Set threshold again");
+                check (std::abs (threshold (*p) - 4.6f) < 0.11f, "Threshold is " + juce::String (threshold (*p), 2) + " (noise at -60 dB gives -54 dB, knob 4.6)");
+                save (*editor, folder.getChildFile ("gate_setthreshold_done.png"), 1.0f);
+                amp->closeOverlay();
+                editor->setSize (1100, 1100 * ui::fd::gridHeight / ui::fd::gridWidth);
+                editor->resized();
+                settle (400);
+                amp->selectBlock (blocks::Gate);
+                settle (400);
+                save (*editor, folder.getChildFile ("gate_setthreshold_done_1100.png"), 1.0f);
+                amp->closeOverlay();
+            }
+        }
+    }
+
+    std::cout << "Output Mono\n";
+    {
+        const auto fresh = [] { auto p = std::make_unique<AmpProcessor>(); p->setPlayConfigDetails (1, 2, 48000.0, 256); p->prepareToPlay (48000.0, 256); return p; };
+        // 0.6 s of a note through the rig with the Doubler on (so the two sides differ); returns what the last 2 blocks hold: the largest |L - R| and the energy of (L + R) / 2
+        struct Heard { float side = 0.0f; double mid = 0.0; float peak = 0.0f; };
+        const auto run = [&] (AmpProcessor& p, int blocks, bool lastOnly)
+        {
+            juce::MidiBuffer midi;
+            Heard h;
+            static int n = 0;
+
+            for (int b = 0; b < blocks; ++b)
+            {
+                juce::AudioBuffer<float> buf (2, 256);
+                buf.clear();
+                for (int i = 0; i < 256; ++i, ++n) buf.setSample (0, i, 0.2f * std::sin (6.2831853f * 220.0f * (float) n / 48000.0f));
+                p.processBlock (buf, midi);
+
+                if (! lastOnly || b >= blocks - 2)
+                    for (int i = 0; i < 256; ++i)
+                    {
+                        const float l = buf.getSample (0, i), r = buf.getSample (1, i);
+                        h.side = std::max (h.side, std::abs (l - r));
+                        h.mid += 0.5 * (l + r) * 0.5 * (l + r);
+                        h.peak = std::max (h.peak, std::max (std::abs (l), std::abs (r)));
+                    }
+            }
+            return h;
+        };
+        {
+            auto p = fresh();
+            check (param (*p, "output.mono") < 0.5f, "Mono starts off");
+            setParam (*p, "double.on", 1.0f);
+            setParam (*p, "double.ms", 10.0f);
+            const auto stereo = run (*p, 200, true);
+            check (stereo.side > 0.01f, "with the Doubler on and Mono off the two sides differ (largest difference " + juce::String (stereo.side, 3) + ")");
+            setParam (*p, "output.mono", 1.0f);
+            run (*p, 20, false);   // 20 ms glide and then some
+            const auto mono = run (*p, 40, true);
+            check (mono.side < 1.0e-6f, "Mono on: both sides are the same sample for sample (largest difference " + juce::String (mono.side, 8) + ")");
+            check (mono.peak > 0.01f, "and it is not silence (peak " + juce::String (mono.peak, 3) + ")");
+            setParam (*p, "output.mono", 0.0f);
+            run (*p, 20, false);
+            const auto back = run (*p, 40, true);
+            check (back.side > 0.01f, "Mono off again: the sides differ again (" + juce::String (back.side, 3) + ")");
+        }
+        {   // the sum is the average: a reference rig with Mono off, averaged, matches the Mono rig
+            auto a = fresh(), b = fresh();
+            for (auto* p : { a.get(), b.get() }) { setParam (*p, "double.on", 1.0f); setParam (*p, "double.ms", 10.0f); }
+            setParam (*b, "output.mono", 1.0f);
+            juce::MidiBuffer midi;
+            double err = 0.0, ref = 0.0;
+
+            for (int blk = 0; blk < 150; ++blk)
+            {
+                juce::AudioBuffer<float> x (2, 256), y (2, 256);
+                x.clear(); y.clear();
+                for (int i = 0; i < 256; ++i) { const float v = 0.2f * std::sin (6.2831853f * 220.0f * (float) (blk * 256 + i) / 48000.0f); x.setSample (0, i, v); y.setSample (0, i, v); }
+                a->processBlock (x, midi);
+                b->processBlock (y, midi);
+
+                if (blk > 100)
+                    for (int i = 0; i < 256; ++i)
+                    {
+                        const double mid = 0.5 * (x.getSample (0, i) + x.getSample (1, i));
+                        err = std::max (err, std::abs (mid - y.getSample (0, i)));
+                        ref = std::max (ref, std::abs (mid));
+                    }
+            }
+            check (err < 1.0e-5 * std::max (1.0, ref), "the mono side is the average of the stereo sides (largest error " + juce::String (err, 8) + ", peak " + juce::String (ref, 3) + ")");
+        }
+        {   // the button
+            auto p = fresh();
+            std::unique_ptr<juce::AudioProcessorEditor> editor (p->createEditor());
+            auto* amp = dynamic_cast<AmpEditor*> (editor.get());
+            amp->setRememberSize (false);
+            editor->setSize (1200, 1200 * ui::fd::gridHeight / ui::fd::gridWidth);
+            editor->resized();
+            settle();
+            auto& button = const_cast<juce::TextButton&> (amp->getToolBar().monoButton);
+            check (button.isVisible() && button.getWidth() >= 60 && button.getHeight() >= 28 && button.getButtonText() == "Mono", "the Mono button is on the bottom bar, labelled (" + juce::String (button.getWidth()) + " by " + juce::String (button.getHeight()) + ")");
+            button.triggerClick();
+            settle (80);
+            check (param (*p, "output.mono") > 0.5f && button.getToggleState(), "pressing it turns Mono on");
+            save (*editor, folder.getChildFile ("mono_on.png"), 1.0f);
+            editor->setSize (1100, 1100 * ui::fd::gridHeight / ui::fd::gridWidth);
+            editor->resized();
+            settle (300);
+            save (*editor, folder.getChildFile ("mono_on_1100.png"), 1.0f);
+            button.triggerClick();
+            settle (80);
+            check (param (*p, "output.mono") < 0.5f, "and pressing it again turns it off");
+        }
     }
 
     std::cout << (failures == 0 ? "all passed\n" : juce::String (failures) + " FAILED\n");

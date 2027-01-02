@@ -171,6 +171,11 @@ ToolBar::ToolBar()
     limitButton.setTooltip ("Limiter: a safety limiter on the output. Nothing over -1 dBFS gets through, and it does nothing to anything quieter. Heard in recordings too. Off, it is not in the path at all.");
     addAndMakeVisible (limitButton);
 
+    monoButton.setClickingTogglesState (true);
+    monoButton.onStateChange = [this] { repaint(); };
+    monoButton.setTooltip ("Mono: both outputs play the sum of left and right, for a single speaker, a PA or a phone. Heard in recordings too. Off, nothing runs. It stays as it is when you load a preset.");
+    addAndMakeVisible (monoButton);
+
     for (auto* button : { &recButton, &tunerButton, &metroButton, &midiButton, &recorderButton, &playAlongButton })
         addAndMakeVisible (*button);
 }
@@ -184,6 +189,7 @@ void ToolBar::resized()
     recorderButton.setBounds (6 + 398, 2, 104, 32);
     playAlongButton.setBounds (6 + 510, 2, 112, 32);
     limitButton.setBounds (744, 2, 84, 32);
+    monoButton.setBounds (944, 2, 72, 32);
 }
 
 juce::String ToolBar::cpuText (float load)

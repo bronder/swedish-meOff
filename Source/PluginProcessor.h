@@ -11,6 +11,8 @@
 #include "dsp/fx/CabSim.h"
 #include "dsp/fx/Compressor.h"
 #include "dsp/fx/Gate.h"
+#include "dsp/fx/GateSet.h"
+#include "dsp/fx/BarCounter.h"
 #include "dsp/fx/Tremolo.h"
 #include "dsp/fx/Multitrack.h"
 #include "dsp/fx/PlayAlong.h"
@@ -194,6 +196,17 @@ public:
     float inputLevelSecondsLeft() const { return rate > 0.0 ? (float) (levelSamplesLeft.load() / rate) : 0.0f; }
     /** Call from the message thread. When the listening has finished it decides, sets the knob and returns true (result is then the outcome). */
     bool pollInputLevel (amp::fx::InputLevel::Result& result);
+
+    // The Gate page's "Set threshold": two seconds of quiet, then the gate's Threshold goes 6 dB above the loudest noise heard
+    // (amp::fx::GateSet). The audio thread only keeps the peak of what reaches the chain (after the Input level, where the gate
+    // sits in the default order) while it listens; nothing runs the rest of the time.
+    static constexpr double gateListenSeconds = 2.0;
+    void startGateListen();
+    void cancelGateListen()  { gateListening.store (false); gateSamplesLeft.store (0); }
+    bool isListeningForGate() const { return gateListening.load(); }
+    float gateListenSecondsLeft() const { return rate > 0.0 ? (float) (gateSamplesLeft.load() / rate) : 0.0f; }
+    /** Call from the message thread. When the listening has finished it decides, sets the Threshold knob and returns true. */
+    bool pollGateListen (amp::fx::GateSet::Result& result);
     // The delay's time as it is playing now, in ms, and the host's tempo (0 when there is none). For the pedal page.
     float getDelayMs() const { return delayMs.load(); }
     double getHostBpm() const { return hostBpm.load(); }
@@ -334,6 +347,14 @@ public:
     amp::fx::PlayAlong& getPlayAlong() { return playAlong; }
     juce::Result loadPlayAlongFile (const juce::File& file);   // message thread; reads, resamples to the current rate and hands the track over
     void clearPlayAlong();
+    /** Play along's bar counter: the song's tempo, beats per bar and where beat 1 falls. Message thread only; put back to its start when a track is loaded or removed. */
+    amp::fx::BarCounter& getBarCounter() { return barCounter; }
+    /** Remembers the counter for the loaded track in a file beside the midi map (tempo, beat 1 and beats in a bar, per file path). */
+    void rememberBarCounter (const juce::File& track);
+    /** Puts the counter for a track back as it was last left; a track it has not seen gets the starting counter. Returns true when it knew the track. */
+    bool recallBarCounter (const juce::File& track);
+    void setBarCounterFile (const juce::File& file) { barCounterFile = file; barStoreLoaded = false; }
+    juce::File barCounterFile;
     juce::File getPlayAlongFile() const { return playAlongFile; }
     const std::vector<float>& getPlayAlongPeaks() const { return playAlongPeaks; }   // 0..1, a picture of the track (message thread)
     static constexpr double maxPlayAlongSeconds = 600.0;
@@ -485,6 +506,8 @@ private:
     std::atomic<float>* doublerOn = nullptr, * doublerMs = nullptr;
     std::atomic<float>* colorAmount = nullptr, * colorMode = nullptr, * colorOn = nullptr, * spaceAmount = nullptr, * namIn1Db = nullptr, * namIn2Db = nullptr;
     std::atomic<float>* limiterOn = nullptr;
+    std::atomic<float>* monoOn = nullptr;       // the bottom bar's Mono switch: both sides play the sum of the two
+    juce::SmoothedValue<float> monoMix { 0.0f };   // 0 = stereo, 1 = mono (glides over 20 ms so the switch does not click)
     std::atomic<float> limiterLowest { 1.0f };   // the lowest limiter gain since the window last took it (1 = nothing limited)
     juce::SmoothedValue<float> inputGain { 1.0f }, outputGain { 1.0f };
 
@@ -500,6 +523,9 @@ private:
     std::atomic<float> levelRawPeak { 0.0f };          // the loudest raw sample while "Set level" listens
     std::atomic<long long> levelSamplesLeft { 0 };
     std::atomic<bool> levelListening { false };
+    std::atomic<float> gateHeardPeak { 0.0f };         // the loudest sample that reached the chain while "Set threshold" listens
+    std::atomic<long long> gateSamplesLeft { 0 };
+    std::atomic<bool> gateListening { false };
 
     // Keeps the larger of the stored and new peak without losing one that the editor's read lands in the middle of.
     static void raisePeak (std::atomic<float>& store, float peak) noexcept
@@ -550,6 +576,10 @@ private:
     std::atomic<bool> learnDone { false };
     void loadMidiMap();
     void saveMidiMap() const;
+    amp::fx::BarCounter barCounter;
+    amp::fx::BarCounterStore barStore;
+    bool barStoreLoaded = false;
+    void loadBarStore();
     midictl::TapTempo midiTap;
     midictl::TapTempo keyTap;
     void processBlockInner (juce::AudioBuffer<float>&, juce::MidiBuffer&);

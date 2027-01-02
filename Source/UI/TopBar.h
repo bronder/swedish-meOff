@@ -51,6 +51,8 @@ public:
     juce::TextButton recButton { "Record" }, tunerButton { "Tuner" }, metroButton { "Metronome" }, midiButton { "MIDI" }, recorderButton { "Recorder" }, playAlongButton { "Play along" };
     /** A safety limiter on the finished output (switch; the editor attaches it to "limit.on"). */
     juce::TextButton limitButton { "Limiter" };
+    /** Mono: both outputs play the sum of the two sides (the editor attaches it to "output.mono"). */
+    juce::TextButton monoButton { "Mono" };
 
     /** The processor's load for the small readout (0..1 is the range where the sound holds; above 1 it breaks up). Repaints only when the shown number changes. */
     void setCpu (float load);

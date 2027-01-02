@@ -275,6 +275,13 @@ private:
     std::vector<double> taps;
     juce::String lastReadout, lastSide;
 
+    // The gate's "Set threshold": two seconds of quiet, then the Threshold goes just above the noise heard. The words under the button say what it did.
+    juce::TextButton gateSetButton { "Set threshold" };
+    juce::Rectangle<float> gateNoteArea;
+    juce::String gateNote;
+    int gateNoteTicks = 0;
+    void pollGateSet();
+
     // The gate's picture: the last few seconds of what goes in and what comes out, in dB.
     static constexpr int gateTrace = 150;
     std::array<float, gateTrace> gateIn {}, gateOut {};
@@ -608,6 +615,13 @@ public:
     juce::TextButton& backButton() { return back5Button; }
     juce::TextButton& loopToggle() { return loopButton; }
     juce::TextButton& forwardButton() { return fwd5Button; }
+    juce::TextButton& barTempoDownButton() { return barTempoDown; }
+    juce::TextButton& barTempoUpButton() { return barTempoUp; }
+    juce::TextButton& barMarkButton() { return barMark; }
+    juce::TextButton& barBeatsButton() { return barBeats; }
+    juce::TextButton& barTapButton() { return barTap; }
+    juce::TextButton& barLoopButton (int index) { return barLoop[index]; }
+    void removeButtonClick() { removeButton.onClick(); }
 
 private:
     void timerCallback() override;
@@ -618,6 +632,15 @@ private:
     AmpProcessor& processor;
     juce::TextButton openButton { "Open track..." }, removeButton { "Remove" }, playButton { "Play" }, rewindButton { "|<" }, back5Button { "-5 s" }, fwd5Button { "+5 s" }, loopButton { "Loop" }, clearLoopButton { "Whole track" };
     juce::TextButton speedChips[7];
+    // The bar counter (right of the transport): the song's tempo, a Tap for it, the beat 1 mark and the beats in a bar.
+    juce::TextButton barTempoDown { "-" }, barTempoUp { "+" }, barTap { "Tap" }, barMark { "Beat 1 here" }, barBeats { "4 beats" };
+    juce::Rectangle<float> barArea, barTempoArea;
+    midictl::TapTempo barTapper;
+    juce::TextButton barLoop[4];                         // "1 bar" ... "8 bars": loop that many bars from the start of the bar the song is in
+    static constexpr int barLoopCounts[4] = { 1, 2, 4, 8 };
+    void loopBars (int bars);
+    void restartBarCounter();
+    void setBarTempo (double bpm);
     juce::Slider levelSlider { juce::Slider::LinearHorizontal, juce::Slider::NoTextBox };
     juce::Rectangle<float> glass, waveArea;
     juce::String notice;
