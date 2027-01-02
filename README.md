@@ -127,6 +127,7 @@ rig, as files in `AmpSim/Presets`.
   a silent bar and the strip says how many bars until the click is back. Both start off, belong to the page's own Start like the trainer, are saved with the rig and the plugin state, and add no latency.
 - **Compressor**, **Boost** and **Drive** sit before the amp by default. **Delay** and
   **EQ** sit after the cabinet by default. All of them start switched off.
+  The **Compressor** page has a **Gain reduction** meter under its picture: a bar from 0 to 24 dB showing how far the compressor is pulling the level down right now (it rises at once and falls at 30 dB a second), a mark for the most in the last 1.2 seconds, and the number ("-6.3 dB"); it says "off" while the pedal is off. Set **Comp** so the bar moves a few dB on your loud notes and comes back to nothing between phrases; the sound is the same with or without looking.
 - **Cab** has two IR slots (the drop-down lists the audio files in `AmpSim/IRs` in your
   home folder, `C:\Users\<you>\AmpSim\IRs`; made on first run, and new files appear
   within a couple of seconds). Slot 1 starts on the built-in cabinet; slot 2 starts empty.

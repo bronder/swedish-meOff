@@ -36,6 +36,7 @@ public:
     void reset()
     {
         reductionDb = 0.0f;
+        peakReductionDb = 0.0f;
         blend.snap (blend.getTarget());  gain.snap (gain.getTarget());  autoDb.snap (autoDb.getTarget());
     }
 
@@ -71,6 +72,7 @@ public:
 
             const float coeff = wanted > reductionDb ? attackCoeff : releaseCoeff;
             reductionDb = wanted + coeff * (reductionDb - wanted);
+            peakReductionDb = std::max (peakReductionDb, reductionDb);   // (for the page's meter only; the sound does not read it)
             const float wet = dbToGain (autoDb.next() - reductionDb);
 
             for (int c = 0; c < n; ++c)
@@ -83,6 +85,14 @@ public:
 
     int getLatencySamples() const { return 0; }
     float getGainReductionDb() const { return reductionDb; }
+
+    /** The most gain reduction used since the last call (dB, 0 or more), for a meter. Audio thread. */
+    float takePeakReductionDb()
+    {
+        const float peak = peakReductionDb;
+        peakReductionDb = reductionDb;
+        return peak;
+    }
 
 private:
     /** Gain reduction in dB for a level in dB: 6 dB soft knee. */
@@ -103,6 +113,6 @@ private:
     int channels = 1;
     CompressorParams params;
     Smoothed blend, gain, autoDb;
-    float thresholdDb = -27.0f, ratio = 7.0f, attackCoeff = 0.0f, releaseCoeff = 0.0f, reductionDb = 0.0f;
+    float thresholdDb = -27.0f, ratio = 7.0f, attackCoeff = 0.0f, releaseCoeff = 0.0f, reductionDb = 0.0f, peakReductionDb = 0.0f;
 };
 }

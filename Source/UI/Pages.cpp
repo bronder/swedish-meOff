@@ -935,7 +935,7 @@ PedalPage::PedalPage (AmpProcessor& p, int blockId)
         addAndMakeVisible (divisionBox);
     }
 
-    if (block == blocks::Wah || block == blocks::Sustain)
+    if (block == blocks::Wah || block == blocks::Sustain || block == blocks::Comp)
         startTimerHz (30);   // the page draws where the filter is now, which moves with Auto and with MIDI
 
     if (block == blocks::Gate)
@@ -1158,8 +1158,32 @@ void PedalPage::tapTempo()
         sync->setValueNotifyingHost (1.0f);
 }
 
+void PedalPage::stepCompMeter (float reductionDb)
+{
+    const float fall = 30.0f / 30.0f;   // dB per tick
+    reductionDb = juce::jmax (0.0f, reductionDb);
+    compShown = juce::jmax (reductionDb, compShown - fall);
+
+    if (reductionDb >= compPeak)
+    {
+        compPeak = reductionDb;
+        compPeakHold = 36;
+    }
+    else if (compPeakHold > 0)
+        --compPeakHold;
+    else
+        compPeak = juce::jmax (reductionDb, compPeak - fall);
+}
+
 void PedalPage::timerCallback()
 {
+    if (block == blocks::Comp)
+    {
+        stepCompMeter (foot->getToggleState() ? processor.getCompReductionDb() : 0.0f);
+        repaint (glass.toNearestInt());
+        return;
+    }
+
     if (block == blocks::Trem)
     {
         updateTremoloControls();
@@ -1962,6 +1986,42 @@ void PedalPage::paintPicture (juce::Graphics& g, juce::Rectangle<float> area)
     g.setColour (juce::Colours::white.withAlpha (0.55f));
     g.strokePath (in, juce::PathStrokeType (1.5f, juce::PathStrokeType::curved));
     fd::strokeGlow (g, out, fd::ember(), 2.5f, 6.0f);
+
+    if (block == blocks::Comp)
+    {
+        // Gain reduction: a bar from the left, 0 to 24 dB, with the most of the last 1.2 s marked and the number beside it.
+        const bool on = foot->getToggleState();
+        const float barX = px + 96.0f, barW = pw - 96.0f - 70.0f, barH = 10.0f, barY = py + ph - 22.0f;
+        const auto xAt = [&] (float db) { return barX + barW * juce::jlimit (0.0f, 1.0f, db / 24.0f); };
+        g.setFont (fd::font (fd::Face::SemiBold, 11.5f));
+        g.setColour (fd::creamDim());
+        g.drawText ("Gain reduction", juce::Rectangle<float> (px, barY - 3.0f, 94.0f, 16.0f), juce::Justification::centredLeft, false);
+        g.setColour (juce::Colours::white.withAlpha (0.08f));
+        g.fillRoundedRectangle (barX, barY, barW, barH, 3.0f);
+
+        for (int db = 6; db <= 18; db += 6)
+            g.fillRect (xAt ((float) db) - 0.5f, barY - 3.0f, 1.0f, barH + 6.0f);
+
+        if (on)
+        {
+            g.setColour (fd::ember());
+            g.fillRoundedRectangle (barX, barY, juce::jmax (2.0f, xAt (compShown) - barX), barH, 3.0f);
+
+            if (compPeak > 0.2f)
+            {
+                g.setColour (fd::goldHi());
+                g.fillRect (xAt (compPeak) - 1.0f, barY - 3.0f, 2.0f, barH + 6.0f);
+            }
+
+            g.setColour (fd::goldHi());
+            g.drawText ("-" + juce::String (compShown, 1) + " dB", juce::Rectangle<float> (barX + barW + 6.0f, barY - 3.0f, 64.0f, 16.0f), juce::Justification::centredLeft, false);
+        }
+        else
+        {
+            g.setColour (fd::creamDim());
+            g.drawText ("off", juce::Rectangle<float> (barX + barW + 6.0f, barY - 3.0f, 64.0f, 16.0f), juce::Justification::centredLeft, false);
+        }
+    }
 }
 
 void PedalPage::paint (juce::Graphics& g)

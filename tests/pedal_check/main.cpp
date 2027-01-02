@@ -1375,6 +1375,50 @@ int main (int argc, char** argv)
         }
     }
 
+    std::cout << "Compressor gain-reduction meter\n";
+    {
+        // A steady 220 Hz sine of the given peak through a fresh processor with only the Compressor (default knobs: threshold -27 dB, ratio 7) on; the meter reading after the last block.
+        const auto reading = [] (bool on, float peak)
+        {
+            auto p = std::make_unique<AmpProcessor>(); p->setPlayConfigDetails (1, 2, 48000.0, 256); p->prepareToPlay (48000.0, 256);
+            setParam (*p, "comp.on", on ? 1.0f : 0.0f);
+            juce::MidiBuffer midi;
+            float last = 0.0f;
+            for (int b = 0; b < 150; ++b)
+            {
+                juce::AudioBuffer<float> buf (2, 256);
+                buf.clear();
+                for (int i = 0; i < 256; ++i) buf.setSample (0, i, peak * std::sin (6.2831853f * 220.0f * (float) (b * 256 + i) / 48000.0f));
+                p->processBlock (buf, midi);
+                last = p->getCompReductionDb();
+            }
+            return last;
+        };
+        const float loud = reading (true, 0.15f), quiet = reading (true, 0.01f), off = reading (false, 0.15f), louder = reading (true, 0.5f);
+        std::cout << "   reduction: -16.5 dBFS sine " << loud << " dB, -6 dBFS sine " << louder << " dB, -40 dBFS " << quiet << " dB, off " << off << " dB\n";
+        check (loud > 5.0f && loud < 9.6f, "a sine 10.5 dB over the threshold is pulled down by about 9 dB (" + juce::String (loud, 2) + ")");
+        check (louder > loud + 3.0f, "a louder note is pulled down further (" + juce::String (louder, 2) + ")");
+        check (quiet < 0.01f, "a quiet note is not touched (" + juce::String (quiet, 3) + ")");
+        check (off == 0.0f, "off it reports nothing");
+
+        // The bar's own behaviour: rises at once, falls 1 dB a tick, the mark holds 36 ticks.
+        AmpProcessor p;
+        p.setPlayConfigDetails (1, 2, 48000.0, 256);
+        p.prepareToPlay (48000.0, 256);
+        ui::PedalPage page (p, blocks::Comp);
+        check (page.shownCompReductionDb() == 0.0f && page.shownCompPeakDb() == 0.0f, "the meter starts empty");
+        page.stepCompMeter (10.0f);
+        check (page.shownCompReductionDb() == 10.0f && page.shownCompPeakDb() == 10.0f, "it rises at once");
+        page.stepCompMeter (0.0f);
+        check (std::abs (page.shownCompReductionDb() - 9.0f) < 1.0e-4f && page.shownCompPeakDb() == 10.0f, "it falls 30 dB a second (1 dB a tick) and the mark stays");
+        for (int t = 0; t < 35; ++t) page.stepCompMeter (0.0f);
+        check (page.shownCompPeakDb() == 10.0f, "the mark is still there 36 ticks (1.2 s) on");
+        page.stepCompMeter (0.0f);
+        check (page.shownCompPeakDb() < 10.0f && page.shownCompPeakDb() >= 8.9f, "then it starts to fall");
+        for (int t = 0; t < 20; ++t) page.stepCompMeter (0.0f);
+        check (page.shownCompReductionDb() == 0.0f && page.shownCompPeakDb() == 0.0f, "and both settle at nothing");
+    }
+
     std::cout << "Flanger and Phaser Low cut\n";
     {
         auto p = std::make_unique<AmpProcessor>(); p->setPlayConfigDetails (1, 2, 48000.0, 256); p->prepareToPlay (48000.0, 256);
@@ -1824,6 +1868,24 @@ int main (int argc, char** argv)
         settle (400);
         save (*editor, folder.getChildFile ("gate_page_1100.png"), 1.0f);
         amp->closeOverlay();
+
+        // the compressor page with a loud note going through it (the meter bar and its number)
+        setParam (processor, "comp.on", 1.0f);
+        {
+            juce::MidiBuffer midi;
+            for (int b = 0; b < 60; ++b)
+            {
+                juce::AudioBuffer<float> buf (2, 256);
+                buf.clear();
+                for (int i = 0; i < 256; ++i) buf.setSample (0, i, 0.3f * std::sin (6.2831853f * 220.0f * (float) (b * 256 + i) / 48000.0f));
+                processor.processBlock (buf, midi);
+            }
+        }
+        amp->selectBlock (blocks::Comp);
+        settle (400);
+        save (*editor, folder.getChildFile ("comp_page_1100.png"), 1.0f);
+        amp->closeOverlay();
+        setParam (processor, "comp.on", 0.0f);
         setParam (processor, "trem.pan", 0.0f);
         setParam (processor, "trem.on", 0.0f);
         editor->setSize (1200, 1200 * ui::fd::gridHeight / ui::fd::gridWidth);

@@ -242,6 +242,16 @@ private:
     static constexpr int gateTrace = 150;
     std::array<float, gateTrace> gateIn {}, gateOut {};
     int gateHead = 0;
+
+    // The compressor's meter: how far it is pulling the level down (dB, the bar) and the most in the last 1.2 s (the mark).
+    float compShown = 0.0f, compPeak = 0.0f;
+    int compPeakHold = 0;
+
+public:
+    /** One 30-a-second step of the compressor's meter, from the processor's reading (the bar rises at once and falls at 30 dB a second; the mark holds the most for 1.2 s, then falls the same way). */
+    void stepCompMeter (float reductionDb);
+    float shownCompReductionDb() const { return compShown; }
+    float shownCompPeakDb() const { return compPeak; }
 };
 
 /** A block made of one panel of knobs and an on/off switch: the pedals, the delay and the reverb. */

@@ -134,6 +134,8 @@ public:
     double tapTempoFromKeyboard();
 
     /** The sustainer's live numbers, for its page: the level it hears and the gain it applies, in dB. */
+    /** How far the Compressor pulled the level down in the last block (dB, 0 or more; 0 while it is off), for the meter on its page. */
+    float getCompReductionDb() const { return compReductionDb.load(); }
     float getSustainLevelDb() const { return sustainLevelDb.load(); }
     float getSustainGainDb() const  { return sustainGainDb.load(); }
 
@@ -426,7 +428,7 @@ private:
     std::atomic<float>* modSync[3] {}, * modHost[3] {}, * modDivision[3] {};
     float modulationSyncHz (int slot) const;   // 0 unless the block is in tempo mode
     std::atomic<float> wahPosition { 0.5f };
-    std::atomic<float> sustainLevelDb { -120.0f }, sustainGainDb { 0.0f };
+    std::atomic<float> sustainLevelDb { -120.0f }, sustainGainDb { 0.0f }, compReductionDb { 0.0f };
     std::atomic<float> midiWahPedal { -1.0f };   // the expression pedal's last position (0..1) waiting for the message thread; negative when none
     std::atomic<float>* tremSync = nullptr, * tremHost = nullptr, * tremDivision = nullptr;
     amp::fx::Compressor compressor;

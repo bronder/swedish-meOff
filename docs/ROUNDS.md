@@ -51,6 +51,7 @@ Checked against master and the other worktrees on 2026-12-29: none of these exis
 | Flanger and Phaser Low cut (same knob as the Chorus) | 3 | 5 | 5 | 13 | **Done in round 39** |
 | Play along [ and ] mark the loop | 3 | 4 | 5 | 12 | **Done in round 40** |
 | Limiter light (see when it is limiting, and by how much) | 3 | 5 | 5 | 13 | **Done in round 41** |
+| Compressor gain-reduction meter | 4 | 5 | 5 | 14 | **Done in round 42** |
 
 ## Round log
 
@@ -964,4 +965,20 @@ Asked for by Scott. **Shipped:** `RecorderPanel::handleKey`, handed the keys by 
 **Not verified.** The red dot was drawn in a test picture, not seen with real loud guitar in the running app (no audio was played). The Mac build was not compiled.
 
 **Next.** A gain-reduction meter on the Compressor page.
+
+### Round 42: Compressor gain-reduction meter (2027-01-02)
+
+**Why this one.** The Compressor page drew a fixed picture of a sine and gave no sign of how hard the pedal was working on the real guitar; a reduction meter is how everyone sets a compressor (V4 C5 S5).
+
+**Shipped.** A **Gain reduction** meter under the Compressor page's picture: a bar from 0 to 24 dB (ticks at 6, 12, 18) that shows how far the compressor is pulling the level down now, a mark for the most in the last 1.2 s, and the number ("-6.3 dB"); "off" while the pedal is off. The bar rises at once and falls at 30 dB a second; the mark holds 36 ticks (1.2 s) and then falls the same way. `Compressor` keeps the largest reduction per block (`takePeakReductionDb()`, one `max` per sample; nothing in the sound reads it), the processor stores it per block (`getCompReductionDb()`, 0 while the block is off) and the page steps its meter 30 times a second. README: a sentence in the Compressor bullet.
+
+**Tests.** `pedal_check` "Compressor gain-reduction meter" (through the real processor, default knobs, threshold -27 dB and ratio 7): a 220 Hz sine at -16.5 dBFS reads 8.88 dB (the curve says 9.0 for a steady level), at -6 dBFS 17.8 dB, at -40 dBFS 0.000 dB, off exactly 0; the page's meter rises at once, falls 1 dB a tick, the mark stays for 36 ticks and both settle at 0. Picture `comp_page_1100.png` was looked at (bar, ticks and number sit under the waveform at 1100 wide). `fx_tests` and the whole JUCE layer check pass (the sound is unchanged).
+
+**Tried by hand.** The standalone (build-42) was started and a real click on Pre-Effects and then on the Comp pedal's name opened the page; with the real input the bar sat at "-4.0 dB" and the page matched the picture.
+
+**Learned.** `drive.ps1` (scratchpad, not in the repo) starts the exe, clicks at window pixels with `mouse_event` and saves screenshots: the window is 2365 physical pixels wide here, so a click is at window-pixel coordinates from the screenshot.
+
+**Not verified.** The meter was not compared with a hardware meter or watched while playing; the bar's 30 dB a second fall was chosen by eye. The Sustainer page has its own live gain dot and was not changed. The Mac build was not compiled.
+
+**Next.** MIDI control for the amp channel.
 

@@ -1545,6 +1545,7 @@ void AmpProcessor::processBlockInner (juce::AudioBuffer<float>& buffer, juce::Mi
             case blocks::Comp:
                 compressor.setParams ({ knobValue (blocks::Comp, 0), knobValue (blocks::Comp, 1), knobValue (blocks::Comp, 2), 1.0f });   // blend: no longer a control, fully compressed
                 runEffect (slots[b], compressor, blockOn (blocks::Comp), channels, active, numSamples);
+                compReductionDb.store (blockOn (blocks::Comp) ? compressor.takePeakReductionDb() : 0.0f);
                 break;
 
             case blocks::Boost:
