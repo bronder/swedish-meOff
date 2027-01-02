@@ -1117,14 +1117,19 @@ public:
         if (spec != nullptr && (block == blocks::Reverb || block == blocks::Delay || block == blocks::Chorus))
         {
             if (block == blocks::Chorus)
-                typeButton = std::make_unique<TypeButton> (*this, "chorus.type", juce::StringArray { "Classic", "Single", "Triple", "Warm", "Wide" },
-                                                           "Chorus type: classic (the chorus it always was), single (one dark, smooth voice), triple (three voices, lusher), warm (two voices, left and right) or wide (three voices with a slow drift)");
+                typeButton = std::make_unique<TypeSelector> (*this, "chorus.type", juce::StringArray { "Classic", "Single", "Triple", "Warm", "Wide" },
+                                                             juce::StringArray { "Classic", "Single", "Triple", "Warm", "Wide" },
+                                                             "Chorus type: classic (the chorus it always was), single (one dark, smooth voice), triple (three voices, lusher), warm (two voices, left and right) or wide (three voices with a slow drift)",
+                                                             TypeSelector::Look::Fan);
             else if (block == blocks::Reverb)
-                typeButton = std::make_unique<TypeButton> (*this, "reverb.type", juce::StringArray { "Room", "Plate", "Hall", "Cathedral", "Spring" },
-                                                           "Reverb type: room, plate, hall, cathedral or spring");
+                typeButton = std::make_unique<TypeSelector> (*this, "reverb.type", juce::StringArray { "Room", "Plate", "Hall", "Cathedral", "Spring" },
+                                                             juce::StringArray { "Room", "Plate", "Hall", "Cath.", "Spring" },
+                                                             "Reverb type: room, plate, hall, cathedral or spring", TypeSelector::Look::Row);
             else
-                typeButton = std::make_unique<TypeButton> (*this, "delay.mode", juce::StringArray { "Stereo", "Analog", "Ping Pong" },
-                                                           "Delay type: stereo (each side repeats itself), analog (darker and softer, with a slight wobble) or ping pong (the repeats alternate left and right)");
+                typeButton = std::make_unique<TypeSelector> (*this, "delay.mode", juce::StringArray { "Stereo", "Analog", "Ping Pong" },
+                                                             juce::StringArray { "Stereo", "Analog", "Ping Pong" },
+                                                             "Delay type: stereo (each side repeats itself), analog (darker and softer, with a slight wobble) or ping pong (the repeats alternate left and right)",
+                                                             TypeSelector::Look::Toggle);
 
             addAndMakeVisible (*typeButton);
         }
@@ -1208,7 +1213,15 @@ public:
                 modeSwitch->setBounds (juce::Rectangle<int> (juce::roundToInt (140.0f * sc), juce::roundToInt (62.0f * sc)).withCentre ({ juce::roundToInt (spec->selX * sc), juce::roundToInt ((spec->selY + 7.0f) * sc) }));
 
             if (typeButton != nullptr)
-                typeButton->setBounds (juce::Rectangle<int> (juce::jmax (64, juce::roundToInt (112.0f * sc)), juce::jmax (15, juce::roundToInt (19.0f * sc))).withCentre ({ juce::roundToInt ((block == blocks::Delay ? (spec->disp[0] + spec->disp[2]) * 0.5f : block == blocks::Chorus ? spec->w * 0.5f : 180.0f) * sc), juce::roundToInt ((block == blocks::Delay ? spec->disp[3] + 19.0f : block == blocks::Chorus ? 163.0f : 66.0f) * sc) }));
+            {
+                // on the face, in design pixels: Chorus a fan of names under the knobs; Reverb a row under the title; Delay a toggle under the display
+                const auto centre = block == blocks::Delay ? juce::Point<float> ((spec->disp[0] + spec->disp[2]) * 0.5f, spec->disp[3] + 20.0f)
+                                  : block == blocks::Chorus ? juce::Point<float> (spec->w * 0.5f, 191.0f)
+                                                            : juce::Point<float> (spec->w * 0.5f, 66.0f);
+                const float bw = block == blocks::Chorus ? 178.0f : block == blocks::Delay ? 200.0f : 296.0f;
+                const float bh = block == blocks::Chorus ? 76.0f : 22.0f;
+                typeButton->setBounds (juce::Rectangle<int> (juce::roundToInt (bw * sc), juce::roundToInt (bh * sc)).withCentre ({ juce::roundToInt (centre.x * sc), juce::roundToInt (centre.y * sc) }));
+            }
 
             if (more != nullptr)
                 more->setBounds (juce::Rectangle<int> (juce::jmax (40, juce::roundToInt (50.0f * sc)), juce::jmax (14, juce::roundToInt (18.0f * sc))).withCentre ({ juce::roundToInt (spec->moreX * sc), juce::roundToInt (spec->moreY * sc) }));
@@ -1647,23 +1660,24 @@ private:
         Card& card;
     };
 
-    /** The big type selector that opens from a pedal's type name, with every name printed at a readable size. Chorus and Reverb: a fluted rotary selector with the names fanned
-        round it. Delay: a three-way toggle with the names beside it. Click a name to pick it, click the knob to step to the next, turn the wheel or use the arrow keys. */
+    /** The type selector printed on a pedal's face. Chorus: a fluted rotary selector with the five names fanned round it. Reverb: the five names in a row. Delay: a three-way toggle
+        with the three names in a row. The chosen name is lit; a long name is shortened on the face (Cath.) and given in full on hover. Click a name to pick it, click the knob to step
+        to the next, turn the wheel or use the arrow keys. */
     class TypeSelector : public juce::Button
     {
     public:
         enum class Look { Fan, Row, Toggle };
 
-        TypeSelector (Card& c, juce::String id, juce::StringArray choices, juce::String tip, Look l) : juce::Button ({}), card (c), paramId (id), names (choices), look (l)
+        TypeSelector (Card& c, juce::String id, juce::StringArray choices, juce::StringArray shortChoices, juce::String tip, Look l)
+            : juce::Button ({}), card (c), paramId (id), names (choices), shortNames (shortChoices), look (l), tipText (tip)
         {
             setMouseCursor (juce::MouseCursor::PointingHandCursor);
             setTitle (tip.upToFirstOccurrenceOf (":", false, false));
-            setTooltip (tip + " (click a name to pick it, or turn the mouse wheel)");
+            setWantsKeyboardFocus (true);
             onClick = [this]
             {
                 const int n = names.size(), now = current();
                 choose (hitSlot >= 0 ? hitSlot : (now + 1) % n);
-                if (onPicked) onPicked();
             };
         }
 
@@ -1693,6 +1707,12 @@ private:
         {
             if (current() != shown)
                 repaint();
+        }
+
+        juce::String getTooltip() override
+        {
+            const int slot = slotAt (getMouseXYRelative().toFloat());
+            return (slot >= 0 ? names[slot] + " - " : juce::String()) + tipText + " (click a name to pick it, or turn the mouse wheel)";
         }
 
         void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails& w) override
@@ -1728,16 +1748,20 @@ private:
             {
                 const auto c = fanCentre();
                 const float kr = fanKnobRadius();
+                g.setColour (juce::Colours::black.withAlpha (over ? 0.7f : 0.58f));
+                g.fillRoundedRectangle (b.reduced (0.5f), b.getHeight() * 0.16f);
+                g.setColour (juce::Colours::white.withAlpha (over ? 0.6f : 0.3f));
+                g.drawRoundedRectangle (b.reduced (0.5f), b.getHeight() * 0.16f, 1.0f);
 
                 for (int i = 0; i < n; ++i)
                 {
                     const auto p = fanLabel (i);
                     const bool on = i == shown;
-                    const float lh = juce::jlimit (9.0f, 17.0f, b.getHeight() * 0.075f);
+                    const float lh = juce::jmax (7.5f, b.getHeight() * 0.17f);
                     g.setColour (on ? juce::Colour (0xffffd56b) : juce::Colours::white.withAlpha (0.92f));
                     g.setFont (fd::font (on ? fd::Face::Bold : fd::Face::Medium, lh, 0.08f));
-                    const float w = ((float) names[i].length() + 1.0f) * lh * 0.85f;
-                    g.drawText (names[i].toUpperCase(), juce::Rectangle<float> (w, lh * 1.4f).withCentre (p), juce::Justification::centred, false);
+                    const float w = ((float) shortNames[i].length() + 1.0f) * lh * 0.85f;
+                    g.drawText (shortNames[i].toUpperCase(), juce::Rectangle<float> (w, lh * 1.4f).withCentre (p), juce::Justification::centred, false);
                     const auto d = fanDot (i);
                     g.setColour (on ? juce::Colour (0xffffd56b) : juce::Colours::white.withAlpha (0.4f));
                     g.fillEllipse (d.x - (on ? 2.6f : 1.6f), d.y - (on ? 2.6f : 1.6f), on ? 5.2f : 3.2f, on ? 5.2f : 3.2f);
@@ -1801,8 +1825,14 @@ private:
                 }
 
                 g.setColour (on ? juce::Colour (0xff1a1408) : juce::Colours::white.withAlpha (over ? 0.95f : 0.85f));
-                g.setFont (fd::font (on ? fd::Face::Bold : fd::Face::Medium, look == Look::Toggle ? juce::jlimit (8.0f, 17.0f, b.getHeight() * 0.3f) : juce::jmax (7.0f, b.getHeight() * 0.5f), 0.06f));
-                g.drawText (names[i].toUpperCase(), cell, juce::Justification::centred, false);
+                float size = juce::jmax (7.5f, b.getHeight() * 0.56f);
+                auto f = fd::font (on ? fd::Face::Bold : fd::Face::Medium, size, 0.04f);
+
+                while (size > 6.5f && textWidth (f, shortNames[i].toUpperCase()) > cell.getWidth() - 5.0f)   // long names are shrunk to fit their place
+                    f = fd::font (on ? fd::Face::Bold : fd::Face::Medium, size -= 0.5f, 0.04f);
+
+                g.setFont (f);
+                g.drawText (shortNames[i].toUpperCase(), cell, juce::Justification::centred, false);
             }
         }
 
@@ -1811,27 +1841,35 @@ private:
         juce::StringArray names;
         Look look;
         int shown = 0, hitSlot = -1;
-        std::function<void()> onPicked;
+        juce::StringArray shortNames;
+        juce::String tipText;
 
     private:
+        static float textWidth (const juce::Font& f, const juce::String& text)
+        {
+            juce::GlyphArrangement ga;
+            ga.addLineOfText (f, text, 0.0f, 0.0f);
+            return ga.getBoundingBox (0, -1, true).getWidth();
+        }
+
         // Row and Toggle: each name gets a share of the width in proportion to its length, so a long one (CATHEDRAL) is not squeezed.
         juce::Rectangle<float> slotRect (int i) const
         {
             float total = 0.0f;
-            for (const auto& s : names)
+            for (const auto& s : shortNames)
                 total += (float) s.length() + 2.0f;
 
             const auto b = getLocalBounds().toFloat().reduced (2.0f, 0.0f);
             float x = b.getX();
 
             for (int k = 0; k < i; ++k)
-                x += b.getWidth() * ((float) names[k].length() + 2.0f) / total;
+                x += b.getWidth() * ((float) shortNames[k].length() + 2.0f) / total;
 
-            return { x, b.getY(), b.getWidth() * ((float) names[i].length() + 2.0f) / total, b.getHeight() };
+            return { x, b.getY(), b.getWidth() * ((float) shortNames[i].length() + 2.0f) / total, b.getHeight() };
         }
 
         juce::Point<float> fanCentre() const { return { getWidth() * 0.5f, getHeight() * 0.5f }; }
-        float fanKnobRadius() const { return juce::jmin (getWidth() * 0.12f, getHeight() * 0.16f); }
+        float fanKnobRadius() const { return juce::jmin (getWidth() * 0.12f, getHeight() * 0.19f); }
         float fanAngle (int i) const { return juce::degreesToRadians (-120.0f + 240.0f * (float) i / (float) juce::jmax (1, names.size() - 1)); }
 
         juce::Point<float> fanDot (int i) const
@@ -1845,7 +1883,7 @@ private:
         {
             const auto c = fanCentre();
             const float a = fanAngle (i);
-            const float rx = getWidth() * 0.33f, ry = getHeight() * 0.40f;
+            const float rx = getWidth() * 0.35f, ry = getHeight() * 0.37f;
             return { c.x + std::sin (a) * rx, c.y - std::cos (a) * ry };
         }
 
@@ -1874,113 +1912,6 @@ private:
 
             return -1;
         }
-    };
-
-    /** The reverb's type: a small window on the face with the name (ROOM, PLATE, HALL, CATHEDRAL, SPRING) and an arrow each side. Click the left half for the one before, the right for the next. */
-    class TypeButton : public juce::Button
-    {
-    public:
-        TypeButton (Card& c, juce::String id, juce::StringArray choices, juce::String tip) : juce::Button ({}), card (c), paramId (id), names (choices)
-        {
-            setMouseCursor (juce::MouseCursor::PointingHandCursor);
-            setTitle (tip.upToFirstOccurrenceOf (":", false, false));
-            setTooltip (tip + " (arrows step through them, click the name to open the selector with every name on it)");
-            onClick = [this]
-            {
-                if (auto* p = card.board.processor.apvts.getParameter (paramId))
-                {
-                    const int n = names.size(), now = current();
-
-                    if (clickedMiddle)
-                    {
-                        // the name opens the big selector, with every name printed at a readable size
-                        openSelector();
-                        return;
-                    }
-
-                    choose ((now + (clickedLeft ? n - 1 : 1)) % n);
-                }
-            };
-        }
-
-        bool keyPressed (const juce::KeyPress& k) override
-        {
-            if (k == juce::KeyPress::downKey)
-            {
-                openSelector();
-                return true;
-            }
-
-            return juce::Button::keyPressed (k);
-        }
-
-        void openSelector()
-        {
-            const bool toggle = paramId == "delay.mode";
-            auto* panel = new TypeSelector (card, paramId, names, getTooltip().upToFirstOccurrenceOf (" (", false, false),
-                                            toggle ? TypeSelector::Look::Toggle : TypeSelector::Look::Fan);
-            panel->setSize (toggle ? 380 : 380, toggle ? 64 : 270);
-            auto& out = juce::CallOutBox::launchAsynchronously (std::unique_ptr<juce::Component> (panel), getScreenBounds(), nullptr);
-            panel->onPicked = [safe = juce::Component::SafePointer<juce::Component> (&out)] { if (safe != nullptr) safe->exitModalState (0); };
-        }
-
-        void choose (int next)
-        {
-            if (auto* p = card.board.processor.apvts.getParameter (paramId))
-            {
-                p->beginChangeGesture();
-                p->setValueNotifyingHost (p->convertTo0to1 ((float) next));
-                p->endChangeGesture();
-                card.board.say (names[next]);
-            }
-        }
-
-        int current() const
-        {
-            if (auto* p = card.board.processor.apvts.getParameter (paramId))
-                return juce::jlimit (0, names.size() - 1, juce::roundToInt (p->convertFrom0to1 (p->getValue())));
-
-            return 0;
-        }
-
-        void refresh()
-        {
-            if (current() != shown)
-                repaint();
-        }
-
-        void mouseDown (const juce::MouseEvent& e) override
-        {
-            clickedMiddle = e.x >= getWidth() * 3 / 10 && e.x < getWidth() * 7 / 10;
-            clickedLeft = e.x < getWidth() / 2;
-            juce::Button::mouseDown (e);
-        }
-
-        void paintButton (juce::Graphics& g, bool over, bool down) override
-        {
-            shown = current();
-            const auto r = getLocalBounds().toFloat().reduced (1.0f);
-            g.setColour (juce::Colours::black.withAlpha (down ? 0.85f : over ? 0.78f : 0.62f));
-            g.fillRoundedRectangle (r, r.getHeight() * 0.5f);
-            g.setColour (juce::Colours::white.withAlpha (over ? 0.75f : 0.4f));
-            g.drawRoundedRectangle (r, r.getHeight() * 0.5f, 1.0f);
-            g.setColour (juce::Colours::white.withAlpha (over ? 1.0f : 0.9f));
-            g.setFont (fd::font (fd::Face::Bold, juce::jmax (7.0f, r.getHeight() * 0.52f), 0.1f));
-            g.drawText (names[shown].toUpperCase(), r, juce::Justification::centred, false);
-
-            const float cy = r.getCentreY(), s = r.getHeight() * 0.17f, inset = r.getHeight() * 0.55f;
-            juce::Path left, right;
-            left.addTriangle (r.getX() + inset, cy, r.getX() + inset + s * 1.5f, cy - s, r.getX() + inset + s * 1.5f, cy + s);
-            right.addTriangle (r.getRight() - inset, cy, r.getRight() - inset - s * 1.5f, cy - s, r.getRight() - inset - s * 1.5f, cy + s);
-            g.fillPath (left);
-            g.fillPath (right);
-        }
-
-        Card& card;
-        juce::String paramId;
-        juce::StringArray names;
-        int shown = 0;
-        bool clickedLeft = false, clickedMiddle = false;
     };
 
     /** The modulation pedal's three-way selector (chorus, flanger, phaser): three lamps in a slot, click one. */
@@ -2050,7 +1981,7 @@ private:
     std::unique_ptr<Foot> foot, foot2;
     std::unique_ptr<ModeSwitch> modeSwitch;
     std::unique_ptr<MoreButton> more;
-    std::unique_ptr<TypeButton> typeButton;
+    std::unique_ptr<TypeSelector> typeButton;
     juce::String shownKey;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> onAttachment, foot2Attachment;
     juce::Point<int> downPoint;
