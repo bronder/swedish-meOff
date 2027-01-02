@@ -92,6 +92,10 @@ int main (int argc, char** argv)
     const auto irFolderForShots = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("shred_stage_shot_irs");
     irFolderForShots.deleteRecursively();
     _putenv_s ("SHRED_IR_FOLDER", irFolderForShots.getFullPathName().toRawUTF8());
+    const auto windowFolderForShots = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("shred_stage_shot_windows");
+    windowFolderForShots.deleteRecursively();
+    windowFolderForShots.createDirectory();
+    _putenv_s ("SHRED_WINDOW_FOLDER", windowFolderForShots.getFullPathName().toRawUTF8());
     const juce::File folder (argc > 1 ? juce::String (argv[1]) : juce::String ("."));
     folder.createDirectory();
     const int width = argc > 2 ? juce::String (argv[2]).getIntValue() : 1200;
@@ -638,10 +642,16 @@ int main (int argc, char** argv)
                     sum += std::pow ((double) a.getSample (0, i) - none.getSample (0, i), 2.0);
                 return std::sqrt (sum / juce::jmax (1, n));
             };
-            // The delayed shimmer is missing from 0.6 to 0.8 s (where the undelayed one is strongest) and is there from 1.0 s on.
+            // The difference from no shimmer at all has an early part that does not depend on the Delay knob (turning Shimmer on changes the early reverb a little), so the test looks at the shape: with the knob at 10 the shimmer is still growing after 1 s, with the knob at 0 it has died away by then.
             const double a0 = diffRms (d0, 0.6, 0.8), a10 = diffRms (d10, 0.6, 0.8), b0 = diffRms (d0, 1.0, 1.6), b10 = diffRms (d10, 1.0, 1.6);
             std::cout << "shimmer delay: 0.6-0.8 s " << a0 << " at 0, " << a10 << " at 10; 1.0-1.6 s " << b0 << " at 0, " << b10 << " at 10"
-                      << (a10 < a0 * 0.5 && b10 > b0 * 2.0 ? "  ok (held back, then arrives)" : "  FAIL") << '\n';
+                      << (b10 > b0 * 2.0 && b10 * a0 > 3.0 * b0 * a10 ? "  ok (blooms late: later/earlier is much higher with the knob up than at 0)" : "  FAIL") << '\n';
+
+            // Where the shimmer shows up in time, in 0.1 s steps (the difference from no shimmer at all, as RMS), with the Delay knob at 0 and at 10.
+            std::cout << "shimmer delay by 0.1 s: ";
+            for (int w = 0; w < 16; ++w)
+                std::cout << juce::String (diffRms (d0, 0.1 * w, 0.1 * (w + 1)) * 1.0e6, 0) << "/" << juce::String (diffRms (d10, 0.1 * w, 0.1 * (w + 1)) * 1.0e6, 0) << " ";
+            std::cout << "(millionths, knob 0 / knob 10)\n";
 
             for (const char* id : { "reverb.shdelay", "reverb.shswell", "reverb.shtone", "reverb.shlow" })
                 if (auto* p = processor.apvts.getParameter (id))
@@ -786,6 +796,44 @@ int main (int argc, char** argv)
 
                 const bool okParts = all == wantAmps + wantPedals + wantUnset && amps == wantAmps && pedals == wantPedals && unset == wantUnset && folderRows == wantFolder && cabs == 0 && favs == 0 && probe->numProfilesShown() == all;
                 std::cout << "library window sidebar: " << all << " profiles = " << amps << " amps, " << pedals << " pedals, " << unset << " not set; folder " << folderRows << ", cabinets " << cabs << ", favourites " << favs << (okParts ? " ok" : " FAIL") << '\n';
+                {
+                    // The window's own mouse handlers, driven with mouse events (a drag of the divider; a click on a section). Going through the operating
+                    // system's mouse is not repeatable here: it competes with the real cursor.
+                    const auto mouse = juce::Desktop::getInstance().getMainMouseSource();
+                    const auto event = [&] (juce::Point<float> at, juce::Point<float> from, bool down, bool dragged)
+                    {
+                        return juce::MouseEvent (mouse, at, down ? juce::ModifierKeys().withFlags (juce::ModifierKeys::leftButtonModifier) : juce::ModifierKeys(), 1.0f, 0.0f, 0.0f, 0.0f, 0.0f,
+                                                 c, c, juce::Time::getCurrentTime(), from, juce::Time::getCurrentTime(), 1, dragged);
+                    };
+                    const auto drag = [&] (juce::Point<int> from, int dx)
+                    {
+                        const auto f = from.toFloat();
+                        c->mouseMove (event (f, f, false, false));
+                        c->mouseDown (event (f, f, true, false));
+                        c->mouseDrag (event (f.translated ((float) dx * 0.5f, 0.0f), f, true, true));
+                        c->mouseDrag (event (f.translated ((float) dx, 0.0f), f, true, true));
+                        c->mouseUp (event (f.translated ((float) dx, 0.0f), f, false, true));
+                    };
+                    probe->showSection (1, {});
+                    settle (100);
+                    const int w0 = probe->sidebarWidth();
+                    drag (probe->dividerCentre(), 90);
+                    const int w1 = probe->sidebarWidth();
+                    drag (probe->dividerCentre(), -60);
+                    const int w2 = probe->sidebarWidth();
+                    const auto saved = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("shred_stage_shot_windows").getChildFile ("window_nam_library_side.txt").loadFileAsString().trim().getIntValue();
+                    const int rowsOpen = probe->numSidebarRows();
+                    probe->clickSidebar ("Amps");
+                    const int rowsClosed = probe->numSidebarRows();
+                    probe->clickSidebar ("Amps");
+                    const int rowsAgain = probe->numSidebarRows();
+                    const auto at = probe->sidebarRowCentre ("Amps");
+                    std::cout << "  (sidebar row \"Amps\" is at " << at.x << "," << at.y << ")\n";
+                    std::cout << "library window mouse: divider " << w0 << " -> " << w1 << " (dragged 90 right) -> " << w2 << " (60 left), remembered " << saved
+                              << "; the Amps section has " << rowsOpen << " rows open, " << rowsClosed << " after a click, " << rowsAgain << " after another"
+                              << ((w1 - w0 >= 80 && w1 - w0 <= 100 && w1 - w2 >= 50 && saved == w2 && rowsClosed < rowsOpen && rowsAgain == rowsOpen) ? " ok" : " FAIL") << '\n';
+                    probe->showSection (0, {});
+                }
             }
         }
     }

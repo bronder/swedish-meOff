@@ -81,6 +81,11 @@ struct NamLibraryProbe
     virtual void loadSelectedInto (int channel) = 0;
     virtual void trashSelectedProfiles() = 0;
     virtual void addAll (const juce::Array<juce::File>&) = 0;
+    virtual int sidebarWidth() const = 0;
+    virtual int numSidebarRows() const = 0;
+    virtual juce::Point<int> sidebarRowCentre (const juce::String& label) const = 0;   // in the window's coordinates; (-1, -1) when there is no such row
+    virtual juce::Point<int> dividerCentre() const = 0;
+    virtual void clickSidebar (const juce::String& label) = 0;   // what a click on that row of the sidebar does
     virtual void showSection (int section, const juce::String& folder) = 0;   // 0 whole library, 1 amps, 2 pedals, 3 type not set
 };
 

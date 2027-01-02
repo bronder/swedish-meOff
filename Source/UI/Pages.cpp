@@ -2995,7 +2995,7 @@ private:
     void setTitle()
     {
         if (auto* w = findParentComponentOfClass<juce::DocumentWindow>())
-            w->setName ("IR library \xe2\x80\x94 " + juce::String (files.size()) + " files");
+            w->setName (juce::String (juce::CharPointer_UTF8 ("IR library \xe2\x80\x94 ")) + juce::String (files.size()) + " files");
     }
 
     void useSelected (int slot)
@@ -3071,11 +3071,20 @@ private:
 
 // A window that remembers where the player left it and how big it was, between runs. The bounds are kept in a small file of their own
 // (AmpSim/window_<name>.txt, never in a rig), and are only used again when they still land on a screen that is connected.
+// Where the windows' remembered sizes are kept (SHRED_WINDOW_FOLDER moves it; the picture tool does, so it never touches the real ones).
+static juce::File windowStateFolder()
+{
+    if (const auto over = juce::SystemStats::getEnvironmentVariable ("SHRED_WINDOW_FOLDER", {}); over.isNotEmpty())
+        return juce::File (over);
+
+    return juce::File::getSpecialLocation (juce::File::userHomeDirectory).getChildFile ("AmpSim");
+}
+
 class RememberedBounds : private juce::ComponentListener, private juce::Timer
 {
 public:
     RememberedBounds (juce::Component& w, const juce::String& name, int defaultWidth, int defaultHeight)
-        : window (w), file (juce::File::getSpecialLocation (juce::File::userHomeDirectory).getChildFile ("AmpSim").getChildFile ("window_" + name + ".txt"))
+        : window (w), file (windowStateFolder().getChildFile ("window_" + name + ".txt"))
     {
         restore (defaultWidth, defaultHeight);
         window.addComponentListener (this);
@@ -3375,7 +3384,7 @@ public:
         search.setColour (juce::TextEditor::outlineColourId, fd::gold().withAlpha (0.45f));
         search.setColour (juce::TextEditor::focusedOutlineColourId, fd::gold().withAlpha (0.9f));
         search.setFont (fd::font (fd::Face::Medium, 15.0f));
-        search.setIndents (32, 0);   // room for the magnifying glass
+        search.setIndents (32, 10);   // room for the magnifying glass, and the text in the middle of the box
         search.onTextChange = [this] { rebuild(); };
         addAndMakeVisible (search);
 
@@ -3421,6 +3430,9 @@ public:
         message.setColour (juce::Label::textColourId, fd::cream());
         addAndMakeVisible (message);
 
+        if (sideWidthFile().existsAsFile())
+            sideWidth = juce::jlimit (200, 520, sideWidthFile().loadFileAsString().trim().getIntValue());
+
         processor.namLibraryBroadcaster.addChangeListener (this);
         processor.irBroadcaster.addChangeListener (this);
         refresh (true);
@@ -3440,9 +3452,13 @@ public:
         g.fillAll (juce::Colour (0xff050404));
         g.setImageResamplingQuality (juce::Graphics::highResamplingQuality);
 
-        // the sidebar and the panel beside it
+        // the sidebar and the panel beside it, and the grip between them
         fd::drawQuietPanel (g, sideArea.toFloat());
         fd::drawQuietPanel (g, contentArea.toFloat());
+        g.setColour (fd::gold().withAlpha (draggingDivider ? 0.9f : 0.4f));
+
+        for (int k = -1; k <= 1; ++k)
+            g.fillEllipse ((float) dividerArea.getCentreX() - 1.5f, (float) dividerArea.getCentreY() + (float) k * 8.0f - 1.5f, 3.0f, 3.0f);
 
         // the title and what it is
         juce::String title = "Library", sub = "Every capture you have downloaded or loaded";
@@ -3547,7 +3563,8 @@ public:
             {
                 g.setColour (fd::cream().withAlpha (0.55f));
                 g.setFont (fd::font (fd::Face::Medium, 13.0f));
-                g.drawText (sel.isEmpty() ? "Click a profile to see its details. Double-click it to load it into the channel in use."
+                g.drawText (sel.isEmpty() ? (scope.section == 4 ? "Click a cabinet to see its details. Double-click it to load it into Cab 1; use Load into Cab 2 for the second slot."
+                                                                 : "Click a profile to see its details. Double-click it to load it into the channel in use.")
                                           : juce::String (sel.size()) + " profiles selected",
                             inner, juce::Justification::centredLeft, true);
             }
@@ -3567,8 +3584,9 @@ public:
     void resized() override
     {
         auto r = getLocalBounds().reduced (14);
-        sideArea = r.removeFromLeft (292);
-        r.removeFromLeft (12);
+        sideWidth = juce::jlimit (200, juce::jmax (200, getWidth() - 28 - 12 - 520), sideWidth);
+        sideArea = r.removeFromLeft (sideWidth);
+        dividerArea = r.removeFromLeft (12);
         contentArea = r;
 
         // sidebar: the list, and the three buttons that put captures in
@@ -3619,8 +3637,34 @@ public:
         load2.setBounds (bar.removeFromLeft (130));
     }
 
+    void mouseDown (const juce::MouseEvent& e) override
+    {
+        if (dividerArea.expanded (4, 0).contains (e.getPosition()))
+        {
+            draggingDivider = true;
+            dragStartWidth = sideWidth;
+        }
+    }
+
+    void mouseDrag (const juce::MouseEvent& e) override
+    {
+        if (draggingDivider)
+        {
+            sideWidth = dragStartWidth + e.getDistanceFromDragStartX();
+            resized();
+            repaint();
+        }
+    }
+
     void mouseUp (const juce::MouseEvent& e) override
     {
+        if (draggingDivider)
+        {
+            draggingDivider = false;
+            sideWidthFile().replaceWithText (juce::String (sideWidth));
+            return;
+        }
+
         for (const auto& c : crumbRects)
             if (c.first.contains (e.getPosition()))
             {
@@ -3636,7 +3680,8 @@ public:
         for (const auto& c : crumbRects)
             over = over || c.first.contains (e.getPosition());
 
-        setMouseCursor (over ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::NormalCursor);
+        setMouseCursor (dividerArea.expanded (4, 0).contains (e.getPosition()) ? juce::MouseCursor::LeftRightResizeCursor
+                                                                                : over ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::NormalCursor);
     }
 
     // Things dropped on the window are added to the library.
@@ -3704,6 +3749,18 @@ public:
     }
 
     /** For the pictures and checks: which part of the library is showing (0 all, 1 amps, 2 pedals, 3 type not set), and which folder. */
+    int sidebarWidth() const override { return sideArea.getWidth(); }
+    int numSidebarRows() const override { return side.size(); }
+    juce::Point<int> sidebarRowCentre (const juce::String& label) const override
+    {
+        for (int i = 0; i < side.size(); ++i)
+            if (side[i].label == label)
+                return sideList.getPosition() + sideList.getRowPosition (i, true).getCentre();
+
+        return { -1, -1 };
+    }
+    juce::Point<int> dividerCentre() const override { return dividerArea.getCentre(); }
+    void clickSidebar (const juce::String& label) override { for (int i = 0; i < side.size(); ++i) if (side[i].label == label) { clickSide (i); return; } }
     void showSection (int section, const juce::String& folder) override { scope = Scope { section, false, folder }; rebuild(); }
 
 private:
@@ -3738,7 +3795,10 @@ private:
     void goTo (const Scope& s)
     {
         if (s.section != scope.section)
+        {
             kindBox.setSelectedId (1, juce::dontSendNotification);
+            sideFolded[s.section] = false;
+        }
 
         scope = s;
         rebuild();
@@ -3820,7 +3880,7 @@ private:
 
             side.add ({ 1, s == 1 ? 2 : s == 2 ? 3 : s == 4 ? 5 : 4, sectionName (s), inSection[s], Scope { s, false, {} } });
 
-            if (scope.section != s)
+            if (scope.section != s || sideFolded[s])
                 continue;
 
             int favsHere = 0;
@@ -3888,6 +3948,19 @@ private:
             g.setColour (fd::creamDim().withAlpha (0.75f));
             g.setFont (fd::font (fd::Face::Medium, 13.0f));
             g.drawText (juce::String (s.count), w - 54, 0, 42, h, juce::Justification::centredRight, false);
+
+            if (s.kind == 1)   // which way a click on the section goes: open (pointing down) or closed (pointing right)
+            {
+                const bool down = open && ! sideFolded[s.scope.section];
+                const float cx = (float) w - 64.0f, cy = (float) h * 0.5f;
+                juce::Path chevron;
+
+                if (down) { chevron.startNewSubPath (cx - 4.0f, cy - 2.0f); chevron.lineTo (cx, cy + 2.5f); chevron.lineTo (cx + 4.0f, cy - 2.0f); }
+                else      { chevron.startNewSubPath (cx - 2.0f, cy - 4.0f); chevron.lineTo (cx + 2.5f, cy); chevron.lineTo (cx - 2.0f, cy + 4.0f); }
+
+                g.setColour (fd::creamDim().withAlpha (0.85f));
+                g.strokePath (chevron, juce::PathStrokeType (1.5f));
+            }
         }
         else
         {
@@ -3902,8 +3975,19 @@ private:
 
     void clickSide (int row)
     {
-        if (juce::isPositiveAndBelow (row, side.size()))
-            goTo (side[row].scope);
+        if (! juce::isPositiveAndBelow (row, side.size()))
+            return;
+
+        const auto& item = side.getReference (row);
+
+        if (item.kind == 1 && scope.section == item.scope.section)   // an open section: a second click closes it (and opens it again the click after that)
+        {
+            sideFolded[item.scope.section] = ! sideFolded[item.scope.section];
+            rebuildSide();
+            return;
+        }
+
+        goTo (item.scope);
     }
 
     void rebuild()
@@ -3994,7 +4078,15 @@ private:
         }
 
         shownCount = (int) passing.size();
-        counts.setText (juce::String (all.size()) + (all.size() == 1 ? " profile" : " profiles") + "   \xc2\xb7   " + juce::String (ampCount()) + (ampCount() == 1 ? " amp" : " amps"), juce::dontSendNotification);
+        {
+            int irs = 0;
+
+            for (const auto& e : all)
+                irs += e.gear == "cab" ? 1 : 0;
+
+            counts.setText (juce::String (all.size() - irs) + (all.size() - irs == 1 ? " profile" : " profiles") + "   \xc2\xb7   " + juce::String (ampCount()) + (ampCount() == 1 ? " amp" : " amps")
+                                + "   \xc2\xb7   " + juce::String (irs) + (irs == 1 ? " cabinet IR" : " cabinet IRs"), juce::dontSendNotification);
+        }
         emptyNote.setText (all.isEmpty() ? "Your library is empty.\n\nUse Browse TONE3000 in the app, Add files... or Add folder..., or drop .nam files here."
                                          : "Nothing matches. Clear the search or the filters, or pick another folder.", juce::dontSendNotification);
         emptyNote.setVisible (rows.isEmpty());
@@ -4018,7 +4110,7 @@ private:
         repaint();
 
         if (auto* w = findParentComponentOfClass<juce::DocumentWindow>())
-            w->setName ("NAM library \xe2\x80\x94 " + juce::String (all.size()) + (all.size() == 1 ? " profile" : " profiles"));
+            w->setName (juce::String (juce::CharPointer_UTF8 ("NAM library \xe2\x80\x94 ")) + juce::String (all.size()) + (all.size() == 1 ? " profile" : " profiles"));
     }
 
     int getNumRows() override { return rows.size(); }
@@ -4214,12 +4306,12 @@ private:
         if (juce::isPositiveAndBelow (row, rows.size()) && ! starBox (w, h).contains (e.getPosition()) && ! typeTag (w, h).contains (e.getPosition()))
         {
             list.selectRow (row);
-            loadSelected (inUse());
+            loadSelected (rows[row].entry.gear == "cab" ? 0 : inUse());
         }
     }
 
     void deleteKeyPressed (int) override { trashSelected(); }
-    void returnKeyPressed (int) override { loadSelected (inUse()); }
+    void returnKeyPressed (int) override { const auto sel = selectedEntries(); loadSelected (sel.size() == 1 && sel[0].gear == "cab" ? 0 : inUse()); }
     void selectedRowsChanged (int) override { updateButtons(); repaint (detailArea); }
 
     juce::Array<namlib::Entry> selectedEntries() const
@@ -4237,9 +4329,11 @@ private:
     {
         const auto sel = selectedEntries();
         const int n = sel.size();
-        const bool cab = n == 1 && sel[0].gear == "cab";
+        const bool cab = (n == 1 && sel[0].gear == "cab") || (n == 0 && scope.section == 4);
         load1.setEnabled (n == 1);
         load2.setEnabled (n == 1);
+        load1.setTooltip (cab ? "Put the selected cabinet in the first cab slot" : "Put the selected profile on channel 1");
+        load2.setTooltip (cab ? "Put the selected cabinet in the second cab slot (blended with the first)" : "Put the selected profile on channel 2");
         load1.setButtonText (cab ? "Load into Cab 1" : "Load into CH 1");
         load2.setButtonText (cab ? "Load into Cab 2" : "Load into CH 2");
         bool anyCab = false;
@@ -4321,12 +4415,16 @@ private:
     juce::Array<Side> side;
     Scope scope;
     juce::Array<std::pair<juce::Rectangle<int>, Scope>> crumbRects;
-    int ampCount() const { juce::StringArray amps; for (const auto& e : all) amps.addIfNotAlreadyThere (e.amp); return amps.size(); }
+    int ampCount() const { juce::StringArray amps; for (const auto& e : all) if (e.gear != "cab") amps.addIfNotAlreadyThere (e.amp); return amps.size(); }
 
     fd::Look look;
     juce::ComboBox sortBox, kindBox, creatorBox;
     juce::Label emptyNote, counts;
-    juce::Rectangle<int> sideArea, contentArea, crumbArea, resultsArea, detailArea;
+    juce::Rectangle<int> sideArea, dividerArea, contentArea, crumbArea, resultsArea, detailArea;
+    int sideWidth = 292, dragStartWidth = 0;
+    bool draggingDivider = false;
+    bool sideFolded[5] = { false, false, false, false, false };
+    static juce::File sideWidthFile() { return windowStateFolder().getChildFile ("window_nam_library_side.txt"); }
     int shownCount = 0;
     juce::TextButton addFiles { "Add files..." }, addFolder { "Add folder..." },
                      load1 { "Load into CH 1" }, load2 { "Load into CH 2" }, trash { "Move to " SHRED_BIN_NAME }, showFolder { "Open folder" };
