@@ -1,6 +1,6 @@
 #include "Pages.h"
 #include "../NamLibrary.h"
-#include "Tone3000Brand.h"
+#include "Tone3000Browser.h"
 
 // What the file manager calls the place deleted files go.
 #if JUCE_MAC
@@ -507,6 +507,40 @@ void AmpPage::browseTone3000()
                 if (carryOn && safe != nullptr) safe->browseTone3000();
             });
         };
+        return;
+    }
+
+    {   // the browse window: tone lists, tone details and the way into TONE3000's whole catalogue (TONE3000's design requirements)
+        static juce::Component::SafePointer<juce::DialogWindow> openWindow;
+
+        if (openWindow != nullptr)
+        {
+            openWindow->toFront (true);
+            return;
+        }
+
+        juce::Component::SafePointer<AmpPage> safeThis (this);
+        auto first = std::make_shared<bool> (false);
+        auto* content = new tone3000::ui::BrowseWindow (settings, [safeThis, first] (const juce::File& file, const tone3000::Tone&, const tone3000::Choice&)
+        {
+            if (safeThis == nullptr) return;
+
+            if (! *first)   // the first model of a visit is loaded into the channel in use; every one is kept in the library
+            {
+                *first = true;
+                safeThis->chooseProfile (safeThis->processor.apvts.getRawParameterValue ("channel")->load() > 0.5f ? 1 : 0, file);
+            }
+            else
+                safeThis->processor.namLibraryBroadcaster.sendChangeMessage();
+        });
+        juce::DialogWindow::LaunchOptions options;
+        options.content.setOwned (content);
+        options.dialogTitle = "Browse TONE3000";
+        options.dialogBackgroundColour = juce::Colour (0xff12100c);
+        options.escapeKeyTriggersCloseButton = true;
+        options.useNativeTitleBar = true;
+        options.resizable = false;
+        openWindow = options.launchAsync();
         return;
     }
 

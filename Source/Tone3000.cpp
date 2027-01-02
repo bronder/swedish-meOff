@@ -35,21 +35,26 @@ juce::String challengeFor (const juce::String& verifier)
     return base64Url (raw.getData(), raw.getSize());
 }
 
-juce::URL authorizeUrl (const juce::String& clientId, const juce::String& redirectUri, const juce::String& challenge, const juce::String& state, const juce::String& gears)
+juce::URL authorizeUrl (const juce::String& clientId, const juce::String& redirectUri, const juce::String& challenge,
+                        const juce::String& state, const juce::String& gears, bool select)
 {
-    return juce::URL (juce::String (apiBase) + "/oauth/authorize")
+    auto url = juce::URL (juce::String (apiBase) + "/oauth/authorize")
         .withParameter ("client_id", clientId)
         .withParameter ("redirect_uri", redirectUri)
         .withParameter ("response_type", "code")
         .withParameter ("code_challenge", challenge)
         .withParameter ("code_challenge_method", "S256")
-        .withParameter ("state", state)
-        .withParameter ("prompt", "select_tone")
-        .withParameter ("format", "nam")
-        .withParameter ("gears", gears.isNotEmpty() ? gears : juce::String ("amp_amp-cab_pedal"));
+        .withParameter ("state", state);
+
+    if (select)   // prompt=select_tone opens TONE3000's catalogue; without a prompt it is plain sign-in
+        url = url.withParameter ("prompt", "select_tone")
+                 .withParameter ("format", "nam")
+                 .withParameter ("gears", gears.isNotEmpty() ? gears : juce::String ("amp_amp-cab_pedal"));
+
+    return url;
 }
 
-Callback parseCallback (const juce::String& text, const juce::String& expectedState)
+Callback parseCallback (const juce::String& text, const juce::String& expectedState, bool wantTone)
 {
     Callback c;
     auto query = text.fromFirstOccurrenceOf ("?", false, false).upToFirstOccurrenceOf (" ", false, false);
@@ -73,7 +78,7 @@ Callback parseCallback (const juce::String& text, const juce::String& expectedSt
         return c;
     }
 
-    if (values["canceled"] == "true" || values["tone_id"].isEmpty())
+    if (values["canceled"] == "true" || (wantTone && values["tone_id"].isEmpty()))
     {
         c.canceled = true;
         c.error = "Nothing was picked.";
@@ -124,7 +129,71 @@ bool readTone (const juce::var& json, Tone& tone)
     tone.licence = root["license"].toString();
     tone.gear = root["gear"].toString();
     tone.format = root["format"].toString();
+    tone.description = root["description"].toString().trim();
+
+    if (const auto* images = root["images"].getArray(); images != nullptr && ! images->isEmpty())
+        tone.imageUrl = images->getFirst().toString();
+
+    tone.creatorAvatar = user["avatar_url"].toString();
     return true;
+}
+
+juce::String gearLabel (const juce::String& gear)
+{
+    if (gear == "amp-cab" || gear == "full-rig") return "AMP + CAB";
+    if (gear == "outboard") return "OUTBOARD";
+    return gear.toUpperCase().replaceCharacter ('-', ' ');
+}
+
+juce::String formatLabel (const juce::String& format)
+{
+    if (format == "aida-x") return "AIDA-X";
+    if (format == "aa-snapshot") return "SNAPSHOT";
+    return format.toUpperCase();
+}
+
+bool readPerson (const juce::var& json, Person& person)
+{
+    const auto root = json.hasProperty ("data") && json["data"].isObject() ? json["data"] : json;
+
+    if (! root.isObject() || root["username"].isVoid())
+        return false;
+
+    person.name = root["display_name"].toString().isNotEmpty() ? root["display_name"].toString() : root["username"].toString();
+    person.avatarUrl = root["avatar_url"].toString();
+    return true;
+}
+
+Page readPage (const juce::var& json)
+{
+    Page page;
+    const auto* list = json.getArray() != nullptr ? json.getArray() : json["data"].getArray();
+
+    if (json.hasProperty ("page")) page.page = juce::jmax (1, (int) json["page"]);
+    if (json.hasProperty ("total_pages")) page.totalPages = juce::jmax (1, (int) json["total_pages"]);
+
+    if (list == nullptr)
+        return page;
+
+    for (const auto& t : *list)
+    {
+        if (t["id"].isVoid())
+            continue;
+
+        Listed l;
+        l.id = t["id"].toString();
+        l.title = t["title"].toString();
+        l.gear = t["gear"].toString();
+        l.format = t["format"].toString();
+
+        if (const auto* images = t["images"].getArray(); images != nullptr && ! images->isEmpty())
+            l.imageUrl = images->getFirst().toString();
+
+        readPerson (t["user"], l.creator);
+        page.tones.push_back (std::move (l));
+    }
+
+    return page;
 }
 
 void addModels (const juce::var& json, Tone& tone)
@@ -202,6 +271,7 @@ void Settings::save() const
 juce::File modelFolder() { return namlib::root(); }
 
 juce::File noteFor (const juce::File& model) { return model.withFileExtension ("t3k.json"); }
+juce::File imageFor (const juce::File& model) { return model.withFileExtension ("t3k.img"); }
 
 juce::String attributionFor (const juce::File& model)
 {
@@ -254,7 +324,7 @@ void Session::say (const juce::String& text)
         juce::MessageManager::callAsync ([cb = onStatus, text, alive = alive] { if (*alive) cb (text); });
 }
 
-bool Session::waitForCallback (int port, const juce::String& expectedState, Callback& result, int timeoutMs, const std::atomic<bool>& stopFlag)
+bool Session::waitForCallback (int port, const juce::String& expectedState, Callback& result, int timeoutMs, const std::atomic<bool>& stopFlag, bool wantTone)
 {
     juce::StreamingSocket listener;
 
@@ -305,7 +375,7 @@ bool Session::waitForCallback (int port, const juce::String& expectedState, Call
 
         if (isCallback)
         {
-            result = parseCallback (target, expectedState);
+            result = parseCallback (target, expectedState, wantTone);
 
             if (result.ok || result.canceled)
                 return true;
@@ -509,10 +579,257 @@ bool Session::downloadModel (const Tone& tone, const Choice& pick, const juce::S
     note->setProperty ("license", tone.licence);
     note->setProperty ("gear", tone.gear);
     note->setProperty ("tone_id", tone.id);
+    note->setProperty ("format", tone.format);
+    note->setProperty ("image", tone.imageUrl);
     note->setProperty ("source", "https://www.tone3000.com");
     noteFor (target).replaceWithText (juce::JSON::toString (juce::var (note)));
 
+    if (tone.imageUrl.startsWithIgnoreCase ("https://"))   // the tone's picture, kept beside the model so the loaded tone can show it without the network
+    {
+        int imageStatus = 0;
+        auto imageOptions = juce::URL::InputStreamOptions (juce::URL::ParameterHandling::inAddress).withConnectionTimeoutMs (15000).withStatusCode (&imageStatus);
+        juce::MemoryBlock bytes;
+
+        if (auto in = juce::URL (tone.imageUrl).createInputStream (imageOptions); in != nullptr && imageStatus < 400)
+            in->readIntoMemoryBlock (bytes, 8 * 1024 * 1024);
+
+        if (bytes.getSize() > 0)
+            imageFor (target).replaceWithData (bytes.getData(), bytes.getSize());
+    }
+
     juce::MessageManager::callAsync ([cb = onDownloaded, target, tone, pick, alive = alive] { if (*alive && cb) cb (target, tone, pick); });
     return true;
+}
+
+
+// ---- The browse window's connection ---------------------------------------------------------------------------------------
+Browser::Browser() = default;
+
+Browser::~Browser()
+{
+    *alive = false;
+    cancel();
+    wake.signal();
+    stopThread (4000);   // before the members the thread uses are gone
+}
+
+void Browser::post (std::function<void()> job)
+{
+    { const juce::ScopedLock sl (jobLock); jobs.push_back (std::move (job)); }
+    wake.signal();
+}
+
+bool Browser::signIn (bool select, Callback& answer)
+{
+    const auto verifier = makeVerifier(), state = makeState();
+    const auto redirect = settings.redirectUri();
+
+    if (! authorizeUrl (settings.clientId, redirect, challengeFor (verifier), state, settings.gears, select).launchInDefaultBrowser())
+    {
+        say ("Could not open your browser.");
+        return false;
+    }
+
+    if (! waitForCallback (settings.port, state, answer, 5 * 60 * 1000, stop, select))
+    {
+        say (answer.error);
+        return false;
+    }
+
+    if (answer.canceled)
+    {
+        say (select ? "Nothing was picked." : "Sign-in was closed.");
+        return false;
+    }
+
+    int status = 0;
+    const auto tokenJson = juce::JSON::parse (fetch (juce::URL (juce::String (apiBase) + "/oauth/token")
+                                                         .withPOSTData ("grant_type=authorization_code&code=" + juce::URL::addEscapeChars (answer.code, true)
+                                                                        + "&code_verifier=" + juce::URL::addEscapeChars (verifier, true)
+                                                                        + "&redirect_uri=" + juce::URL::addEscapeChars (redirect, true)
+                                                                        + "&client_id=" + juce::URL::addEscapeChars (settings.clientId, true)),
+                                                     {}, true, status));
+    accessToken = tokenJson["access_token"].toString();
+    refreshToken = tokenJson["refresh_token"].toString();
+    expiresAt = juce::Time::getMillisecondCounter() + (juce::uint32) (juce::jmax (60, (int) tokenJson["expires_in"]) * 1000);
+
+    if (accessToken.isEmpty())
+    {
+        say ("TONE3000 did not accept the sign-in (answer " + juce::String (status) + "). Check the app's key.");
+        return false;
+    }
+
+    return true;
+}
+
+bool Browser::ensureToken()
+{
+    if (accessToken.isNotEmpty() && juce::Time::getMillisecondCounter() + 30000 < expiresAt)
+        return true;
+
+    if (refreshToken.isNotEmpty())
+    {
+        int status = 0;
+        const auto json = juce::JSON::parse (fetch (juce::URL (juce::String (apiBase) + "/oauth/token")
+                                                        .withPOSTData ("grant_type=refresh_token&refresh_token=" + juce::URL::addEscapeChars (refreshToken, true)
+                                                                       + "&client_id=" + juce::URL::addEscapeChars (settings.clientId, true)),
+                                                    {}, true, status));
+
+        if (json["access_token"].toString().isNotEmpty())
+        {
+            accessToken = json["access_token"].toString();
+            refreshToken = json["refresh_token"].toString().isNotEmpty() ? json["refresh_token"].toString() : refreshToken;
+            expiresAt = juce::Time::getMillisecondCounter() + (juce::uint32) (juce::jmax (60, (int) json["expires_in"]) * 1000);
+            return true;
+        }
+    }
+
+    Callback again;
+    return signIn (false, again);   // the refresh token ran out: sign in again (the browser is normally still signed in)
+}
+
+bool Browser::readToneAndModels (const juce::String& id, Tone& tone)
+{
+    int status = 0;
+
+    if (! readTone (juce::JSON::parse (fetch (juce::URL (juce::String (apiBase) + "/tones/" + id), accessToken, false, status)), tone))
+        return false;
+
+    for (const char* arch : { "2", "1" })
+        addModels (juce::JSON::parse (fetch (juce::URL (juce::String (apiBase) + "/models").withParameter ("tone_id", id)
+                                                 .withParameter ("page_size", "100").withParameter ("architecture", arch), accessToken, false, status)), tone);
+
+    return true;
+}
+
+void Browser::run()
+{
+    say ("Opening TONE3000 in your browser to sign in...");
+    Callback answer;
+
+    if (! signIn (false, answer))
+        return;
+
+    int status = 0;
+    Person me;
+
+    if (readPerson (juce::JSON::parse (fetch (juce::URL (juce::String (apiBase) + "/user"), accessToken, false, status)), me))
+        juce::MessageManager::callAsync ([cb = onUser, me, alive = alive] { if (*alive && cb) cb (me); });
+
+    say ("Signed in.");
+
+    while (! stop)
+    {
+        std::vector<std::function<void()>> todo;
+        { const juce::ScopedLock sl (jobLock); todo.swap (jobs); }
+
+        for (auto& job : todo)
+            if (! stop)
+                job();
+
+        if (todo.empty())
+            wake.wait (250);
+    }
+}
+
+void Browser::requestList (ListKind kind, int page)
+{
+    post ([this, kind, page]
+    {
+        if (! ensureToken())
+            return;
+
+        static const char* paths[] = { "favorited", "created", "downloaded", "trending", "latest" };
+        auto url = juce::URL (juce::String (apiBase) + "/tones/" + paths[(int) kind]);
+
+        if (kind != ListKind::trending && kind != ListKind::latest)
+            url = url.withParameter ("page", juce::String (page)).withParameter ("page_size", "24");
+
+        int status = 0;
+        const auto json = juce::JSON::parse (fetch (url, accessToken, false, status));
+        const auto result = readPage (json);
+
+        if (status >= 400 || (result.tones.empty() && ! json.isObject() && ! json.isArray()))
+            say ("Could not read that list (answer " + juce::String (status) + ").");
+
+        juce::MessageManager::callAsync ([cb = onList, kind, result, alive = alive] { if (*alive && cb) cb (kind, result); });
+    });
+}
+
+void Browser::requestTone (const juce::String& toneId)
+{
+    post ([this, toneId]
+    {
+        if (! ensureToken())
+            return;
+
+        Tone tone;
+
+        if (! readToneAndModels (toneId, tone))
+        {
+            say ("Could not read that tone.");
+            juce::MessageManager::callAsync ([cb = onFailed, toneId, alive = alive] { if (*alive && cb) cb (toneId); });
+            return;
+        }
+
+        juce::MessageManager::callAsync ([cb = onTone, tone, alive = alive] { if (*alive && cb) cb (tone); });
+    });
+}
+
+void Browser::requestPicture (const juce::String& url)
+{
+    if (! url.startsWithIgnoreCase ("https://"))
+        return;
+
+    post ([this, url]
+    {
+        int status = 0;
+        auto options = juce::URL::InputStreamOptions (juce::URL::ParameterHandling::inAddress).withConnectionTimeoutMs (15000).withStatusCode (&status);
+        juce::MemoryBlock bytes;
+
+        if (auto in = juce::URL (url).createInputStream (options); in != nullptr && status < 400)
+            in->readIntoMemoryBlock (bytes, 8 * 1024 * 1024);
+
+        if (bytes.getSize() > 0)
+            juce::MessageManager::callAsync ([cb = onPicture, url, bytes, alive = alive] { if (*alive && cb) cb (url, bytes); });
+    });
+}
+
+void Browser::requestSelect()
+{
+    post ([this]
+    {
+        say ("Opening TONE3000 in your browser: browse the whole catalogue and pick a tone...");
+        Callback answer;
+
+        if (! signIn (true, answer))
+            return;
+
+        Tone tone;
+
+        if (! readToneAndModels (answer.toneId, tone))
+        {
+            say ("Could not read that tone.");
+            return;
+        }
+
+        juce::MessageManager::callAsync ([cb = onTone, tone, alive = alive] { if (*alive && cb) cb (tone); });
+    });
+}
+
+void Browser::requestDownload (const Tone& tone, int modelIndex)
+{
+    post ([this, tone, modelIndex]
+    {
+        if (modelIndex < 0 || modelIndex >= (int) tone.models.size() || ! ensureToken())
+            return;
+
+        int status = 0;
+        const auto& pick = tone.models[(size_t) modelIndex];
+        say ("Downloading " + pick.modelName + "...");
+
+        if (downloadModel (tone, pick, accessToken, status, alive))
+            say ("Downloaded " + pick.modelName + " by " + tone.creator + " (" + licenceText (tone.licence) + ")");
+    });
 }
 }
