@@ -52,10 +52,17 @@ public:
     static juce::String cpuText (float load);
     int shownCpuPercent() const { return cpuPercent; }
 
+    /** The lowest gain the limiter used since the last call (1 = none), called once a tick: a light beside the switch comes on when it limited and stays for about 0.4 s,
+        with how far it turned the peak down (the most in that time). */
+    void setLimiterGain (float lowestGain);
+    /** 0 while the light is out, else the reduction it shows in dB (positive), for the tests. */
+    float shownLimiterDb() const { return limitHold > 0 ? limitDb : 0.0f; }
+
     void paint (juce::Graphics&) override;
     void resized() override;
 
 private:
-    int cpuPercent = 0;
+    int cpuPercent = 0, limitHold = 0;
+    float limitDb = 0.0f;
 };
 }

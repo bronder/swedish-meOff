@@ -430,6 +430,7 @@ void AmpEditor::timerCallback()
     outputLevel = juce::jmax (meterPosition (processor.takeOutputPeak()), outputLevel - fall);
     topBar.setLevels (inputLevel, outputLevel);
     toolBar.setCpu (processor.getCpuLoad());
+    toolBar.setLimiterGain (processor.takeLimiterGain());
 
     // "Set level": the countdown while it listens, then what it decided, on the status line under the board (for a few seconds).
     {

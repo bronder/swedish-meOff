@@ -138,6 +138,7 @@ ToolBar::ToolBar()
     midiButton.setTooltip ("MIDI control: footswitch and keyboard messages that switch blocks, tap the tempo (or press T on the keyboard) and load presets");
 
     limitButton.setClickingTogglesState (true);
+    limitButton.onStateChange = [this] { repaint(); };
     limitButton.setTooltip ("Limiter: a safety limiter on the output. Nothing over -1 dBFS gets through, and it does nothing to anything quieter. Heard in recordings too. Off, it is not in the path at all.");
     addAndMakeVisible (limitButton);
 
@@ -172,6 +173,23 @@ void ToolBar::setCpu (float load)
     }
 }
 
+void ToolBar::setLimiterGain (float lowestGain)
+{
+    const float db = lowestGain < 0.9999f ? -20.0f * std::log10 (std::max (lowestGain, 1.0e-4f)) : 0.0f;
+
+    if (db > 0.05f)
+    {
+        limitDb = limitHold > 0 ? std::max (limitDb, db) : db;
+        limitHold = 12;   // ticks (30 a second)
+        repaint();
+    }
+    else if (limitHold > 0 && --limitHold == 0)
+    {
+        limitDb = 0.0f;
+        repaint();
+    }
+}
+
 void ToolBar::paint (juce::Graphics& g)
 {
     g.setColour (juce::Colour (0xff19191b));
@@ -181,5 +199,24 @@ void ToolBar::paint (juce::Graphics& g)
     g.setFont (fd::font (fd::Face::Medium, 13.0f, 0.05f));
     g.setColour (cpuPercent >= 85 ? juce::Colour (0xffe8604c) : cpuPercent >= 60 ? juce::Colour (0xffe0a33a) : fd::creamDim());
     g.drawText (cpuText ((float) cpuPercent * 0.01f), juce::Rectangle<float> (644.0f, 0.0f, 90.0f, (float) getHeight()), juce::Justification::centredLeft, false);
+
+    // The limiter light: red and the dB the peak was turned down while it is limiting; an unlit ring when it is on and has nothing to do.
+    {
+        const float cy = (float) getHeight() * 0.5f;
+        const bool on = limitButton.getToggleState();
+
+        if (limitHold > 0)
+        {
+            g.setColour (juce::Colour (0xffe8604c));
+            g.fillEllipse (838.0f, cy - 5.0f, 10.0f, 10.0f);
+            g.setFont (fd::font (fd::Face::Medium, 13.0f, 0.05f));
+            g.drawText ("-" + juce::String (limitDb, 1) + " dB", juce::Rectangle<float> (852.0f, 0.0f, 80.0f, (float) getHeight()), juce::Justification::centredLeft, false);
+        }
+        else if (on)
+        {
+            g.setColour (fd::creamDim());
+            g.drawEllipse (838.5f, cy - 4.5f, 9.0f, 9.0f, 1.0f);
+        }
+    }
 }
 }

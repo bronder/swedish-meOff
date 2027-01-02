@@ -1733,7 +1733,13 @@ void AmpProcessor::processBlockInner (juce::AudioBuffer<float>& buffer, juce::Mi
         const bool limit = limiterOn->load() > 0.5f;
 
         if (limiter.busy (limit))
-            limiter.process (buffer.getArrayOfWritePointers(), numChannels, numSamples, limit);
+        {
+            const float lowest = limiter.process (buffer.getArrayOfWritePointers(), numChannels, numSamples, limit);
+
+            // the lowest gain since the window last looked, for the light beside the switch
+            if (lowest < limiterLowest.load (std::memory_order_relaxed))
+                limiterLowest.store (lowest, std::memory_order_relaxed);
+        }
     }
 
     // While the tuner is open the output goes quiet.

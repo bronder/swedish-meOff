@@ -1326,6 +1326,53 @@ int main (int argc, char** argv)
         check (onPeak <= 0.8913f + 1.0e-4f && onPeak > 0.8f, "with it nothing is over -1 dBFS and it is not turned down more than it must (" + juce::String (onPeak, 4) + ")");
         const float quietOff = peak (false, -12.0f, 0.1f), quietOn = peak (true, -12.0f, 0.1f);
         check (quietOff == quietOn, "a quiet signal is the same with the limiter on or off, bit for bit");
+
+        // The light beside the switch: what the processor reports, and how the tool bar shows it.
+        {
+            const auto lowest = [&] (bool limit, float outDb, float inLevel)
+            {
+                auto q = fresh();
+                setParam (*q, "limit.on", limit ? 1.0f : 0.0f);
+                setParam (*q, "output.level", outDb);
+                setParam (*q, "input.level", inLevel > 0.3f ? 18.0f : 0.0f);
+                juce::MidiBuffer midi;
+                for (int b = 0; b < 80; ++b)
+                {
+                    juce::AudioBuffer<float> buf (2, 256);
+                    buf.clear();
+                    for (int i = 0; i < 256; ++i) buf.setSample (0, i, inLevel * std::sin (6.2831853f * 220.0f * (float) (b * 256 + i) / 48000.0f));
+                    q->processBlock (buf, midi);
+                }
+                const float first = q->takeLimiterGain(), second = q->takeLimiterGain();
+                return std::make_pair (first, second);
+            };
+            const auto hot = lowest (true, 12.0f, 1.0f), off = lowest (false, 12.0f, 1.0f), quiet = lowest (true, -12.0f, 0.1f);
+            std::cout << "   lowest limiter gain: hot " << hot.first << ", off " << off.first << ", quiet " << quiet.first << ", hot read again " << hot.second << "\n";
+            check (hot.first < 0.95f && hot.first > 0.05f, "a hot rig reports the limiter turning it down (gain " + juce::String (hot.first, 3) + ")");
+            check (hot.second >= hot.first && hot.second <= 1.0f, "reading it takes it (the next read is after the loudest block only)");
+            check (off.first == 1.0f && quiet.first == 1.0f, "off, or quiet, it reports nothing");
+
+            ui::ToolBar lightBar;
+            lightBar.setSize (1000, 36);
+            check (lightBar.shownLimiterDb() == 0.0f, "the light starts out");
+            lightBar.setLimiterGain (0.5f);
+            check (std::abs (lightBar.shownLimiterDb() - 6.02f) < 0.01f, "a gain of 0.5 lights it at 6.0 dB");
+            lightBar.setLimiterGain (0.25f);
+            check (std::abs (lightBar.shownLimiterDb() - 12.04f) < 0.01f, "a deeper dip raises the number");
+            lightBar.setLimiterGain (0.8f);
+            check (std::abs (lightBar.shownLimiterDb() - 12.04f) < 0.01f, "a shallower one does not lower it while lit");
+            for (int t = 0; t < 11; ++t) lightBar.setLimiterGain (1.0f);
+            check (lightBar.shownLimiterDb() > 0.0f, "it stays lit for 11 quiet ticks");
+            lightBar.setLimiterGain (1.0f);
+            check (lightBar.shownLimiterDb() == 0.0f, "and is out on the 12th (0.4 s)");
+            lightBar.setLimiterGain (0.5f);
+            lightBar.setLimiterGain (0.99999f);
+            check (lightBar.shownLimiterDb() > 0.0f, "a gain of almost 1 does not put it out early");
+            lightBar.limitButton.setToggleState (true, juce::dontSendNotification);
+            lightBar.setSize (1200, 36);
+            lightBar.setLimiterGain (0.6f);
+            save (lightBar, folder.getChildFile ("limiter_light.png"), 1.0f);
+        }
     }
 
     std::cout << "Flanger and Phaser Low cut\n";

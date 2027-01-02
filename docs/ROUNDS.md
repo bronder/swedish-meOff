@@ -50,6 +50,7 @@ Checked against master and the other worktrees on 2026-12-29: none of these exis
 | Output limiter (a safety ceiling at -1 dBFS) | 4 | 3 | 5 | 12 | **Done in round 38** |
 | Flanger and Phaser Low cut (same knob as the Chorus) | 3 | 5 | 5 | 13 | **Done in round 39** |
 | Play along [ and ] mark the loop | 3 | 4 | 5 | 12 | **Done in round 40** |
+| Limiter light (see when it is limiting, and by how much) | 3 | 5 | 5 | 13 | **Done in round 41** |
 
 ## Round log
 
@@ -947,4 +948,20 @@ Asked for by Scott. **Shipped:** `RecorderPanel::handleKey`, handed the keys by 
 **Tests.** `juce_layer_check` `checkRecorderKeys` (34 checks on a real processor and the real page): the page ignores keys until opened; Space starts and stops; R arms, records and stops with the take kept; Ctrl+Z undoes and redoes a take and is left alone with none; Escape; Right, Left and Enter move exactly a bar at a time; L, C, I; 1 to 4 arm and disarm; M and S; other keys and Ctrl held are left alone. The whole layer check passes.
 
 **Not verified.** The keys were driven through the page's handler, not pressed in a running window; that a click on a button really leaves the keyboard to the window (the focus change) was not checked by hand. Shift and Alt combinations are not used. The Mac build was not compiled.
+
+### Round 41: Limiter light (2027-01-02)
+
+**Why this one.** Round 38's Limiter is silent about what it does: a hot Output knob just sounds a little squashed, and the only way to tell was a recording (V3 C5 S5).
+
+**Shipped.** A light beside the Limiter switch in the bottom bar. With the limiter on and nothing to do it is an empty ring; while it is limiting it is a red dot with how far the peak was turned down ("-3.2 dB"), the most in the last 0.4 s; it goes out 0.4 s after the last limited peak. Off, nothing is drawn. Nothing in the sound changed (the limiter already returned its lowest gain for each block; the processor now keeps the lowest since the window last looked, one atomic compare per block, and `takeLimiterGain()` reads and resets it). `ToolBar::setLimiterGain` is called from the window's 30 a second timer.
+
+**Tests.** `pedal_check` "Output limiter" (through the real processor): a hot rig (Input +18, Output +12) reports a lowest gain of 0.559 (5.0 dB), off and quiet report exactly 1, a second read is after the loudest block only; the tool bar's light shows 6.02 dB for a gain of 0.5, rises to 12.04 dB for 0.25, is not lowered by a shallower dip while lit, stays lit for 11 quiet ticks and is out on the 12th. The picture `limiter_light.png` was looked at. The layer check passes (all of it); the earlier limiter checks (bit for bit off and under the ceiling) are unchanged.
+
+**Tried by hand.** The standalone (build-41) was started, stayed up, and a real mouse click on Limiter turned it on and drew the ring.
+
+**Learned.** A real click through `SetCursorPos` and `mouse_event` works on the standalone from PowerShell (the window is DPI scaled; screenshots by `CopyFromScreen` are in physical pixels): `tools/`-less script kept in the scratchpad, not the repository.
+
+**Not verified.** The red dot was drawn in a test picture, not seen with real loud guitar in the running app (no audio was played). The Mac build was not compiled.
+
+**Next.** A gain-reduction meter on the Compressor page.
 

@@ -57,6 +57,8 @@ public:
 
     /** How much of the time a block has the processor is using, 0..1 and more (1 is the limit before the sound breaks up): a quick rise, a slow fall, read by the window's CPU readout. */
     float getCpuLoad() const { return cpuLoad.load(); }
+    /** The lowest gain the output limiter used since the last call (1 = it did nothing), for the light beside its switch. Message thread. */
+    float takeLimiterGain() { return limiterLowest.exchange (1.0f); }
 
     bool isBusesLayoutSupported (const BusesLayout& layouts) const override;
 
@@ -450,6 +452,7 @@ private:
     std::atomic<float>* inputLevelDb = nullptr, * outputLevelDb = nullptr;
     std::atomic<float>* doublerOn = nullptr, * doublerMs = nullptr;
     std::atomic<float>* limiterOn = nullptr;
+    std::atomic<float> limiterLowest { 1.0f };   // the lowest limiter gain since the window last took it (1 = nothing limited)
     juce::SmoothedValue<float> inputGain { 1.0f }, outputGain { 1.0f };
 
     std::atomic<std::uint64_t> chainPacked { 0 };      // counts the orders published; the order the user wants is in orderRing at this count
