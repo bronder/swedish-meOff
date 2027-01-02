@@ -41,12 +41,12 @@ PEDALS = [
          knobs=[(62, 100, 46), (168, 100, 46), (62, 184, 46), (168, 184, 46)],
          jacks=150, subtitle=('PHASE SHIFTER', (115, 364), 11),
          foot=(115, 298, 40), footart=3, lamp=(115, 252, 6), lampstyle='round', led=(1.0, 0.8, 0.1)),
-    dict(block='Chorus', modern=True, graphic=True, wear=0.2, art='pedal_chorus', w=190, h=360, finish='satin', color=(0.36, 0.08, 0.015), radius=16, lip=0, lipcolor=None, screws=False,
-         font=0, size=26, spacing=0.14, caps=True, name=(95, 326), align=0, ink=(0.99, 0.94, 0.84),
+    dict(block='Chorus', modern=True, graphic=True, wear=0.2, art='pedal_chorus', w=270, h=430, finish='satin', color=(0.36, 0.08, 0.015), radius=16, lip=0, lipcolor=None, screws=False,
+         font=0, size=30, spacing=0.14, caps=True, name=(135, 388), align=0, ink=(0.99, 0.94, 0.84),
          knob=1, pointer=0, pointer_ink=(0.04, 0.04, 0.04), label_ink=(0.99, 0.94, 0.84),
-         knobs=[(52, 40, 46), (138, 40, 46), (52, 108, 46), (138, 108, 46)],   # Rate, Depth, Tone, Mix; the type selector sits under them at (95, 163)
-         jacks=150, subtitle=('ANALOG', (95, 348), 11),
-         foot=(95, 280, 40), footart=3, lamp=(95, 230, 6), lampstyle='round', led=(1.0, 0.18, 0.08)),
+         knobs=[(68, 44, 50), (202, 44, 50), (68, 130, 50), (202, 130, 50)],   # Rate, Depth, Tone, Mix; the type selector is printed under them, centred at (135, 228)
+         jacks=150, subtitle=('ANALOG', (135, 410), 11),
+         foot=(135, 340, 40), footart=3, lamp=(135, 296, 6), lampstyle='round', led=(1.0, 0.18, 0.08)),
     dict(block='Flanger', modern=True, graphic=True, wear=0.2, art='pedal_flanger', w=250, h=420, finish='satin', color=(0.12, 0.004, 0.015), radius=16, lip=0, lipcolor=None, screws=False,
          font=6, size=42, spacing=0.0, caps=False, name=(125, 378), align=0, ink=(0.96, 0.84, 0.55),
          knob=2, pointer=0, pointer_ink=(0.1, 0.08, 0.06), label_ink=(0.96, 0.84, 0.55), ticks=(0.96, 0.84, 0.55),

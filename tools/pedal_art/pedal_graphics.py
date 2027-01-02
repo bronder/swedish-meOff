@@ -129,12 +129,12 @@ def trem(w, h):
 
 def chorus(w, h):
     im = canvas(w, h); d = ImageDraw.Draw(im)
-    hor = 236
+    hor = 312   # low on the case, under the type selector, so the two never compete
     sun = Image.new('RGBA', im.size, (0, 0, 0, 0)); sd = ImageDraw.Draw(sun)
-    disc(sd, w / 2, hor, 62, C(1.0, 0.82, 0.42, 1.0))
+    disc(sd, w / 2, hor, 46, C(1.0, 0.82, 0.42, 1.0))
     # the sun is cut by thin gaps toward the horizon
-    for k in range(6):
-        y = hor - 30 + k * 9 + k
+    for k in range(5):
+        y = hor - 22 + k * 7 + k
         sd.rectangle((0, y * K, w * K, (y + 1.2 + k * 0.6) * K), fill=(0, 0, 0, 0))
     sd.rectangle((0, hor * K, w * K, h * K), fill=(0, 0, 0, 0))
     im.alpha_composite(sun)

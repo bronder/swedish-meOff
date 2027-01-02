@@ -1216,10 +1216,10 @@ public:
             {
                 // on the face, in design pixels: Chorus a fan of names under the knobs; Reverb a row under the title; Delay a toggle under the display
                 const auto centre = block == blocks::Delay ? juce::Point<float> ((spec->disp[0] + spec->disp[2]) * 0.5f, spec->disp[3] + 20.0f)
-                                  : block == blocks::Chorus ? juce::Point<float> (spec->w * 0.5f, 191.0f)
+                                  : block == blocks::Chorus ? juce::Point<float> (spec->w * 0.5f, 228.0f)
                                                             : juce::Point<float> (spec->w * 0.5f, 66.0f);
-                const float bw = block == blocks::Chorus ? 178.0f : block == blocks::Delay ? 200.0f : 296.0f;
-                const float bh = block == blocks::Chorus ? 76.0f : 22.0f;
+                const float bw = block == blocks::Chorus ? 250.0f : block == blocks::Delay ? 200.0f : 296.0f;
+                const float bh = block == blocks::Chorus ? 104.0f : 22.0f;
                 typeButton->setBounds (juce::Rectangle<int> (juce::roundToInt (bw * sc), juce::roundToInt (bh * sc)).withCentre ({ juce::roundToInt (centre.x * sc), juce::roundToInt (centre.y * sc) }));
             }
 
@@ -1748,20 +1748,19 @@ private:
             {
                 const auto c = fanCentre();
                 const float kr = fanKnobRadius();
-                g.setColour (juce::Colours::black.withAlpha (over ? 0.7f : 0.58f));
-                g.fillRoundedRectangle (b.reduced (0.5f), b.getHeight() * 0.16f);
-                g.setColour (juce::Colours::white.withAlpha (over ? 0.6f : 0.3f));
-                g.drawRoundedRectangle (b.reduced (0.5f), b.getHeight() * 0.16f, 1.0f);
 
                 for (int i = 0; i < n; ++i)
                 {
                     const auto p = fanLabel (i);
                     const bool on = i == shown;
-                    const float lh = juce::jmax (7.5f, b.getHeight() * 0.17f);
-                    g.setColour (on ? juce::Colour (0xffffd56b) : juce::Colours::white.withAlpha (0.92f));
+                    const float lh = juce::jmax (7.5f, b.getHeight() * 0.14f);
                     g.setFont (fd::font (on ? fd::Face::Bold : fd::Face::Medium, lh, 0.08f));
                     const float w = ((float) shortNames[i].length() + 1.0f) * lh * 0.85f;
-                    g.drawText (shortNames[i].toUpperCase(), juce::Rectangle<float> (w, lh * 1.4f).withCentre (p), juce::Justification::centred, false);
+                    const auto box = juce::Rectangle<float> (w, lh * 1.4f).withCentre (p);
+                    g.setColour (juce::Colours::black.withAlpha (0.45f));
+                    g.drawText (shortNames[i].toUpperCase(), box.translated (0.8f, 0.8f), juce::Justification::centred, false);
+                    g.setColour (on ? juce::Colour (0xffffd56b) : juce::Colours::white.withAlpha (0.95f));
+                    g.drawText (shortNames[i].toUpperCase(), box, juce::Justification::centred, false);
                     const auto d = fanDot (i);
                     g.setColour (on ? juce::Colour (0xffffd56b) : juce::Colours::white.withAlpha (0.4f));
                     g.fillEllipse (d.x - (on ? 2.6f : 1.6f), d.y - (on ? 2.6f : 1.6f), on ? 5.2f : 3.2f, on ? 5.2f : 3.2f);
@@ -1869,7 +1868,7 @@ private:
         }
 
         juce::Point<float> fanCentre() const { return { getWidth() * 0.5f, getHeight() * 0.5f }; }
-        float fanKnobRadius() const { return juce::jmin (getWidth() * 0.12f, getHeight() * 0.19f); }
+        float fanKnobRadius() const { return juce::jmin (getWidth() * 0.12f, getHeight() * 0.2f); }
         float fanAngle (int i) const { return juce::degreesToRadians (-120.0f + 240.0f * (float) i / (float) juce::jmax (1, names.size() - 1)); }
 
         juce::Point<float> fanDot (int i) const
@@ -1883,7 +1882,7 @@ private:
         {
             const auto c = fanCentre();
             const float a = fanAngle (i);
-            const float rx = getWidth() * 0.35f, ry = getHeight() * 0.37f;
+            const float rx = getWidth() * 0.30f, ry = getHeight() * 0.36f;
             return { c.x + std::sin (a) * rx, c.y - std::cos (a) * ry };
         }
 

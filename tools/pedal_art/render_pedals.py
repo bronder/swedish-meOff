@@ -427,7 +427,7 @@ def decorate(s, body_m, ink, w, h, zface):
     elif b == 'Chorus':
         for (sx, sy) in [(w / 2 - 22, h - 15), (w / 2 + 22, h - 15)]:
             screw(sx, sy, 3.4, 'hex', MAT['chrome'], depth=-0.8)
-        line(24, 62, w - 24, 62, 1.1, ink, depth=-0.6, h=0.3)
+        line(24, 96, w - 24, 96, 1.1, ink, depth=-0.6, h=0.3)
     elif b == 'Flanger':
         plate(7, 7, w - 7, h - 21, body_m, bevel=3.0, raise_=1.2)
         for (sx, sy) in [(19, 19), (w - 19, 19), (19, h - 40), (w - 19, h - 40)]:
