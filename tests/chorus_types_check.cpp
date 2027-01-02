@@ -197,6 +197,22 @@ int main (int argc, char**)
         check (hB < hA - 3.0, (std::string (chorusTypeNames[t]) + ": Tone takes the highs off").c_str());
     }
 
+    // The page's picture (chorusResponse) is the same arithmetic as the effect: with Depth 0 (nothing sweeping) a sine's gain matches it.
+    for (int t = 0; t < chorusTypeCount; ++t)
+        for (double hz : { 300.0, 1000.0, 3300.0 })
+            for (float tone : { 10.0f, 4.0f })
+            {
+                auto p = base; p.chorusType = t; p.depth = 0.0f; p.mix = 0.8f; p.tone = tone;
+                Modulation m; m.prepare (48000, 256, 2); m.setParams (p);
+                std::vector<float> l (48128), r (48128);
+                for (size_t i = 0; i < l.size(); ++i) l[i] = r[i] = 0.3f * (float) std::sin (6.2831853 * hz * (double) i / 48000.0);
+                for (size_t i = 0; i < l.size(); i += 256) { float* ch[2] = { l.data() + i, r.data() + i }; m.process (ch, 2, 256); }
+                std::vector<float> tail (l.begin() + 24000, l.end());
+                const double got = std::pow (10.0, (rmsDb (tail) + 13.46) / 20.0);   // 0.3 peak is -13.46 dB rms; a gain of 1 reads 0 dB here
+                const double want = chorusResponse (t, 0.8f, 0.0f, 0.0f, hz, 48000.0, tone);
+                check (std::abs (20.0 * std::log10 (got / want)) < 0.3, (std::string (chorusTypeNames[t]) + ": the page's curve matches the effect at " + std::to_string ((int) hz) + " Hz, Tone " + std::to_string ((int) tone)).c_str());
+            }
+
     // Block size makes no difference.
     for (int t = 1; t < chorusTypeCount; ++t)
     {

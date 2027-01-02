@@ -1825,7 +1825,11 @@ void PedalPage::paintPicture (juce::Graphics& g, juce::Rectangle<float> area)
         for (double db : { 0.0, -12.0, -24.0 })
             g.drawHorizontalLine ((int) yOf (db), left, left + width);
 
-        const auto curveFor = [&] (float sweep)
+        const float phaseNow = on ? processor.getModulationPhase (block) : 0.0f;
+        const int chorusType = block == blocks::Chorus ? (int) (processor.apvts.getRawParameterValue ("chorus.type")->load() + 0.5f) : 0;
+        const float chorusTone = block == blocks::Chorus ? (float) knobValue (5) : 10.0f;
+
+        const auto curveFor = [&] (float sweep, float phase = 0.0f)
         {
             juce::Path p;
             const int steps = 200;
@@ -1833,7 +1837,9 @@ void PedalPage::paintPicture (juce::Graphics& g, juce::Rectangle<float> area)
             for (int i = 0; i <= steps; ++i)
             {
                 const double t = (double) i / (double) steps, hz = 100.0 * std::pow (100.0, t);
-                const double db = 20.0 * std::log10 (std::max (1.0e-4, amp::fx::modulationResponse (mode, mix, depth, sweep, hz, fs, feedback, manual)));
+                const double gain = block == blocks::Chorus ? amp::fx::chorusResponse (chorusType, mix, depth, phase, hz, fs, chorusTone)   // the chorus: its type's voices and the Tone
+                                                            : amp::fx::modulationResponse (mode, mix, depth, sweep, hz, fs, feedback, manual);
+                const double db = 20.0 * std::log10 (std::max (1.0e-4, gain));
                 const float x = left + width * (float) t, y = yOf (db);
                 if (i == 0) p.startNewSubPath (x, y); else p.lineTo (x, y);
             }
@@ -1850,7 +1856,7 @@ void PedalPage::paintPicture (juce::Graphics& g, juce::Rectangle<float> area)
                 for (float s : { -1.0f, -0.5f, 0.5f, 1.0f })
                     g.strokePath (curveFor (s), juce::PathStrokeType (1.0f));
 
-            fd::strokeGlow (g, curveFor (lfo), fd::ember(), 2.5f, 6.0f);
+            fd::strokeGlow (g, curveFor (lfo, phaseNow), fd::ember(), 2.5f, 6.0f);
         }
         else
         {

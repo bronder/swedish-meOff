@@ -228,6 +228,25 @@ int main (int argc, char** argv)
         amp->selectBlock (block);
         settle();
         save (*editor, folder.getChildFile (juce::String (blocks::info (block).shortName).toLowerCase() + "_page.png"), scale);
+
+        if (block == blocks::Chorus)
+        {
+            // The Chorus page with the pedal on and a type picked: the response picture follows the type (Triple, then Wide with Tone 4).
+            const auto setP = [&] (const char* id, float v) { auto* q = processor.apvts.getParameter (id); q->setValueNotifyingHost (q->convertTo0to1 (v)); };
+            setP ("chorus.on", 1.0f);
+            setP ("chorus.type", 2.0f);
+            settle();
+            save (*editor, folder.getChildFile ("chorus_triple_page.png"), scale);
+            setP ("chorus.type", 4.0f);
+            setP ("chorus.tone", 4.0f);
+            settle();
+            save (*editor, folder.getChildFile ("chorus_wide_tone_page.png"), scale);
+            setP ("chorus.type", 0.0f);
+            setP ("chorus.tone", 10.0f);
+            setP ("chorus.on", 0.0f);
+            settle();
+        }
+
         amp->closeOverlay();
     }
 
