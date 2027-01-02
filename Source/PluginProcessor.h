@@ -29,6 +29,7 @@
 #include "dsp/fx/LowCut.h"
 #include "dsp/fx/EqMeter.h"
 #include "dsp/fx/Color.h"
+#include "dsp/fx/Space.h"
 #include "dsp/fx/Doubler.h"
 #include "dsp/fx/SpringReverb.h"
 #include "dsp/fx/Limiter.h"
@@ -95,6 +96,10 @@ public:
     // The folder whose audio files the editor lists next to the built-in cabinet:
     // AmpSim/IRs in the user's home folder (not Documents, which is often synced to the cloud). Drop a file in to add a cabinet.
     static juce::File irFolder();
+
+    // Space (on the Cab page): where a room of your own goes, and which room is in use (0 none, 1 your file, 2 the one ToneGrid installed, 3 the built-in room).
+    static juce::File spaceRoomFile();
+    int getSpaceRoomSource() const { return spaceRoomSourceKind.load(); }
 
     // What the IR file chooser should offer: the audio formats this build can decode.
     static juce::String irFilePatterns();
@@ -389,6 +394,9 @@ private:
     amp::fx::Metronome metronome;
     amp::fx::Doubler doubler;
     amp::fx::Color color;   // after the cabinet: the amp's Color control (0 = not in the sound at all)
+    amp::fx::Space space;   // after Color: a stereo room (0 = not in the sound at all)
+    std::atomic<int> spaceRoomSourceKind { 0 };
+    void prepareSpace (double sampleRate, int maxBlock);
     amp::fx::OutputLimiter limiter;
     amp::fx::Multitrack multitrack;
     amp::fx::PlayAlong playAlong;
@@ -458,7 +466,7 @@ private:
     std::atomic<double> hostBpm { 0.0 };
     std::atomic<float>* inputLevelDb = nullptr, * outputLevelDb = nullptr;
     std::atomic<float>* doublerOn = nullptr, * doublerMs = nullptr;
-    std::atomic<float>* colorAmount = nullptr, * colorMode = nullptr;
+    std::atomic<float>* colorAmount = nullptr, * colorMode = nullptr, * spaceAmount = nullptr;
     std::atomic<float>* limiterOn = nullptr;
     std::atomic<float> limiterLowest { 1.0f };   // the lowest limiter gain since the window last took it (1 = nothing limited)
     juce::SmoothedValue<float> inputGain { 1.0f }, outputGain { 1.0f };

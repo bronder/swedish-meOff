@@ -5244,6 +5244,14 @@ CabPage::CabPage (AmpProcessor& p)
             addAndMakeVisible (*knobs.back());
         }
 
+    // Space: a real stereo room after the cabinet, its own knob at the right end of the row. 0 is off (the sound is untouched).
+    spaceKnob = std::make_unique<fd::Knob> (p.apvts, "space.amount", "Space");
+    spaceKnob->setSkin (fd::Skin::Black);
+    spaceKnob->setNumDecimalPlacesToDisplay (1);
+    spaceKnob->setTooltip ("Space: a real stereo room added after the cabinet, the way a recording room would give it back. 0 is off: the sound is untouched. "
+                           "Your own room (a WAV of a room's impulse response) goes in your AmpSim\\Space folder (in your user folder) as room.wav and is used instead.");
+    addAndMakeVisible (*spaceKnob);
+
     startTimerHz (10);
 
     // The IR names follow the processor, which announces every change of IR on the message thread.
@@ -5734,12 +5742,21 @@ void CabPage::paint (juce::Graphics& g)
     g.setFont (fd::font (fd::Face::SemiBold, 12.5f, 0.1f));
     g.drawFittedText (dropping ? "Let go to add these impulse responses" : "Drop impulse response .wav files, or a folder of them, anywhere on this page.", hintArea.toNearestInt(), juce::Justification::topLeft, 3);
 
+    // The seven cabinet knobs sit under "MIX AND VOICING"; Space, after a gap, under "ROOM" with the name of the room that is in use.
+    const float mixCentre = (float) getWidth() * 0.5f - 64.0f, roomCentre = (float) getWidth() * 0.5f + 3.5f * 128.0f;
     g.setColour (fd::creamDim());
     g.setFont (fd::font (fd::Face::Bold, 11.5f, 0.2f));
-    g.drawText ("MIX AND VOICING", juce::Rectangle<float> (0.0f, 444.0f, (float) getWidth(), 16.0f), juce::Justification::centred);
+    g.drawText ("MIX AND VOICING", juce::Rectangle<float> (mixCentre - 100.0f, 444.0f, 200.0f, 16.0f), juce::Justification::centred);
+    g.drawText ("ROOM", juce::Rectangle<float> (roomCentre - 50.0f, 444.0f, 100.0f, 16.0f), juce::Justification::centred);
     g.setColour (juce::Colour (0xff2a2a2e));
-    g.fillRect (juce::Rectangle<float> (60.0f, 452.0f, (float) getWidth() * 0.5f - 60.0f - 96.0f, 1.0f));
-    g.fillRect (juce::Rectangle<float> ((float) getWidth() * 0.5f + 96.0f, 452.0f, (float) getWidth() * 0.5f - 60.0f - 96.0f, 1.0f));
+    g.fillRect (juce::Rectangle<float> (60.0f, 452.0f, mixCentre - 60.0f - 104.0f, 1.0f));
+    g.fillRect (juce::Rectangle<float> (mixCentre + 104.0f, 452.0f, roomCentre - 56.0f - (mixCentre + 104.0f) - 8.0f, 1.0f));
+    g.fillRect (juce::Rectangle<float> (roomCentre + 56.0f, 452.0f, (float) getWidth() - 60.0f - (roomCentre + 56.0f), 1.0f));
+
+    const int roomSource = processor.getSpaceRoomSource();
+    g.setColour (fd::creamDim());
+    g.setFont (fd::font (fd::Face::SemiBold, 11.0f, 0.05f));
+    g.drawFittedText (roomSource == 1 ? "your room.wav" : roomSource == 2 ? "ToneGrid's room" : "built-in room", juce::Rectangle<float> (roomCentre - 80.0f, 607.0f, 160.0f, 16.0f).toNearestInt(), juce::Justification::centred, 1);
 }
 
 void CabPage::resized()
@@ -5776,11 +5793,13 @@ void CabPage::resized()
     hintArea = { slotPanel[1].getX(), 292.0f, pw, 54.0f };
     useAnyway.setBounds (juce::Rectangle<int> ((int) front.getCentreX() - 90, (int) front.getBottom() - 56, 180, 30));
 
-    // The seven knobs in a row under the cabinet.
-    const float step = 140.0f, midX = (float) getWidth() * 0.5f;
+    // The seven knobs in a row under the cabinet, then Space at the right end.
+    const float step = 128.0f, midX = (float) getWidth() * 0.5f;
 
     for (size_t i = 0; i < knobs.size(); ++i)
-        knobs[i]->setBox (juce::Rectangle<float> (84.0f, 84.0f).withCentre ({ midX + ((float) i - 3.0f) * step, 506.0f }));
+        knobs[i]->setBox (juce::Rectangle<float> (84.0f, 84.0f).withCentre ({ midX + ((float) i - 3.5f) * step, 506.0f }));
+
+    spaceKnob->setBox (juce::Rectangle<float> (84.0f, 84.0f).withCentre ({ midX + 3.5f * step, 506.0f }));
 }
 
 //==============================================================================

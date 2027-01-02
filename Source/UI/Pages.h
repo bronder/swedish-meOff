@@ -444,6 +444,7 @@ private:
     juce::TextButton loadIr1 { "Load..." }, builtinIr { "Built-in" }, loadIr2 { "Load..." }, clearIr2 { "Clear" }, addIr1 { "Add..." }, addIr2 { "Add..." };
     SearchableCombo irList1, irList2;   // type to find an impulse response by name
     std::vector<std::unique_ptr<fd::Knob>> knobs;
+    std::unique_ptr<fd::Knob> spaceKnob;   // Space: a real stereo room after the cabinet (0 is off)
     juce::Rectangle<float> curveGlass;
     juce::Array<juce::File> irFiles;   // what the lists offer, in order; item ids are index + firstFileId
     bool updatingIrList = false;

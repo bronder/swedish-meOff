@@ -3823,6 +3823,165 @@ int main()
     }
 
     //----------------------------------------------------------------------------------------------------
+    std::cout << "\nThe Cab page's Space control: a real stereo room after the cabinet, off is exactly as before, saved with the rig, in undo\n";
+    {
+        const auto get = [] (AmpProcessor& p, const char* id) { auto* q = p.apvts.getParameter (id); return q->convertFrom0to1 (q->getValue()); };
+        const auto set = [] (AmpProcessor& p, const char* id, float v) { auto* q = p.apvts.getParameter (id); q->setValueNotifyingHost (q->convertTo0to1 (v)); };
+
+        {
+            AmpProcessor probe;
+            check (probe.apvts.getParameter ("space.amount") != nullptr, "the processor has Space");
+            check (get (probe, "space.amount") == 0.0f, "Space starts at 0 (off)");
+            prepare (probe);
+            check (probe.getSpaceRoomSource() >= 2, "a room is found (ToneGrid's if it is installed, else the built-in one): source " + std::to_string (probe.getSpaceRoomSource()));
+        }
+
+        // The whole rig on noise; both channels come back.
+        const auto render = [&] (float amount, int blocks, int channels = 2)
+        {
+            AmpProcessor rig;
+            prepare (rig);
+            setClean (rig);
+            set (rig, "space.amount", amount);
+            juce::MidiBuffer midi;
+            juce::Random random (21);
+            std::array<std::vector<float>, 2> out;
+
+            for (int blockIndex = 0; blockIndex < blocks; ++blockIndex)
+            {
+                juce::AudioBuffer<float> buffer (channels, blockSize);
+                buffer.clear();
+
+                for (int i = 0; i < blockSize; ++i)
+                    buffer.setSample (0, i, 0.08f * (random.nextFloat() * 2.0f - 1.0f));
+
+                if (channels == 2)
+                    buffer.copyFrom (1, 0, buffer, 0, 0, blockSize);
+
+                rig.processBlock (buffer, midi);
+
+                for (int c = 0; c < channels; ++c)
+                    for (int i = 0; i < blockSize; ++i)
+                        out[(size_t) c].push_back (buffer.getSample (c, i));
+            }
+
+            return out;
+        };
+
+        const auto reference = render (0.0f, 200);
+        check (render (0.0f, 200) == reference, "at 0 the same rig gives the same sound every time (the reference)");
+        check (reference[0] == reference[1], "and with Space off a mono guitar is the same on both sides, as it always was");
+
+        double ref = 0.0;
+        for (size_t i = 24000; i < reference[0].size(); ++i) ref += (double) reference[0][i] * reference[0][i];
+
+        for (float amount : { 5.0f, 10.0f })
+        {
+            const auto on = render (amount, 200);
+            double e = 0.0, diff = 0.0, sides = 0.0;
+            for (size_t i = 24000; i < on[0].size(); ++i)
+            {
+                e += (double) on[0][i] * on[0][i];
+                diff += ((double) on[0][i] - reference[0][i]) * ((double) on[0][i] - reference[0][i]);
+                sides += ((double) on[0][i] - on[1][i]) * ((double) on[0][i] - on[1][i]);
+            }
+            std::cout << "   Space " << amount << ": level against off " << 10.0 * std::log10 (e / ref) << " dB, what the room adds " << 10.0 * std::log10 (diff / ref + 1.0e-20) << " dB, left against right " << 10.0 * std::log10 (sides / ref + 1.0e-20) << " dB\n";
+            check (diff > 0.0 && 10.0 * std::log10 (diff / ref) > (amount == 5.0f ? -14.0 : -6.0), "at " + std::to_string ((int) amount) + " the room is clearly in the sound (what it adds is over " + (amount == 5.0f ? "-14" : "-6") + " dB against the rig)");
+            check (sides > 0.05 * diff, "and the two sides are different sounds: a stereo room (left against right within 13 dB of what the room adds)");
+        }
+
+        // One channel (a mono host bus) works too, and the two sides of the room are averaged into it.
+        {
+            const auto mono = render (6.0f, 120, 1);
+            check (mono[0].size() == 120u * (size_t) blockSize && *std::max_element (mono[0].begin(), mono[0].end()) > 0.0f, "a one-channel host bus runs with Space on");
+        }
+
+        // Up and back down to 0: the level is the same as if it had never been touched.
+        {
+            AmpProcessor rig;
+            prepare (rig);
+            setClean (rig);
+            juce::MidiBuffer midi;
+            juce::Random random (21);
+            std::vector<float> left;
+
+            for (int blockIndex = 0; blockIndex < 200; ++blockIndex)
+            {
+                if (blockIndex == 20) set (rig, "space.amount", 8.0f);
+                if (blockIndex == 100) set (rig, "space.amount", 0.0f);
+
+                juce::AudioBuffer<float> buffer (2, blockSize);
+                buffer.clear();
+
+                for (int i = 0; i < blockSize; ++i)
+                    buffer.setSample (0, i, 0.08f * (random.nextFloat() * 2.0f - 1.0f));
+
+                rig.processBlock (buffer, midi);
+
+                for (int i = 0; i < blockSize; ++i)
+                    left.push_back (buffer.getSample (0, i));
+            }
+
+            double a = 0.0, b = 0.0;
+            for (size_t i = 150 * blockSize; i < left.size(); ++i) { a += (double) left[i] * left[i]; b += (double) reference[0][i] * reference[0][i]; }
+            check (std::abs (10.0 * std::log10 (a / b)) < 0.5, "turned up and back to 0, the level is the same as if it had never been touched");
+        }
+
+        // Saved with a rig, an old state without it is neutral, and undo takes it back.
+        {
+            AmpProcessor a, b;
+            prepare (a);
+            prepare (b);
+            set (a, "space.amount", 7.5f);
+            juce::MemoryBlock state;
+            a.getStateInformation (state);
+            set (b, "space.amount", 3.0f);
+            b.setStateInformation (state.getData(), (int) state.getSize());
+            check (std::abs (get (b, "space.amount") - 7.5f) < 0.01f, "Space comes back from a saved rig");
+
+            auto xml = AmpProcessor::getXmlFromBinary (state.getData(), (int) state.getSize());
+            auto tree = juce::ValueTree::fromXml (*xml);
+
+            for (int i = tree.getNumChildren() - 1; i >= 0; --i)
+                if (tree.getChild (i).getProperty ("id").toString().startsWith ("space."))
+                    tree.removeChild (i, nullptr);
+
+            auto oldXml = tree.createXml();
+            juce::MemoryBlock oldState;
+            AmpProcessor::copyXmlToBinary (*oldXml, oldState);
+            b.setStateInformation (oldState.getData(), (int) oldState.getSize());
+            check (get (b, "space.amount") == 0.0f, "a rig saved before Space existed loads with Space off");
+
+            a.resetRigHistory();
+            set (a, "space.amount", 2.0f);
+            a.flushRigHistory (true);
+            set (a, "space.amount", 9.0f);
+            a.flushRigHistory (true);
+            check (a.undoRig() && std::abs (get (a, "space.amount") - 2.0f) < 0.01f, "undo takes Space back a step");
+            check (a.redoRig() && std::abs (get (a, "space.amount") - 9.0f) < 0.01f, "and redo brings it forward");
+        }
+
+        // The cabinet block's presets carry it; the factory presets leave it off; a reset of the chain puts it to 0.
+        {
+            AmpProcessor p;
+            prepare (p);
+            set (p, "space.amount", 6.0f);
+            p.savePreset (blocks::Cab, "space check preset");
+            set (p, "space.amount", 0.0f);
+            check (p.loadPreset (blocks::Cab, "space check preset").ok && std::abs (get (p, "space.amount") - 6.0f) < 0.01f, "loading the cabinet preset brings Space back");
+            p.deletePreset (blocks::Cab, "space check preset");
+
+            set (p, "space.amount", 5.0f);
+            const auto names = p.factoryPresetNames();
+            check (names.size() > 0 && p.loadFactoryPreset (names[0]).ok && get (p, "space.amount") == 0.0f, "a factory preset sounds as it did: Space off");
+
+            set (p, "space.amount", 5.0f);
+            p.resetChain();
+            check (get (p, "space.amount") == 0.0f, "resetting the chain puts Space back to 0");
+        }
+    }
+
+    //----------------------------------------------------------------------------------------------------
     //----------------------------------------------------------------------------------------------------
     std::cout << "\nThe click can carry on through the take, at its own volume\n";
     {

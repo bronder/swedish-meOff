@@ -781,6 +781,7 @@ AmpProcessor::AmpProcessor()
     doublerMs = apvts.getRawParameterValue ("double.ms");
     colorAmount = apvts.getRawParameterValue ("color.amount");
     colorMode = apvts.getRawParameterValue ("color.mode");
+    spaceAmount = apvts.getRawParameterValue ("space.amount");
     limiterOn = apvts.getRawParameterValue ("limit.on");
 
     roomBuilder = std::make_unique<RoomBuilder> (*this);
@@ -863,6 +864,9 @@ juce::AudioProcessorValueTreeState::ParameterLayout AmpProcessor::createParamete
     // Color: a little tape, tube or exciter character after the amp and cabinet. 0 is not in the sound at all (bit for bit), so every older rig sounds as it did.
     layout.add (makeKnob ("color.amount", "Color", 0.0f, 2));
     layout.add (std::make_unique<juce::AudioParameterChoice> (withVersionHint ("color.mode", 2), "Color Type", juce::StringArray { "Tape", "Tube", "Exciter" }, 0));
+
+    // Space: a real stereo room after the cabinet (on the Cab page). 0 is not in the sound at all (bit for bit), so every older rig sounds as it did.
+    layout.add (makeKnob ("space.amount", "Space", 0.0f, 2));
 
     layout.add (std::make_unique<juce::AudioParameterBool> (withVersionHint ("cab"), "Cabinet", true));
 
@@ -1105,6 +1109,7 @@ void AmpProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     metronome.prepare (sampleRate, maxBlock, 2);
     doubler.prepare (sampleRate, maxBlock);
     color.prepare (sampleRate, maxBlock);
+    prepareSpace (sampleRate, maxBlock);
     limiter.prepare (sampleRate);
     multitrack.prepare (sampleRate, maxBlock);
     playAlong.prepare (sampleRate);
@@ -1277,6 +1282,22 @@ void AmpProcessor::applyPendingRoom (double sampleRate)
                                   juce::dsp::Convolution::Trim::no, juce::dsp::Convolution::Normalise::no);
 }
 
+juce::File AmpProcessor::spaceRoomFile()
+{
+    return juce::File::getSpecialLocation (juce::File::userHomeDirectory).getChildFile ("AmpSim").getChildFile ("Space").getChildFile ("room.wav");
+}
+
+// Message thread (prepareToPlay): find the room for this sample rate. Your own file comes first, then the response ToneGrid installed (read in place, never
+// copied anywhere), then the room that is made inside this program.
+void AmpProcessor::prepareSpace (double sampleRate, int maxBlock)
+{
+    const auto yourFile = spaceRoomFile();
+    auto room = amp::fx::findSpaceRoom (sampleRate, yourFile.existsAsFile() ? std::filesystem::path (yourFile.getFullPathName().toWideCharPointer()) : std::filesystem::path(),
+                                        amp::fx::toneGridRoomPath());
+    spaceRoomSourceKind.store ((int) room->source);
+    space.prepare (sampleRate, maxBlock, room);
+}
+
 void AmpProcessor::resetEffects()
 {
     springReverb.reset();
@@ -1303,6 +1324,7 @@ void AmpProcessor::resetEffects()
     delay.reset();
     doubler.reset();
     color.reset();
+    space.reset();
     limiter.reset();
 
     for (auto& slot : slots)
@@ -1673,6 +1695,20 @@ void AmpProcessor::processBlockInner (juce::AudioBuffer<float>& buffer, juce::Mi
                 processCabinet (channels, active, numSamples);
                 color.setParams ({ juce::jlimit (0, 2, (int) (colorMode->load() + 0.5f)), colorAmount->load() * 0.1f });
                 color.process (channels, active, numSamples);   // off (0) leaves the samples alone
+
+                space.setAmount (spaceAmount->load() * 0.1f);
+
+                if (space.engaged())   // Space adds a left and a right side to the sound; off (0) does not touch a sample
+                {
+                    if (active < 2 && numChannels >= 2)
+                    {
+                        buffer.copyFrom (1, 0, buffer, 0, 0, numSamples);
+                        active = 2;
+                    }
+
+                    space.process (channels, active, numSamples);
+                }
+
                 break;
 
             case blocks::Eq:
@@ -2615,6 +2651,9 @@ juce::StringArray AmpProcessor::blockParameterIds (int block)
     for (int k = 0; k < info.numKnobs; ++k)
         ids.add (info.knobs[k].id);
 
+    if (block == blocks::Cab)
+        ids.add ("space.amount");
+
     if (block == blocks::Delay)
         ids.addArray ({ "delay.mode", "delay.sync", "delay.host", "delay.tempo", "delay.division" });
 
@@ -2934,7 +2973,7 @@ AmpProcessor::PresetResult AmpProcessor::loadPreset (int block, const juce::Stri
         if (xml->getTagName() != "BlockPreset" || xml->getStringAttribute ("block") != blocks::info (block).key)
             return { false, "\"" + name + "\" is not a " + blocks::info (block).name + " preset." };
 
-        bool hasBoostBass = false, hasBoostOut = false, hasColor = false;
+        bool hasBoostBass = false, hasBoostOut = false, hasColor = false, hasSpace = false;
 
         for (auto* param : xml->getChildWithTagNameIterator ("PARAM"))
         {
@@ -2942,6 +2981,7 @@ AmpProcessor::PresetResult AmpProcessor::loadPreset (int block, const juce::Stri
             hasBoostBass = hasBoostBass || id == "boost.bass";
             hasBoostOut = hasBoostOut || id == "boost.out";
             hasColor = hasColor || id == "color.amount";
+            hasSpace = hasSpace || id == "space.amount";
 
             if (auto* parameter = apvts.getParameter (id))
             {
@@ -2954,6 +2994,10 @@ AmpProcessor::PresetResult AmpProcessor::loadPreset (int block, const juce::Stri
         if (block == blocks::Amp && ! hasColor)   // an amp preset from before Color existed: Color off, so it sounds as it did
             if (auto* colorKnob = apvts.getParameter ("color.amount"))
                 colorKnob->setValueNotifyingHost (0.0f);
+
+        if (block == blocks::Cab && ! hasSpace)   // a cabinet preset from before Space existed: Space off, so it sounds as it did
+            if (auto* spaceKnob = apvts.getParameter ("space.amount"))
+                spaceKnob->setValueNotifyingHost (0.0f);
 
         if (block == blocks::Boost)   // a boost preset from before Bass and Level existed: same sound as it had
         {
@@ -3081,6 +3125,7 @@ void AmpProcessor::resetChain()
     };
 
     setKnob ("color.amount", 0.0f);
+    setKnob ("space.amount", 0.0f);
 
     for (const char* id : { "gain1", "volume1", "gain2", "volume2", "bass", "mid", "treble", "presence",
                             "eq.b0", "eq.b1", "eq.b2", "eq.b3", "eq.b4", "eq.b5", "eq.b6", "eq.b7", "eq.b8", "eq.b9" })
