@@ -101,6 +101,11 @@ inline const Pack packs[] =
     { "5102", "WGS G8C 1x8 IR", "OutmodedElectronics", "t3k", "cab", 30 },
     { "5103", "Weber 10A125 1x10 IR", "OutmodedElectronics", "t3k", "cab", 18 },
     { "6155", "Weber Ceramic Blue Dog - Eminence 1x12 IR", "OutmodedElectronics", "t3k", "cab", 302 },
+    // Added after the first 96, each checked on its TONE3000 page (title, creator, licence, format NAM, amp head).
+    { "30122", "BadCat Lynx", "2dor", "see its page", "amp", 162 },
+    { "6234", "Ceriatone Molecular 50W", "2dor", "t3k", "amp", 37 },
+    { "6182", "Ceriatone Chupacabra 50W", "2dor", "t3k", "amp", 37 },
+    { "4633", "50W Plexi Circuit - Bass and Lead Specs - Suhr Reactive Load", "outmodedelectronics", "t3k", "amp", 24 },
 };
 inline constexpr int numPacks = (int) (sizeof (packs) / sizeof (packs[0]));
 }
